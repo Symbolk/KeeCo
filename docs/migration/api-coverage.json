@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T10:19:11.665Z",
+  "updatedAt": "2026-09-21T10:33:43.307Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -7846,9 +7846,17 @@
           "anchor": "/api/self/v1/skill"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/skill.ts:358",
+        "route": "GET /api/self/v1/skill"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-skill-app.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -7873,11 +7881,16 @@
           "anchor": "/api/self/v1/skill/assets/detail"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/skill.ts:361",
+        "route": "GET /api/self/v1/skill/assets/detail"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [
         "file-bytes"
       ],
@@ -7902,9 +7915,17 @@
           "anchor": "/api/self/v1/skill/detail"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/skill.ts:359",
+        "route": "GET /api/self/v1/skill/detail"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-skill-app.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -7929,9 +7950,17 @@
           "anchor": "/api/self/v1/skill/draft"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/skill.ts:362",
+        "route": "GET /api/self/v1/skill/draft"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-skill-app.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -7956,9 +7985,17 @@
           "anchor": "/api/self/v1/skill/draft"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/skill.ts:363",
+        "route": "POST /api/self/v1/skill/draft"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-skill-app.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -7983,11 +8020,16 @@
           "anchor": "/api/self/v1/skill/revisions/detail"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/skill.ts:360",
+        "route": "GET /api/self/v1/skill/revisions/detail"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -10911,7 +10953,9 @@
       "status": "accepted",
       "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": [
+        "multipart-upload"
+      ],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:534 → apps/api/src/knowledge.ts:510); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -11669,7 +11713,9 @@
       ],
       "status": "accepted",
       "statusReason": "P19 batch 6 live acceptance (2026-09-21): memory-workbench item/graph/plugin surfaces over the assembled stack — scripts/acceptance/p19-live-batch6-memory-workbench.mjs (two runs, exit 0)",
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:319 → apps/api/src/memory-workbench.ts:330); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
@@ -16708,9 +16754,17 @@
           "anchor": "/api/v1/skill"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/skill.ts:345",
+        "route": "GET /api/v1/skill"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-skill-app.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -16735,9 +16789,17 @@
           "anchor": "/api/v1/skill"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/skill.ts:347",
+        "route": "POST /api/v1/skill"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-skill-app.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -16870,9 +16932,17 @@
           "anchor": "/api/v1/skill/assets"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/skill.ts:352",
+        "route": "POST /api/v1/skill/assets"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-skill-app.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [
@@ -16900,9 +16970,17 @@
           "anchor": "/api/v1/skill/assets/detail"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/skill.ts:353",
+        "route": "GET /api/v1/skill/assets/detail"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-skill-app.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [
@@ -16929,9 +17007,17 @@
           "anchor": "/api/v1/skill/delete"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/skill.ts:348",
+        "route": "POST /api/v1/skill/delete"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-skill-app.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -16956,9 +17042,17 @@
           "anchor": "/api/v1/skill/detail"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/skill.ts:346",
+        "route": "GET /api/v1/skill/detail"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-skill-app.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -16983,9 +17077,17 @@
           "anchor": "/api/v1/skill/revisions"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/skill.ts:349",
+        "route": "POST /api/v1/skill/revisions"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-skill-app.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -17010,9 +17112,17 @@
           "anchor": "/api/v1/skill/revisions/detail"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/skill.ts:350",
+        "route": "GET /api/v1/skill/revisions/detail"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-skill-app.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -17037,9 +17147,17 @@
           "anchor": "/api/v1/skill/revisions/revocations"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/skill.ts:351",
+        "route": "POST /api/v1/skill/revisions/revocations"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-skill-app.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -17698,7 +17816,9 @@
       ],
       "status": "accepted",
       "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": {
@@ -19462,19 +19582,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:1782"
+      "locator": "apps/api/src/app.ts:1785"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:1793"
+      "locator": "apps/api/src/app.ts:1796"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:2832"
+      "locator": "apps/api/src/app.ts:2851"
     },
     {
       "method": "POST",
@@ -19829,6 +19949,18 @@
       "path": "/api/v1/runs/:runId/rewind",
       "matchPath": "/api/v1/runs/{}/rewind",
       "locator": "apps/api/src/runs.ts:240"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/skill/draft",
+      "matchPath": "/api/v1/skill/draft",
+      "locator": "apps/api/src/skill.ts:354"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/skill/draft",
+      "matchPath": "/api/v1/skill/draft",
+      "locator": "apps/api/src/skill.ts:355"
     },
     {
       "method": "POST",

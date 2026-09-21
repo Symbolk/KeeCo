@@ -11,7 +11,13 @@ import staticFiles from '@fastify/static';
 import websocket from '@fastify/websocket';
 import type { AppConfig } from '@keeco/config';
 import { systemStatusSchema, type SystemStatus } from '@keeco/contracts';
-import { createPool, databaseStatus } from '@keeco/storage';
+import {
+  createPool,
+  databaseStatus,
+  InMemoryObjectStore,
+  S3ObjectStore,
+  type ObjectStore
+} from '@keeco/storage';
 import {
   AgentRunService,
   AnthropicMessagesModelAdapter,
@@ -55,6 +61,7 @@ import {
   TenantScopeModelAccessPolicy,
   createDispatchModelClient,
   createMeteredModelClient,
+  createTracedModelClient,
   type AuthorizedModelBinding,
   type CatalogActor,
   type ModelCatalogStore,
@@ -85,7 +92,12 @@ import {
   PgMcpIntentStore,
   type InstalledMcpPolicy
 } from '@keeco/protocol-mcp';
-import { ArtifactService, FsBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
+import {
+  ArtifactService,
+  FsBlobStore,
+  PgArtifactMetaStore,
+  S3ArtifactBlobStore
+} from '@keeco/artifacts';
 import { HostTokenSigner, PgDocumentStore } from '@keeco/document';
 import { NotificationService, PgNotificationStore } from '@keeco/notifications';
 import { AsrService, PgAsrStore } from '@keeco/asr';
@@ -135,6 +147,7 @@ import { registerCoreMemoryRoutes } from './core-memory.js';
 import { registerMatterRoutes } from './matter.js';
 import { registerKnowledgeRoutes } from './knowledge.js';
 import { registerMemoryWorkbenchRoutes } from './memory-workbench.js';
+import { registerSkillRoutes } from './skill.js';
 import {
   MemoryWorkbenchService,
   OpenVikingMemoryPlugin,
@@ -176,6 +189,7 @@ import {
 } from '@keeco/collaboration';
 import { acceptsHtml, isServicePath } from './ui.js';
 import { createUpgradeBridge, registerDevUiProxy } from './devUi.js';
+import { archiveDueTraces, createGatewayTraceSink } from '@keeco/traces';
 import { CORDIS_VERSION, createPlatformRuntime } from './runtime.js';
 import { registerAuthRoutes } from './auth.js';
 import { createSessionGuard } from './session-auth.js';
@@ -185,6 +199,7 @@ import { registerAgentCenterRoutes } from './agent-center.js';
 import { registerAutomationRoutes } from './automations.js';
 import { registerCollaborationDefaultsRoutes } from './collaboration-defaults.js';
 import { registerUsageStatisticsRoutes } from './usage-statistics.js';
+import { registerTraceRoutes } from './traces.js';
 import { registerTelemetryRoutes } from './telemetry.js';
 import { registerBrandingRoutes } from './branding.js';
 import {
@@ -299,6 +314,15 @@ import {
   registerCollaborationWebSockets
 } from './collaboration-ws.js';
 
+/** Status-surface label for the configured artifact byte backend. */
+function artifactBackendDescription(artifacts: AppConfig['artifacts']): string {
+  if (artifacts === null) return 'unconfigured';
+  if (artifacts.s3 !== null) {
+    return `s3 ${artifacts.s3.bucket}/${artifacts.s3.prefix} (${artifacts.s3.endpoint})`;
+  }
+  return artifacts.directory ?? 'unconfigured';
+}
+
 export async function buildApp(
   config: AppConfig,
   options: {
@@ -342,6 +366,15 @@ export async function buildApp(
   // Without a database the run ledger is process-local: fine for a single
   // local node, never a multi-replica source of truth (memory store contract).
   const runStore = pool ? new PgRunStore(pool) : new InMemoryRunStore();
+  // Trace cold tier (追踪板块): object store per config.traces.archive.
+  // RustFS/OSS when configured; without configuration archiving is disabled
+  // and detail reads of ledger rows fail loudly instead of silently dropping.
+  const traceObjectStore: ObjectStore = config.traces.archive
+    ? new S3ObjectStore(config.traces.archive)
+    : new InMemoryObjectStore();
+  // Trace hot-plane writer (追踪板块): every dispatched model call upserts
+  // its started/settled lifecycle into request_traces through this sink.
+  const traceSink = pool ? createGatewayTraceSink(pool) : null;
   const importStore = pool ? new PgImportStore(pool) : new InMemoryImportStore();
   const collaborationStore = pool
     ? new PgCollaborationStore(pool)
@@ -397,6 +430,8 @@ export async function buildApp(
     '/api/v1/a2a-peers',
     '/api/v1/plugin-market',
     '/api/self/v1/plugin',
+    '/api/v1/skill',
+    '/api/self/v1/skill',
     '/api/v1/models',
     '/api/v1/model-providers',
     '/api/v1/model-routes',
@@ -509,13 +544,21 @@ export async function buildApp(
       })
     : null;
   // Artifact storage (P13): metadata rows in PostgreSQL plus content-addressed
-  // blobs under the configured filesystem directory; disabled without either —
-  // same honesty rule as the catalog and plugin surfaces.
+  // blobs behind the BlobStore port — a confined filesystem directory or
+  // S3-compatible object storage per config.artifacts; disabled without the
+  // database — same honesty rule as the catalog and plugin surfaces.
   const artifactMeta = pool && config.artifacts ? new PgArtifactMetaStore(pool) : null;
   // Hoisted (E01 round-5): the blob plane is shared by the artifact routes and
   // the execution-binding skill authority, which reads v2 entry bytes through
   // the SAME authorized content-addressed store.
-  const blobStore = config.artifacts ? new FsBlobStore(config.artifacts.directory) : null;
+  const blobStore =
+    config.artifacts === null
+      ? null
+      : config.artifacts.s3 !== null
+        ? new S3ArtifactBlobStore(config.artifacts.s3)
+        : config.artifacts.directory !== null
+          ? new FsBlobStore(config.artifacts.directory)
+          : null;
   const artifacts =
     artifactMeta !== null && blobStore !== null
       ? new ArtifactService(artifactMeta, blobStore)
@@ -1033,7 +1076,10 @@ export async function buildApp(
           // resolution, before the upstream call; tpm needs post-call token
           // accounting — registered as a gap.
           onQuota: async (binding) => {
-            if (binding.provider.rpmLimit === null) return;
+            // The migrated legacy catalog uses 0 for "no rpm limit"; keeco's
+            // schema reserves null for that. Both mean "do not enforce" —
+            // enforcing 0 would refuse every call.
+            if (binding.provider.rpmLimit === null || binding.provider.rpmLimit < 1) return;
             await quotaGuard.enforceRequest({
               tenantId: binding.model.tenantId,
               subject: `provider:${binding.provider.id}:rpm`,
@@ -1041,28 +1087,56 @@ export async function buildApp(
               windowMs: 60_000
             });
           },
-          ...(usageMeter
+          // Metering and request tracing (追踪板块) compose per generate():
+          // one requestId shared by the usage ledger event and the trace row
+          // so a billed call correlates with its trace; tracing stays
+          // independent of metering so traces exist even when the usage
+          // ledger is unavailable.
+          ...(usageMeter || traceSink
             ? {
                 wrap: (
                   inner: ModelClient,
                   binding: AuthorizedModelBinding,
                   principal: ModelPrincipal
-                ) =>
-                  createMeteredModelClient(inner, usageMeter, {
-                    tenantId: binding.model.tenantId,
-                    // Metered as the run principal (the billable subject),
-                    // never as the worker.
-                    subjectUserId: principal.userId,
-                    // One id per generate() invocation: adapter-internal
-                    // retries share it; a new driver attempt is a new billable
-                    // call.
-                    requestId: `api:${randomUUID()}`,
-                    modelCatalogId: binding.model.id,
-                    modelId: binding.model.modelId,
-                    routeId: binding.route.id,
-                    providerId: binding.provider.id,
-                    protocol: binding.route.protocol
-                  })
+                ) => {
+                  const requestId = `api:${randomUUID()}`;
+                  let client: ModelClient = inner;
+                  if (usageMeter) {
+                    client = createMeteredModelClient(client, usageMeter, {
+                      tenantId: binding.model.tenantId,
+                      // Metered as the run principal (the billable subject),
+                      // never as the worker.
+                      subjectUserId: principal.userId,
+                      requestId,
+                      modelCatalogId: binding.model.id,
+                      modelId: binding.model.modelId,
+                      routeId: binding.route.id,
+                      providerId: binding.provider.id,
+                      protocol: binding.route.protocol
+                    });
+                  }
+                  if (traceSink) {
+                    client = createTracedModelClient(
+                      client,
+                      {
+                        tenantId: binding.model.tenantId,
+                        userId: principal.userId,
+                        requestId,
+                        modelCatalogId: binding.model.id,
+                        modelId: binding.model.modelId,
+                        upstreamModel: binding.route.upstreamModelId,
+                        providerId: binding.provider.id,
+                        providerName: binding.provider.name,
+                        protocol: binding.route.protocol
+                      },
+                      {
+                        sink: traceSink,
+                        onError: (message) => app.log.warn({ component: 'traces' }, message)
+                      }
+                    );
+                  }
+                  return client;
+                }
               }
             : {})
         })
@@ -1377,6 +1451,51 @@ export async function buildApp(
       }, 30_000)
     : null;
   knowledgePollTick?.unref();
+  // Trace rolling archiver (追踪板块): completed traces older than
+  // hotRetentionDays move to object storage on a steady tick; archiving stays
+  // off when traces.archive is null. A durable PG + idempotent-object worker:
+  // shutdown stops ticking and the next process's passes converge (ledger
+  // ON CONFLICT + deterministic keys). The in-flight guard keeps ticks from
+  // overlapping when a pass runs long.
+  const tracePool = pool;
+  let traceArchiveRunning = false;
+  const traceArchiveTick =
+    tracePool && config.traces.archive
+      ? setInterval(() => {
+          if (traceArchiveRunning) return;
+          traceArchiveRunning = true;
+          void archiveDueTraces({
+            pool: tracePool,
+            store: traceObjectStore,
+            tenantId: config.runtime.tenantId,
+            hotRetentionDays: config.traces.hotRetentionDays
+          })
+            .then((report) => {
+              if (report.deleted > 0 || report.scanned > 0) {
+                monitor.record({
+                  layer: 'L5',
+                  level: report.reconciled ? 'info' : 'error',
+                  component: 'traces',
+                  name: report.reconciled ? 'traces.archive_pass' : 'traces.archive_unreconciled',
+                  message: `trace archive pass: scanned=${report.scanned} archived=${report.deleted} bytes=${report.bytes} reconciled=${report.reconciled}`
+                });
+              }
+            })
+            .catch((error: unknown) => {
+              monitor.record({
+                layer: 'L5',
+                level: 'error',
+                component: 'traces',
+                name: 'traces.archive_failed',
+                message: error instanceof Error ? error.message : 'trace archive pass failed'
+              });
+            })
+            .finally(() => {
+              traceArchiveRunning = false;
+            });
+        }, config.traces.archiveIntervalMinutes * 60_000)
+      : null;
+  traceArchiveTick?.unref();
   app.decorateRequest('sessionPrincipal', null);
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id);
@@ -1417,6 +1536,7 @@ export async function buildApp(
     if (channelOutboundTick) clearInterval(channelOutboundTick);
     if (channelReconcileTick) clearInterval(channelReconcileTick);
     if (knowledgePollTick) clearInterval(knowledgePollTick);
+    if (traceArchiveTick) clearInterval(traceArchiveTick);
     // Shutdown convergence: stop accepting kicks, wait out the in-flight pass,
     // then drain what settled receipts left dispatchable and converge outer
     // runs once more. Drain failures must not mask resource cleanup.
@@ -1572,8 +1692,8 @@ export async function buildApp(
           name: 'Artifact Storage',
           state: artifacts ? 'active' : 'disabled',
           description: artifacts
-            ? `Content-addressed blobs · idempotent upload · ${config.artifacts!.directory}`
-            : 'No database or artifacts.directory configured'
+            ? `Content-addressed blobs · idempotent upload · ${artifactBackendDescription(config.artifacts)}`
+            : 'No database or artifacts backend configured'
         },
         {
           id: 'agent-platform',
@@ -2171,6 +2291,22 @@ export async function buildApp(
         resolveActor: marketActor
       });
     }
+    // Skill surface — unified /api/v1 convention (scope from auth, legacy
+    // self paths as thin aliases). Reads: workspace.access; writes:
+    // workspace.content.manage; draft: any authenticated user.
+    if (pool) {
+      registerSkillRoutes(app, {
+        service: skills,
+        authorize: async (actor, permission) =>
+          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          return principal
+            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+            : null;
+        }
+      });
+    }
     // Legacy agent-center self-service reads (home/market/launch surfaces):
     // honest projection of the KeeCo authoring domain; grants stay an empty
     // list until the legacy AaaS catalog is migrated.
@@ -2183,6 +2319,13 @@ export async function buildApp(
     if (pool) {
       registerCollaborationDefaultsRoutes(app, pool);
       registerUsageStatisticsRoutes(app, pool);
+      registerTraceRoutes(app, {
+        pool,
+        store: traceObjectStore,
+        tenantId: config.runtime.tenantId,
+        archive: config.traces.archive !== null,
+        hotRetentionDays: config.traces.hotRetentionDays
+      });
     }
     if (gatewayKeys && usageLedger) {
       registerGatewayAdminRoutes(app, {

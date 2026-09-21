@@ -1,0 +1,364 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import {
+  SkillError,
+  type SkillAssetMetaRecord,
+  type SkillDraftRecord,
+  type SkillRecord,
+  type SkillRevisionRecord,
+  type SkillRevocationRecord,
+  type SkillService
+} from '@keeco/skills';
+
+/**
+ * Skill REST surface — the unified /api/v1 API convention: one path per
+ * capability, data scope from the authenticated actor (never a self/center
+ * path prefix). Reads need workspace.access; writes need
+ * workspace.content.manage; the private draft is any authenticated user's
+ * own (owner-scoped inside the service). Legacy /api/self/v1/skill paths
+ * are thin aliases onto these same handlers.
+ */
+
+export interface SkillRouteOptions {
+  service: SkillService | null;
+  authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
+  resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
+}
+
+const ERROR_STATUS: Record<string, number> = {
+  invalid_skill: 400,
+  invalid_revision: 400,
+  invalid_draft: 400,
+  invalid_asset: 400,
+  skill_not_found: 404,
+  revision_not_found: 404,
+  skill_conflict: 409,
+  skill_unavailable: 503
+};
+
+const READ = 'workspace.access';
+const WRITE = 'workspace.content.manage';
+
+function fail(reply: FastifyReply, code: string, message: string, status: number): FastifyReply {
+  return reply.code(status).send({ error: { code, message } });
+}
+
+function sendError(error: unknown, reply: FastifyReply): FastifyReply {
+  if (error instanceof SkillError) {
+    return fail(reply, error.code, error.message, ERROR_STATUS[error.code] ?? 500);
+  }
+  return fail(reply, 'skill_unavailable', 'Skill service is unavailable.', 503);
+}
+
+function skillWire(skill: SkillRecord): Record<string, unknown> {
+  return {
+    id: skill.id,
+    tenantId: skill.tenantId,
+    name: skill.name,
+    description: skill.description,
+    status: skill.status,
+    ...(skill.key !== '' ? { key: skill.key } : {}),
+    ...(skill.latestRevisionId ? { latestRevisionId: skill.latestRevisionId } : {}),
+    latestRevisionNumber: skill.latestRevisionNumber,
+    ...(skill.latestRevisionDigest ? { latestRevisionDigest: skill.latestRevisionDigest } : {}),
+    ...(skill.latestRevisionStatus ? { latestRevisionStatus: skill.latestRevisionStatus } : {}),
+    latestRevisionRevoked: skill.latestRevisionRevoked,
+    ...(skill.latestOperations.length > 0 ? { operations: skill.latestOperations } : {}),
+    createdAt: skill.createdAt.toISOString(),
+    updatedAt: skill.updatedAt.toISOString()
+  };
+}
+
+function revisionWire(revision: SkillRevisionRecord): Record<string, unknown> {
+  return {
+    id: revision.id,
+    skillId: revision.skillId,
+    revisionNumber: revision.revisionNumber,
+    status: revision.status,
+    manifest: revision.manifest,
+    ...(revision.manifestDigest ? { manifestDigest: revision.manifestDigest } : {}),
+    sourceDigest: revision.sourceDigest,
+    revoked: revision.revoked,
+    createdAt: revision.createdAt.toISOString()
+  };
+}
+
+function revocationWire(revocation: SkillRevocationRecord): Record<string, unknown> {
+  return {
+    id: revocation.id,
+    revisionId: revocation.revisionId,
+    reasonCode: revocation.reasonCode,
+    createdAt: revocation.createdAt.toISOString()
+  };
+}
+
+function draftWire(draft: SkillDraftRecord): Record<string, unknown> {
+  return {
+    skillId: draft.skillId,
+    sourceRef: draft.sourceRef,
+    sourceDigest: draft.sourceDigest,
+    content: draft.content,
+    contentDigest: draft.contentDigest,
+    updatedAt: draft.updatedAt.toISOString()
+  };
+}
+
+function assetWire(asset: SkillAssetMetaRecord): Record<string, unknown> {
+  return {
+    contentDigest: asset.contentDigest,
+    mediaType: asset.mediaType,
+    sizeBytes: asset.sizeBytes,
+    createdAt: asset.createdAt.toISOString()
+  };
+}
+
+export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOptions): void {
+  // Asset uploads carry raw textual bodies on their own media types.
+  app.addContentTypeParser('text/markdown', { parseAs: 'string' }, (_request, body, done) =>
+    done(null, body)
+  );
+  const { service, authorize, resolveActor } = options;
+
+  const requireActor = async (
+    request: FastifyRequest,
+    permission: string
+  ): Promise<{ tenantId: string; userId: string } | null> => {
+    const actor = resolveActor(request);
+    if (!actor) {
+      return null;
+    }
+    if (permission !== '' && !(await authorize(actor, permission))) {
+      return null;
+    }
+    return actor;
+  };
+
+  const requireService = (): SkillService => {
+    if (service === null) throw new SkillError('invalid_skill', 'Skill service is unavailable.');
+    return service;
+  };
+
+  // ---- reads ----
+  const onList = async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const actor = await requireActor(request, READ);
+      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      const skills = await requireService().listSkills(actor.tenantId);
+      return reply.send({ data: skills.map(skillWire) });
+    } catch (error) {
+      return sendError(error, reply);
+    }
+  };
+
+  const onDetail = async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const actor = await requireActor(request, READ);
+      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      const id = ((request.query as { id?: string }).id ?? '').trim();
+      if (id === '') return fail(reply, 'invalid_skill', 'Skill id is required.', 400);
+      const skill = await requireService().getSkill(actor.tenantId, { id });
+      if (!skill) return fail(reply, 'skill_not_found', 'Skill not found.', 404);
+      return reply.send(skillWire(skill));
+    } catch (error) {
+      return sendError(error, reply);
+    }
+  };
+
+  const onRevisionDetail = async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const actor = await requireActor(request, READ);
+      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      const id = ((request.query as { id?: string }).id ?? '').trim();
+      if (id === '') return fail(reply, 'invalid_revision', 'Revision id is required.', 400);
+      return reply.send(revisionWire(await requireService().getRevision(actor.tenantId, id)));
+    } catch (error) {
+      return sendError(error, reply);
+    }
+  };
+
+  const onAssetDetail = async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const actor = await requireActor(request, READ);
+      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      const digest = ((request.query as { digest?: string }).digest ?? '').trim();
+      if (digest === '') return fail(reply, 'invalid_asset', 'Asset digest is required.', 400);
+      const meta = await requireService().getAssetMeta(actor.tenantId, digest);
+      if (!meta) return fail(reply, 'skill_not_found', 'Asset not found.', 404);
+      // Metadata is authoritative; the byte plane belongs to P13 artifacts.
+      // Until that adapter is composed the read answers the honest metadata
+      // envelope rather than fabricating content bytes.
+      return reply.send(assetWire(meta));
+    } catch (error) {
+      return sendError(error, reply);
+    }
+  };
+
+  // ---- writes ----
+  const onCreate = async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const actor = await requireActor(request, WRITE);
+      if (!actor)
+        return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
+      const body = (request.body ?? {}) as {
+        key?: string;
+        name?: string;
+        description?: string;
+      };
+      const skill = await requireService().createSkill({
+        tenantId: actor.tenantId,
+        key: typeof body.key === 'string' ? body.key : '',
+        name: typeof body.name === 'string' ? body.name : '',
+        description: typeof body.description === 'string' ? body.description : '',
+        actor: actor.userId
+      });
+      return reply.code(201).send(skillWire(skill));
+    } catch (error) {
+      return sendError(error, reply);
+    }
+  };
+
+  const onDelete = async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const actor = await requireActor(request, WRITE);
+      if (!actor)
+        return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
+      const id = ((request.query as { id?: string }).id ?? '').trim();
+      if (id === '') return fail(reply, 'invalid_skill', 'Skill id is required.', 400);
+      await requireService().archiveSkill(actor.tenantId, id);
+      return reply.code(204).send();
+    } catch (error) {
+      return sendError(error, reply);
+    }
+  };
+
+  const onRevisionCreate = async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const actor = await requireActor(request, WRITE);
+      if (!actor)
+        return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
+      const id = ((request.query as { id?: string }).id ?? '').trim();
+      if (id === '') return fail(reply, 'invalid_skill', 'Skill id is required.', 400);
+      const body = (request.body ?? {}) as {
+        manifest?: unknown;
+        sourceDigest?: string;
+      };
+      const { revision } = await requireService().publishRevision({
+        tenantId: actor.tenantId,
+        skillId: id,
+        manifest: body.manifest as never,
+        ...(typeof body.sourceDigest === 'string' ? { sourceDigest: body.sourceDigest } : {}),
+        actor: actor.userId
+      });
+      return reply.code(201).send(revisionWire(revision));
+    } catch (error) {
+      return sendError(error, reply);
+    }
+  };
+
+  const onRevisionRevoke = async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const actor = await requireActor(request, WRITE);
+      if (!actor)
+        return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
+      const id = ((request.query as { id?: string }).id ?? '').trim();
+      if (id === '') return fail(reply, 'invalid_revision', 'Revision id is required.', 400);
+      const body = (request.body ?? {}) as { reasonCode?: string };
+      const { revocation } = await requireService().revokeRevision({
+        tenantId: actor.tenantId,
+        revisionId: id,
+        reasonCode: typeof body.reasonCode === 'string' ? body.reasonCode : '',
+        actor: actor.userId
+      });
+      return reply.code(201).send(revocationWire(revocation));
+    } catch (error) {
+      return sendError(error, reply);
+    }
+  };
+
+  const onAssetUpload = async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const actor = await requireActor(request, WRITE);
+      if (!actor)
+        return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
+      const mediaType = String(request.headers['content-type'] ?? '')
+        .split(';', 2)[0]!
+        .trim();
+      if (mediaType === '') return fail(reply, 'invalid_asset', 'Content-Type is required.', 400);
+      const raw = request.body;
+      const content =
+        typeof raw === 'string' ? raw : Buffer.isBuffer(raw) ? raw.toString('utf8') : '';
+      if (content === '') return fail(reply, 'invalid_asset', 'Asset body is required.', 400);
+      const { createHash } = await import('node:crypto');
+      const contentDigest = `sha256:${createHash('sha256').update(content, 'utf8').digest('hex')}`;
+      const { meta } = await requireService().registerAssetMeta({
+        tenantId: actor.tenantId,
+        mediaType,
+        sizeBytes: Buffer.byteLength(content, 'utf8'),
+        contentDigest,
+        actor: actor.userId
+      });
+      return reply.code(201).send(assetWire(meta));
+    } catch (error) {
+      return sendError(error, reply);
+    }
+  };
+
+  // ---- private draft (any authenticated user; owner-scoped in service) ----
+  const onDraftGet = async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const actor = await requireActor(request, '');
+      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      const skillId = ((request.query as { skillId?: string }).skillId ?? '').trim();
+      if (skillId === '') return fail(reply, 'invalid_draft', 'Skill id is required.', 400);
+      const draft = await requireService().getDraft(actor.tenantId, skillId);
+      if (!draft) return fail(reply, 'skill_not_found', 'Draft not found.', 404);
+      return reply.send(draftWire(draft));
+    } catch (error) {
+      return sendError(error, reply);
+    }
+  };
+
+  const onDraftPut = async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const actor = await requireActor(request, '');
+      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      const body = (request.body ?? {}) as {
+        skillId?: string;
+        sourceRef?: string;
+        sourceDigest?: string;
+        content?: string;
+      };
+      const draft = await requireService().putDraft({
+        tenantId: actor.tenantId,
+        skillId: typeof body.skillId === 'string' ? body.skillId : '',
+        ownerUserId: actor.userId,
+        sourceRef: typeof body.sourceRef === 'string' ? body.sourceRef : '',
+        sourceDigest: typeof body.sourceDigest === 'string' ? body.sourceDigest : '',
+        content: typeof body.content === 'string' ? body.content : ''
+      });
+      return reply.send(draftWire(draft));
+    } catch (error) {
+      return sendError(error, reply);
+    }
+  };
+
+  // ---- unified /api/v1 surface ----
+  app.get('/api/v1/skill', onList);
+  app.get('/api/v1/skill/detail', onDetail);
+  app.post('/api/v1/skill', onCreate);
+  app.post('/api/v1/skill/delete', onDelete);
+  app.post('/api/v1/skill/revisions', onRevisionCreate);
+  app.get('/api/v1/skill/revisions/detail', onRevisionDetail);
+  app.post('/api/v1/skill/revisions/revocations', onRevisionRevoke);
+  app.post('/api/v1/skill/assets', onAssetUpload);
+  app.get('/api/v1/skill/assets/detail', onAssetDetail);
+  app.get('/api/v1/skill/draft', onDraftGet);
+  app.post('/api/v1/skill/draft', onDraftPut);
+
+  // ---- legacy self-surface aliases (pure path mapping, same handlers) ----
+  app.get('/api/self/v1/skill', onList);
+  app.get('/api/self/v1/skill/detail', onDetail);
+  app.get('/api/self/v1/skill/revisions/detail', onRevisionDetail);
+  app.get('/api/self/v1/skill/assets/detail', onAssetDetail);
+  app.get('/api/self/v1/skill/draft', onDraftGet);
+  app.post('/api/self/v1/skill/draft', onDraftPut);
+}

@@ -1,0 +1,442 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { Pool, QueryResultRow } from 'pg';
+import {
+  allowedQuery,
+  digestOf,
+  idempotencyKey,
+  isDigest,
+  MarketError,
+  marketFail,
+  marketProblem,
+  newId,
+  parsePageSize,
+  PlainCursor,
+  readJsonObjectBody,
+  requireString,
+  sha256Hex
+} from './plugin-market-shared.js';
+
+/**
+ * The enterprise catalog group, ported from the legacy pluginmarket
+ * enterprise service: the merged listing with the UNSIGNED cursor, the
+ * exact (sourceNamespace, packageKey) lookup with found:false semantics,
+ * release intake (imports; the enterprise path is fully local, the
+ * community-intake path needs the hub adapter and answers the legacy
+ * not-configured 503), immutable install plans, the community search /
+ * hub-intent unconfigured branches, and the static contracts index.
+ */
+
+export interface MarketCatalogOptions {
+  pool: Pool;
+  authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
+  resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
+}
+
+export function registerPluginMarketCatalog(
+  app: FastifyInstance,
+  options: MarketCatalogOptions
+): void {
+  // Encapsulated scope: MarketError renders the legacy problem envelope here.
+  void app.register(async (scope) => {
+    scope.setErrorHandler((error, request, reply) => {
+      if (error instanceof MarketError) return marketProblem(reply, request, error);
+      throw error;
+    });
+    const { pool, authorize, resolveActor } = options;
+
+    const requirePermission = async (
+      request: FastifyRequest,
+      permission: string
+    ): Promise<{ tenantId: string; userId: string }> => {
+      const actor = resolveActor(request);
+      if (!actor)
+        throw new MarketError(
+          401,
+          'plugin_market_permission_denied',
+          'Authentication is required.'
+        );
+      if (!(await authorize(actor, permission))) throw marketFail.denied();
+      return actor;
+    };
+
+    // ------------------------------------------------------------- catalog list
+    scope.get('/api/v1/plugin-market/catalog', async (request, reply) => {
+      const actor = await requirePermission(request, 'workspace.access');
+      const query = allowedQuery(request, ['tenantId', 'cursor', 'pageSize']);
+      const pageSize = parsePageSize(query['pageSize'], 100);
+      const after = query['cursor']
+        ? String(PlainCursor.decode(query['cursor'])['after'] ?? '')
+        : '';
+      const params: unknown[] = [actor.tenantId];
+      let where = 'tenant_id = $1';
+      if (after !== '') {
+        params.push(after);
+        where += ` AND (source_namespace, package_key) > ($${params.length}::text, '')`;
+      }
+      const result = await pool.query<QueryResultRow>(
+        `SELECT display, source_namespace, package_key FROM plugin_market_catalog_entries
+       WHERE ${where} ORDER BY source_namespace, package_key LIMIT $${params.length + 1}`,
+        [...params, pageSize + 1]
+      );
+      const rows = result.rows;
+      const hasNext = rows.length > pageSize;
+      const page = hasNext ? rows.slice(0, pageSize) : rows;
+      const last = page.at(-1);
+      return reply.send({
+        items: page.map((row) => row['display']),
+        ...(hasNext && last
+          ? {
+              nextCursor: PlainCursor.encode({
+                version: 'v1',
+                after: `${last['source_namespace']}\u0000${last['package_key']}`
+              })
+            }
+          : {})
+      });
+    });
+
+    scope.get('/api/v1/plugin-market/catalog/entry', async (request, reply) => {
+      const actor = await requirePermission(request, 'workspace.access');
+      const query = allowedQuery(request, ['sourceNamespace', 'packageKey']);
+      const namespace = requireString(
+        query['sourceNamespace'],
+        'Catalog entry identity is invalid.'
+      );
+      const packageKey = requireString(query['packageKey'], 'Catalog entry identity is invalid.');
+      if (namespace.length > 128 || packageKey.length > 256) {
+        throw marketFail.invalid('Catalog entry identity is invalid.');
+      }
+      const row = (
+        await pool.query<QueryResultRow>(
+          `SELECT display FROM plugin_market_catalog_entries
+         WHERE tenant_id = $1 AND source_namespace = $2 AND package_key = $3`,
+          [actor.tenantId, namespace, packageKey]
+        )
+      ).rows[0];
+      if (!row) return reply.send({ found: false });
+      return reply.send({ found: true, document: row['display'] });
+    });
+
+    // -------------------------------------------------------------- community
+    scope.get('/api/v1/plugin-market/community/search', async (request, reply) => {
+      await requirePermission(request, 'workspace.access');
+      allowedQuery(request, ['q', 'sourceId', 'cursor']);
+      // No community hub adapter is composed in this profile: the legacy
+      // nil-Community branch answers 200 with sourceStatus "unconfigured".
+      return reply.send({ items: [], sourceStatus: 'unconfigured', sources: ['community'] });
+    });
+
+    scope.get('/api/v1/plugin-market/hub-intents', async (request, reply) => {
+      await requirePermission(request, 'workspace.access');
+      const query = allowedQuery(request, ['sourceId', 'releaseId', 'digest']);
+      const sourceId = requireString(query['sourceId'], 'Hub intent is invalid.');
+      const releaseId = requireString(query['releaseId'], 'Hub intent is invalid.');
+      const digest = query['digest'] ?? '';
+      if (!isDigest(digest)) throw marketFail.invalid('Hub intent is invalid.');
+      return reply.send({
+        sourceId,
+        releaseId,
+        expectedDigest: digest,
+        sourceStatus: 'unconfigured'
+      });
+    });
+
+    // -------------------------------------------------------------- contracts
+    const contractDocuments = [
+      {
+        id: 'harness.model.v1',
+        file: 'contracts/harness.model.v1.schema.json',
+        kind: 'schema',
+        schemaVersion: 'v1',
+        title: 'Model harness contract',
+        document: {
+          type: 'object',
+          properties: { contract: { const: 'harness.model.v1' } },
+          required: ['contract']
+        }
+      },
+      {
+        id: 'harness.agent.v1',
+        file: 'contracts/harness.agent.v1.schema.json',
+        kind: 'schema',
+        schemaVersion: 'v1',
+        title: 'Agent harness contract',
+        document: {
+          type: 'object',
+          properties: { contract: { const: 'harness.agent.v1' } },
+          required: ['contract']
+        }
+      },
+      {
+        id: 'harness.tool.v1',
+        file: 'contracts/harness.tool.v1.schema.json',
+        kind: 'schema',
+        schemaVersion: 'v1',
+        title: 'Tool harness contract',
+        document: {
+          type: 'object',
+          properties: { contract: { const: 'harness.tool.v1' } },
+          required: ['contract']
+        }
+      },
+      {
+        id: 'harness.skill.v1',
+        file: 'contracts/harness.skill.v1.schema.json',
+        kind: 'schema',
+        schemaVersion: 'v1',
+        title: 'Skill harness contract',
+        document: {
+          type: 'object',
+          properties: { contract: { const: 'harness.skill.v1' } },
+          required: ['contract']
+        }
+      }
+    ];
+
+    scope.get('/api/v1/plugin-market/contracts', async (request, reply) => {
+      await requirePermission(request, 'workspace.access');
+      allowedQuery(request, []);
+      return reply.send({
+        schemaVersion: 'v1',
+        documents: contractDocuments.map(({ document: _document, ...index }) => index)
+      });
+    });
+
+    scope.get('/api/v1/plugin-market/contracts/detail', async (request, reply) => {
+      await requirePermission(request, 'workspace.access');
+      const query = allowedQuery(request, ['id']);
+      const id = requireString(query['id'], 'Contract id is required.');
+      const found = contractDocuments.find((doc) => doc.id === id || doc.file === id);
+      if (!found) throw marketFail.notFound();
+      return reply.send(found);
+    });
+
+    // ----------------------------------------------------------------- imports
+    scope.post('/api/v1/plugin-market/imports', async (request, reply) => {
+      const actor = await requirePermission(request, 'tenant.manage');
+      const key = idempotencyKey(request);
+      const body = readJsonObjectBody(request);
+      const sourceId = typeof body['sourceId'] === 'string' ? body['sourceId'] : '';
+      if (sourceId !== '') {
+        // Community intake needs the hub adapter; the legacy nil-port branch.
+        throw marketFail.notConfigured();
+      }
+      const release = body['release'];
+      if (release === null || typeof release !== 'object' || Array.isArray(release)) {
+        throw marketFail.invalid('The release payload is invalid.');
+      }
+      const releaseRecord = release as Record<string, unknown>;
+      if (
+        typeof releaseRecord['schemaVersion'] !== 'string' ||
+        releaseRecord['schemaVersion'] === ''
+      ) {
+        throw marketFail.invalid('The release schema version is unknown.');
+      }
+      const product = releaseRecord['product'];
+      if (product === null || typeof product !== 'object') {
+        throw marketFail.invalid('The release payload is invalid.');
+      }
+      const productRecord = product as Record<string, unknown>;
+      const namespace =
+        typeof body['sourceNamespace'] === 'string' && body['sourceNamespace'] !== ''
+          ? body['sourceNamespace']
+          : typeof productRecord['sourceNamespace'] === 'string' &&
+              productRecord['sourceNamespace'] !== ''
+            ? productRecord['sourceNamespace']
+            : 'enterprise';
+      const packageKey = requireString(
+        productRecord['packageKey'],
+        'The release payload is invalid.'
+      );
+      const releaseId =
+        typeof body['releaseId'] === 'string' && body['releaseId'] !== ''
+          ? body['releaseId']
+          : typeof releaseRecord['releaseId'] === 'string' && releaseRecord['releaseId'] !== ''
+            ? releaseRecord['releaseId']
+            : newId('release');
+      const releaseDigest = `sha256:${sha256Hex(JSON.stringify(releaseRecord))}`;
+      const admit = body['admit'] === true;
+      // Idempotent intake: same key replays the same decision.
+      const existing = (
+        await pool.query<QueryResultRow>(
+          `SELECT request_id, release_digest, decision, requester FROM plugin_market_imports
+         WHERE tenant_id = $1 AND idempotency_key = $2`,
+          [actor.tenantId, key]
+        )
+      ).rows[0];
+      if (existing) {
+        if (
+          existing['release_digest'] !== releaseDigest ||
+          existing['requester'] !== `user:${actor.userId}`
+        ) {
+          throw marketFail.conflict('The idempotency key was reused for a different request.');
+        }
+        return reply.send({
+          requestId: existing['request_id'],
+          releaseDigest: existing['release_digest'],
+          decision: existing['decision']
+        });
+      }
+      const requestId = newId('import');
+      const decision = admit ? 'approved' : 'submitted';
+      await pool.query(
+        `INSERT INTO plugin_market_imports
+         (tenant_id, idempotency_key, request_id, release_digest, decision, requester, release_json)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [
+          actor.tenantId,
+          key,
+          requestId,
+          releaseDigest,
+          decision,
+          `user:${actor.userId}`,
+          JSON.stringify(releaseRecord)
+        ]
+      );
+      if (admit) {
+        const display = projectDisplay(
+          namespace,
+          packageKey,
+          releaseRecord,
+          releaseId,
+          releaseDigest
+        );
+        await pool.query(
+          `INSERT INTO plugin_market_catalog_entries
+           (tenant_id, source_namespace, package_key, release_id, release_digest, version, display, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,now())
+         ON CONFLICT (tenant_id, source_namespace, package_key) DO UPDATE SET
+           release_id = EXCLUDED.release_id, release_digest = EXCLUDED.release_digest,
+           version = EXCLUDED.version, display = EXCLUDED.display, updated_at = now()`,
+          [
+            actor.tenantId,
+            namespace,
+            packageKey,
+            releaseId,
+            releaseDigest,
+            String(releaseRecord['version'] ?? '1'),
+            JSON.stringify(display)
+          ]
+        );
+        await pool.query(
+          `INSERT INTO plugin_market_releases
+           (tenant_id, source_namespace, package_key, release_id, release_digest, release_json, admitted_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)
+         ON CONFLICT (tenant_id, source_namespace, package_key, release_id) DO NOTHING`,
+          [
+            actor.tenantId,
+            namespace,
+            packageKey,
+            releaseId,
+            releaseDigest,
+            JSON.stringify(releaseRecord),
+            `user:${actor.userId}`
+          ]
+        );
+      }
+      return reply.send({ requestId, releaseDigest, decision });
+    });
+
+    // -------------------------------------------------------- install previews
+    scope.post('/api/v1/plugin-market/install-previews', async (request, reply) => {
+      const actor = await requirePermission(request, 'agent.manage');
+      const body = readJsonObjectBody(request);
+      const namespace = requireString(body['sourceNamespace'], 'Install preview is invalid.');
+      const packageKey = requireString(body['packageKey'], 'Install preview is invalid.');
+      const releaseDigest = requireString(body['releaseDigest'], 'Install preview is invalid.');
+      if (!isDigest(releaseDigest)) throw marketFail.invalid('Install preview is invalid.');
+      const entry = (
+        await pool.query<QueryResultRow>(
+          `SELECT release_digest FROM plugin_market_catalog_entries
+         WHERE tenant_id = $1 AND source_namespace = $2 AND package_key = $3`,
+          [actor.tenantId, namespace, packageKey]
+        )
+      ).rows[0];
+      if (!entry) throw marketFail.notFound();
+      if (entry['release_digest'] !== releaseDigest) {
+        throw new MarketError(
+          422,
+          'plugin_selection_rejected',
+          'The release digest does not match the catalog entry.'
+        );
+      }
+      const plan = {
+        releaseDigest,
+        entry: { sourceNamespace: namespace, packageKey }
+      };
+      const planDigest = digestOf(plan);
+      const planRef = newId('plan');
+      const lock = {
+        kind: 'plugin',
+        sourceNamespace: namespace,
+        key: packageKey,
+        revision: releaseDigest
+      };
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+      await pool.query(
+        `INSERT INTO plugin_market_install_plans
+         (tenant_id, plan_ref, plan_digest, release_digest, source_namespace, package_key, expires_at, dependency_locks)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [
+          actor.tenantId,
+          planRef,
+          planDigest,
+          releaseDigest,
+          namespace,
+          packageKey,
+          expiresAt,
+          JSON.stringify([lock])
+        ]
+      );
+      return reply.send({
+        planRef,
+        planDigest,
+        releaseDigest,
+        expiresAt,
+        blockers: [],
+        lockDigest: digestOf([lock]),
+        dependencyLocks: [{ ...lock, installOrder: 1 }]
+      });
+    });
+  });
+}
+
+/** Server-side release → display projection (the legacy intake built the same document). */
+function projectDisplay(
+  sourceNamespace: string,
+  packageKey: string,
+  release: Record<string, unknown>,
+  releaseId: string,
+  releaseDigest: string
+): Record<string, unknown> {
+  const product = (release['product'] as Record<string, unknown>) ?? {};
+  return {
+    schemaVersion: 'tlaic.plugin.display/v1',
+    product: {
+      sourceNamespace,
+      packageKey,
+      name: typeof product['name'] === 'string' ? product['name'] : packageKey,
+      summary: typeof product['summary'] === 'string' ? product['summary'] : '',
+      publisher: typeof product['publisher'] === 'string' ? product['publisher'] : 'KeeCo',
+      publisherOrigin: product['publisherOrigin'] === 'third-party' ? 'third-party' : 'first-party',
+      distributionSource: 'enterprise',
+      delivery: typeof product['delivery'] === 'string' ? product['delivery'] : 'remote',
+      sceneTags: Array.isArray(product['sceneTags']) ? product['sceneTags'] : [],
+      contracts: Array.isArray(product['contracts']) ? product['contracts'] : []
+    },
+    release: {
+      sourceNamespace,
+      releaseId,
+      releaseDigest,
+      version: typeof release['version'] === 'string' ? release['version'] : '1',
+      protocol: typeof product['protocol'] === 'string' ? product['protocol'] : 'http',
+      delivery: typeof product['delivery'] === 'string' ? product['delivery'] : 'remote',
+      compatibility: {},
+      permissionSummary: [],
+      publishedAt: new Date().toISOString(),
+      catalogOnly: false
+    },
+    context: { kind: 'enterprise', admission: 'listed', installation: 'not-installed' },
+    actions: [{ code: 'install', executable: true, blockers: [], targetRef: releaseDigest }]
+  };
+}

@@ -7233,7 +7233,12 @@
         }
       ],
       "node": null,
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
@@ -7260,7 +7265,12 @@
         }
       ],
       "node": null,
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
@@ -12309,9 +12319,17 @@
           "anchor": "/api/v1/plugin-market/activations"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:171",
+        "route": "POST /api/v1/plugin-market/activations"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -12336,11 +12354,16 @@
           "anchor": "/api/v1/plugin-market/activations/operations/detail"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:178",
+        "route": "GET /api/v1/plugin-market/activations/operations/detail"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -12363,11 +12386,16 @@
           "anchor": "/api/v1/plugin-market/activations/revocations"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:185",
+        "route": "POST /api/v1/plugin-market/activations/revocations"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -12390,9 +12418,17 @@
           "anchor": "/api/v1/plugin-market/bundle-imports"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:304",
+        "route": "POST /api/v1/plugin-market/bundle-imports"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [
@@ -12419,9 +12455,17 @@
           "anchor": "/api/v1/plugin-market/catalog"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-catalog.ts:63",
+        "route": "GET /api/v1/plugin-market/catalog"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -12446,9 +12490,17 @@
           "anchor": "/api/v1/plugin-market/catalog/entry"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-catalog.ts:98",
+        "route": "GET /api/v1/plugin-market/catalog/entry"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -12473,11 +12525,16 @@
           "anchor": "/api/v1/plugin-market/change-previews"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:291",
+        "route": "POST /api/v1/plugin-market/change-previews"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -12500,9 +12557,17 @@
           "anchor": "/api/v1/plugin-market/community/search"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-catalog.ts:121",
+        "route": "GET /api/v1/plugin-market/community/search"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -12527,9 +12592,17 @@
           "anchor": "/api/v1/plugin-market/compositions/preview"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-offers.ts:656",
+        "route": "POST /api/v1/plugin-market/compositions/preview"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -12555,7 +12628,12 @@
         }
       ],
       "node": null,
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
@@ -12582,7 +12660,12 @@
         }
       ],
       "node": null,
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
@@ -12689,9 +12772,17 @@
           "anchor": "/api/v1/plugin-market/contracts"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-catalog.ts:196",
+        "route": "GET /api/v1/plugin-market/contracts"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -12716,9 +12807,17 @@
           "anchor": "/api/v1/plugin-market/contracts/detail"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-catalog.ts:205",
+        "route": "GET /api/v1/plugin-market/contracts/detail"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -12743,9 +12842,17 @@
           "anchor": "/api/v1/plugin-market/hub-intents"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-catalog.ts:129",
+        "route": "GET /api/v1/plugin-market/hub-intents"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -12770,9 +12877,17 @@
           "anchor": "/api/v1/plugin-market/imports"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-catalog.ts:215",
+        "route": "POST /api/v1/plugin-market/imports"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -12797,9 +12912,17 @@
           "anchor": "/api/v1/plugin-market/install-previews"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-catalog.ts:341",
+        "route": "POST /api/v1/plugin-market/install-previews"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -12824,9 +12947,17 @@
           "anchor": "/api/v1/plugin-market/installable"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:65",
+        "route": "GET /api/v1/plugin-market/installable"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -12857,9 +12988,17 @@
           "anchor": "/api/v1/plugin-market/installations"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:105",
+        "route": "POST /api/v1/plugin-market/installations"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -12884,9 +13023,17 @@
           "anchor": "/api/v1/plugin-market/installations/operations/"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:148",
+        "route": "POST /api/v1/plugin-market/installations/operations/{action}"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [
@@ -12913,9 +13060,17 @@
           "anchor": "/api/v1/plugin-market/installations/operations/detail"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:133",
+        "route": "GET /api/v1/plugin-market/installations/operations/detail"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -12940,11 +13095,16 @@
           "anchor": "/api/v1/plugin-market/installations/operations/events"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:156",
+        "route": "GET /api/v1/plugin-market/installations/operations/events"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -12967,11 +13127,16 @@
           "anchor": "/api/v1/plugin-market/installations/retirements"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:163",
+        "route": "POST /api/v1/plugin-market/installations/retirements"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -12994,9 +13159,17 @@
           "anchor": "/api/v1/plugin-market/offers"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-offers.ts:99",
+        "route": "GET /api/v1/plugin-market/offers"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -13021,9 +13194,17 @@
           "anchor": "/api/v1/plugin-market/offers/detail"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-offers.ts:160",
+        "route": "GET /api/v1/plugin-market/offers/detail"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -13048,9 +13229,17 @@
           "anchor": "/api/v1/plugin-market/packages"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:90",
+        "route": "GET /api/v1/plugin-market/packages"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -13075,11 +13264,16 @@
           "anchor": "/api/v1/plugin-market/packages/detail"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:97",
+        "route": "GET /api/v1/plugin-market/packages/detail"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -13102,9 +13296,17 @@
           "anchor": "/api/v1/plugin-market/policies/detail"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-offers.ts:181",
+        "route": "GET /api/v1/plugin-market/policies/detail"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -13129,9 +13331,17 @@
           "anchor": "/api/v1/plugin-market/remote-bindings"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:245",
+        "route": "POST /api/v1/plugin-market/remote-bindings"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -13156,9 +13366,17 @@
           "anchor": "/api/v1/plugin-market/remote-deployments"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:217",
+        "route": "GET /api/v1/plugin-market/remote-deployments"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -13183,11 +13401,16 @@
           "anchor": "/api/v1/plugin-market/remote-deployments/observe"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:257",
+        "route": "POST /api/v1/plugin-market/remote-deployments/observe"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -13210,11 +13433,16 @@
           "anchor": "/api/v1/plugin-market/rollback-previews"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:297",
+        "route": "POST /api/v1/plugin-market/rollback-previews"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -13237,9 +13465,17 @@
           "anchor": "/api/v1/plugin-market/selections"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-offers.ts:573",
+        "route": "POST /api/v1/plugin-market/selections"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -13264,9 +13500,17 @@
           "anchor": "/api/v1/plugin-market/selections/detail"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-offers.ts:231",
+        "route": "GET /api/v1/plugin-market/selections/detail"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -13291,9 +13535,17 @@
           "anchor": "/api/v1/plugin-market/selections/preview"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/plugin-market-offers.ts:561",
+        "route": "POST /api/v1/plugin-market/selections/preview"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-full.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": [],
@@ -13388,11 +13640,16 @@
           "anchor": "/api/v1/plugin-market/uninstalls"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:284",
+        "route": "POST /api/v1/plugin-market/uninstalls"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,

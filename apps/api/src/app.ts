@@ -236,6 +236,9 @@ import {
   registerPluginMarketRoutes,
   SourcePolicyService
 } from './plugin-market.js';
+import { registerPluginMarketCatalog } from './plugin-market-catalog.js';
+import { registerPluginMarketLifecycle } from './plugin-market-lifecycle.js';
+import { registerPluginMarketOffers } from './plugin-market-offers.js';
 import { createMachineCredentialAuthority } from './protocol-authentication.js';
 import {
   createA2AHttpHandler,
@@ -393,6 +396,7 @@ export async function buildApp(
     '/api/v1/standard-plugins',
     '/api/v1/a2a-peers',
     '/api/v1/plugin-market',
+    '/api/self/v1/plugin',
     '/api/v1/models',
     '/api/v1/model-providers',
     '/api/v1/model-routes',
@@ -2127,10 +2131,7 @@ export async function buildApp(
     // database the routes stay unregistered (honest 404).
     if (pool) {
       registerPluginMarketRoutes(app, {
-        service: new SourcePolicyService(
-          new MarketSourceRegistry(),
-          new PgSourcePolicyStore(pool)
-        ),
+        service: new SourcePolicyService(new MarketSourceRegistry(), new PgSourcePolicyStore(pool)),
         authorize: (actor) =>
           hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, 'tenant.manage'),
         resolveActor: (request) => {
@@ -2139,6 +2140,35 @@ export async function buildApp(
             ? { tenantId: principal.user.tenantId, userId: principal.user.id }
             : null;
         }
+      });
+      // Plugin Market one-shot port (legacy wire contracts): the offer/
+      // policy/selection engine, the enterprise catalog + imports + install
+      // plans, and the lifecycle surface (runtime-plane operations answer the
+      // legacy nil-dependency codes until the execution plane is composed).
+      const marketAuthorize =
+        (permission: string) =>
+        async (actor: { tenantId: string; userId: string }): Promise<boolean> =>
+          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission);
+      const marketActor = (request: {
+        sessionPrincipal?: { user: { tenantId: string; id: string } } | null;
+      }): { tenantId: string; userId: string } | null => {
+        const principal = request.sessionPrincipal;
+        return principal ? { tenantId: principal.user.tenantId, userId: principal.user.id } : null;
+      };
+      registerPluginMarketCatalog(app, {
+        pool,
+        authorize: async (actor, permission) => marketAuthorize(permission)(actor),
+        resolveActor: marketActor
+      });
+      registerPluginMarketOffers(app, {
+        pool,
+        authorize: async (actor, permission) => marketAuthorize(permission)(actor),
+        resolveActor: marketActor
+      });
+      registerPluginMarketLifecycle(app, {
+        pool,
+        authorize: async (actor, permission) => marketAuthorize(permission)(actor),
+        resolveActor: marketActor
       });
     }
     // Legacy agent-center self-service reads (home/market/launch surfaces):

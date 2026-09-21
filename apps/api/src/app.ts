@@ -150,6 +150,7 @@ import { registerMemoryWorkbenchRoutes } from './memory-workbench.js';
 import { registerEnterpriseAuthRoutes } from './enterprise-auth.js';
 import { registerLoginHostRoutes } from './login-hosts.js';
 import { registerOAuthAuthRoutes } from './oauth-auth.js';
+import { registerTenantRoutes } from './tenants.js';
 import { registerSkillRoutes } from './skill.js';
 import {
   MemoryWorkbenchService,
@@ -439,6 +440,7 @@ export async function buildApp(
     '/api/center/v1/settings/enterprise-auth',
     '/api/center/v1/settings/login-hosts',
     '/api/center/v1/auth/logout',
+    '/api/center/v1/tenants',
     '/api/center/v1/auth/change-password',
     '/api/v1/models',
     '/api/v1/model-providers',
@@ -1851,6 +1853,21 @@ export async function buildApp(
     // 503 until SMTP is composed). These are the login surface — they sit
     // outside the session guard by design.
     registerOAuthAuthRoutes(app, { pool: pool! });
+    // Tenant management — the center surface for tenant lifecycle,
+    // governance configuration, and per-tenant quotas.
+    if (pool) {
+      registerTenantRoutes(app, {
+        pool,
+        authorize: async (actor, permission) =>
+          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          return principal
+            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+            : null;
+        }
+      });
+    }
     registerAuthRoutes(app, {
       identity,
       cookie: { name: config.identity.cookieName, secure: config.identity.cookieSecure },

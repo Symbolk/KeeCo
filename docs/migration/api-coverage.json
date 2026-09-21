@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T12:31:25.033Z",
+  "updatedAt": "2026-09-21T12:35:44.182Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -1567,11 +1567,16 @@
           "anchor": "/api/center/v1/tenants"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenants.ts:112",
+        "route": "GET /api/center/v1/tenants"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1594,11 +1599,16 @@
           "anchor": "/api/center/v1/tenants"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenants.ts:121",
+        "route": "POST /api/center/v1/tenants"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1621,11 +1631,16 @@
           "anchor": "/api/center/v1/tenants/governance-config"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenants.ts:224",
+        "route": "GET /api/center/v1/tenants/governance-config"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1648,11 +1663,16 @@
           "anchor": "/api/center/v1/tenants/governance-config/update"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenants.ts:242",
+        "route": "POST /api/center/v1/tenants/governance-config/update"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1675,11 +1695,16 @@
           "anchor": "/api/center/v1/tenants/quota"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenants.ts:297",
+        "route": "GET /api/center/v1/tenants/quota"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1702,11 +1727,16 @@
           "anchor": "/api/center/v1/tenants/quota/update"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenants.ts:323",
+        "route": "POST /api/center/v1/tenants/quota/update"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1729,11 +1759,16 @@
           "anchor": "/api/center/v1/tenants/suspend"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenants.ts:201",
+        "route": "POST /api/center/v1/tenants/suspend"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1756,11 +1791,16 @@
           "anchor": "/api/center/v1/tenants/update"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenants.ts:145",
+        "route": "POST /api/center/v1/tenants/update"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -20223,19 +20263,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:1793"
+      "locator": "apps/api/src/app.ts:1795"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:1804"
+      "locator": "apps/api/src/app.ts:1806"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:2894"
+      "locator": "apps/api/src/app.ts:2911"
     },
     {
       "method": "POST",

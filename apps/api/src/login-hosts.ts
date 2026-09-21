@@ -108,11 +108,9 @@ export function registerLoginHostRoutes(
   ): Promise<{ tenantId: string; userId: string } | null> => {
     const actor = resolveActor(request);
     if (!actor) {
-      reply
-        .code(401)
-        .send({
-          error: { code: 'authentication_required', message: 'Authentication is required.' }
-        });
+      reply.code(401).send({
+        error: { code: 'authentication_required', message: 'Authentication is required.' }
+      });
       return null;
     }
     if (!(await authorize(actor, permission))) {
@@ -174,11 +172,9 @@ export function registerLoginHostRoutes(
       ])
     ).rows[0];
     if (existing) {
-      return reply
-        .code(409)
-        .send({
-          error: { code: 'conflict', message: 'A host with this hostname already exists.' }
-        });
+      return reply.code(409).send({
+        error: { code: 'conflict', message: 'A host with this hostname already exists.' }
+      });
     }
     // Clear other defaults if this one is default
     if (isDefault) {

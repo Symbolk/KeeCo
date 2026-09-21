@@ -32,7 +32,9 @@ export function registerOpsRoutes(app: FastifyInstance, options: OpsRouteOptions
   ): Promise<{ tenantId: string; userId: string } | null> => {
     const actor = resolveActor(request);
     if (!actor) {
-      reply.code(401).send({ error: { code: 'authentication_required', message: 'Authentication is required.' } });
+      reply.code(401).send({
+        error: { code: 'authentication_required', message: 'Authentication is required.' }
+      });
       return null;
     }
     if (!(await authorize(actor, permission))) {
@@ -43,9 +45,9 @@ export function registerOpsRoutes(app: FastifyInstance, options: OpsRouteOptions
   };
 
   const auditTrail = async (): Promise<unknown[]> => {
-    const rows = await pool.query<QueryResultRow>(
-      `SELECT * FROM ops_audit_trail ORDER BY created_at DESC LIMIT 50`
-    ).catch(() => ({ rows: [] as QueryResultRow[] }));
+    const rows = await pool
+      .query<QueryResultRow>(`SELECT * FROM ops_audit_trail ORDER BY created_at DESC LIMIT 50`)
+      .catch(() => ({ rows: [] as QueryResultRow[] }));
     return rows.rows.map((row) => ({
       id: row['id'],
       action: row['action'],
@@ -60,9 +62,11 @@ export function registerOpsRoutes(app: FastifyInstance, options: OpsRouteOptions
   app.get('/api/center/v1/ops/instances-runtime', async (request, reply) => {
     const actor = await requirePermission(request, 'workspace.access', reply);
     if (!actor) return reply;
-    const runs = await pool.query<QueryResultRow>(
-      `SELECT id, status, created_at, updated_at FROM runs ORDER BY updated_at DESC LIMIT 20`
-    ).catch(() => ({ rows: [] as QueryResultRow[] }));
+    const runs = await pool
+      .query<QueryResultRow>(
+        `SELECT id, status, created_at, updated_at FROM runs ORDER BY updated_at DESC LIMIT 20`
+      )
+      .catch(() => ({ rows: [] as QueryResultRow[] }));
     const page = {
       ...pageBase('platform', new Date().toISOString()),
       runtimeTabs: [
@@ -92,7 +96,10 @@ export function registerOpsRoutes(app: FastifyInstance, options: OpsRouteOptions
       nodePools: [],
       heatmap: [],
       queue: [],
-      simulation: { enabled: false, description: 'Capacity scheduling composes with the independent worker plane (P17).' },
+      simulation: {
+        enabled: false,
+        description: 'Capacity scheduling composes with the independent worker plane (P17).'
+      },
       auditTrail: await auditTrail()
     });
   });
@@ -126,12 +133,19 @@ export function registerOpsRoutes(app: FastifyInstance, options: OpsRouteOptions
   app.get('/api/center/v1/ops/service-monitor', async (request, reply) => {
     const actor = await requirePermission(request, 'workspace.access', reply);
     if (!actor) return reply;
-    const dbOk = await pool.query('SELECT 1').then(() => true).catch(() => false);
+    const dbOk = await pool
+      .query('SELECT 1')
+      .then(() => true)
+      .catch(() => false);
     return reply.send({
       ...pageBase('platform', new Date().toISOString()),
       services: [
         { id: 'api', status: 'healthy', detail: 'Gateway process is serving requests' },
-        { id: 'database', status: dbOk ? 'healthy' : 'degraded', detail: dbOk ? 'PostgreSQL responding' : 'PostgreSQL unreachable' }
+        {
+          id: 'database',
+          status: dbOk ? 'healthy' : 'degraded',
+          detail: dbOk ? 'PostgreSQL responding' : 'PostgreSQL unreachable'
+        }
       ]
     });
   });
@@ -148,16 +162,20 @@ export function registerOpsRoutes(app: FastifyInstance, options: OpsRouteOptions
     };
     const action = String(body['action'] ?? '').trim();
     if (action === '') {
-      return reply.code(400).send({ error: { code: 'invalid_request', message: 'action is required.' } });
+      return reply
+        .code(400)
+        .send({ error: { code: 'invalid_request', message: 'action is required.' } });
     }
     const id = `opsact_${randomUUID().slice(0, 12)}`;
     const resourceId = String(body['resourceId'] ?? '').trim();
-    await pool.query(
-      `INSERT INTO ops_audit_trail (id, action, resource_id, actor_id, note, created_at)
+    await pool
+      .query(
+        `INSERT INTO ops_audit_trail (id, action, resource_id, actor_id, note, created_at)
        VALUES ($1, $2, $3, $4, $5, now())
        ON CONFLICT (id) DO NOTHING`,
-      [id, action, resourceId, actor.userId, String(body['reason'] ?? '')]
-    ).catch(() => undefined);
+        [id, action, resourceId, actor.userId, String(body['reason'] ?? '')]
+      )
+      .catch(() => undefined);
     return reply.send({
       status: 'accepted',
       action,

@@ -78,7 +78,9 @@ export function registerRuntimeExecRoutes(
   ): Promise<{ tenantId: string; userId: string } | null> => {
     const actor = resolveActor(request);
     if (!actor) {
-      reply.code(401).send({ error: { code: 'authentication_required', message: 'Authentication is required.' } });
+      reply.code(401).send({
+        error: { code: 'authentication_required', message: 'Authentication is required.' }
+      });
       return null;
     }
     if (!(await authorize(actor, permission))) {
@@ -95,14 +97,18 @@ export function registerRuntimeExecRoutes(
     const body = (request.body ?? {}) as Record<string, unknown>;
     const agentId = String(body['agentId'] ?? '').trim();
     if (agentId === '') {
-      return reply.code(400).send({ error: { code: 'invalid_request', message: 'agentId is required.' } });
+      return reply
+        .code(400)
+        .send({ error: { code: 'invalid_request', message: 'agentId is required.' } });
     }
     const id = `aexec_${randomUUID().slice(0, 16)}`;
-    const inserted = (await pool.query<QueryResultRow>(
-      `INSERT INTO agent_executions (id, tenant_id, agent_id, trigger_kind, created_by)
+    const inserted = (
+      await pool.query<QueryResultRow>(
+        `INSERT INTO agent_executions (id, tenant_id, agent_id, trigger_kind, created_by)
        VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-      [id, actor.tenantId, agentId, String(body['triggerKind'] ?? 'manual'), actor.userId]
-    )).rows[0]!;
+        [id, actor.tenantId, agentId, String(body['triggerKind'] ?? 'manual'), actor.userId]
+      )
+    ).rows[0]!;
     return reply.code(201).send(agentExecWire(inserted));
   });
 
@@ -111,14 +117,20 @@ export function registerRuntimeExecRoutes(
     if (!actor) return reply;
     const id = String((request.query as { executionID?: string }).executionID ?? '').trim();
     if (id === '') {
-      return reply.code(400).send({ error: { code: 'invalid_request', message: 'executionID is required.' } });
+      return reply
+        .code(400)
+        .send({ error: { code: 'invalid_request', message: 'executionID is required.' } });
     }
-    const row = (await pool.query<QueryResultRow>(
-      `SELECT * FROM agent_executions WHERE id = $1 AND tenant_id = $2`,
-      [id, actor.tenantId]
-    )).rows[0];
+    const row = (
+      await pool.query<QueryResultRow>(
+        `SELECT * FROM agent_executions WHERE id = $1 AND tenant_id = $2`,
+        [id, actor.tenantId]
+      )
+    ).rows[0];
     if (!row) {
-      return reply.code(404).send({ error: { code: 'not_found', message: 'Execution not found.' } });
+      return reply
+        .code(404)
+        .send({ error: { code: 'not_found', message: 'Execution not found.' } });
     }
     return reply.send(agentExecWire(row));
   });
@@ -127,12 +139,16 @@ export function registerRuntimeExecRoutes(
     const actor = await requirePermission(request, 'agent.manage', reply);
     if (!actor) return reply;
     const id = String((request.query as { executionID?: string }).executionID ?? '').trim();
-    const row = (await pool.query<QueryResultRow>(
-      `SELECT * FROM agent_executions WHERE id = $1 AND tenant_id = $2`,
-      [id, actor.tenantId]
-    )).rows[0];
+    const row = (
+      await pool.query<QueryResultRow>(
+        `SELECT * FROM agent_executions WHERE id = $1 AND tenant_id = $2`,
+        [id, actor.tenantId]
+      )
+    ).rows[0];
     if (!row) {
-      return reply.code(404).send({ error: { code: 'not_found', message: 'Execution not found.' } });
+      return reply
+        .code(404)
+        .send({ error: { code: 'not_found', message: 'Execution not found.' } });
     }
     return reply.send({
       execution: agentExecWire(row),
@@ -145,12 +161,16 @@ export function registerRuntimeExecRoutes(
     const actor = await requirePermission(request, 'agent.manage', reply);
     if (!actor) return reply;
     const id = String((request.query as { executionID?: string }).executionID ?? '').trim();
-    const row = (await pool.query<QueryResultRow>(
-      `SELECT * FROM agent_executions WHERE id = $1 AND tenant_id = $2`,
-      [id, actor.tenantId]
-    )).rows[0];
+    const row = (
+      await pool.query<QueryResultRow>(
+        `SELECT * FROM agent_executions WHERE id = $1 AND tenant_id = $2`,
+        [id, actor.tenantId]
+      )
+    ).rows[0];
     if (!row) {
-      return reply.code(404).send({ error: { code: 'not_found', message: 'Execution not found.' } });
+      return reply
+        .code(404)
+        .send({ error: { code: 'not_found', message: 'Execution not found.' } });
     }
     return reply.send({
       executionId: row['id'],
@@ -165,17 +185,23 @@ export function registerRuntimeExecRoutes(
     if (!actor) return reply;
     const id = String((request.query as { executionID?: string }).executionID ?? '').trim();
     if (id === '') {
-      return reply.code(400).send({ error: { code: 'invalid_request', message: 'executionID is required.' } });
+      return reply
+        .code(400)
+        .send({ error: { code: 'invalid_request', message: 'executionID is required.' } });
     }
-    const updated = (await pool.query<QueryResultRow>(
-      `UPDATE agent_executions
+    const updated = (
+      await pool.query<QueryResultRow>(
+        `UPDATE agent_executions
        SET status = 'cancelled', cancel_requested_at = now(), version = version + 1, updated_at = now()
        WHERE id = $1 AND tenant_id = $2 AND status IN ('pending', 'running')
        RETURNING *`,
-      [id, actor.tenantId]
-    )).rows[0];
+        [id, actor.tenantId]
+      )
+    ).rows[0];
     if (!updated) {
-      return reply.code(404).send({ error: { code: 'not_found', message: 'Execution not found or already terminal.' } });
+      return reply.code(404).send({
+        error: { code: 'not_found', message: 'Execution not found or already terminal.' }
+      });
     }
     return reply.send(agentExecWire(updated));
   });
@@ -184,12 +210,16 @@ export function registerRuntimeExecRoutes(
     const actor = await requirePermission(request, 'agent.manage', reply);
     if (!actor) return reply;
     const id = String((request.query as { executionID?: string }).executionID ?? '').trim();
-    const row = (await pool.query<QueryResultRow>(
-      `SELECT id FROM agent_executions WHERE id = $1 AND tenant_id = $2`,
-      [id, actor.tenantId]
-    )).rows[0];
+    const row = (
+      await pool.query<QueryResultRow>(
+        `SELECT id FROM agent_executions WHERE id = $1 AND tenant_id = $2`,
+        [id, actor.tenantId]
+      )
+    ).rows[0];
     if (!row) {
-      return reply.code(404).send({ error: { code: 'not_found', message: 'Execution not found.' } });
+      return reply
+        .code(404)
+        .send({ error: { code: 'not_found', message: 'Execution not found.' } });
     }
     const pins = await pool.query<QueryResultRow>(
       `SELECT * FROM agent_execution_plugin_pins WHERE agent_execution_id = $1`,
@@ -208,12 +238,18 @@ export function registerRuntimeExecRoutes(
   app.post('/api/runtime/v1/agent-executions/plugins/revisions', async (request, reply) => {
     const actor = await requirePermission(request, 'agent.manage', reply);
     if (!actor) return reply;
-    const body = (request.body ?? {}) as { executionID?: string; pluginKey?: string; revision?: string };
+    const body = (request.body ?? {}) as {
+      executionID?: string;
+      pluginKey?: string;
+      revision?: string;
+    };
     const id = String(body['executionID'] ?? '').trim();
     const pluginKey = String(body['pluginKey'] ?? '').trim();
     const revision = String(body['revision'] ?? '').trim();
     if (id === '' || pluginKey === '') {
-      return reply.code(400).send({ error: { code: 'invalid_request', message: 'executionID and pluginKey are required.' } });
+      return reply.code(400).send({
+        error: { code: 'invalid_request', message: 'executionID and pluginKey are required.' }
+      });
     }
     await pool.query(
       `INSERT INTO agent_execution_plugin_pins (agent_execution_id, plugin_key, revision)
@@ -252,14 +288,18 @@ export function registerRuntimeExecRoutes(
     const body = (request.body ?? {}) as Record<string, unknown>;
     const workflowId = String(body['workflowId'] ?? body['workflow_id'] ?? '').trim();
     if (workflowId === '') {
-      return reply.code(400).send({ error: { code: 'invalid_request', message: 'workflowId is required.' } });
+      return reply
+        .code(400)
+        .send({ error: { code: 'invalid_request', message: 'workflowId is required.' } });
     }
     const id = `wexec_${randomUUID().slice(0, 16)}`;
-    const inserted = (await pool.query<QueryResultRow>(
-      `INSERT INTO workflow_executions (id, tenant_id, workflow_id, created_by)
+    const inserted = (
+      await pool.query<QueryResultRow>(
+        `INSERT INTO workflow_executions (id, tenant_id, workflow_id, created_by)
        VALUES ($1, $2, $3, $4) RETURNING *`,
-      [id, actor.tenantId, workflowId, actor.userId]
-    )).rows[0]!;
+        [id, actor.tenantId, workflowId, actor.userId]
+      )
+    ).rows[0]!;
     return reply.code(201).send(wfExecWire(inserted));
   });
 
@@ -267,12 +307,16 @@ export function registerRuntimeExecRoutes(
     const actor = await requirePermission(request, 'workspace.access', reply);
     if (!actor) return reply;
     const id = String((request.query as { executionID?: string }).executionID ?? '').trim();
-    const row = (await pool.query<QueryResultRow>(
-      `SELECT * FROM workflow_executions WHERE id = $1 AND tenant_id = $2`,
-      [id, actor.tenantId]
-    )).rows[0];
+    const row = (
+      await pool.query<QueryResultRow>(
+        `SELECT * FROM workflow_executions WHERE id = $1 AND tenant_id = $2`,
+        [id, actor.tenantId]
+      )
+    ).rows[0];
     if (!row) {
-      return reply.code(404).send({ error: { code: 'not_found', message: 'Execution not found.' } });
+      return reply
+        .code(404)
+        .send({ error: { code: 'not_found', message: 'Execution not found.' } });
     }
     return reply.send(wfExecWire(row));
   });
@@ -281,12 +325,16 @@ export function registerRuntimeExecRoutes(
     const actor = await requirePermission(request, 'workspace.access', reply);
     if (!actor) return reply;
     const id = String((request.query as { executionID?: string }).executionID ?? '').trim();
-    const row = (await pool.query<QueryResultRow>(
-      `SELECT * FROM workflow_executions WHERE id = $1 AND tenant_id = $2`,
-      [id, actor.tenantId]
-    )).rows[0];
+    const row = (
+      await pool.query<QueryResultRow>(
+        `SELECT * FROM workflow_executions WHERE id = $1 AND tenant_id = $2`,
+        [id, actor.tenantId]
+      )
+    ).rows[0];
     if (!row) {
-      return reply.code(404).send({ error: { code: 'not_found', message: 'Execution not found.' } });
+      return reply
+        .code(404)
+        .send({ error: { code: 'not_found', message: 'Execution not found.' } });
     }
     return reply.send({ execution: wfExecWire(row), events: [] });
   });
@@ -295,12 +343,16 @@ export function registerRuntimeExecRoutes(
     const actor = await requirePermission(request, 'workspace.access', reply);
     if (!actor) return reply;
     const id = String((request.query as { executionID?: string }).executionID ?? '').trim();
-    const row = (await pool.query<QueryResultRow>(
-      `SELECT * FROM workflow_executions WHERE id = $1 AND tenant_id = $2`,
-      [id, actor.tenantId]
-    )).rows[0];
+    const row = (
+      await pool.query<QueryResultRow>(
+        `SELECT * FROM workflow_executions WHERE id = $1 AND tenant_id = $2`,
+        [id, actor.tenantId]
+      )
+    ).rows[0];
     if (!row) {
-      return reply.code(404).send({ error: { code: 'not_found', message: 'Execution not found.' } });
+      return reply
+        .code(404)
+        .send({ error: { code: 'not_found', message: 'Execution not found.' } });
     }
     return reply.send({ executionId: row['id'], status: row['status'], result: null });
   });
@@ -310,33 +362,57 @@ export function registerRuntimeExecRoutes(
     if (!actor) return reply;
     const body = (request.body ?? {}) as Record<string, unknown>;
     const id = String(body['executionID'] ?? '').trim();
-    const updated = (await pool.query<QueryResultRow>(
-      `UPDATE workflow_executions
+    const updated = (
+      await pool.query<QueryResultRow>(
+        `UPDATE workflow_executions
        SET status = 'cancelled', version = version + 1, updated_at = now()
        WHERE id = $1 AND tenant_id = $2 AND status IN ('pending', 'running')
        RETURNING *`,
-      [id, actor.tenantId]
-    )).rows[0];
+        [id, actor.tenantId]
+      )
+    ).rows[0];
     if (!updated) {
-      return reply.code(404).send({ error: { code: 'not_found', message: 'Execution not found or already terminal.' } });
+      return reply.code(404).send({
+        error: { code: 'not_found', message: 'Execution not found or already terminal.' }
+      });
     }
     return reply.send(wfExecWire(updated));
   });
 
   // ---- honest boundaries: effects resolution and signals ----
   app.get('/api/runtime/v1/executions/effects/resolve', async (_request, reply) => {
-    return reply.code(503).send({ error: { code: 'effects_unavailable', message: 'Effect resolution requires the workflow runtime adapters; not yet composed.' } });
+    return reply.code(503).send({
+      error: {
+        code: 'effects_unavailable',
+        message: 'Effect resolution requires the workflow runtime adapters; not yet composed.'
+      }
+    });
   });
 
   app.post('/api/runtime/v1/executions/effects/resolve', async (_request, reply) => {
-    return reply.code(503).send({ error: { code: 'effects_unavailable', message: 'Effect resolution requires the workflow runtime adapters; not yet composed.' } });
+    return reply.code(503).send({
+      error: {
+        code: 'effects_unavailable',
+        message: 'Effect resolution requires the workflow runtime adapters; not yet composed.'
+      }
+    });
   });
 
   app.post('/api/runtime/v1/executions/signals', async (_request, reply) => {
-    return reply.code(503).send({ error: { code: 'signals_unavailable', message: 'Signal subscription requires the workflow runtime adapters; not yet composed.' } });
+    return reply.code(503).send({
+      error: {
+        code: 'signals_unavailable',
+        message: 'Signal subscription requires the workflow runtime adapters; not yet composed.'
+      }
+    });
   });
 
   app.post('/api/runtime/v1/executions/question-answer', async (_request, reply) => {
-    return reply.code(503).send({ error: { code: 'signals_unavailable', message: 'Question-answer requires the workflow runtime adapters; not yet composed.' } });
+    return reply.code(503).send({
+      error: {
+        code: 'signals_unavailable',
+        message: 'Question-answer requires the workflow runtime adapters; not yet composed.'
+      }
+    });
   });
 }

@@ -3,11 +3,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import {
   DocumentError,
+  InMemoryDocumentStore,
   type DocumentActor,
   type DocumentAttachment,
   type DocumentAttachments
-} from '../packages/document/src/types.js';
-import { InMemoryDocumentStore } from '../packages/document/src/memory.js';
+} from '@keeco/document';
 import { ComputeHost, OfficeService } from '@keeco/office';
 import { registerAgentAttachmentRoutes } from '../apps/api/src/agent-attachments.js';
 import {

@@ -25,7 +25,9 @@ export function registerSandboxRoutes(app: FastifyInstance, options: SandboxRout
   ): Promise<{ tenantId: string; userId: string } | null> => {
     const actor = resolveActor(request);
     if (!actor) {
-      reply.code(401).send({ error: { code: 'authentication_required', message: 'Authentication is required.' } });
+      reply.code(401).send({
+        error: { code: 'authentication_required', message: 'Authentication is required.' }
+      });
       return null;
     }
     if (!(await authorize(actor, permission))) {
@@ -51,7 +53,10 @@ export function registerSandboxRoutes(app: FastifyInstance, options: SandboxRout
     if (reply.sent) return reply;
     const id = String((request.query as { sandboxId?: string }).sandboxId ?? '').trim();
     return reply.code(404).send({
-      error: { code: 'sandbox_not_found', message: `Sandbox ${id} not found (no fleet is composed).` }
+      error: {
+        code: 'sandbox_not_found',
+        message: `Sandbox ${id} not found (no fleet is composed).`
+      }
     });
   });
 

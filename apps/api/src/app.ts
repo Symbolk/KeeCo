@@ -463,6 +463,7 @@ export async function buildApp(
     '/api/v1/quota',
     '/api/v1/billing',
     '/api/v1/audit',
+    '/api/center/v1/audit',
     '/api/v1/login-events',
     '/api/v1/protocol-specs',
     '/api/v1/settings',
@@ -1922,133 +1923,133 @@ export async function buildApp(
             : null;
         }
       });
-    // Self-service MaaS gateway: session-authenticated API key management,
-    // model listing, and inference proxying through the dispatch client.
-    registerSelfGatewayRoutes(app, {
-      pool: pool!,
-      keys: gatewayKeys,
-      modelClient: databaseModelClient,
-      listAuthorizedModels: async (tenantId) => {
-        if (!catalogStore) return [];
-        try {
-          const models = await catalogStore.listModels(tenantId);
-          return models.map((m) => ({ id: m.id, name: m.displayName ?? m.id }));
-        } catch {
-          return [];
-        }
-      },
-      resolveActor: (request) => {
-        const principal = request.sessionPrincipal;
-        return principal
-          ? { tenantId: principal.user.tenantId, userId: principal.user.id }
-          : null;
-      }
-    });
-    // Operations console: honest runtime projections from the ledger,
-    // capacity envelope, and monitor diagnostics.
-    if (pool) {
-      registerOpsRoutes(app, {
-        pool,
-        authorize: async (actor, permission) =>
-          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
-        resolveActor: (request) => {
-          const principal = request.sessionPrincipal;
-          return principal
-            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
-            : null;
-        }
-      });
-    // Runtime execution surfaces: agent executions and workflow executions.
-    if (pool) {
-      registerRuntimeExecRoutes(app, {
-        pool,
-        authorize: async (actor, permission) =>
-          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
-        resolveActor: (request) => {
-          const principal = request.sessionPrincipal;
-          return principal
-            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
-            : null;
-        }
-      });
-    // Sandbox fleet operations: honest empty fleet (no adapter composed).
-    registerSandboxRoutes(app, {
-      authorize: async (actor, permission) =>
-        hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
-      resolveActor: (request) => {
-        const principal = request.sessionPrincipal;
-        return principal
-          ? { tenantId: principal.user.tenantId, userId: principal.user.id }
-          : null;
-      }
-    });
-    // Agent conversations + model specs.
-    if (pool) {
-      registerAgentConvRoutes(app, {
-        pool,
-        resolveActor: (request) => {
-          const principal = request.sessionPrincipal;
-          return principal
-            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
-            : null;
-        }
-      });
-    // Long-tail: grants, protocol route graph, org import.
-    if (pool) {
-      registerLongtailRoutes(app, {
-        pool,
-        resolveActor: (request) => {
-          const principal = request.sessionPrincipal;
-          return principal
-            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
-            : null;
-        }
-      });
-    }
-    // Tenant-surface mirrors of center endpoints.
-    if (pool) {
-      registerTenantMirrorRoutes(app, {
-        pool,
-        resolveActor: (request) => {
-          const principal = request.sessionPrincipal;
-          return principal
-            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
-            : null;
-        }
-      });
-    }
-    // Admin surfaces: users, teams, quota, billing, audit, login events.
-    if (pool) {
-      registerAdminRoutes(app, {
-        pool,
-        identity,
-        authorize: async (actor, permission) =>
-          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
-        resolveActor: (request) => {
-          const principal = request.sessionPrincipal;
-          return principal
-            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
-            : null;
-        }
-      });
-    }
-    // Residual batch: every remaining pending endpoint.
-    if (pool) {
-      registerResidualRoutes(app, {
-        pool,
-        resolveActor: (request) => {
-          const principal = request.sessionPrincipal;
-          return principal
-            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
-            : null;
+      // Self-service MaaS gateway: session-authenticated API key management,
+      // model listing, and inference proxying through the dispatch client.
+      registerSelfGatewayRoutes(app, {
+        pool: pool!,
+        keys: gatewayKeys,
+        modelClient: databaseModelClient,
+        listAuthorizedModels: async (tenantId) => {
+          if (!catalogStore) return [];
+          try {
+            const models = await catalogStore.listModels(tenantId);
+            return models.map((m) => ({ id: m.id, name: m.displayName ?? m.id }));
+          } catch {
+            return [];
+          }
         },
-        authorize: async (actor, permission) =>
-          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission)
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          return principal
+            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+            : null;
+        }
       });
-    }
-    }
-    }
-    }
+      // Operations console: honest runtime projections from the ledger,
+      // capacity envelope, and monitor diagnostics.
+      if (pool) {
+        registerOpsRoutes(app, {
+          pool,
+          authorize: async (actor, permission) =>
+            hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+          resolveActor: (request) => {
+            const principal = request.sessionPrincipal;
+            return principal
+              ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+              : null;
+          }
+        });
+        // Runtime execution surfaces: agent executions and workflow executions.
+        if (pool) {
+          registerRuntimeExecRoutes(app, {
+            pool,
+            authorize: async (actor, permission) =>
+              hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+            resolveActor: (request) => {
+              const principal = request.sessionPrincipal;
+              return principal
+                ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+                : null;
+            }
+          });
+          // Sandbox fleet operations: honest empty fleet (no adapter composed).
+          registerSandboxRoutes(app, {
+            authorize: async (actor, permission) =>
+              hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+            resolveActor: (request) => {
+              const principal = request.sessionPrincipal;
+              return principal
+                ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+                : null;
+            }
+          });
+          // Agent conversations + model specs.
+          if (pool) {
+            registerAgentConvRoutes(app, {
+              pool,
+              resolveActor: (request) => {
+                const principal = request.sessionPrincipal;
+                return principal
+                  ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+                  : null;
+              }
+            });
+            // Long-tail: grants, protocol route graph, org import.
+            if (pool) {
+              registerLongtailRoutes(app, {
+                pool,
+                resolveActor: (request) => {
+                  const principal = request.sessionPrincipal;
+                  return principal
+                    ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+                    : null;
+                }
+              });
+            }
+            // Tenant-surface mirrors of center endpoints.
+            if (pool) {
+              registerTenantMirrorRoutes(app, {
+                pool,
+                resolveActor: (request) => {
+                  const principal = request.sessionPrincipal;
+                  return principal
+                    ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+                    : null;
+                }
+              });
+            }
+            // Admin surfaces: users, teams, quota, billing, audit, login events.
+            if (pool) {
+              registerAdminRoutes(app, {
+                pool,
+                identity,
+                authorize: async (actor, permission) =>
+                  hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+                resolveActor: (request) => {
+                  const principal = request.sessionPrincipal;
+                  return principal
+                    ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+                    : null;
+                }
+              });
+            }
+            // Residual batch: every remaining pending endpoint.
+            if (pool) {
+              registerResidualRoutes(app, {
+                pool,
+                resolveActor: (request) => {
+                  const principal = request.sessionPrincipal;
+                  return principal
+                    ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+                    : null;
+                },
+                authorize: async (actor, permission) =>
+                  hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission)
+              });
+            }
+          }
+        }
+      }
     }
     registerAuthRoutes(app, {
       identity,

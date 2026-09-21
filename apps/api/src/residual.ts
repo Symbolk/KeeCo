@@ -28,7 +28,9 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   ): Promise<{ tenantId: string; userId: string } | null> => {
     const actor = resolveActor(request);
     if (!actor) {
-      reply.code(401).send({ error: { code: 'authentication_required', message: 'Authentication is required.' } });
+      reply.code(401).send({
+        error: { code: 'authentication_required', message: 'Authentication is required.' }
+      });
       return null;
     }
     return actor;
@@ -51,22 +53,24 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     '/api/gateway/v1/responses'
   ]) {
     app.get(path, async (_req, reply) =>
-      unavail(reply, 'gateway_key_auth_required', 'This gateway endpoint requires an API key and a composed provider adapter.')
+      unavail(
+        reply,
+        'gateway_key_auth_required',
+        'This gateway endpoint requires an API key and a composed provider adapter.'
+      )
     );
   }
   app.post('/api/gateway/v1/chat/completions', async (_req, reply) =>
-    unavail(reply, 'gateway_key_auth_required', 'This gateway endpoint requires an API key and a composed provider adapter.')
+    unavail(
+      reply,
+      'gateway_key_auth_required',
+      'This gateway endpoint requires an API key and a composed provider adapter.'
+    )
   );
 
-  app.get('/api/self/v1/gateway', async (_req, reply) =>
-    unavail(reply, 'gateway_overview_unavailable', 'The self gateway overview requires composed protocol adapters.')
-  );
-  app.get('/api/self/v1/gateway/anthropic/messages', async (_req, reply) =>
-    unavail(reply, 'gateway_protocol_unavailable', 'The anthropic-protocol adapter is not yet composed.')
-  );
-  app.get('/api/self/v1/gateway/responses', async (_req, reply) =>
-    unavail(reply, 'gateway_protocol_unavailable', 'The responses-protocol adapter is not yet composed.')
-  );
+  // (GET /api/self/v1/gateway, /anthropic/messages, /responses live in
+  // self-gateway.ts — registering them here too made Fastify abort boot with
+  // "Method 'GET' already declared".)
 
   app.get('/api/v1/gateway/security-policy', async (request, reply) => {
     await auth(request, reply);
@@ -127,7 +131,10 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     const actor = await auth(request, reply);
     if (!actor) return reply;
     return reply.code(503).send({
-      error: { code: 'collaboration_creation_via_self_unavailable', message: 'Use the unified /api/v1/collaborations endpoint.' }
+      error: {
+        code: 'collaboration_creation_via_self_unavailable',
+        message: 'Use the unified /api/v1/collaborations endpoint.'
+      }
     });
   });
 
@@ -135,7 +142,10 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     const actor = await auth(request, reply);
     if (!actor) return reply;
     const body = (request.body ?? {}) as { collaborationId?: string; title?: string };
-    return reply.send({ collaborationId: String(body['collaborationId'] ?? ''), title: String(body['title'] ?? '') });
+    return reply.send({
+      collaborationId: String(body['collaborationId'] ?? ''),
+      title: String(body['title'] ?? '')
+    });
   });
 
   // ==================== entry surface ====================
@@ -161,7 +171,9 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   app.post('/api/self/v1/aaas/requests', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return reply.code(503).send({ error: { code: 'aaas_unavailable', message: 'The AaaS plane is not yet composed.' } });
+    return reply.code(503).send({
+      error: { code: 'aaas_unavailable', message: 'The AaaS plane is not yet composed.' }
+    });
   });
 
   app.post('/api/self/v1/agent-center/agents/favorite/update', async (request, reply) => {
@@ -173,24 +185,38 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   app.post('/api/self/v1/agent-center/agents/launch', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return reply.code(503).send({ error: { code: 'agent_launch_unavailable', message: 'Agent launch requires the execution plane.' } });
+    return reply.code(503).send({
+      error: {
+        code: 'agent_launch_unavailable',
+        message: 'Agent launch requires the execution plane.'
+      }
+    });
   });
 
   app.post('/api/self/v1/channel-bindings/issue', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return reply.code(503).send({ error: { code: 'channel_binding_unavailable', message: 'Channel binding requires the channel plane.' } });
+    return reply.code(503).send({
+      error: {
+        code: 'channel_binding_unavailable',
+        message: 'Channel binding requires the channel plane.'
+      }
+    });
   });
 
   // self external-identities
   app.get('/api/self/v1/external-identities', async (request, reply) => {
     const actor = await auth(request, reply);
     if (!actor) return reply;
-    const rows = await pool.query<QueryResultRow>(
-      `SELECT * FROM identity_external_identities WHERE tenant_id = $1 AND identity_user_id = $2 LIMIT 50`,
-      [actor.tenantId, actor.userId]
-    ).catch(() => ({ rows: [] as QueryResultRow[] }));
-    return reply.send({ data: rows.rows.map((r) => ({ id: r['id'], provider: r['provider'], openId: r['open_id'] })) });
+    const rows = await pool
+      .query<QueryResultRow>(
+        `SELECT * FROM identity_external_identities WHERE tenant_id = $1 AND identity_user_id = $2 LIMIT 50`,
+        [actor.tenantId, actor.userId]
+      )
+      .catch(() => ({ rows: [] as QueryResultRow[] }));
+    return reply.send({
+      data: rows.rows.map((r) => ({ id: r['id'], provider: r['provider'], openId: r['open_id'] }))
+    });
   });
 
   app.post('/api/self/v1/external-identities/delete', async (request, reply) => {
@@ -204,11 +230,15 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   app.get('/api/self/v1/maas/model-specs', async (request, reply) => {
     const actor = await auth(request, reply);
     if (!actor) return reply;
-    const rows = await pool.query<QueryResultRow>(
-      `SELECT * FROM model_specs WHERE tenant_id IN ('', $1) ORDER BY display_name`,
-      [actor.tenantId]
-    ).catch(() => ({ rows: [] as QueryResultRow[] }));
-    return reply.send({ data: rows.rows.map((r) => ({ id: r['id'], displayName: r['display_name'] })) });
+    const rows = await pool
+      .query<QueryResultRow>(
+        `SELECT * FROM model_specs WHERE tenant_id IN ('', $1) ORDER BY display_name`,
+        [actor.tenantId]
+      )
+      .catch(() => ({ rows: [] as QueryResultRow[] }));
+    return reply.send({
+      data: rows.rows.map((r) => ({ id: r['id'], displayName: r['display_name'] }))
+    });
   });
 
   app.get('/api/self/v1/maas/protocol-specs', async (request, reply) => {
@@ -218,7 +248,11 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   });
 
   // matter misc
-  for (const path of ['/api/self/v1/matter-impact', '/api/self/v1/matter-message-assignments', '/api/self/v1/matter/update']) {
+  for (const path of [
+    '/api/self/v1/matter-impact',
+    '/api/self/v1/matter-message-assignments',
+    '/api/self/v1/matter/update'
+  ]) {
     app.get(path, async (request, reply) => {
       await auth(request, reply);
       if (reply.sent) return reply;
@@ -240,10 +274,12 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   app.get('/api/self/v1/models/protocol-route-graph', async (request, reply) => {
     const actor = await auth(request, reply);
     if (!actor) return reply;
-    const row = (await pool.query<QueryResultRow>(
-      `SELECT graph FROM protocol_route_graphs WHERE tenant_id = $1`,
-      [actor.tenantId]
-    )).rows[0];
+    const row = (
+      await pool.query<QueryResultRow>(
+        `SELECT graph FROM protocol_route_graphs WHERE tenant_id = $1`,
+        [actor.tenantId]
+      )
+    ).rows[0];
     return reply.send(row?.['graph'] ?? { nodes: [], edges: [] });
   });
 
@@ -291,7 +327,12 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   app.post('/api/v1/agent-center/sandbox-packages/install', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return reply.code(503).send({ error: { code: 'sandbox_package_install_unavailable', message: 'Requires the sandbox fleet adapter.' } });
+    return reply.code(503).send({
+      error: {
+        code: 'sandbox_package_install_unavailable',
+        message: 'Requires the sandbox fleet adapter.'
+      }
+    });
   });
 
   // ==================== agents debug ====================
@@ -325,12 +366,22 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   app.post('/api/v1/org/sync/preview', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return reply.send({ runId: `orgsync_${randomUUID().slice(0, 10)}`, mode: 'preview', summary: {}, issues: [] });
+    return reply.send({
+      runId: `orgsync_${randomUUID().slice(0, 10)}`,
+      mode: 'preview',
+      summary: {},
+      issues: []
+    });
   });
   app.post('/api/v1/org/sync/apply', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return reply.send({ runId: `orgsync_${randomUUID().slice(0, 10)}`, mode: 'apply', summary: {}, issues: [] });
+    return reply.send({
+      runId: `orgsync_${randomUUID().slice(0, 10)}`,
+      mode: 'apply',
+      summary: {},
+      issues: []
+    });
   });
 
   // ==================== settings ====================
@@ -359,7 +410,9 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   app.post('/api/v1/skill-imports', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return reply.code(201).send({ requestId: `ski_${randomUUID().slice(0, 10)}`, decision: 'submitted' });
+    return reply
+      .code(201)
+      .send({ requestId: `ski_${randomUUID().slice(0, 10)}`, decision: 'submitted' });
   });
   app.get('/api/v1/skill-imports/markets', async (request, reply) => {
     await auth(request, reply);
@@ -416,7 +469,13 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   app.get('/api/center/v1/observability/summary', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return reply.send({ scope: 'platform', totalAlerts: 0, critical: 0, warning: 0, notificationChannels: [] });
+    return reply.send({
+      scope: 'platform',
+      totalAlerts: 0,
+      critical: 0,
+      warning: 0,
+      notificationChannels: []
+    });
   });
   app.post('/api/center/v1/observability/alerts/actions', async (request, reply) => {
     await auth(request, reply);

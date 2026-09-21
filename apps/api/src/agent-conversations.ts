@@ -31,7 +31,10 @@ function convWire(row: QueryResultRow): Record<string, unknown> {
   };
 }
 
-export function registerAgentConvRoutes(app: FastifyInstance, options: AgentConvRouteOptions): void {
+export function registerAgentConvRoutes(
+  app: FastifyInstance,
+  options: AgentConvRouteOptions
+): void {
   const { pool, resolveActor } = options;
 
   const requireActor = async (
@@ -40,7 +43,9 @@ export function registerAgentConvRoutes(app: FastifyInstance, options: AgentConv
   ): Promise<{ tenantId: string; userId: string } | null> => {
     const actor = resolveActor(request);
     if (!actor) {
-      reply.code(401).send({ error: { code: 'authentication_required', message: 'Authentication is required.' } });
+      reply.code(401).send({
+        error: { code: 'authentication_required', message: 'Authentication is required.' }
+      });
       return null;
     }
     return actor;
@@ -67,12 +72,22 @@ export function registerAgentConvRoutes(app: FastifyInstance, options: AgentConv
     if (!actor) return reply;
     const body = (request.body ?? {}) as Record<string, unknown>;
     const id = `conv_${randomUUID().slice(0, 16)}`;
-    const inserted = (await pool.query<QueryResultRow>(
-      `INSERT INTO agent_conversations (id, tenant_id, user_id, agent_id, agent_name, model_id, model_name, title)
+    const inserted = (
+      await pool.query<QueryResultRow>(
+        `INSERT INTO agent_conversations (id, tenant_id, user_id, agent_id, agent_name, model_id, model_name, title)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-      [id, actor.tenantId, actor.userId, String(body['agentId'] ?? ''), String(body['agentName'] ?? ''),
-       String(body['modelId'] ?? ''), String(body['modelName'] ?? ''), String(body['title'] ?? 'New Conversation')]
-    )).rows[0]!;
+        [
+          id,
+          actor.tenantId,
+          actor.userId,
+          String(body['agentId'] ?? ''),
+          String(body['agentName'] ?? ''),
+          String(body['modelId'] ?? ''),
+          String(body['modelName'] ?? ''),
+          String(body['title'] ?? 'New Conversation')
+        ]
+      )
+    ).rows[0]!;
     return reply.code(201).send({ ...convWire(inserted), messages: [] });
   });
 
@@ -80,11 +95,16 @@ export function registerAgentConvRoutes(app: FastifyInstance, options: AgentConv
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
     const id = String((request.query as { id?: string }).id ?? '').trim();
-    const row = (await pool.query<QueryResultRow>(
-      `SELECT * FROM agent_conversations WHERE id = $1 AND tenant_id = $2 AND user_id = $3`,
-      [id, actor.tenantId, actor.userId]
-    )).rows[0];
-    if (!row) return reply.code(404).send({ error: { code: 'not_found', message: 'Conversation not found.' } });
+    const row = (
+      await pool.query<QueryResultRow>(
+        `SELECT * FROM agent_conversations WHERE id = $1 AND tenant_id = $2 AND user_id = $3`,
+        [id, actor.tenantId, actor.userId]
+      )
+    ).rows[0];
+    if (!row)
+      return reply
+        .code(404)
+        .send({ error: { code: 'not_found', message: 'Conversation not found.' } });
     const messages = await pool.query<QueryResultRow>(
       `SELECT * FROM agent_conversation_messages WHERE conversation_id = $1 ORDER BY created_at ASC LIMIT 100`,
       [id]
@@ -105,16 +125,26 @@ export function registerAgentConvRoutes(app: FastifyInstance, options: AgentConv
     if (!actor) return reply;
     const id = String((request.query as { id?: string }).id ?? '').trim();
     const body = (request.body ?? {}) as Record<string, unknown>;
-    const updated = (await pool.query<QueryResultRow>(
-      `UPDATE agent_conversations SET
+    const updated = (
+      await pool.query<QueryResultRow>(
+        `UPDATE agent_conversations SET
          title = COALESCE(NULLIF($3, ''), title),
          pinned = COALESCE($4, pinned),
          updated_at = now()
        WHERE id = $1 AND tenant_id = $2 AND user_id = $5 RETURNING *`,
-      [id, actor.tenantId, typeof body['title'] === 'string' ? body['title'] : '',
-       typeof body['pinned'] === 'boolean' ? body['pinned'] : null, actor.userId]
-    )).rows[0];
-    if (!updated) return reply.code(404).send({ error: { code: 'not_found', message: 'Conversation not found.' } });
+        [
+          id,
+          actor.tenantId,
+          typeof body['title'] === 'string' ? body['title'] : '',
+          typeof body['pinned'] === 'boolean' ? body['pinned'] : null,
+          actor.userId
+        ]
+      )
+    ).rows[0];
+    if (!updated)
+      return reply
+        .code(404)
+        .send({ error: { code: 'not_found', message: 'Conversation not found.' } });
     return reply.send(convWire(updated));
   });
 
@@ -123,18 +153,25 @@ export function registerAgentConvRoutes(app: FastifyInstance, options: AgentConv
     if (!actor) return reply;
     const id = String((request.query as { id?: string }).id ?? '').trim();
     const body = (request.body ?? {}) as { content?: string };
-    const conv = (await pool.query<QueryResultRow>(
-      `SELECT * FROM agent_conversations WHERE id = $1 AND tenant_id = $2 AND user_id = $3`,
-      [id, actor.tenantId, actor.userId]
-    )).rows[0];
-    if (!conv) return reply.code(404).send({ error: { code: 'not_found', message: 'Conversation not found.' } });
+    const conv = (
+      await pool.query<QueryResultRow>(
+        `SELECT * FROM agent_conversations WHERE id = $1 AND tenant_id = $2 AND user_id = $3`,
+        [id, actor.tenantId, actor.userId]
+      )
+    ).rows[0];
+    if (!conv)
+      return reply
+        .code(404)
+        .send({ error: { code: 'not_found', message: 'Conversation not found.' } });
     const msgId = `msg_${randomUUID().slice(0, 16)}`;
     const content = String(body['content'] ?? '');
-    const inserted = (await pool.query<QueryResultRow>(
-      `INSERT INTO agent_conversation_messages (id, conversation_id, role, content)
+    const inserted = (
+      await pool.query<QueryResultRow>(
+        `INSERT INTO agent_conversation_messages (id, conversation_id, role, content)
        VALUES ($1, $2, 'user', $3) RETURNING *`,
-      [msgId, id, content]
-    )).rows[0]!;
+        [msgId, id, content]
+      )
+    ).rows[0]!;
     await pool.query(
       `UPDATE agent_conversations SET last_message = $2, message_count = message_count + 1, updated_at = now() WHERE id = $1`,
       [id, content.slice(0, 200)]
@@ -156,7 +193,9 @@ export function registerAgentConvRoutes(app: FastifyInstance, options: AgentConv
       [id, actor.tenantId, actor.userId]
     );
     if (result.rowCount === 0) {
-      return reply.code(404).send({ error: { code: 'not_found', message: 'Conversation not found.' } });
+      return reply
+        .code(404)
+        .send({ error: { code: 'not_found', message: 'Conversation not found.' } });
     }
     return reply.send({ id, status: 'deleted' });
   });
@@ -194,18 +233,30 @@ export function registerAgentConvRoutes(app: FastifyInstance, options: AgentConv
     const body = (request.body ?? {}) as Record<string, unknown>;
     const baseName = String(body['baseModelName'] ?? '').trim();
     if (baseName === '') {
-      return reply.code(400).send({ error: { code: 'invalid_request', message: 'baseModelName is required.' } });
+      return reply
+        .code(400)
+        .send({ error: { code: 'invalid_request', message: 'baseModelName is required.' } });
     }
     const id = `spec_${baseName.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 40)}`;
-    const inserted = (await pool.query<QueryResultRow>(
-      `INSERT INTO model_specs (id, tenant_id, vendor, publisher, official_name, base_model_name, display_name, context_window, max_output)
+    const inserted = (
+      await pool.query<QueryResultRow>(
+        `INSERT INTO model_specs (id, tenant_id, vendor, publisher, official_name, base_model_name, display_name, context_window, max_output)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        ON CONFLICT (id) DO UPDATE SET updated_at = now()
        RETURNING *`,
-      [id, actor.tenantId, String(body['vendor'] ?? ''), String(body['publisher'] ?? ''),
-       String(body['officialName'] ?? ''), baseName, String(body['displayName'] ?? baseName),
-       Number(body['contextWindow'] ?? 0), Number(body['maxOutput'] ?? 0)]
-    )).rows[0]!;
+        [
+          id,
+          actor.tenantId,
+          String(body['vendor'] ?? ''),
+          String(body['publisher'] ?? ''),
+          String(body['officialName'] ?? ''),
+          baseName,
+          String(body['displayName'] ?? baseName),
+          Number(body['contextWindow'] ?? 0),
+          Number(body['maxOutput'] ?? 0)
+        ]
+      )
+    ).rows[0]!;
     return reply.code(201).send(specWire(inserted));
   });
 
@@ -214,8 +265,9 @@ export function registerAgentConvRoutes(app: FastifyInstance, options: AgentConv
     if (!actor) return reply;
     const id = String((request.query as { id?: string }).id ?? '').trim();
     const body = (request.body ?? {}) as Record<string, unknown>;
-    const updated = (await pool.query<QueryResultRow>(
-      `UPDATE model_specs SET
+    const updated = (
+      await pool.query<QueryResultRow>(
+        `UPDATE model_specs SET
          vendor = COALESCE(NULLIF($3, ''), vendor),
          publisher = COALESCE(NULLIF($4, ''), publisher),
          display_name = COALESCE(NULLIF($5, ''), display_name),
@@ -223,12 +275,21 @@ export function registerAgentConvRoutes(app: FastifyInstance, options: AgentConv
          max_output = COALESCE($7, max_output),
          updated_at = now()
        WHERE id = $1 AND tenant_id = $2 RETURNING *`,
-      [id, actor.tenantId, String(body['vendor'] ?? ''), String(body['publisher'] ?? ''),
-       String(body['displayName'] ?? ''),
-       typeof body['contextWindow'] === 'number' ? body['contextWindow'] : null,
-       typeof body['maxOutput'] === 'number' ? body['maxOutput'] : null]
-    )).rows[0];
-    if (!updated) return reply.code(404).send({ error: { code: 'not_found', message: 'Model spec not found.' } });
+        [
+          id,
+          actor.tenantId,
+          String(body['vendor'] ?? ''),
+          String(body['publisher'] ?? ''),
+          String(body['displayName'] ?? ''),
+          typeof body['contextWindow'] === 'number' ? body['contextWindow'] : null,
+          typeof body['maxOutput'] === 'number' ? body['maxOutput'] : null
+        ]
+      )
+    ).rows[0];
+    if (!updated)
+      return reply
+        .code(404)
+        .send({ error: { code: 'not_found', message: 'Model spec not found.' } });
     return reply.send(specWire(updated));
   });
 
@@ -236,9 +297,14 @@ export function registerAgentConvRoutes(app: FastifyInstance, options: AgentConv
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
     const id = String((request.query as { id?: string }).id ?? '').trim();
-    const result = await pool.query(`DELETE FROM model_specs WHERE id = $1 AND tenant_id = $2`, [id, actor.tenantId]);
+    const result = await pool.query(`DELETE FROM model_specs WHERE id = $1 AND tenant_id = $2`, [
+      id,
+      actor.tenantId
+    ]);
     if (result.rowCount === 0) {
-      return reply.code(404).send({ error: { code: 'not_found', message: 'Model spec not found.' } });
+      return reply
+        .code(404)
+        .send({ error: { code: 'not_found', message: 'Model spec not found.' } });
     }
     return reply.send({ id, status: 'deleted' });
   });

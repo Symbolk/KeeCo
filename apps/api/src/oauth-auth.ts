@@ -137,15 +137,13 @@ export function registerOAuthAuthRoutes(
       const body = (request.body ?? {}) as { authCode?: string; rememberMe?: boolean };
       const authCode = String(body['authCode'] ?? '').trim();
       if (authCode === '') {
-        return reply
-          .code(400)
-          .send({
-            error: {
-              code: 'invalid_request',
-              message: 'authCode is required.',
-              requestId: request.id
-            }
-          });
+        return reply.code(400).send({
+          error: {
+            code: 'invalid_request',
+            message: 'authCode is required.',
+            requestId: request.id
+          }
+        });
       }
       let providerUserId: string;
       try {
@@ -160,41 +158,35 @@ export function registerOAuthAuthRoutes(
           })
         });
         if (!tokenResponse.ok) {
-          return reply
-            .code(502)
-            .send({
-              error: {
-                code: `${provider}_exchange_failed`,
-                message: `The ${provider} code exchange failed.`,
-                requestId: request.id
-              }
-            });
+          return reply.code(502).send({
+            error: {
+              code: `${provider}_exchange_failed`,
+              message: `The ${provider} code exchange failed.`,
+              requestId: request.id
+            }
+          });
         }
         const tokenData = (await tokenResponse.json()) as Record<string, unknown>;
         providerUserId = String(
           tokenData['open_id'] ?? tokenData['openId'] ?? tokenData['userid'] ?? ''
         );
         if (providerUserId === '') {
-          return reply
-            .code(502)
-            .send({
-              error: {
-                code: `${provider}_identity_missing`,
-                message: `The ${provider} response carries no user identity.`,
-                requestId: request.id
-              }
-            });
-        }
-      } catch {
-        return reply
-          .code(502)
-          .send({
+          return reply.code(502).send({
             error: {
-              code: `${provider}_unreachable`,
-              message: `The ${provider} API is unreachable.`,
+              code: `${provider}_identity_missing`,
+              message: `The ${provider} response carries no user identity.`,
               requestId: request.id
             }
           });
+        }
+      } catch {
+        return reply.code(502).send({
+          error: {
+            code: `${provider}_unreachable`,
+            message: `The ${provider} API is unreachable.`,
+            requestId: request.id
+          }
+        });
       }
       const binding = (
         await pool.query<QueryResultRow>(
@@ -203,15 +195,13 @@ export function registerOAuthAuthRoutes(
         )
       ).rows[0];
       if (!binding) {
-        return reply
-          .code(403)
-          .send({
-            error: {
-              code: 'external_identity_unbound',
-              message: `This ${provider} identity is not bound to any account.`,
-              requestId: request.id
-            }
-          });
+        return reply.code(403).send({
+          error: {
+            code: 'external_identity_unbound',
+            message: `This ${provider} identity is not bound to any account.`,
+            requestId: request.id
+          }
+        });
       }
       // Session mint for the bound user — the caller has verified the code
       // exchange; the mint only proves the user exists and is active.

@@ -38,7 +38,9 @@ export function registerSelfGatewayRoutes(
   ): Promise<{ tenantId: string; userId: string } | null> => {
     const actor = resolveActor(request);
     if (!actor) {
-      reply.code(401).send({ error: { code: 'authentication_required', message: 'Authentication is required.' } });
+      reply.code(401).send({
+        error: { code: 'authentication_required', message: 'Authentication is required.' }
+      });
       return null;
     }
     return actor;
@@ -49,7 +51,9 @@ export function registerSelfGatewayRoutes(
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
     if (!keys) {
-      return reply.code(503).send({ error: { code: 'gateway_unavailable', message: 'Gateway key management is unavailable.' } });
+      return reply.code(503).send({
+        error: { code: 'gateway_unavailable', message: 'Gateway key management is unavailable.' }
+      });
     }
     const rows = await pool.query<QueryResultRow>(
       `SELECT id, name, token_preview, status, created_at, updated_at FROM gateway_api_keys
@@ -73,12 +77,16 @@ export function registerSelfGatewayRoutes(
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
     if (!keys) {
-      return reply.code(503).send({ error: { code: 'gateway_unavailable', message: 'Gateway key management is unavailable.' } });
+      return reply.code(503).send({
+        error: { code: 'gateway_unavailable', message: 'Gateway key management is unavailable.' }
+      });
     }
     const body = (request.body ?? {}) as { name?: string };
     const name = String(body['name'] ?? '').trim();
     if (name === '') {
-      return reply.code(400).send({ error: { code: 'invalid_request', message: 'name is required.' } });
+      return reply
+        .code(400)
+        .send({ error: { code: 'invalid_request', message: 'name is required.' } });
     }
     const created = await keys.create({
       tenantId: actor.tenantId,
@@ -100,12 +108,16 @@ export function registerSelfGatewayRoutes(
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
     if (!keys) {
-      return reply.code(503).send({ error: { code: 'gateway_unavailable', message: 'Gateway key management is unavailable.' } });
+      return reply.code(503).send({
+        error: { code: 'gateway_unavailable', message: 'Gateway key management is unavailable.' }
+      });
     }
     const body = (request.body ?? {}) as { id?: string };
     const id = String(body['id'] ?? '').trim();
     if (id === '') {
-      return reply.code(400).send({ error: { code: 'invalid_request', message: 'id is required.' } });
+      return reply
+        .code(400)
+        .send({ error: { code: 'invalid_request', message: 'id is required.' } });
     }
     const revoked = await keys.revoke(actor.tenantId, id);
     return reply.send({ id: revoked.id, status: revoked.status });
@@ -132,7 +144,12 @@ export function registerSelfGatewayRoutes(
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
     if (!modelClient) {
-      return reply.code(503).send({ error: { code: 'model_dispatch_unavailable', message: 'The database model dispatch client is not composed.' } });
+      return reply.code(503).send({
+        error: {
+          code: 'model_dispatch_unavailable',
+          message: 'The database model dispatch client is not composed.'
+        }
+      });
     }
     const body = (request.body ?? {}) as {
       model?: string;
@@ -141,11 +158,15 @@ export function registerSelfGatewayRoutes(
     };
     const model = String(body['model'] ?? '').trim();
     if (model === '') {
-      return reply.status(400).send({ error: { code: 'invalid_request', message: 'model is required.' } });
+      return reply
+        .status(400)
+        .send({ error: { code: 'invalid_request', message: 'model is required.' } });
     }
     const messages = body['messages'] ?? [];
     if (!Array.isArray(messages) || messages.length === 0) {
-      return reply.status(400).send({ error: { code: 'invalid_request', message: 'messages must be a non-empty array.' } });
+      return reply.status(400).send({
+        error: { code: 'invalid_request', message: 'messages must be a non-empty array.' }
+      });
     }
     // Map the OpenAI wire shape to the runtime's transcript format, execute
     // through the dispatch client, and map back. Non-streaming only here;
@@ -198,27 +219,42 @@ export function registerSelfGatewayRoutes(
   });
 
   // ---- honest boundaries for uncomposed protocol surfaces ----
-  for (const [path, description] of [
-    ['/api/self/v1/gateway', 'self gateway overview'],
-    ['/api/self/v1/gateway/anthropic/messages', 'anthropic-protocol inference'],
-    ['/api/self/v1/gateway/responses', 'responses-protocol inference']
-  ] as const) {
-    app.get(path, async (_request, reply) => {
-      return reply.code(503).send({
-        error: {
-          code: 'gateway_protocol_unavailable',
-          message: `The ${description} surface requires protocol adapters not yet composed.`
-        }
-      });
+  // Registered with literal paths (not a loop) so static route discovery in
+  // scripts/lib/api-coverage.mjs can attribute them to this file.
+  app.get('/api/self/v1/gateway', async (_request, reply) => {
+    return reply.code(503).send({
+      error: {
+        code: 'gateway_protocol_unavailable',
+        message: 'The self gateway overview surface requires protocol adapters not yet composed.'
+      }
     });
-  }
+  });
+  app.get('/api/self/v1/gateway/anthropic/messages', async (_request, reply) => {
+    return reply.code(503).send({
+      error: {
+        code: 'gateway_protocol_unavailable',
+        message:
+          'The anthropic-protocol inference surface requires protocol adapters not yet composed.'
+      }
+    });
+  });
+  app.get('/api/self/v1/gateway/responses', async (_request, reply) => {
+    return reply.code(503).send({
+      error: {
+        code: 'gateway_protocol_unavailable',
+        message:
+          'The responses-protocol inference surface requires protocol adapters not yet composed.'
+      }
+    });
+  });
 
   // GET chat/completions (history read) — honest boundary
   app.get('/api/self/v1/gateway/chat/completions', async (_request, reply) => {
     return reply.code(503).send({
       error: {
         code: 'gateway_history_unavailable',
-        message: 'Chat completion history reads require the usage tracing projection; not yet composed.'
+        message:
+          'Chat completion history reads require the usage tracing projection; not yet composed.'
       }
     });
   });

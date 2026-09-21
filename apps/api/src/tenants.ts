@@ -94,11 +94,9 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
   ): Promise<{ tenantId: string; userId: string } | null> => {
     const actor = resolveActor(request);
     if (!actor) {
-      reply
-        .code(401)
-        .send({
-          error: { code: 'authentication_required', message: 'Authentication is required.' }
-        });
+      reply.code(401).send({
+        error: { code: 'authentication_required', message: 'Authentication is required.' }
+      });
       return null;
     }
     if (!(await authorize(actor, permission))) {

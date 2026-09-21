@@ -114,9 +114,12 @@ export interface A2AProtocolPluginDeps {
 export class A2AProtocolService extends Service {
   readonly inbound: A2AInboundService;
   private readonly outboundRef: A2AOutboundService | null;
-  private readonly authorization: A2AAuthorizationPort;
+  /** The port the HTTP bridge must share with the protocol handlers. */
+  readonly authorization: A2AAuthorizationPort;
   private closing: Promise<void> | null = null;
-  private started: Promise<void>;
+  /** Resolves when the initial card projection loaded; rejects if it could
+   * not (the composition root observes this — it must never stay unhandled). */
+  readonly started: Promise<void>;
 
   constructor(
     ctx: Context,

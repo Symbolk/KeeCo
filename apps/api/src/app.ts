@@ -42,8 +42,13 @@ import {
 import { SecretsBox } from '@keeco/secrets';
 import {
   GatewayKeyService,
+  GovernedGatewayKeyService,
+  GovernedGatewayKeyServiceHost,
   ModelCatalogService,
   PgGatewayApiKeyStore,
+  PgGatewayKeyAuditWriter,
+  PgGatewayKeyTransactor,
+  PgGovernedKeyStore,
   PgModelCatalogStore,
   ProviderCredentialResolver,
   ProviderProbe,
@@ -189,6 +194,47 @@ import {
   PgBrandingStore,
   PgBrandingTransactor
 } from '@keeco/branding';
+import {
+  createTagsPlugin,
+  PgTagStore,
+  PgTagsAuditWriter,
+  PgTagsTransactor,
+  PgTagUsageReader,
+  type TagsService
+} from '@keeco/tags';
+import { registerTagsRoutes } from './tags.js';
+import {
+  BoundCredentialCodec,
+  createWebSearchPlugin,
+  createWebSearchUsageAdapter,
+  PgPolicyStore,
+  PgWebSearchAudit,
+  type WebSearchService
+} from '@keeco/websearch';
+import { registerWebSearchRoutes } from './websearch.js';
+import {
+  composeConversionPorts,
+  conversionConfigSchema,
+  createConversionPlugin,
+  PgConversionAuditWriter,
+  PgConversionStore,
+  PgConversionTransactor,
+  type ConversionService
+} from '@keeco/conversion';
+import { registerConversionRoutes } from './conversion.js';
+import {
+  createIdentityPermissionPort,
+  registerIdentityAuthorizationRoutes
+} from './identity-authorization.js';
+import { registerServiceAccountRoutes } from './service-accounts.js';
+import { registerStandardPluginRoutes } from './standard-plugin-import.js';
+import { defineA2AProductionPlugin } from './a2a.js';
+import { createMachineCredentialAuthority } from './protocol-authentication.js';
+import {
+  createA2AHttpHandler,
+  PgA2APeerApprovalStore,
+  PgA2AProtocolStore
+} from '@keeco/protocol-a2a';
 import { registerGatewayAdminRoutes } from './gateway-admin.js';
 import { registerPluginPlatformRoutes } from './plugin-platform.js';
 import { registerArtifactRoutes } from './artifacts.js';
@@ -329,6 +375,14 @@ export async function buildApp(
     '/api/v1/automation-runs',
     '/api/v1/runs',
     '/api/v1/imports',
+    '/api/v1/tags',
+    '/api/v1/websearch',
+    '/api/self/v1/websearch',
+    '/api/self/v1/conversion-jobs',
+    '/api/v1/service-accounts',
+    '/api/v1/identity',
+    '/api/v1/users',
+    '/api/v1/standard-plugins',
     '/api/v1/models',
     '/api/v1/model-providers',
     '/api/v1/model-routes',
@@ -1683,6 +1737,96 @@ export async function buildApp(
     });
     // Browser RUM ingress (public by contract, bounded and non-identifying).
     registerTelemetryRoutes(app, { monitor });
+    // P21a production wiring — the four legacy tag endpoints on the
+    // official-Cordis tags plugin. The plugin owns lifecycle (close then
+    // drain on dispose); the composition root contributes only the PG ports.
+    // Permission judgments go through the same fail-closed tenant authority
+    // as branding (list needs workspace.access, mutations
+    // platform.catalog.manage); usage counts read real models rows and
+    // disclose the agents source as unavailable until agent_catalog exists.
+    let tags: TagsService | null = null;
+    if (pool) {
+      const tagsFiber: Fiber = runtime.context.plugin(
+        createTagsPlugin({
+          store: new PgTagStore(pool),
+          audit: new PgTagsAuditWriter(pool),
+          transactor: new PgTagsTransactor(pool),
+          permission: {
+            authorize: async (query) =>
+              (await hasTenantPermission(
+                { id: query.userId, tenantId: query.tenantId },
+                query.permission
+              ))
+                ? 'allow'
+                : 'deny'
+          },
+          usage: new PgTagUsageReader(pool)
+        }),
+        {}
+      );
+      await tagsFiber; // activation settled (or startup fails honestly)
+      tags = runtime.context.tags.tags;
+    }
+    // P21b production wiring — WebSearch on the official-Cordis plugin. The
+    // composition root contributes only ports: the PG policy store/audit, the
+    // sealed provider-credential codec, the durable non-model usage metering
+    // (P09 outbox) and the platform QuotaGuard as the rate authority.
+    // Authorization maps search/fetch/workspace.access to workspace.access
+    // and websearch.manage to the same-named directory permission, both
+    // fail-closed through hasTenantPermission. Requires database plus
+    // secrets.masterKey — otherwise the routes stay unregistered (404), with
+    // no plaintext credential fallback.
+    let websearch: WebSearchService | null = null;
+    if (pool && secretsBox && nonModelUsage) {
+      const websearchFiber: Fiber = runtime.context.plugin(
+        createWebSearchPlugin({
+          store: new PgPolicyStore(pool, dbSchema),
+          audit: new PgWebSearchAudit(pool, dbSchema),
+          credentials: new BoundCredentialCodec(secretsBox),
+          usage: createWebSearchUsageAdapter(nonModelUsage.meter),
+          rate: quotaGuard,
+          authorization: {
+            authorize: async (actor, operation) =>
+              hasTenantPermission(
+                { id: actor.subject.id, tenantId: actor.tenantId },
+                operation === 'websearch.manage' ? 'websearch.manage' : 'workspace.access'
+              )
+          }
+        }),
+        {}
+      );
+      await websearchFiber; // activation settled (or startup fails honestly)
+      websearch = runtime.context.websearch.service;
+    }
+    // P21e production wiring — capability conversion on the official-Cordis
+    // plugin: PG store/transactor/audit plus the REAL cross-domain adapters
+    // (artifacts sources, matter experience, collaboration starter/canceller/
+    // receipts, catalog product writer, skills native builder). The pinned
+    // construction agent and the native skill generator stay unbound until a
+    // configuration authority exists, so those paths keep their honest
+    // refusal instead of an echo. The plugin owns the recovery sweep and
+    // lifecycle; without a database the routes stay unregistered (404).
+    let conversion: ConversionService | null = null;
+    if (pool) {
+      const conversionFiber: Fiber = runtime.context.plugin(
+        createConversionPlugin({
+          store: new PgConversionStore(pool),
+          transactor: new PgConversionTransactor(pool),
+          audit: new PgConversionAuditWriter(pool),
+          ...composeConversionPorts({
+            artifacts,
+            matter,
+            agentLifecycle,
+            agentPlatform: agentPlatformStore,
+            skills,
+            collaboration
+          })
+        }),
+        conversionConfigSchema.parse({})
+      );
+      await conversionFiber; // activation settled (or startup fails honestly)
+      conversion = runtime.context.conversion.conversion;
+    }
     if (pool) {
       registerBrandingRoutes(app, {
         service: new BrandingService({
@@ -1700,6 +1844,224 @@ export async function buildApp(
                 : 'deny'
           }
         })
+      });
+    }
+    if (tags) {
+      registerTagsRoutes(app, {
+        service: tags,
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          return principal
+            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+            : null;
+        }
+      });
+    }
+    if (websearch) {
+      registerWebSearchRoutes(app, {
+        service: websearch,
+        // Session profile: the guard-set principal. Gateway profile: a Bearer
+        // gateway key verified against the database key store — bound service
+        // accounts act as service subjects, personal keys as their user;
+        // anything else fails closed into the module's 401.
+        resolveActor: async (request, profile) => {
+          if (profile === 'gateway') {
+            const header = request.headers.authorization;
+            const token = header?.startsWith('Bearer ') ? header.slice('Bearer '.length) : '';
+            if (token === '' || !gatewayKeys) return null;
+            try {
+              const key = await gatewayKeys.verify(token);
+              const subject = key.serviceAccountId
+                ? { kind: 'service' as const, id: key.serviceAccountId }
+                : key.userId
+                  ? { kind: 'user' as const, id: key.userId }
+                  : null;
+              return subject
+                ? {
+                    tenantId: key.tenantId,
+                    workspaceId: config.runtime.workspaceId,
+                    subject
+                  }
+                : null;
+            } catch {
+              return null;
+            }
+          }
+          const principal = request.sessionPrincipal;
+          if (!principal) return null;
+          return {
+            tenantId: principal.user.tenantId,
+            workspaceId: config.runtime.workspaceId,
+            subject: { kind: 'user' as const, id: principal.user.id }
+          };
+        }
+      });
+    }
+    if (conversion) {
+      registerConversionRoutes(app, {
+        service: conversion,
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          return principal
+            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+            : null;
+        },
+        // Legacy runtime-scope gate: agent.manage from the directory,
+        // fail-closed like every other tenant permission judgment.
+        authorizeRuntime: async (actor) =>
+          (await hasTenantPermission(
+            { id: actor.userId, tenantId: actor.tenantId },
+            'agent.manage'
+          ))
+            ? 'allow'
+            : 'deny'
+      });
+    }
+    // P01c C5 production wiring — the six legacy service-account governance
+    // routes over the real C1 (identity ServiceAccountService) and C2
+    // (GovernedGatewayKeyService on the official-Cordis host) services. The
+    // host owns admission/drain lifecycle; every port — governed store/
+    // transactor/audit, the service-account authority and the identity
+    // permission port — is contributed here. Route gating is api.manage,
+    // fail-closed through the resource authorization plane.
+    let governedKeys: GovernedGatewayKeyService | null = null;
+    if (pool && serviceAccounts && resourceAuthorization) {
+      const governedFiber: Fiber = runtime.context.plugin({
+        name: 'keeco-gateway-governed-keys',
+        apply(ctx) {
+          const host = new GovernedGatewayKeyServiceHost(ctx, {
+            store: new PgGovernedKeyStore(pool),
+            accounts: serviceAccounts.authority,
+            permissions: createIdentityPermissionPort(resourceAuthorization),
+            transactor: new PgGatewayKeyTransactor(pool),
+            audit: new PgGatewayKeyAuditWriter()
+          });
+          governedKeys = host.governed;
+          ctx.effect(() => () => host.release(), 'keeco-gateway-governed-keys');
+        }
+      });
+      await governedFiber; // activation settled (or startup fails honestly)
+    }
+    if (governedKeys && serviceAccounts && gatewayKeys && resourceAuthorization) {
+      registerServiceAccountRoutes(app, {
+        accounts: serviceAccounts,
+        governed: governedKeys,
+        keys: gatewayKeys,
+        authorization: resourceAuthorization,
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          return principal
+            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+            : null;
+        }
+      });
+    }
+    // P01b production wiring — the two legacy identity governance routes
+    // (roles-governance read gated workspace.access, user role replacement
+    // gated user.create) on the real permission authority, fail-closed.
+    if (resourceAuthorization) {
+      registerIdentityAuthorizationRoutes(app, {
+        service: resourceAuthorization,
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          return principal
+            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+            : null;
+        }
+      });
+    }
+    // P25 production wiring — the standard package surface (imports,
+    // installations and lifecycle) on the already-assembled
+    // StandardPluginService (PG store, artifact plane, identity standard
+    // authority, installed-MCP owner). The 'agent-skill' owner stays unbound
+    // until composed, so that kind answers owner_unavailable — no in-process
+    // execution or state-only success fallback.
+    if (standardPlugins) {
+      registerStandardPluginRoutes(app, {
+        service: standardPlugins,
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          return principal
+            ? {
+                tenantId: principal.user.tenantId,
+                subjectId: principal.user.id,
+                subjectKind: 'user' as const
+              }
+            : null;
+        }
+      });
+    }
+    // P25b production A2A assembly (inbound half): the official protocol
+    // plugin via defineA2AProductionPlugin — card source over the real
+    // installed-release chain, per-operation session authentication with the
+    // Origin gate, and machine bearers through the P01c authority over the
+    // real key store + service-account facts (the governed key service
+    // records rotation-link refusals). Outbound peer credentials fail closed
+    // until a credential vault and its management authority are composed.
+    // The node HTTP bridge serves /a2a/:agent/(card.json|jsonrpc) raw: the
+    // protocol authenticates inside, so these paths deliberately sit OUTSIDE
+    // the session guard. baseUrl derives from the local server bind
+    // (single-port profile); a public deployment overrides it with an
+    // explicit origin.
+    if (identity && agentLifecycle && pool) {
+      const a2aPeerApprovals = new PgA2APeerApprovalStore(pool);
+      const machine =
+        gatewayKeys && serviceAccounts
+          ? {
+              authority: createMachineCredentialAuthority({
+                keys: gatewayKeys,
+                accounts: serviceAccounts.authority,
+                ...(governedKeys ? { governed: governedKeys } : {})
+              })
+            }
+          : undefined;
+      const a2aFiber: Fiber = runtime.context.plugin(
+        defineA2AProductionPlugin(
+          {
+            identity,
+            lifecycle: agentLifecycle,
+            runService: service,
+            runStore,
+            protocolStore: new PgA2AProtocolStore(pool),
+            peerApprovals: a2aPeerApprovals,
+            scope,
+            ...(machine ? { machine } : {})
+          },
+          {
+            baseUrl: `http://${config.server.host}:${config.server.port}`,
+            cookieName: config.identity.cookieName,
+            kickExecution
+          }
+        )
+      );
+      await a2aFiber; // activation settled (or startup fails honestly)
+      // The initial card projection loads in the background: with the
+      // database configured but unreachable, liveness stays up and readiness
+      // reports the database (the foundation contract) — the projection
+      // stays empty and the surface fail-closed until a restart reconnects.
+      // Observing here keeps the rejection from becoming unhandled.
+      void runtime.context.a2aProtocol.started.catch(() => {
+        monitor.record({
+          layer: 'L5',
+          level: 'error',
+          component: 'a2a',
+          name: 'inbound.start.failed',
+          message: 'A2A inbound card projection failed to load; surface stays fail-closed'
+        });
+      });
+      const a2aHandler = createA2AHttpHandler({
+        inbound: runtime.context.a2aProtocol.inbound,
+        authorization: runtime.context.a2aProtocol.authorization
+      });
+      app.route({
+        method: ['GET', 'POST'],
+        url: '/a2a/*',
+        onRequest: (request, reply) => {
+          // Raw hand-off before body parsing: the bridge owns the socket.
+          reply.hijack();
+          a2aHandler(request.raw, reply.raw);
+        },
+        handler: () => undefined
       });
     }
     // Legacy agent-center self-service reads (home/market/launch surfaces):

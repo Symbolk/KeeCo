@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T12:47:16.878Z",
+  "updatedAt": "2026-09-21T12:53:32.289Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -2280,11 +2280,16 @@
           "anchor": "/api/runtime/v1/agent-executions"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/runtime-executions.ts:92",
+        "route": "POST /api/runtime/v1/agent-executions"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -2307,11 +2312,16 @@
           "anchor": "/api/runtime/v1/agent-executions/cancel"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/runtime-executions.ts:163",
+        "route": "POST /api/runtime/v1/agent-executions/cancel"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -2334,11 +2344,16 @@
           "anchor": "/api/runtime/v1/agent-executions/detail"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/runtime-executions.ts:109",
+        "route": "GET /api/runtime/v1/agent-executions/detail"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -2361,11 +2376,16 @@
           "anchor": "/api/runtime/v1/agent-executions/observation"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/runtime-executions.ts:126",
+        "route": "GET /api/runtime/v1/agent-executions/observation"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -2388,11 +2408,16 @@
           "anchor": "/api/runtime/v1/agent-executions/plugins"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/runtime-executions.ts:183",
+        "route": "GET /api/runtime/v1/agent-executions/plugins"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -2415,11 +2440,16 @@
           "anchor": "/api/runtime/v1/agent-executions/plugins/revisions"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/runtime-executions.ts:208",
+        "route": "POST /api/runtime/v1/agent-executions/plugins/revisions"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -2442,11 +2472,16 @@
           "anchor": "/api/runtime/v1/agent-executions/result"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/runtime-executions.ts:144",
+        "route": "GET /api/runtime/v1/agent-executions/result"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -2496,11 +2531,16 @@
           "anchor": "/api/runtime/v1/executions"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/runtime-executions.ts:239",
+        "route": "GET /api/runtime/v1/executions"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -2523,11 +2563,16 @@
           "anchor": "/api/runtime/v1/executions"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/runtime-executions.ts:249",
+        "route": "POST /api/runtime/v1/executions"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -2550,11 +2595,16 @@
           "anchor": "/api/runtime/v1/executions/cancel"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/runtime-executions.ts:308",
+        "route": "POST /api/runtime/v1/executions/cancel"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -2577,11 +2627,16 @@
           "anchor": "/api/runtime/v1/executions/detail"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/runtime-executions.ts:266",
+        "route": "GET /api/runtime/v1/executions/detail"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -2604,11 +2659,16 @@
           "anchor": "/api/runtime/v1/executions/effects/resolve"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/runtime-executions.ts:327",
+        "route": "GET /api/runtime/v1/executions/effects/resolve"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -2631,11 +2691,16 @@
           "anchor": "/api/runtime/v1/executions/effects/resolve"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/runtime-executions.ts:331",
+        "route": "POST /api/runtime/v1/executions/effects/resolve"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -2658,11 +2723,16 @@
           "anchor": "/api/runtime/v1/executions/observation"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/runtime-executions.ts:280",
+        "route": "GET /api/runtime/v1/executions/observation"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -2685,11 +2755,16 @@
           "anchor": "/api/runtime/v1/executions/question-answer"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/runtime-executions.ts:339",
+        "route": "POST /api/runtime/v1/executions/question-answer"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -2712,11 +2787,16 @@
           "anchor": "/api/runtime/v1/executions/result"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/runtime-executions.ts:294",
+        "route": "GET /api/runtime/v1/executions/result"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -2739,11 +2819,16 @@
           "anchor": "/api/runtime/v1/executions/signals"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/runtime-executions.ts:335",
+        "route": "POST /api/runtime/v1/executions/signals"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -20328,19 +20413,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:1799"
+      "locator": "apps/api/src/app.ts:1800"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:1810"
+      "locator": "apps/api/src/app.ts:1811"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:2952"
+      "locator": "apps/api/src/app.ts:2967"
     },
     {
       "method": "POST",

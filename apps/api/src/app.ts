@@ -153,6 +153,7 @@ import { registerOAuthAuthRoutes } from './oauth-auth.js';
 import { registerTenantRoutes } from './tenants.js';
 import { registerSelfGatewayRoutes } from './self-gateway.js';
 import { registerOpsRoutes } from './ops.js';
+import { registerRuntimeExecRoutes } from './runtime-executions.js';
 import { registerSkillRoutes } from './skill.js';
 import {
   MemoryWorkbenchService,
@@ -1907,6 +1908,20 @@ export async function buildApp(
             : null;
         }
       });
+    // Runtime execution surfaces: agent executions and workflow executions.
+    if (pool) {
+      registerRuntimeExecRoutes(app, {
+        pool,
+        authorize: async (actor, permission) =>
+          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          return principal
+            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+            : null;
+        }
+      });
+    }
     }
     }
     registerAuthRoutes(app, {

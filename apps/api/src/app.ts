@@ -156,6 +156,7 @@ import { registerOpsRoutes } from './ops.js';
 import { registerRuntimeExecRoutes } from './runtime-executions.js';
 import { registerSandboxRoutes } from './sandboxes.js';
 import { registerAgentConvRoutes } from './agent-conversations.js';
+import { registerLongtailRoutes } from './longtail.js';
 import { registerSkillRoutes } from './skill.js';
 import {
   MemoryWorkbenchService,
@@ -451,6 +452,9 @@ export async function buildApp(
     '/api/center/v1/sandboxes',
     '/api/self/v1/agent',
     '/api/center/v1/model-specs',
+    '/api/v1/agent-center/grants',
+    '/api/v1/models/protocol-route-graph',
+    '/api/v1/org/import',
     '/api/center/v1/auth/change-password',
     '/api/v1/models',
     '/api/v1/model-providers',
@@ -1948,6 +1952,18 @@ export async function buildApp(
             : null;
         }
       });
+    // Long-tail: grants, protocol route graph, org import.
+    if (pool) {
+      registerLongtailRoutes(app, {
+        pool
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          return principal
+            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+            : null;
+        }
+      });
+    }
     }
     }
     }

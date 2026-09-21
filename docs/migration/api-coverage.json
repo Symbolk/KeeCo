@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T13:07:23.314Z",
+  "updatedAt": "2026-09-21T13:10:27.363Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -6876,11 +6876,16 @@
           "anchor": "/api/self/v1/matter-goal-bindings"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/longtail.ts:36",
+        "route": "GET /api/self/v1/matter-goal-bindings"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6903,11 +6908,16 @@
           "anchor": "/api/self/v1/matter-goal-bindings"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/longtail.ts:47",
+        "route": "POST /api/self/v1/matter-goal-bindings"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6930,11 +6940,16 @@
           "anchor": "/api/self/v1/matter-goal-bindings/remove"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/longtail.ts:64",
+        "route": "POST /api/self/v1/matter-goal-bindings/remove"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6957,11 +6972,16 @@
           "anchor": "/api/self/v1/matter-goal-bindings/revise"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/longtail.ts:73",
+        "route": "POST /api/self/v1/matter-goal-bindings/revise"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -7240,11 +7260,16 @@
           "anchor": "/api/self/v1/matter-reentry"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/longtail.ts:82",
+        "route": "GET /api/self/v1/matter-reentry"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -7266,11 +7291,16 @@
           "group": "literal:comparison"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/longtail.ts:93",
+        "route": "GET /api/self/v1/matter-reentry/viewed"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [
         "literal-context"
       ],
@@ -7295,11 +7325,16 @@
           "anchor": "/api/self/v1/matter-reentry/viewed"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/longtail.ts:99",
+        "route": "POST /api/self/v1/matter-reentry/viewed"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -8347,7 +8382,8 @@
         ],
         "note": "P19 batch 7 live acceptance: digest-verified upload then read by digest"
       },
-      "unsupportedDecision": null
+      "unsupportedDecision": null,
+      "needsView": []
     },
     {
       "key": "GET /api/self/v1/skill/detail",
@@ -8768,11 +8804,16 @@
           "anchor": "/api/v1/agent-center/grants"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/longtail.ts:106",
+        "route": "GET /api/v1/agent-center/grants"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -8801,11 +8842,16 @@
           "anchor": "/api/v1/agent-center/grants/update"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/longtail.ts:118",
+        "route": "POST /api/v1/agent-center/grants/update"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -8828,11 +8874,16 @@
           "anchor": "/api/v1/agent-center/grants/upgrade"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/longtail.ts:132",
+        "route": "POST /api/v1/agent-center/grants/upgrade"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -11767,7 +11818,8 @@
           "multipart-upload"
         ]
       },
-      "unsupportedDecision": null
+      "unsupportedDecision": null,
+      "needsView": []
     },
     {
       "key": "POST /api/v1/knowledge/documents/delete",
@@ -13445,11 +13497,16 @@
           "anchor": "/api/v1/models/protocol-route-graph"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/longtail.ts:141",
+        "route": "GET /api/v1/models/protocol-route-graph"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -13472,11 +13529,16 @@
           "anchor": "/api/v1/models/protocol-route-graph/upsert"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/longtail.ts:151",
+        "route": "POST /api/v1/models/protocol-route-graph/upsert"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -13499,11 +13561,16 @@
           "anchor": "/api/v1/models/protocol-route-graph/verify"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/longtail.ts:163",
+        "route": "POST /api/v1/models/protocol-route-graph/verify"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -13898,11 +13965,16 @@
           "anchor": "/api/v1/org/import/preview"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/longtail.ts:189",
+        "route": "POST /api/v1/org/import/apply"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [
         "multipart-upload"
       ],
@@ -13927,11 +13999,16 @@
           "anchor": "/api/v1/org/import/preview"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/longtail.ts:178",
+        "route": "POST /api/v1/org/import/preview"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [
         "multipart-upload"
       ],
@@ -13956,11 +14033,16 @@
           "anchor": "/api/v1/org/import/template"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/longtail.ts:170",
+        "route": "GET /api/v1/org/import/template"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -17858,7 +17940,8 @@
         ],
         "note": "frontend uploads raw bytes with Content-Type (src/client/shared/api/endpoints.ts:558 rawBody, no multipart in the contract); P19 batch 7 live acceptance verified the content-addressed upload with sha256 digest round-trip"
       },
-      "unsupportedDecision": null
+      "unsupportedDecision": null,
+      "needsView": []
     },
     {
       "key": "GET /api/v1/skill/assets/detail",
@@ -17912,7 +17995,8 @@
         ],
         "note": "P19 batch 7 live acceptance: digest-verified upload then read by digest"
       },
-      "unsupportedDecision": null
+      "unsupportedDecision": null,
+      "needsView": []
     },
     {
       "key": "POST /api/v1/skill/delete",
@@ -20578,19 +20662,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:1805"
+      "locator": "apps/api/src/app.ts:1809"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:1816"
+      "locator": "apps/api/src/app.ts:1820"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:2995"
+      "locator": "apps/api/src/app.ts:3011"
     },
     {
       "method": "POST",

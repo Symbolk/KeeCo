@@ -83,6 +83,16 @@ export {
 } from './resolver.js';
 export { createMeteredModelClient } from './metering.js';
 export type { MeteredModelContext, MeteredModelOptions } from './metering.js';
+export { createTracedModelClient } from './tracing.js';
+export type {
+  GatewayTraceRecord,
+  GatewayTraceSpan,
+  GatewayTraceStageEvent,
+  GatewayTraceStatus,
+  TraceSink,
+  TracedModelContext,
+  TracedModelOptions
+} from './tracing.js';
 // E01 round-5: the dispatch-time model client (run principal, single verified
 // resolution, sealed-semantic re-check before the wire) lives in the core
 // package so an independent worker reuses the rule via core imports.

@@ -1,0 +1,499 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { resolve } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { parse as parseYaml } from 'yaml';
+import { S3ObjectStore, type S3StoreConfig } from '@keeco/storage';
+import {
+  ArtifactService,
+  InMemoryArtifactMetaStore,
+  S3ArtifactBlobStore,
+  blobKeyForDigest,
+  type S3BlobStoreConfig
+} from '@keeco/artifacts';
+
+/**
+ * Behavior tests for S3ArtifactBlobStore against an in-process fake
+ * S3-compatible HTTP server (path-style). The fake implements the exact
+ * subset the store uses: plain PUT/GET/HEAD/DELETE, ListObjectsV2,
+ * CopyObject, and the multipart lifecycle including ListMultipartUploads +
+ * AbortMultipartUpload for staging GC. Signatures are ignored — the signer
+ * is pinned separately in tests/object-store-s3.test.ts.
+ */
+class FakeS3 {
+  /** Full keys (config prefix included) → bytes. */
+  readonly objects = new Map<string, Buffer>();
+  readonly uploads = new Map<string, { key: string; parts: Map<number, Buffer> }>();
+  readonly abortedUploads: string[] = [];
+  copyCount = 0;
+  failPartNumber: number | null = null;
+  private uploadCounter = 0;
+  private server: Server;
+
+  constructor(private readonly bucket: string) {
+    this.server = createServer((req, res) => {
+      void this.handle(req, res).catch(() => {
+        res.writeHead(500).end('<Error><Code>InternalError</Code></Error>');
+      });
+    });
+  }
+
+  async start(): Promise<string> {
+    await new Promise<void>((resolve) => this.server.listen(0, '127.0.0.1', resolve));
+    const { port } = this.server.address() as AddressInfo;
+    return `http://127.0.0.1:${port}`;
+  }
+
+  async stop(): Promise<void> {
+    await new Promise<void>((resolve) => this.server.close(() => resolve()));
+  }
+
+  private keyOf(url: URL): string {
+    const prefix = `/${this.bucket}/`;
+    const path = url.pathname.split('/').map(decodeURIComponent).join('/');
+    return path.startsWith(prefix) ? path.slice(prefix.length) : '';
+  }
+
+  private async readBody(req: IncomingMessage): Promise<Buffer> {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(Buffer.from(chunk));
+    return Buffer.concat(chunks);
+  }
+
+  private xml(res: ServerResponse, status: number, body: string): void {
+    res.writeHead(status, { 'content-type': 'application/xml' }).end(body);
+  }
+
+  private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? '/', 'http://fake');
+    const key = this.keyOf(url);
+    const query = url.searchParams;
+    const method = req.method ?? 'GET';
+
+    // Multipart lifecycle on an object key.
+    if (key !== '' && method === 'POST' && query.has('uploads')) {
+      const uploadId = `upload-${++this.uploadCounter}`;
+      this.uploads.set(uploadId, { key, parts: new Map() });
+      await this.readBody(req);
+      this.xml(
+        res,
+        200,
+        `<InitiateMultipartUploadResult><UploadId>${uploadId}</UploadId></InitiateMultipartUploadResult>`
+      );
+      return;
+    }
+    if (key !== '' && method === 'PUT' && query.has('uploadId') && query.has('partNumber')) {
+      const upload = this.uploads.get(query.get('uploadId')!);
+      const partNumber = Number(query.get('partNumber'));
+      const body = await this.readBody(req);
+      if (this.failPartNumber === partNumber) {
+        this.xml(res, 500, '<Error><Code>InternalError</Code></Error>');
+        return;
+      }
+      if (!upload || upload.key !== key) {
+        this.xml(res, 404, '<Error><Code>NoSuchUpload</Code></Error>');
+        return;
+      }
+      upload.parts.set(partNumber, body);
+      res.writeHead(200, { etag: `"etag-${query.get('uploadId')}-${partNumber}"` }).end();
+      return;
+    }
+    if (key !== '' && method === 'POST' && query.has('uploadId')) {
+      const upload = this.uploads.get(query.get('uploadId')!);
+      await this.readBody(req);
+      if (!upload || upload.key !== key) {
+        this.xml(res, 404, '<Error><Code>NoSuchUpload</Code></Error>');
+        return;
+      }
+      const assembled = Buffer.concat(
+        [...upload.parts.entries()].sort(([a], [b]) => a - b).map(([, part]) => part)
+      );
+      this.objects.set(key, assembled);
+      this.uploads.delete(query.get('uploadId')!);
+      this.xml(
+        res,
+        200,
+        '<CompleteMultipartUploadResult><ETag>"final"</ETag></CompleteMultipartUploadResult>'
+      );
+      return;
+    }
+    if (key !== '' && method === 'DELETE' && query.has('uploadId')) {
+      const uploadId = query.get('uploadId')!;
+      this.uploads.delete(uploadId);
+      this.abortedUploads.push(uploadId);
+      await this.readBody(req);
+      res.writeHead(204).end();
+      return;
+    }
+
+    // Bucket-level listings.
+    if (key === '' && method === 'GET' && query.get('list-type') === '2') {
+      const prefix = query.get('prefix') ?? '';
+      const keys = [...this.objects.keys()].filter((k) => k.startsWith(prefix)).sort();
+      this.xml(
+        res,
+        200,
+        `<ListBucketResult>${keys.map((k) => `<Key>${k}</Key>`).join('')}<IsTruncated>false</IsTruncated></ListBucketResult>`
+      );
+      return;
+    }
+    if (key === '' && method === 'GET' && query.has('uploads')) {
+      const prefix = query.get('prefix') ?? '';
+      const entries = [...this.uploads.entries()].filter(([, u]) => u.key.startsWith(prefix));
+      this.xml(
+        res,
+        200,
+        `<ListMultipartUploadsResult>${entries
+          .map(([id, u]) => `<Upload><Key>${u.key}</Key><UploadId>${id}</UploadId></Upload>`)
+          .join('')}<IsTruncated>false</IsTruncated></ListMultipartUploadsResult>`
+      );
+      return;
+    }
+
+    // Object operations.
+    if (key !== '' && method === 'PUT' && req.headers['x-amz-copy-source']) {
+      this.copyCount += 1;
+      const source = String(req.headers['x-amz-copy-source'])
+        .split('/')
+        .map(decodeURIComponent)
+        .join('/')
+        .slice(`/${this.bucket}/`.length);
+      const bytes = this.objects.get(source);
+      await this.readBody(req);
+      if (bytes === undefined) {
+        this.xml(res, 404, '<Error><Code>NoSuchKey</Code></Error>');
+        return;
+      }
+      this.objects.set(key, Buffer.from(bytes));
+      this.xml(res, 200, '<CopyObjectResult><ETag>"copy"</ETag></CopyObjectResult>');
+      return;
+    }
+    if (key !== '' && method === 'PUT') {
+      this.objects.set(key, await this.readBody(req));
+      res.writeHead(200, { etag: '"put"' }).end();
+      return;
+    }
+    if (key !== '' && method === 'GET') {
+      const bytes = this.objects.get(key);
+      if (bytes === undefined) {
+        this.xml(res, 404, '<Error><Code>NoSuchKey</Code></Error>');
+        return;
+      }
+      res.writeHead(200, { 'content-length': String(bytes.byteLength) }).end(bytes);
+      return;
+    }
+    if (key !== '' && method === 'HEAD') {
+      res.writeHead(this.objects.has(key) ? 200 : 404).end();
+      return;
+    }
+    if (key !== '' && method === 'DELETE') {
+      this.objects.delete(key);
+      await this.readBody(req);
+      res.writeHead(204).end();
+      return;
+    }
+    this.xml(res, 400, '<Error><Code>NotImplemented</Code></Error>');
+  }
+}
+
+async function* chunksOf(...parts: Uint8Array[]): AsyncIterable<Uint8Array> {
+  for (const part of parts) yield part;
+}
+
+async function collect(stream: AsyncIterable<Uint8Array>): Promise<Buffer> {
+  const parts: Buffer[] = [];
+  for await (const chunk of stream) parts.push(Buffer.from(chunk));
+  return Buffer.concat(parts);
+}
+
+const sha256Hex = (data: Buffer) => createHash('sha256').update(data).digest('hex');
+
+describe('S3ArtifactBlobStore', () => {
+  const fake = new FakeS3('blob-bucket');
+  let store: S3ArtifactBlobStore;
+
+  beforeAll(async () => {
+    const endpoint = await fake.start();
+    const config: S3BlobStoreConfig = {
+      endpoint,
+      region: 'us-east-1',
+      bucket: 'blob-bucket',
+      prefix: 'pfx',
+      forcePathStyle: true,
+      accessKeyId: 'test-ak',
+      secretAccessKey: 'test-sk',
+      timeoutMs: 5_000,
+      // Tiny parts so the multipart path is exercised without big payloads;
+      // validated YAML floors this at the provider minimum (5 MiB).
+      partSizeBytes: 16
+    };
+    store = new S3ArtifactBlobStore(config);
+  });
+
+  afterAll(async () => {
+    await fake.stop();
+  });
+
+  it('round-trips a small upload as one plain PUT, never touching multipart', async () => {
+    const content = Buffer.from('small artifact bytes');
+    const staged = await store.putStaging('st-small', chunksOf(content));
+    expect(staged.digestHex).toBe(sha256Hex(content));
+    expect(staged.sizeBytes).toBe(content.byteLength);
+    expect(fake.uploads.size).toBe(0);
+    expect(fake.objects.get('pfx/staging/st-small.part')?.equals(content)).toBe(true);
+
+    const blobKey = await store.commit('st-small', staged.digestHex);
+    expect(blobKey).toBe(blobKeyForDigest(staged.digestHex));
+    expect(fake.objects.has('pfx/staging/st-small.part')).toBe(false);
+    expect((await collect(await store.openRead(blobKey))).equals(content)).toBe(true);
+    expect(await store.listBlobs()).toEqual([blobKey]);
+  });
+
+  it('streams larger uploads through multipart with a final short part', async () => {
+    const content = randomBytes(40); // 16 + 16 + 8 at partSizeBytes 16
+    const staged = await store.putStaging(
+      'st-multi',
+      chunksOf(
+        content.subarray(0, 7),
+        content.subarray(7, 19),
+        content.subarray(19, 33),
+        content.subarray(33)
+      )
+    );
+    expect(staged.digestHex).toBe(sha256Hex(content));
+    expect(staged.sizeBytes).toBe(40);
+    expect(fake.uploads.size).toBe(0); // completed, none pending
+
+    const blobKey = await store.commit('st-multi', staged.digestHex);
+    expect(fake.copyCount).toBeGreaterThan(0);
+    expect(fake.objects.get(`pfx/${blobKey}`)?.equals(content)).toBe(true);
+    expect(fake.objects.has('pfx/staging/st-multi.part')).toBe(false);
+  });
+
+  it('handles payloads that are an exact multiple of the part size', async () => {
+    const content = randomBytes(32); // exactly two parts, no remainder
+    const staged = await store.putStaging('st-exact', chunksOf(content));
+    const blobKey = await store.commit('st-exact', staged.digestHex);
+    expect(fake.objects.get(`pfx/${blobKey}`)?.equals(content)).toBe(true);
+  });
+
+  it('commits a zero-byte upload via the plain-PUT path', async () => {
+    const staged = await store.putStaging('st-empty', chunksOf());
+    expect(staged.digestHex).toBe(sha256Hex(Buffer.alloc(0)));
+    expect(staged.sizeBytes).toBe(0);
+    const blobKey = await store.commit('st-empty', staged.digestHex);
+    expect((await collect(await store.openRead(blobKey))).byteLength).toBe(0);
+  });
+
+  it('dedupes commit on identical content: drops staging without a second copy', async () => {
+    const content = Buffer.from('dedupe me');
+    const first = await store.putStaging('st-dup-1', chunksOf(content));
+    const blobKey = await store.commit('st-dup-1', first.digestHex);
+    const copiesBefore = fake.copyCount;
+
+    const second = await store.putStaging('st-dup-2', chunksOf(content));
+    expect(second.digestHex).toBe(first.digestHex);
+    expect(await store.commit('st-dup-2', second.digestHex)).toBe(blobKey);
+    expect(fake.copyCount).toBe(copiesBefore);
+    expect(fake.objects.has('pfx/staging/st-dup-2.part')).toBe(false);
+  });
+
+  it('aborts the multipart upload when a part fails', async () => {
+    fake.failPartNumber = 2;
+    try {
+      await expect(store.putStaging('st-fail', chunksOf(randomBytes(40)))).rejects.toThrow(
+        /upload_part/
+      );
+    } finally {
+      fake.failPartNumber = null;
+    }
+    expect(fake.uploads.size).toBe(0);
+    expect(fake.abortedUploads.length).toBeGreaterThan(0);
+  });
+
+  it('interrupts a byte read on abort and confirms release on close', async () => {
+    const staged = await store.putStaging('st-read', chunksOf(randomBytes(64)));
+    const blobKey = await store.commit('st-read', staged.digestHex);
+
+    const controller = new AbortController();
+    const reader = await store.openByteRead(blobKey, { signal: controller.signal });
+    controller.abort();
+    // The abort itself settles the read promptly: the pull ends (rejected as
+    // canceled, or done) and never delivers another byte — same settlement
+    // vocabulary as the filesystem backend (tests/artifact-byte-reader.test.ts).
+    let deliveredAfterAbort = 0;
+    await reader.next().then(
+      (result) => {
+        if (!result.done) deliveredAfterAbort = result.value.byteLength;
+      },
+      () => {
+        // Rejected as canceled — an equally prompt, byte-free settlement.
+      }
+    );
+    expect(deliveredAfterAbort).toBe(0);
+    await expect(reader.close()).resolves.toBeUndefined();
+    await expect(reader.close()).resolves.toBeUndefined(); // repeat-safe
+    await expect(reader.next()).resolves.toMatchObject({ done: true });
+  });
+
+  it('close() without cancellation releases cleanly and settles later pulls', async () => {
+    const staged = await store.putStaging('st-close', chunksOf(randomBytes(24)));
+    const blobKey = await store.commit('st-close', staged.digestHex);
+    const reader = await store.openByteRead(blobKey);
+    await expect(reader.close()).resolves.toBeUndefined();
+    await expect(reader.next()).resolves.toEqual({ done: true, value: undefined });
+  });
+
+  it('throws on reads of a missing blob', async () => {
+    await expect(store.openRead('objects/00/00/missing')).rejects.toThrow(/blob not found/);
+  });
+
+  it('tolerates delete/discard of absent keys', async () => {
+    await expect(store.deleteBlob('objects/00/00/absent')).resolves.toBeUndefined();
+    await expect(store.discardStaging('st-absent')).resolves.toBeUndefined();
+  });
+
+  it('lists and discards BOTH interrupted-upload forms: objects and pending multiparts', async () => {
+    fake.objects.set('pfx/staging/st-orphan.part', Buffer.from('leftover'));
+    fake.uploads.set('upload-orphan', { key: 'pfx/staging/st-pending.part', parts: new Map() });
+
+    const staging = await store.listStaging();
+    expect(staging).toContain('st-orphan');
+    expect(staging).toContain('st-pending');
+
+    await store.discardStaging('st-pending');
+    expect(fake.abortedUploads).toContain('upload-orphan');
+    expect(fake.uploads.has('upload-orphan')).toBe(false);
+
+    await store.discardStaging('st-orphan');
+    expect(fake.objects.has('pfx/staging/st-orphan.part')).toBe(false);
+
+    const after = await store.listStaging();
+    expect(after).not.toContain('st-orphan');
+    expect(after).not.toContain('st-pending');
+  });
+
+  it('drives the full ArtifactService lifecycle over S3 bytes', async () => {
+    const service = new ArtifactService(new InMemoryArtifactMetaStore(), store);
+    const content = randomBytes(48);
+    const { record } = await service.put({
+      tenantId: 'local',
+      name: 'render.docx',
+      mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      content: chunksOf(content),
+      createdBy: 'user-1',
+      idempotencyKey: 'it-1'
+    });
+    expect(record.status).toBe('available');
+    expect(record.digest).toBe(`sha256:${sha256Hex(content)}`);
+
+    const opened = await service.open('local', record.id);
+    expect((await collect(opened.stream)).equals(content)).toBe(true);
+
+    // Idempotent replay returns the same record without re-uploading.
+    const replay = await service.put({
+      tenantId: 'local',
+      name: 'render.docx',
+      mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      content: chunksOf(content),
+      createdBy: 'user-1',
+      idempotencyKey: 'it-1'
+    });
+    expect(replay.replayed).toBe(true);
+    expect(replay.record.id).toBe(record.id);
+
+    await service.remove('local', record.id);
+    await expect(service.open('local', record.id)).rejects.toThrow(/deleted/);
+    expect(fake.objects.has(`pfx/${record.blobKey}`)).toBe(false);
+  });
+});
+
+/**
+ * Live round-trip against a real S3-compatible endpoint (RustFS via
+ * deploy/compose.yaml, or Alibaba Cloud OSS). EXECUTED ONLY when
+ * .local/object-store.yaml exists (root/operator provides it, gitignored);
+ * skipped everywhere else. The connection comes from the same `archive`
+ * section as the trace-archive live test, with the prefix overridden to a
+ * unique per-run namespace — artifact live tests never touch trace keys, and
+ * every key they create is deleted afterwards.
+ */
+const STORE_CONFIG = resolve('.local/object-store.yaml');
+const describeLive = existsSync(STORE_CONFIG) ? describe : describe.skip;
+const LIVE_PART_SIZE = 5_242_880; // provider floor for non-final parts: 5 MiB
+
+describeLive('S3ArtifactBlobStore live round-trip', () => {
+  let store: S3ArtifactBlobStore | null = null;
+
+  beforeAll(async () => {
+    const base = parseYaml(readFileSync(STORE_CONFIG, 'utf8'))['archive'] as S3StoreConfig;
+    const config: S3BlobStoreConfig = {
+      ...base,
+      prefix: `artifacts-live-${randomBytes(4).toString('hex')}`,
+      partSizeBytes: LIVE_PART_SIZE
+    };
+    const probe = new S3ObjectStore(base);
+    try {
+      await probe.ensureBucket();
+      await probe.put('.connectivity-probe', Buffer.from('ok'));
+      await probe.delete('.connectivity-probe');
+      store = new S3ArtifactBlobStore(config);
+    } catch {
+      store = null; // endpoint not reachable in this environment: skip
+    }
+  }, 30_000);
+
+  it('small upload: plain-PUT round trip, dedupe and confirmed byte-reader release', async (ctx) => {
+    if (!store) ctx.skip();
+    const content = randomBytes(64 * 1024);
+    const created: string[] = [];
+    try {
+      const staged = await store!.putStaging('live-small', chunksOf(content));
+      const blobKey = await store!.commit('live-small', staged.digestHex);
+      created.push(blobKey);
+      expect((await collect(await store!.openRead(blobKey))).equals(content)).toBe(true);
+
+      // Content-addressed dedupe: a second identical commit reuses the blob.
+      const again = await store!.putStaging('live-small-2', chunksOf(content));
+      expect(await store!.commit('live-small-2', again.digestHex)).toBe(blobKey);
+
+      const reader = await store!.openByteRead(blobKey);
+      let read = 0;
+      for (;;) {
+        const next = await reader.next();
+        if (next.done) break;
+        read += next.value.byteLength;
+      }
+      expect(read).toBe(content.byteLength);
+      await expect(reader.close()).resolves.toBeUndefined();
+    } finally {
+      for (const key of created) await store!.deleteBlob(key).catch(() => {});
+      await store!.discardStaging('live-small').catch(() => {});
+      await store!.discardStaging('live-small-2').catch(() => {});
+    }
+  }, 60_000);
+
+  it('multipart upload above the provider part floor round-trips byte-exact', async (ctx) => {
+    if (!store) ctx.skip();
+    // 12 MiB → two full 5 MiB parts + a 2 MiB final part.
+    const content = randomBytes(12 * 1024 * 1024);
+    const chunks: Uint8Array[] = [];
+    for (let offset = 0; offset < content.byteLength; offset += 1024 * 1024) {
+      chunks.push(content.subarray(offset, offset + 1024 * 1024));
+    }
+    let blobKey: string | null = null;
+    try {
+      const staged = await store!.putStaging('live-multi', chunksOf(...chunks));
+      expect(staged.digestHex).toBe(sha256Hex(content));
+      expect(staged.sizeBytes).toBe(content.byteLength);
+      blobKey = await store!.commit('live-multi', staged.digestHex);
+      expect((await collect(await store!.openRead(blobKey))).equals(content)).toBe(true);
+      expect(await store!.listBlobs()).toEqual([blobKey]);
+      expect(await store!.listStaging()).toEqual([]);
+    } finally {
+      if (blobKey !== null) await store!.deleteBlob(blobKey).catch(() => {});
+      await store!.discardStaging('live-multi').catch(() => {});
+    }
+  }, 120_000);
+});

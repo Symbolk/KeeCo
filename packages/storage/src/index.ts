@@ -114,3 +114,25 @@ export async function migrate(
     client.release();
   }
 }
+
+// Object storage plane: the ObjectStore port (byte storage behind a narrow
+// key-value surface) with an in-memory store for tests and an S3-compatible
+// client (RustFS / Alibaba OSS) over plain fetch + in-repo SigV4 — KeeCo
+// adds no SDKs.
+export {
+  ObjectStoreError,
+  InMemoryObjectStore,
+  assertStoreKey,
+  type ObjectStore
+} from './object-store.js';
+export {
+  S3ObjectStore,
+  signRequestV4,
+  signingKey,
+  uriEncode,
+  encodeKeyPath,
+  type S3StoreConfig,
+  type SigV4Credentials,
+  type SigV4Request,
+  type SigV4Signature
+} from './s3-store.js';

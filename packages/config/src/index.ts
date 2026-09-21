@@ -5,6 +5,43 @@ import { z } from 'zod';
 
 const host = z.enum(['127.0.0.1', '::1', '0.0.0.0']);
 const port = z.number().int().min(1).max(65535);
+
+/**
+ * S3-compatible object storage connection (RustFS self-hosted path-style /
+ * Alibaba Cloud OSS virtual-hosted). Credentials are operator secrets and
+ * belong in gitignored local YAML only; they are never logged. `defaultPrefix`
+ * scopes each consumer to its own key namespace inside the bucket.
+ */
+const s3Connection = (defaultPrefix: string) =>
+  z.strictObject({
+    /** RustFS: http://127.0.0.1:9000 (path-style). OSS:
+     *  https://oss-<region>.aliyuncs.com or …-internal… (virtual-hosted). */
+    endpoint: z
+      .string()
+      .url()
+      .refine((v) => /^https?:\/\//.test(v)),
+    /** RustFS accepts any region (default us-east-1); OSS requires the
+     *  bucket region, e.g. cn-hangzhou. */
+    region: z.string().min(1).max(64).default('us-east-1'),
+    bucket: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9.-]{1,61}$/)
+      .max(63),
+    /** Logical key prefix inside the bucket. */
+    prefix: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9/-]{0,254}$/)
+      .default(defaultPrefix),
+    /** true for RustFS/MinIO (bucket in path); false for OSS (bucket in
+     *  hostname, virtual-hosted addressing). */
+    forcePathStyle: z.boolean().default(true),
+    /** Operator secret; gitignored local YAML only. */
+    accessKeyId: z.string().min(1).max(128),
+    /** Operator secret; gitignored local YAML only. */
+    secretAccessKey: z.string().min(1).max(128),
+    timeoutMs: z.number().int().min(1_000).max(120_000).default(30_000)
+  });
+
 export const configSchema = z.strictObject({
   server: z
     .strictObject({ host: host.default('127.0.0.1'), port: port.default(4310) })
@@ -99,12 +136,27 @@ export const configSchema = z.strictObject({
     })
     .nullable()
     .default(null),
-  /** Artifact byte storage root (P13); null = disabled. Requires the database
-   *  for metadata; bytes stream to this confined local directory behind the
-   *  BlobStore port (object storage adapters plug into the same port). */
+  /** Artifact byte storage (P13); null = disabled. Requires the database for
+   *  metadata; bytes stream behind the BlobStore port to exactly one backend:
+   *  a confined local directory, or S3-compatible object storage (RustFS /
+   *  Alibaba Cloud OSS) — attachments, office renders and every future
+   *  consumer of the artifact plane follow the same choice. */
   artifacts: z
     .strictObject({
-      directory: z.string().trim().min(1).max(1024)
+      /** Filesystem blob root; mutually exclusive with s3. */
+      directory: z.string().trim().min(1).max(1024).nullable().default(null),
+      /** S3-compatible blob backend; mutually exclusive with directory.
+       *  partSizeBytes floors at 5 MiB, the provider minimum for non-final
+       *  multipart parts. */
+      s3: s3Connection('artifacts')
+        .extend({
+          partSizeBytes: z.number().int().min(5_242_880).max(67_108_864).default(8_388_608)
+        })
+        .nullable()
+        .default(null)
+    })
+    .refine((value) => (value.directory === null) !== (value.s3 === null), {
+      message: 'exactly one of artifacts.directory or artifacts.s3 is required'
     })
     .nullable()
     .default(null),
@@ -411,6 +463,21 @@ export const configSchema = z.strictObject({
     })
     .nullable()
     .default(null),
+  /** Trace rolling storage (追踪板块). Hot rows live in PostgreSQL for
+   *  hotRetentionDays; the archiver moves older traces as gzipped JSON to
+   *  S3-compatible object storage (RustFS or Alibaba Cloud OSS) and the
+   *  query path falls back there. archive: null keeps everything in
+   *  PostgreSQL (archiving disabled). Credentials are infrastructure
+   *  configuration and belong in gitignored local YAML only; never logged. */
+  traces: z
+    .strictObject({
+      /** Days a completed trace stays in the hot table before archival. */
+      hotRetentionDays: z.number().int().min(1).max(180).default(7),
+      /** Minutes between rolling archive passes inside the API process. */
+      archiveIntervalMinutes: z.number().int().min(5).max(1_440).default(60),
+      archive: s3Connection('traces').nullable().default(null)
+    })
+    .prefault({}),
   /** Development conveniences; never set in production deployments. */
   dev: z
     .strictObject({

@@ -1,0 +1,175 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { resolve } from 'node:path';
+import { describe, expect, it, beforeAll } from 'vitest';
+import { parse as parseYaml } from 'yaml';
+import {
+  InMemoryObjectStore,
+  ObjectStoreError,
+  S3ObjectStore,
+  assertStoreKey,
+  encodeKeyPath,
+  signRequestV4,
+  uriEncode,
+  type ObjectStore,
+  type S3StoreConfig
+} from '@keeco/storage';
+
+/**
+ * SigV4 is pinned against the AWS-published worked example (get-vanilla,
+ * service iam, from the Signature Version 4 documentation) so the in-repo
+ * signer is byte-exact against an independent authoritative vector — no
+ * network involved.
+ */
+describe('SigV4 signer (AWS documentation vector)', () => {
+  const credentials = {
+    accessKeyId: 'AKIDEXAMPLE',
+    secretAccessKey: 'wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY',
+    region: 'us-east-1',
+    service: 'iam'
+  };
+
+  it('reproduces the get-vanilla signature exactly', () => {
+    const signed = signRequestV4(
+      {
+        method: 'GET',
+        path: '/',
+        query: { Action: 'ListUsers', Version: '2010-05-08' },
+        headers: {
+          host: 'iam.amazonaws.com',
+          'content-type': 'application/x-www-form-urlencoded; charset=utf-8'
+        },
+        payload: Buffer.alloc(0),
+        includeContentSha256: false,
+        now: new Date('2015-08-30T12:36:00Z')
+      },
+      credentials
+    );
+
+    expect(signed.canonicalRequest).toBe(
+      [
+        'GET',
+        '/',
+        'Action=ListUsers&Version=2010-05-08',
+        'content-type:application/x-www-form-urlencoded; charset=utf-8',
+        'host:iam.amazonaws.com',
+        'x-amz-date:20150830T123600Z',
+        '',
+        'content-type;host;x-amz-date',
+        'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+      ].join('\n')
+    );
+    expect(signed.stringToSign).toBe(
+      [
+        'AWS4-HMAC-SHA256',
+        '20150830T123600Z',
+        '20150830/us-east-1/iam/aws4_request',
+        'f536975d06c0309214f805bb90ccff089219ecd68b2577efef23edd43b7e1a59'
+      ].join('\n')
+    );
+    expect(signed.signature).toBe(
+      '5d672d79c15b13162d9279b0855cfba6789a8edb4c82c400e06b5924a6f2b5d7'
+    );
+    expect(signed.headers['x-amz-date']).toBe('20150830T123600Z');
+  });
+
+  it('includes the payload hash header for S3 by default', () => {
+    const signed = signRequestV4(
+      {
+        method: 'PUT',
+        path: '/bucket/traces/a.json.gz',
+        headers: { host: 'rustfs.example.com' },
+        payload: Buffer.from('payload')
+      },
+      { ...credentials, service: 's3' }
+    );
+    expect(signed.headers['x-amz-content-sha256']).toBe(
+      '239f59ed55e737c77147cf55ad0c1b030b6d7ee748a7426952f9b852d5a935e5'
+    );
+    expect(signed.authorization).toContain('SignedHeaders=host;x-amz-content-sha256;x-amz-date');
+  });
+
+  it('encodes URI components per RFC 3986', () => {
+    expect(uriEncode("a b!*'()~")).toBe('a%20b%21%2A%27%28%29~');
+    expect(encodeKeyPath('tenant=local/date=2026-09-21/req 1.json.gz')).toBe(
+      'tenant%3Dlocal/date%3D2026-09-21/req%201.json.gz'
+    );
+  });
+});
+
+describe('InMemoryObjectStore', () => {
+  it('round-trips and lists by prefix', async () => {
+    const store = new InMemoryObjectStore();
+    await store.put('tenant=local/date=2026-09-21/a.json.gz', Buffer.from('a'));
+    await store.put('tenant=local/date=2026-09-22/b.json.gz', Buffer.from('b'));
+    expect((await store.get('tenant=local/date=2026-09-21/a.json.gz'))?.toString()).toBe('a');
+    expect(await store.get('nope')).toBeNull();
+    expect(await store.list('tenant=local/date=2026-09-21/')).toEqual([
+      'tenant=local/date=2026-09-21/a.json.gz'
+    ]);
+    await store.delete('nope'); // idempotent
+    await store.delete('tenant=local/date=2026-09-21/a.json.gz');
+    expect(await store.get('tenant=local/date=2026-09-21/a.json.gz')).toBeNull();
+  });
+
+  it('rejects keys that escape the key space', () => {
+    for (const bad of ['/abs', 'a//b', 'a/./b', 'a/../b', 'a\x00b', '']) {
+      expect(() => assertStoreKey(bad)).toThrow(ObjectStoreError);
+    }
+    expect(() => assertStoreKey('tenant=local/date=2026-09-21/req.json.gz')).not.toThrow();
+  });
+});
+
+/**
+ * Live round-trip against a real S3-compatible endpoint (RustFS via
+ * deploy/compose.yaml, or Alibaba Cloud OSS). EXECUTED ONLY when
+ * .local/object-store.yaml exists (root/operator provides it, gitignored);
+ * skipped everywhere else. Keys are unique per run and deleted afterwards.
+ */
+const STORE_CONFIG = resolve('.local/object-store.yaml');
+const describeStore = existsSync(STORE_CONFIG) ? describe : describe.skip;
+
+describeStore('S3ObjectStore live round-trip', () => {
+  let config: S3StoreConfig;
+  let store: ObjectStore | null = null;
+  let runPrefix: string;
+
+  beforeAll(async () => {
+    config = parseYaml(readFileSync(STORE_CONFIG, 'utf8'))['archive'] as S3StoreConfig;
+    const candidate = new S3ObjectStore(config);
+    try {
+      await candidate.ensureBucket();
+      await candidate.put('.connectivity-probe', Buffer.from('ok'));
+      await candidate.delete('.connectivity-probe');
+      store = candidate;
+    } catch {
+      store = null; // endpoint not reachable in this environment: skip
+    }
+  }, 30_000);
+
+  it('put/get/list/delete round-trip with prefix isolation', async (ctx) => {
+    if (!store) ctx.skip();
+    runPrefix = `roundtrip-${randomBytes(4).toString('hex')}`;
+    const keyA = `${runPrefix}/tenant=local/date=2026-09-21/a.json.gz`;
+    const keyB = `${runPrefix}/tenant=local/date=2026-09-22/b.json.gz`;
+    const outside = `outside-${runPrefix}/x.json.gz`;
+    try {
+      await store!.put(keyA, Buffer.from('trace-a'), 'application/gzip');
+      await store!.put(keyB, Buffer.from('trace-b'), 'application/gzip');
+      await store!.put(outside, Buffer.from('x'));
+
+      expect((await store!.get(keyA))?.toString()).toBe('trace-a');
+      expect(await store!.get(`${runPrefix}/missing`)).toBeNull();
+      expect(await store!.list(`${runPrefix}/`)).toEqual([keyA, keyB]);
+      expect(await store!.list(`${runPrefix}/tenant=local/date=2026-09-21/`)).toEqual([keyA]);
+
+      await store!.delete(keyA);
+      expect(await store!.get(keyA)).toBeNull();
+      await store!.delete(keyA); // idempotent
+      expect(await store!.list(`${runPrefix}/`)).toEqual([keyB]);
+    } finally {
+      await store!.delete(keyB).catch(() => {});
+      await store!.delete(outside).catch(() => {});
+    }
+  }, 60_000);
+});

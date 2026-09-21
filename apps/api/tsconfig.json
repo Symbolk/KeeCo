@@ -65,6 +65,9 @@
       "path": "../../packages/storage"
     },
     {
+      "path": "../../packages/traces"
+    },
+    {
       "path": "../../packages/agent-runtime"
     },
     {

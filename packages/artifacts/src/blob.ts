@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
+import type { Readable } from 'node:stream';
 
 /**
  * Byte port. Keys are INTERNAL: content keys are content-addressed
@@ -69,6 +70,83 @@ export function blobKeyForDigest(digestHex: string): string {
 
 export function stagingKeyForId(id: string): string {
   return `staging/${id}.part`;
+}
+
+/**
+ * Shared cancellable-reader adapter over a Node Readable (the E01 round-7/8
+ * contract), used by every blob backend whose bytes arrive as a stream:
+ * aborting the signal DESTROYS the stream so a pending pull settles promptly
+ * and no late byte is delivered; close() confirms the release via the
+ * stream's 'close' event rather than assuming it, is repeat-safe, and rejects
+ * when the release itself failed.
+ */
+export function byteReaderFromStream(
+  stream: Readable,
+  signal: AbortSignal | null
+): ArtifactByteReader {
+  const iterator = stream[Symbol.asyncIterator]();
+  // The CONFIRMATION channel: node streams always emit 'close' after
+  // destroy() (autoDestroy), so awaiting this promise is a real release
+  // confirmation, not an assumption that a generator's return reached the
+  // underlying byte source.
+  let confirmClose!: () => void;
+  const closed = new Promise<void>((resolve) => {
+    confirmClose = resolve;
+  });
+  stream.once('close', confirmClose);
+  // E01 round-8 — release failures are settlement facts, not noise. The only
+  // EXPECTED stream error is the deliberate cancel's destroy(error); every
+  // other error (e.g. EIO while closing) is recorded and surfaces through
+  // close()'s settlement — a release that failed is never reported as
+  // confirmed. The listener also keeps a destroy() outside active iteration
+  // from crashing the process.
+  let releaseError: Error | null = null;
+  let canceled = false;
+  stream.once('error', (error) => {
+    if (!canceled) releaseError = error;
+  });
+  let released = false;
+  let closing: Promise<void> | null = null;
+  const detach = () => {
+    if (signal !== null && !released) {
+      released = true;
+      signal.removeEventListener('abort', onAbort);
+    }
+  };
+  const onAbort = () => {
+    // REAL interruption: destroying the Readable settles any pending
+    // iteration at once — no late chunk is ever delivered afterwards.
+    canceled = true;
+    stream.destroy(new Error('artifact byte read canceled'));
+  };
+  if (signal !== null) {
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  }
+  return {
+    next() {
+      if (closing !== null) return Promise.resolve({ done: true, value: undefined });
+      return iterator.next().then((result) => {
+        if (result.done) detach(); // natural end: give the borrowed signal back
+        return result;
+      });
+    },
+    close() {
+      if (closing === null) {
+        closing = (async () => {
+          detach();
+          // Clean release (no error): a pending pull settles as ended, and
+          // the awaited 'close' event is the byte-source-level confirmation.
+          // A release-time error recorded by the listener FAILS the release —
+          // the same settlement returns for every repeated close.
+          stream.destroy();
+          await closed;
+          if (releaseError !== null) throw releaseError;
+        })();
+      }
+      return closing;
+    }
+  };
 }
 
 async function* readStreamToIterable(stream: NodeJS.ReadableStream): AsyncIterable<Uint8Array> {
@@ -141,70 +219,7 @@ export class FsBlobStore implements ArtifactBlobStore {
   async openByteRead(blobKey: string, context: ByteReadContext = {}): Promise<ArtifactByteReader> {
     const path = this.confine(blobKey);
     await stat(path); // throws when absent
-    const stream = createReadStream(path);
-    const iterator = stream[Symbol.asyncIterator]();
-    const signal = context.signal ?? null;
-    // The CONFIRMATION channel: node streams always emit 'close' after
-    // destroy() (autoDestroy), so awaiting this promise is a real release
-    // confirmation, not an assumption that a generator's return reached the fd.
-    let confirmClose!: () => void;
-    const closed = new Promise<void>((resolve) => {
-      confirmClose = resolve;
-    });
-    stream.once('close', confirmClose);
-    // E01 round-8 — release failures are settlement facts, not noise. The
-    // only EXPECTED stream error is the deliberate cancel's destroy(error);
-    // every other error (e.g. EIO while closing the fd) is recorded and
-    // surfaces through close()'s settlement — a release that failed is never
-    // reported as confirmed. The listener also keeps a destroy() outside
-    // active iteration from crashing the process.
-    let releaseError: Error | null = null;
-    let canceled = false;
-    stream.once('error', (error) => {
-      if (!canceled) releaseError = error;
-    });
-    let released = false;
-    let closing: Promise<void> | null = null;
-    const detach = () => {
-      if (signal !== null && !released) {
-        released = true;
-        signal.removeEventListener('abort', onAbort);
-      }
-    };
-    const onAbort = () => {
-      // REAL interruption: destroying the Readable settles any pending
-      // iteration at once — no late chunk is ever delivered afterwards.
-      canceled = true;
-      stream.destroy(new Error('artifact byte read canceled'));
-    };
-    if (signal !== null) {
-      if (signal.aborted) onAbort();
-      else signal.addEventListener('abort', onAbort, { once: true });
-    }
-    return {
-      next() {
-        if (closing !== null) return Promise.resolve({ done: true, value: undefined });
-        return iterator.next().then((result) => {
-          if (result.done) detach(); // natural end: give the borrowed signal back
-          return result;
-        });
-      },
-      close() {
-        if (closing === null) {
-          closing = (async () => {
-            detach();
-            // Clean release (no error): a pending pull settles as ended, and
-            // the awaited 'close' event is the fs-level confirmation. A
-            // release-time error recorded by the listener FAILS the release —
-            // the same settlement returns for every repeated close.
-            stream.destroy();
-            await closed;
-            if (releaseError !== null) throw releaseError;
-          })();
-        }
-        return closing;
-      }
-    };
+    return byteReaderFromStream(createReadStream(path), context.signal ?? null);
   }
 
   async deleteBlob(blobKey: string): Promise<void> {

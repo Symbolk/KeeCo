@@ -16,6 +16,29 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+  # S3-compatible object storage for the trace archive plane (RustFS; the
+  # S3ObjectStore client also targets Alibaba Cloud OSS in deployments).
+  # Dev credentials only — real deployments set their own and keep them in
+  # gitignored YAML.
+  rustfs:
+    image: rustfs/rustfs:1.0.0
+    environment:
+      RUSTFS_ACCESS_KEY: keeco_traces_dev
+      RUSTFS_SECRET_KEY: keeco_traces_dev_only
+    ports:
+      - '127.0.0.1:9000:9000'
+      - '127.0.0.1:9001:9001'
+    volumes:
+      - rustfs-data:/data
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY wget -q -O /dev/null http://127.0.0.1:9000/health/live || exit 1'
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
   migrate:
     profiles: ['platform']
     build:
@@ -59,3 +82,4 @@ services:
       retries: 3
 volumes:
   postgres-data:
+  rustfs-data:

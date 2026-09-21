@@ -44,6 +44,25 @@ database: null
 #   previousMasterKeys: []     # retired keys stay readable during rotation
 #   allowDevFallback: false    # legacy fixed-seed dev key; local-only, never real data
 secrets: null
+# Artifact plane (P13): the shared content-addressed byte store behind
+# attachments, office renders/exports and future knowledge/plugin/skill
+# assets. Metadata lives in PostgreSQL (requires database above); bytes go to
+# exactly one backend — a confined local directory, or S3-compatible object
+# storage (RustFS / Alibaba Cloud OSS, same client as the trace archive).
+# artifacts:
+#   directory: /var/lib/keeco/artifacts   # local filesystem backend, or:
+#   s3:
+#     endpoint: http://127.0.0.1:9000     # RustFS path-style; OSS uses
+#                                         # https://oss-<region>.aliyuncs.com
+#     region: us-east-1                   # OSS: the bucket region, e.g. cn-hangzhou
+#     bucket: keeco-artifacts
+#     prefix: artifacts
+#     forcePathStyle: true                # false for Alibaba OSS
+#     accessKeyId: paste-in-local-yaml    # operator secret; never commit
+#     secretAccessKey: paste-in-local-yaml
+#     timeoutMs: 30000
+#     partSizeBytes: 8388608              # multipart part size; >= 5 MiB
+artifacts: null
 # Development-only model override for environments WITHOUT the database
 # catalog. Ignored when database + secrets are configured — the catalog is the
 # model authority. Omit (models: null) to keep the local echo adapter, which

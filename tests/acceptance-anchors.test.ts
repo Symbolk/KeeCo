@@ -97,6 +97,11 @@ describe('P19 acceptance literal anchors', () => {
       '/api/self/v1/plugin/configurations/validate',
       '/api/self/v1/plugin/configurations/disable',
       '/api/self/v1/plugin/configurations/delete',
+      // P19 batch 22 — enterprise-auth live network actions (live-verified by
+      // p19-live-batch22-enterprise-auth.mjs)
+      '/api/v1/settings/enterprise-auth/test',
+      '/api/v1/settings/enterprise-auth/sync-dry-run',
+      '/api/v1/settings/enterprise-auth/rotate-certificate',
       '/api/self/v1/knowledge',
       '/api/self/v1/knowledge/delete',
       '/api/self/v1/usage/request-traces/detail',

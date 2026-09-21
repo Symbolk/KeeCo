@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T17:26:02.632Z",
+  "updatedAt": "2026-09-21T17:51:04.788Z",
   "source": {
     "frontendScan": ["src/client/shared", "src/client/app", "src/client/admin"],
     "nodeScan": "apps/api/src",
@@ -1952,7 +1952,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/enterprise-auth.ts:264",
+        "locator": "apps/api/src/enterprise-auth.ts:277",
         "route": "GET /api/center/v1/settings/enterprise-auth/feishu"
       },
       "evidence": [
@@ -1964,7 +1964,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "0366048a78461322aab21666b9c7a4895db2f7ef99b95fb65032ea745024d6c6",
+          "sourceDigest": "ff4e4513f37e6dcae559869022800f6ac5b8b62534f5658011664f9d5d2928be",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch22-enterprise-auth.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch22-enterprise-auth.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "ff4e4513f37e6dcae559869022800f6ac5b8b62534f5658011664f9d5d2928be",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -1972,10 +1982,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "Re-verified at the post-refactor source by P19 batch 22 (2026-09-22): batch-10 caliber assertions inside p19-live-batch22-enterprise-auth.mjs over the assembled stack (tenant settings list/update with SecretsBox masked-preview assertions, disable round trip with absent-provider 404, host-scoped platform Feishu OAuth read + no-op write-back), double-run exit 0. Earlier invalidation (literal refactor shifted locators) retained in notes.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/enterprise-auth.ts:264 → apps/api/src/enterprise-auth.ts:277); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
       },
@@ -1999,7 +2009,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/enterprise-auth.ts:295",
+        "locator": "apps/api/src/enterprise-auth.ts:308",
         "route": "POST /api/center/v1/settings/enterprise-auth/feishu/update"
       },
       "evidence": [
@@ -2011,7 +2021,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "0366048a78461322aab21666b9c7a4895db2f7ef99b95fb65032ea745024d6c6",
+          "sourceDigest": "ff4e4513f37e6dcae559869022800f6ac5b8b62534f5658011664f9d5d2928be",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch22-enterprise-auth.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch22-enterprise-auth.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "ff4e4513f37e6dcae559869022800f6ac5b8b62534f5658011664f9d5d2928be",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -2019,10 +2039,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "Re-verified at the post-refactor source by P19 batch 22 (2026-09-22): batch-10 caliber assertions inside p19-live-batch22-enterprise-auth.mjs over the assembled stack (tenant settings list/update with SecretsBox masked-preview assertions, disable round trip with absent-provider 404, host-scoped platform Feishu OAuth read + no-op write-back), double-run exit 0. Earlier invalidation (literal refactor shifted locators) retained in notes.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/enterprise-auth.ts:295 → apps/api/src/enterprise-auth.ts:308); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
       },
@@ -21298,7 +21318,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "0366048a78461322aab21666b9c7a4895db2f7ef99b95fb65032ea745024d6c6",
+          "sourceDigest": "ff4e4513f37e6dcae559869022800f6ac5b8b62534f5658011664f9d5d2928be",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch22-enterprise-auth.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch22-enterprise-auth.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "ff4e4513f37e6dcae559869022800f6ac5b8b62534f5658011664f9d5d2928be",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -21306,7 +21336,7 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "Re-verified at the post-refactor source by P19 batch 22 (2026-09-22): batch-10 caliber assertions inside p19-live-batch22-enterprise-auth.mjs over the assembled stack (tenant settings list/update with SecretsBox masked-preview assertions, disable round trip with absent-provider 404, host-scoped platform Feishu OAuth read + no-op write-back), double-run exit 0. Earlier invalidation (literal refactor shifted locators) retained in notes.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21345,7 +21375,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "0366048a78461322aab21666b9c7a4895db2f7ef99b95fb65032ea745024d6c6",
+          "sourceDigest": "ff4e4513f37e6dcae559869022800f6ac5b8b62534f5658011664f9d5d2928be",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch22-enterprise-auth.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch22-enterprise-auth.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "ff4e4513f37e6dcae559869022800f6ac5b8b62534f5658011664f9d5d2928be",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -21353,7 +21393,7 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "Re-verified at the post-refactor source by P19 batch 22 (2026-09-22): batch-10 caliber assertions inside p19-live-batch22-enterprise-auth.mjs over the assembled stack (tenant settings list/update with SecretsBox masked-preview assertions, disable round trip with absent-provider 404, host-scoped platform Feishu OAuth read + no-op write-back), double-run exit 0. Earlier invalidation (literal refactor shifted locators) retained in notes.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21379,10 +21419,28 @@
           "anchor": "/api/v1/settings/enterprise-auth/rotate-certificate"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/enterprise-auth.ts:272",
+        "route": "POST /api/v1/settings/enterprise-auth/rotate-certificate"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch22-enterprise-auth.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch22-enterprise-auth.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "ff4e4513f37e6dcae559869022800f6ac5b8b62534f5658011664f9d5d2928be",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 22 live acceptance (2026-09-22): same honest boundary — valid provider 503 sso_provider_unavailable, invalid provider 400, unauthenticated 401; double-run exit 0.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21406,10 +21464,28 @@
           "anchor": "/api/v1/settings/enterprise-auth/sync-dry-run"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/enterprise-auth.ts:269",
+        "route": "POST /api/v1/settings/enterprise-auth/sync-dry-run"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch22-enterprise-auth.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch22-enterprise-auth.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "ff4e4513f37e6dcae559869022800f6ac5b8b62534f5658011664f9d5d2928be",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 22 live acceptance (2026-09-22): same honest boundary — valid provider 503 sso_provider_unavailable, invalid provider 400, unauthenticated 401; double-run exit 0.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21433,10 +21509,28 @@
           "anchor": "/api/v1/settings/enterprise-auth/test"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/enterprise-auth.ts:266",
+        "route": "POST /api/v1/settings/enterprise-auth/test"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch22-enterprise-auth.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch22-enterprise-auth.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "ff4e4513f37e6dcae559869022800f6ac5b8b62534f5658011664f9d5d2928be",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 22 live acceptance (2026-09-22): loop-registered route made literal; authenticated tenant.manage with a valid provider gets the honest adapter boundary 503 sso_provider_unavailable (never fabricated), invalid/missing provider 400 invalid_provider, unauthenticated 401; double-run exit 0.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21473,7 +21567,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "0366048a78461322aab21666b9c7a4895db2f7ef99b95fb65032ea745024d6c6",
+          "sourceDigest": "ff4e4513f37e6dcae559869022800f6ac5b8b62534f5658011664f9d5d2928be",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch22-enterprise-auth.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch22-enterprise-auth.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "ff4e4513f37e6dcae559869022800f6ac5b8b62534f5658011664f9d5d2928be",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -21481,7 +21585,7 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "Re-verified at the post-refactor source by P19 batch 22 (2026-09-22): batch-10 caliber assertions inside p19-live-batch22-enterprise-auth.mjs over the assembled stack (tenant settings list/update with SecretsBox masked-preview assertions, disable round trip with absent-provider 404, host-scoped platform Feishu OAuth read + no-op write-back), double-run exit 0. Earlier invalidation (literal refactor shifted locators) retained in notes.",
       "gaps": [],
       "needsReview": [],
       "notes": null,

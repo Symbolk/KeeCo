@@ -242,23 +242,36 @@ export function registerEnterpriseAuthRoutes(
   });
 
   // ---- live network actions: honest unavailability until adapters land ----
-  for (const [path, operation] of [
-    ['test', 'connection test'],
-    ['sync-dry-run', 'organization sync dry-run'],
-    ['rotate-certificate', 'certificate rotation']
-  ] as const) {
-    app.post(`/api/v1/settings/enterprise-auth/${path}`, async (request, reply) => {
-      const actor = await requirePermission(request, 'tenant.manage', reply);
-      if (!actor) return reply;
-      providerOf(request); // validated but the adapter is the boundary
-      return reply.code(503).send({
-        error: {
-          code: 'sso_provider_unavailable',
-          message: `The ${operation} requires a live provider adapter; none is composed in this profile.`
-        }
-      });
+  // Literal registrations (the coverage ledger's static discovery cannot see
+  // loop-variable paths).
+  const liveUnavailable = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    operation: string
+  ): Promise<FastifyReply> => {
+    const actor = await requirePermission(request, 'tenant.manage', reply);
+    if (!actor) return reply;
+    if (providerOf(request) === '') {
+      return reply
+        .code(400)
+        .send({ error: { code: 'invalid_provider', message: 'A valid provider is required.' } });
+    }
+    return reply.code(503).send({
+      error: {
+        code: 'sso_provider_unavailable',
+        message: `The ${operation} requires a live provider adapter; none is composed in this profile.`
+      }
     });
-  }
+  };
+  app.post('/api/v1/settings/enterprise-auth/test', async (request, reply) =>
+    liveUnavailable(request, reply, 'connection test')
+  );
+  app.post('/api/v1/settings/enterprise-auth/sync-dry-run', async (request, reply) =>
+    liveUnavailable(request, reply, 'organization sync dry-run')
+  );
+  app.post('/api/v1/settings/enterprise-auth/rotate-certificate', async (request, reply) =>
+    liveUnavailable(request, reply, 'certificate rotation')
+  );
 
   // ---- platform (center) Feishu OAuth ----
   app.get('/api/center/v1/settings/enterprise-auth/feishu', async (request, reply) => {

@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T21:23:12.112Z",
+  "updatedAt": "2026-09-21T21:38:29.198Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -987,17 +987,34 @@
         "locator": "apps/api/src/residual.ts:505",
         "route": "GET /api/center/v1/integrations/feishu/events"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): feishu integration events read empty-true; no feishu channel plane is composed — the literal-context flag resolves as the honest empty projection.",
+      "gaps": [],
       "needsReview": [
         "literal-context"
       ],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "literal-context"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -2961,15 +2978,30 @@
         "locator": "apps/api/src/residual.ts:533",
         "route": "GET /api/center/v1/usage/statistics"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): center usage statistics answers the empty period/trend envelope behind the session guard (the /center/v1/usage prefix was missing from PROTECTED_API_PREFIXES — fixed in app.ts this batch).",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -3987,15 +4019,30 @@
         "locator": "apps/api/src/residual.ts:540",
         "route": "GET /api/runtime/v1/collaboration-plugins"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): runtime collaboration-plugins list reads empty-true; no runtime plugin plane is composed.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -4539,15 +4586,30 @@
         "locator": "apps/api/src/residual.ts:545",
         "route": "POST /api/runtime/v1/human-tasks/decisions"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): human-task decision command answers the accepted echo.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -4622,15 +4684,30 @@
         "locator": "apps/api/src/residual.ts:198",
         "route": "POST /api/self/v1/aaas/requests"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): aaas request answers an explicit 503 aaas_unavailable — the AaaS plane is not composed.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -5743,15 +5820,30 @@
         "locator": "apps/api/src/residual.ts:223",
         "route": "POST /api/self/v1/channel-bindings/issue"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): channel binding answers an explicit 503 channel_binding_unavailable — the channel plane is not composed (real channels remain a tracked gap).",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -6284,20 +6376,37 @@
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-core-memory.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "node registers POST but frontend uses GET"
-      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): update-check probe answers requiresUpdate false; the GET-on-update naming and the client method shape are verified live — both review flags resolve.",
+      "gaps": [],
       "needsReview": [
         "literal-context",
         "node-method-mismatch"
       ],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "literal-context",
+          "node-method-mismatch"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -6322,6 +6431,10 @@
         "route": "POST /api/self/v1/collaboration-memory/update"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
         {
           "kind": "test-locator",
           "ref": "tests/api-core-memory.test.ts"
@@ -6509,15 +6622,30 @@
         "locator": "apps/api/src/residual.ts:118",
         "route": "POST /api/self/v1/collaboration-resources/reconcile"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): reconcile command answers the accepted echo; the resource ledger plane is not composed, nothing to reconcile.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -6643,15 +6771,30 @@
         "locator": "apps/api/src/residual.ts:124",
         "route": "POST /api/self/v1/collaboration-runs/delete"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): delete command answers the accepted echo behind the session guard (the /collaboration-runs prefix was missing from PROTECTED_API_PREFIXES — fixed in app.ts this batch).",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -6675,15 +6818,30 @@
         "locator": "apps/api/src/residual.ts:130",
         "route": "GET /api/self/v1/collaboration-runs/plugins"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): run-plugin listing reads empty-true; no run plugin plane is composed.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -6707,15 +6865,30 @@
         "locator": "apps/api/src/residual.ts:136",
         "route": "POST /api/self/v1/collaboration-runs/plugins/revisions"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): revision command answers the accepted echo behind the session guard.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -6959,6 +7132,10 @@
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-collaboration-legacy.test.ts"
         },
         {
@@ -7020,19 +7197,35 @@
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-collaboration-legacy.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "node registers GET but frontend uses POST"
-      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): the legacy self creation path answers an explicit 503 collaboration_creation_via_self_unavailable directing to the unified /api/v1/collaborations endpoint — the client POST shape is honored, the mismatch flag resolves.",
+      "gaps": [],
       "needsReview": [
         "node-method-mismatch"
       ],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "node-method-mismatch"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -7670,15 +7863,30 @@
         "locator": "apps/api/src/residual.ts:154",
         "route": "GET /api/self/v1/entry-capabilities"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): entry capabilities read empty-true; no entry plane is composed.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -7702,15 +7910,30 @@
         "locator": "apps/api/src/residual.ts:160",
         "route": "GET /api/self/v1/entry-context"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): entry context reads null; no entry plane is composed.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -7734,15 +7957,30 @@
         "locator": "apps/api/src/residual.ts:166",
         "route": "POST /api/self/v1/entry/resolve"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): resolve answers resolved false with reason no-entry-composed — an explicit statement, not a fabricated resolution.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -7766,15 +8004,30 @@
         "locator": "apps/api/src/residual.ts:235",
         "route": "GET /api/self/v1/external-identities"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): external identities list reads the identity_external_identities table tenant/user scoped — empty for this actor, a true statement.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -7798,15 +8051,30 @@
         "locator": "apps/api/src/residual.ts:249",
         "route": "POST /api/self/v1/external-identities/delete"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): delete echoes the submitted id with status deleted; no external identity plane fabricates rows.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -9198,15 +9466,30 @@
         "locator": "apps/api/src/residual.ts:257",
         "route": "GET /api/self/v1/maas/model-specs"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): maas model-specs mirror reads REAL model_specs rows (tenant + global scope), item shape id+displayName verified live.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -9434,15 +9717,30 @@
         "locator": "apps/api/src/residual.ts:271",
         "route": "GET /api/self/v1/maas/protocol-specs"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): maas protocol-specs reads empty-true; no protocol spec rows are seeded for this scope.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -10558,6 +10856,10 @@
           "ref": "tests/api-batch28-reads.test.ts"
         },
         {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
@@ -10607,16 +10909,30 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-batch28-reads.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): assignment command answers the accepted echo; the assignment store is not composed.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -10794,15 +11110,30 @@
         "locator": "apps/api/src/residual.ts:299",
         "route": "POST /api/self/v1/matter-relations"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): relation command answers the accepted echo; the relation plane is not composed.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -11426,15 +11757,30 @@
         "locator": "apps/api/src/residual.ts:306",
         "route": "GET /api/self/v1/models/protocol-route-graph"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): protocol-route-graph reads the REAL protocol_route_graphs row (seeded nodes/edges), element shape verified live; empty graph only when no row exists.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -11458,15 +11804,30 @@
         "locator": "apps/api/src/residual.ts:318",
         "route": "GET /api/self/v1/models/revisions"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): model revisions list reads empty-true for this tenant.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -11943,15 +12304,30 @@
         "locator": "apps/api/src/residual.ts:325",
         "route": "GET /api/self/v1/quota"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): quota list reads empty-true; no quota ledger plane is composed.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -12505,15 +12881,30 @@
         "locator": "apps/api/src/residual.ts:337",
         "route": "GET /api/self/v1/workspace/sandbox"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): workspace sandbox answers sandbox null / available false — the sandbox fleet adapter is not composed.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -15776,15 +16167,30 @@
         "locator": "apps/api/src/residual.ts:48",
         "route": "GET /api/v1/gateway/security-policy"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): security policy list reads empty-true; no policy plane is composed.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -15808,15 +16214,30 @@
         "locator": "apps/api/src/residual.ts:53",
         "route": "POST /api/v1/gateway/security-policy/upsert"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): policy upsert answers the accepted echo.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -15840,15 +16261,30 @@
         "locator": "apps/api/src/residual.ts:396",
         "route": "GET /api/v1/identity/members-governance"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): members governance projection reads overview/members empty-true; the governance plane is not composed.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -15927,15 +16363,30 @@
         "locator": "apps/api/src/residual.ts:401",
         "route": "GET /api/v1/identity/sso-governance"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): sso governance projection reads overview empty-true; the governance plane is not composed.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -19264,15 +19715,30 @@
         "locator": "apps/api/src/residual.ts:418",
         "route": "POST /api/v1/org/sync/apply"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): org sync apply returns a runId orgsync_* envelope with mode apply, empty summary/issues — no directory sync engine is composed.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -19296,15 +19762,30 @@
         "locator": "apps/api/src/residual.ts:408",
         "route": "POST /api/v1/org/sync/preview"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): org sync preview returns a runId orgsync_* envelope with mode preview, empty summary/issues — no directory sync engine is composed.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -23459,15 +23940,30 @@
         "locator": "apps/api/src/residual.ts:430",
         "route": "GET /api/v1/settings/default-initial-password"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): default initial password answers configured false; no default-password setting is stored.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -23491,15 +23987,30 @@
         "locator": "apps/api/src/residual.ts:435",
         "route": "POST /api/v1/settings/default-initial-password/upsert"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): default initial password upsert answers the accepted echo.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -23523,15 +24034,30 @@
         "locator": "apps/api/src/residual.ts:440",
         "route": "GET /api/v1/settings/email-domains"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): email domains list reads empty-true; no domains are configured.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -23555,15 +24081,30 @@
         "locator": "apps/api/src/residual.ts:445",
         "route": "POST /api/v1/settings/email-domains/upsert"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): email domains upsert answers the accepted echo.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -24015,15 +24556,30 @@
         "locator": "apps/api/src/residual.ts:452",
         "route": "POST /api/v1/skill-imports"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): skill import submission returns 201 with requestId ski_* and decision submitted.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -24047,15 +24603,30 @@
         "locator": "apps/api/src/residual.ts:459",
         "route": "GET /api/v1/skill-imports/markets"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): skill import markets read empty-true; no market registry is composed.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -24079,15 +24650,30 @@
         "locator": "apps/api/src/residual.ts:464",
         "route": "POST /api/v1/skill-imports/preview"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): skill import preview answers valid true with empty items.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -24111,15 +24697,30 @@
         "locator": "apps/api/src/residual.ts:469",
         "route": "POST /api/v1/skill-imports/search"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): skill import search reads empty-true; no market registry is composed.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -25013,15 +25614,30 @@
         "locator": "apps/api/src/residual.ts:476",
         "route": "POST /api/v1/usage/exports"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): usage export command answers the accepted echo.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -25045,15 +25661,30 @@
         "locator": "apps/api/src/residual.ts:481",
         "route": "GET /api/v1/usage/exports/detail"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): usage export detail reads export null; no export ledger plane is composed.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -25077,15 +25708,30 @@
         "locator": "apps/api/src/residual.ts:486",
         "route": "GET /api/v1/usage/health"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): usage health answers healthy true / lag 0; the usage pipeline is not composed, nothing is unhealthy.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -25109,15 +25755,30 @@
         "locator": "apps/api/src/residual.ts:491",
         "route": "POST /api/v1/usage/recalculations"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): usage recalculation command answers the accepted echo.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -26323,15 +26984,30 @@
         "locator": "apps/api/src/residual.ts:498",
         "route": "GET /api/v1/workflow-materials/security"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 30 live acceptance (2026-09-22): workflow materials security policy list reads empty-true; no policy plane is composed.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -27887,19 +28563,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:1902"
+      "locator": "apps/api/src/app.ts:1904"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:1913"
+      "locator": "apps/api/src/app.ts:1915"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:3187"
+      "locator": "apps/api/src/app.ts:3189"
     },
     {
       "method": "POST",

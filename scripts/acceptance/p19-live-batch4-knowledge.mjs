@@ -25,6 +25,8 @@ if (!password) {
   process.exit(2);
 }
 const httpFetch = globalThis.fetch;
+const FormDataCtor = globalThis.FormData;
+const FileCtor = globalThis.File;
 const runKey = randomUUID().slice(0, 8);
 
 let failures = 0;
@@ -38,12 +40,12 @@ async function call(method, path, cookie, body, headers = {}) {
     method,
     headers: {
       ...(cookie ? { cookie } : {}),
-      ...(body !== undefined && !(body instanceof FormData)
+      ...(body !== undefined && !(body instanceof FormDataCtor)
         ? { 'content-type': 'application/json' }
         : {}),
       ...headers
     },
-    body: body instanceof FormData ? body : body !== undefined ? JSON.stringify(body) : undefined
+    body: body instanceof FormDataCtor ? body : body !== undefined ? JSON.stringify(body) : undefined
   });
   let json = null;
   try {
@@ -92,12 +94,12 @@ if (listed.status !== 200 || !(listed.json['data'] ?? []).some((base) => base['i
 }
 
 // ---- document upload (multipart), refresh, get, list, delete
-const form = new FormData();
+const form = new FormDataCtor();
 form.set('knowledgeBaseId', id);
 form.set('name', `batch4-doc-${runKey}.txt`);
 form.set(
   'file',
-  new File([`batch4 document body ${runKey}`], `batch4-doc-${runKey}.txt`, { type: 'text/plain' })
+  new FileCtor([`batch4 document body ${runKey}`], `batch4-doc-${runKey}.txt`, { type: 'text/plain' })
 );
 const uploaded = await call('POST', '/api/v1/knowledge/documents', cookie, form);
 if (uploaded.status !== 201 || uploaded.json['id'] === undefined) {

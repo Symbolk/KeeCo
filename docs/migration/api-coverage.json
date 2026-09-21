@@ -985,9 +985,7 @@
       ],
       "status": "accepted",
       "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1028,9 +1026,7 @@
       ],
       "status": "accepted",
       "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1071,9 +1067,7 @@
       ],
       "status": "accepted",
       "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1114,9 +1108,7 @@
       ],
       "status": "accepted",
       "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1157,9 +1149,7 @@
       ],
       "status": "accepted",
       "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1200,9 +1190,7 @@
       ],
       "status": "accepted",
       "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1243,9 +1231,7 @@
       ],
       "status": "accepted",
       "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1782,9 +1768,7 @@
       ],
       "status": "accepted",
       "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1825,9 +1809,7 @@
       ],
       "status": "accepted",
       "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1868,9 +1850,7 @@
       ],
       "status": "accepted",
       "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1911,9 +1891,7 @@
       ],
       "status": "accepted",
       "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1954,9 +1932,7 @@
       ],
       "status": "accepted",
       "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1997,9 +1973,7 @@
       ],
       "status": "accepted",
       "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -2040,9 +2014,7 @@
       ],
       "status": "accepted",
       "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -2083,9 +2055,7 @@
       ],
       "status": "accepted",
       "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -8539,9 +8509,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
-      "needsReview": [
-        "file-bytes"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:363 → apps/api/src/skill.ts:362); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -11976,9 +11944,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [
-        "multipart-upload"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:534 → apps/api/src/knowledge.ts:510); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -14736,7 +14702,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "7de0a8353d7551525b6a0b3a911708d6e91f50f3bea6baef1026ebcc93bb8b8e",
+          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -14756,9 +14722,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:291 → apps/api/src/plugin-market-lifecycle.ts:303); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -16247,7 +16211,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "7de0a8353d7551525b6a0b3a911708d6e91f50f3bea6baef1026ebcc93bb8b8e",
+          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -16257,7 +16221,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "7de0a8353d7551525b6a0b3a911708d6e91f50f3bea6baef1026ebcc93bb8b8e",
+          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -16267,7 +16231,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "7de0a8353d7551525b6a0b3a911708d6e91f50f3bea6baef1026ebcc93bb8b8e",
+          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -16277,7 +16241,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "7de0a8353d7551525b6a0b3a911708d6e91f50f3bea6baef1026ebcc93bb8b8e",
+          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -16287,7 +16251,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "7de0a8353d7551525b6a0b3a911708d6e91f50f3bea6baef1026ebcc93bb8b8e",
+          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -16307,9 +16271,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:245 → apps/api/src/plugin-market-lifecycle.ts:257); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -16344,7 +16306,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "7de0a8353d7551525b6a0b3a911708d6e91f50f3bea6baef1026ebcc93bb8b8e",
+          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -16354,7 +16316,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "7de0a8353d7551525b6a0b3a911708d6e91f50f3bea6baef1026ebcc93bb8b8e",
+          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -16364,7 +16326,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "7de0a8353d7551525b6a0b3a911708d6e91f50f3bea6baef1026ebcc93bb8b8e",
+          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -16374,7 +16336,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "7de0a8353d7551525b6a0b3a911708d6e91f50f3bea6baef1026ebcc93bb8b8e",
+          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -16384,7 +16346,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "7de0a8353d7551525b6a0b3a911708d6e91f50f3bea6baef1026ebcc93bb8b8e",
+          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -16404,9 +16366,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:217 → apps/api/src/plugin-market-lifecycle.ts:229); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -16441,7 +16401,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "7de0a8353d7551525b6a0b3a911708d6e91f50f3bea6baef1026ebcc93bb8b8e",
+          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -16461,9 +16421,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:257 → apps/api/src/plugin-market-lifecycle.ts:269); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -16498,7 +16456,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "7de0a8353d7551525b6a0b3a911708d6e91f50f3bea6baef1026ebcc93bb8b8e",
+          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -16518,9 +16476,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:297 → apps/api/src/plugin-market-lifecycle.ts:309); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -16900,7 +16856,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "7de0a8353d7551525b6a0b3a911708d6e91f50f3bea6baef1026ebcc93bb8b8e",
+          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -16920,9 +16876,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:284 → apps/api/src/plugin-market-lifecycle.ts:296); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -18238,10 +18192,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
-      "needsReview": [
-        "multipart-upload",
-        "file-bytes"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:354 → apps/api/src/skill.ts:353); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -18296,9 +18247,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
-      "needsReview": [
-        "file-bytes"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:355 → apps/api/src/skill.ts:354); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [

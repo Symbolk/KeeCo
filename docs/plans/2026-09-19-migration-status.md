@@ -231,3 +231,27 @@ M01a 已交付 table/tool/writer/file-source 四份机器可读账本、cutover-
   跨进程 `acp-host-grant`；P14-5c 六格式；P15/P17/P18/P19、P21c/d、
   P23/P24/P25e。追踪面剩余：真实对象存储端到端（RustFS/OSS 实机归档
   回读）、GC/多副本与 P18 持久审计仍按各自任务验收。
+
+## 2026-09-21 校正（第三十轮，P22 首演 + P19 batch 8）
+
+- P22 模型四表隔离演练首跑完成：`scripts/migrate-data/p22-model-catalog-rehearsal.mjs`
+  在本地容器库（127.0.0.1:55432）以隔离 source/target schema 跑七阶段——
+  A dry-run 零写入、B 无 snapshotDigest 拒绝 apply、C 全字段对账、D 幂等
+  （重放零增量）、E 崩溃回滚 + 整批重试收敛、F 源漂移拒绝 + 增量收敛、
+  G 所有权标记 teardown。连跑两遍 exit 0，snapshotDigest `1283862d…ae940c`
+  跨跑一致；mappedReconcile=true、fullReconcile=false（预期，三个源字段
+  未映射，列入边界）。详见
+  [2026-09-21-p22-model-catalog-rehearsal.md](../verification/2026-09-21-p22-model-catalog-rehearsal.md)。
+- P19 batch 8 已提交（d15010d）：agents 生命周期域 30 条真机验收晋级，
+  账本 132 → 161 accepted（6 条诚实边界注明）；skill/assets 三条误标
+  resolvedFlags；collaborations 重构后重验；5 条 attachments 定位修补。
+  验收记录见 [2026-09-21-p19-round1.md](../verification/2026-09-21-p19-round1.md)
+  第八轮节。
+- 门禁：账本校验 0 errors（536 条：161 accepted / 148 implemented-unverified /
+  225 pending-migration / 2 partial）；演练脚本与验证文档 prettier/eslint
+  通过。并行会话在途的 `tests/api-office-http.test.ts` preview download
+  缺 id 返 500（应 404）为其提交红，不在本批次范围。
+- 仍开放（承接上轮）：ToB/ToC 预备（Q1–Q3 未确认）；ACP PG；
+  跨进程 `acp-host-grant`；P14-5c 六格式；P15/P17/P18、P19 剩余批次、
+  P21c/d、P23/P24/P25e。P22 剩余：真实旧库快照导入演练（当前为合成
+  夹具）、与 P18 审计面联动按各自任务验收。

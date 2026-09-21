@@ -1,0 +1,22 @@
+.model-catalog-create-page {
+  width: 100%;
+  min-width: 0;
+}
+
+.model-catalog-create-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+
+.model-catalog-create-form {
+  width: 100%;
+  min-width: 0;
+}
+
+.model-catalog-create-actions {
+  width: 100%;
+}

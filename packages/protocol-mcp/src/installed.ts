@@ -1,0 +1,1048 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { isIP } from 'node:net';
+import type {
+  StandardActor,
+  StandardResourceContext,
+  StandardResourceOwner
+} from '@keeco/plugin-platform';
+import { McpClientRuntime, type McpCallOutcome } from './service.js';
+import {
+  canonical,
+  digest,
+  McpBoundaryError,
+  type ApprovedMcpConnection,
+  type InvocationContext,
+  type McpOperation,
+  type McpTool
+} from './types.js';
+import type {
+  InstalledMcpApproval,
+  InstalledMcpApprovalView,
+  InstalledMcpBinding,
+  InstalledMcpPrincipal,
+  InstalledMcpState
+} from './installed-store.js';
+import type {
+  ApproveInstalledMcp,
+  InstalledMcpAction,
+  InstalledMcpOptions,
+  InstalledMcpReadyComponent,
+  InstalledMcpReleaseReceipt,
+  RevokeInstalledMcpApproval
+} from './installed-types.js';
+
+const MCP_ASSET = 'mcp.json';
+const MCP_SCHEMA = 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json';
+const MAX_CONFIG_BYTES = 2 * 1024 * 1024;
+const CREDENTIAL_HEADERS = ['authorization', 'x-api-key'];
+
+type PrepareMode = 'activate' | 'resume';
+interface LiveBinding {
+  readonly id: string;
+  readonly context: StandardResourceContext;
+  readonly stop: AbortController;
+  readonly mode: PrepareMode;
+  preparing: Promise<{ resourceId: string; acquisitionKey: string }>;
+  runtime: McpClientRuntime | null;
+  ready: boolean;
+  packageKey: string | null;
+  tools: McpTool[];
+}
+interface DerivedConfiguration {
+  url: string;
+  digest: string;
+  asset: StandardResourceContext['assets'][number];
+}
+
+const denied = (code: string): never => {
+  throw new McpBoundaryError(code);
+};
+const boundary = (error: unknown, fallback: string): McpBoundaryError =>
+  error instanceof McpBoundaryError ? error : new McpBoundaryError(fallback);
+const actorOf = (principal: InstalledMcpPrincipal): StandardActor => ({
+  tenantId: principal.tenantId,
+  subjectId: principal.subjectId,
+  subjectKind: principal.subjectKind
+});
+const scopeKey = (principal: InstalledMcpPrincipal): string[] => [
+  principal.tenantId,
+  principal.workspaceId,
+  principal.subjectKind,
+  principal.subjectId
+];
+const sameScope = (a: InstalledMcpPrincipal, b: InstalledMcpPrincipal): boolean =>
+  digest(scopeKey(a)) === digest(scopeKey(b));
+const bindingIdOf = (context: StandardResourceContext): string =>
+  `mcpbind_${digest([context.actor.tenantId, context.acquisitionKey])}`;
+/** Actor-free binding identity: a different operator may release what another enabled. */
+const fingerprintOf = (context: StandardResourceContext): string =>
+  digest({
+    tenantId: context.actor.tenantId,
+    installationId: context.installationId,
+    packageId: context.packageId,
+    revisionDigest: context.revisionDigest,
+    controlVersion: context.controlVersion,
+    acquisitionKey: context.acquisitionKey,
+    component: context.component,
+    assets: context.assets
+  });
+const approvalAad = (row: InstalledMcpApprovalView): Buffer =>
+  Buffer.from(
+    canonical([
+      row.id,
+      row.tenantId,
+      scopeKey(row.principal),
+      row.installationId,
+      row.componentId,
+      row.packageDigest,
+      row.url,
+      row.configDigest,
+      row.revision
+    ])
+  );
+const publicView = (row: InstalledMcpApproval): InstalledMcpApprovalView => {
+  const { sealedHeaders, ...view } = row;
+  void sealedHeaders; // never leaves this module in a view
+  return structuredClone(view);
+};
+const now = (): string => new Date().toISOString();
+async function raceAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    void work.catch(() => undefined);
+    return denied('canceled');
+  }
+  let abort: () => void = () => undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        abort = () => reject(new McpBoundaryError('canceled'));
+        signal.addEventListener('abort', abort, { once: true });
+      })
+    ]);
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+}
+
+/**
+ * The actual HTTP MCP resource owner for standard installations. It is not another
+ * execution or identity authority: the platform owns installation state and the
+ * acquisition key, the policy port owns grants, the intent store owns send facts.
+ * This class binds them durably and refuses whenever any of them cannot be re-verified.
+ */
+export class InstalledMcpOwner implements StandardResourceOwner {
+  readonly ownerId = randomUUID();
+  private readonly live = new Map<string, LiveBinding>();
+  private closed = false;
+  private readonly closeTimeoutMs: number;
+  private readonly activationTimeoutMs: number;
+  constructor(private readonly options: InstalledMcpOptions) {
+    this.closeTimeoutMs = options.limits?.closeTimeoutMs ?? 30_000;
+    this.activationTimeoutMs = options.activationTimeoutMs ?? 30_000;
+    for (const value of [this.closeTimeoutMs, this.activationTimeoutMs])
+      if (!Number.isSafeInteger(value) || value < 1) denied('invalid_limits');
+  }
+
+  // ---------------------------------------------------------------- policy
+
+  private async allowed(
+    principal: InstalledMcpPrincipal,
+    installationId: string,
+    componentId: string,
+    operation: InstalledMcpAction,
+    signal: AbortSignal,
+    toolName?: string
+  ): Promise<void> {
+    if (scopeKey(principal).some((part) => !part)) denied('not_authorized');
+    let granted: boolean;
+    try {
+      granted = await raceAbort(
+        this.options.policy.authorize({
+          principal,
+          installationId,
+          componentId,
+          operation,
+          signal,
+          ...(toolName === undefined ? {} : { toolName })
+        }),
+        signal
+      );
+    } catch (error) {
+      throw boundary(error, 'authority_unavailable');
+    }
+    if (granted !== true) denied('not_authorized');
+  }
+
+  // ------------------------------------------------------------- approvals
+
+  /**
+   * Operator approval of endpoint, socket addresses, tool allow-list and outbound
+   * credential for one installed component at one package revision. The bundle's
+   * declared URL must match, but its declared headers are never forwarded.
+   */
+  async approve(input: ApproveInstalledMcp): Promise<InstalledMcpApprovalView> {
+    const copy = structuredClone(input);
+    const signal = AbortSignal.timeout(this.activationTimeoutMs);
+    await this.allowed(copy.principal, copy.installationId, copy.componentId, 'approve', signal);
+    const snapshot = await this.options.platform.inspect(
+      actorOf(copy.principal),
+      copy.installationId
+    );
+    if (snapshot.revision.digest !== copy.packageDigest) denied('installation_changed');
+    const component =
+      snapshot.revision.components.find(
+        (row) => row.id === copy.componentId && row.kind === 'mcp-server'
+      ) ?? denied('component_missing');
+    const context: StandardResourceContext = {
+      actor: actorOf(copy.principal),
+      installationId: copy.installationId,
+      packageId: snapshot.revision.packageId,
+      revisionDigest: snapshot.revision.digest,
+      controlVersion: snapshot.installation.controlVersion,
+      acquisitionKey: 'approval-only',
+      component,
+      assets: snapshot.revision.assets.filter((asset) => component.assetPaths.includes(asset.path))
+    };
+    const config = await this.configuration(context, signal);
+    let endpoint: URL;
+    try {
+      endpoint = new URL(copy.url);
+    } catch {
+      return denied('endpoint_not_approved');
+    }
+    if (
+      copy.url !== config.url ||
+      endpoint.username ||
+      endpoint.password ||
+      endpoint.hash ||
+      !['https:', 'http:'].includes(endpoint.protocol) ||
+      copy.addresses.length === 0 ||
+      copy.addresses.length > 16 ||
+      copy.addresses.some((address) => !isIP(address))
+    )
+      denied('endpoint_not_approved');
+    if (
+      copy.tools.length === 0 ||
+      copy.tools.length > 256 ||
+      new Set(copy.tools).size !== copy.tools.length ||
+      copy.tools.some((tool) => typeof tool !== 'string' || !tool || tool.length > 500)
+    )
+      denied('invalid_tool_approval');
+    const names = Object.keys(copy.headers).map((name) => name.toLowerCase());
+    if (new Set(names).size !== names.length) denied('credential_header_forbidden');
+    for (const [name, value] of Object.entries(copy.headers))
+      if (
+        !CREDENTIAL_HEADERS.includes(name.toLowerCase()) ||
+        typeof value !== 'string' ||
+        value.length === 0 ||
+        value.length > 8192 ||
+        /[\r\n\0]/.test(value)
+      )
+        denied('credential_header_forbidden');
+    if (copy.profile !== undefined && !['2026-07-28', '2025-11-25'].includes(copy.profile))
+      denied('unsupported_profile');
+    const id = this.approvalId(
+      copy.principal,
+      copy.installationId,
+      copy.componentId,
+      copy.packageDigest
+    );
+    await this.allowed(copy.principal, copy.installationId, copy.componentId, 'approve', signal);
+    return this.options.store.transact(copy.principal.tenantId, (state) => {
+      const old = state.approvals.find((row) => row.id === id);
+      if ((old?.revision ?? null) !== copy.expectedRevision) denied('approval_conflict');
+      const view: InstalledMcpApprovalView = {
+        id,
+        tenantId: copy.principal.tenantId,
+        revision: (old?.revision ?? 0) + 1,
+        principal: copy.principal,
+        installationId: copy.installationId,
+        componentId: copy.componentId,
+        packageDigest: copy.packageDigest,
+        configDigest: config.digest,
+        artifactId: config.asset.artifactId,
+        artifactDigest: config.asset.digest,
+        artifactBytes: config.asset.sizeBytes,
+        url: copy.url,
+        addresses: copy.addresses,
+        allowPrivateNetwork: copy.allowPrivateNetwork,
+        profile: copy.profile ?? '2026-07-28',
+        tools: copy.tools,
+        status: 'approved',
+        createdAt: old?.createdAt ?? now(),
+        updatedAt: now()
+      };
+      const row: InstalledMcpApproval = {
+        ...view,
+        sealedHeaders: this.options.secrets.encrypt(JSON.stringify(copy.headers), approvalAad(view))
+      };
+      if (old) state.approvals[state.approvals.indexOf(old)] = row;
+      else state.approvals.push(row);
+      return publicView(row);
+    });
+  }
+  /** Revocation drops the sealed secret and bumps the revision so every bound session is fenced. */
+  async revokeApproval(input: RevokeInstalledMcpApproval): Promise<InstalledMcpApprovalView> {
+    const copy = structuredClone(input);
+    const signal = AbortSignal.timeout(this.activationTimeoutMs);
+    await this.allowed(copy.principal, copy.installationId, copy.componentId, 'approve', signal);
+    const id = this.approvalId(
+      copy.principal,
+      copy.installationId,
+      copy.componentId,
+      copy.packageDigest
+    );
+    return this.options.store.transact(copy.principal.tenantId, (state) => {
+      const row = state.approvals.find((value) => value.id === id) ?? denied('approval_missing');
+      if (row.revision !== copy.expectedRevision) denied('approval_conflict');
+      row.revision += 1;
+      row.status = 'revoked';
+      row.sealedHeaders = '';
+      row.updatedAt = now();
+      return publicView(row);
+    });
+  }
+  private approvalId(
+    principal: InstalledMcpPrincipal,
+    installationId: string,
+    componentId: string,
+    packageDigest: string
+  ): string {
+    return `mcpa_${digest([scopeKey(principal), installationId, componentId, packageDigest])}`;
+  }
+
+  // ------------------------------------------------------- configuration
+
+  /**
+   * Connection configuration is derived only from the registered component and the
+   * verified artifact bytes it maps to; a declared stdio/sse transport is refused here
+   * (no isolated host has been accepted for production), never silently downgraded.
+   */
+  private async configuration(
+    context: StandardResourceContext,
+    signal: AbortSignal
+  ): Promise<DerivedConfiguration> {
+    if (context.component.kind !== 'mcp-server') denied('component_kind');
+    const asset =
+      context.assets.find((row) => row.path === MCP_ASSET) ?? denied('mcp_asset_missing');
+    if (!Number.isSafeInteger(asset.sizeBytes) || asset.sizeBytes > MAX_CONFIG_BYTES)
+      denied('size_limit');
+    let opened: Awaited<ReturnType<InstalledMcpOptions['artifacts']['openReader']>>;
+    try {
+      opened = await raceAbort(
+        this.options.artifacts.openReader(context.actor.tenantId, asset.artifactId, { signal }),
+        signal
+      );
+    } catch (error) {
+      throw boundary(error, 'artifact_unavailable');
+    }
+    try {
+      const record = opened.record;
+      if (
+        record.id !== asset.artifactId ||
+        record.tenantId !== context.actor.tenantId ||
+        record.status !== 'available' ||
+        record.digest !== asset.digest ||
+        record.sizeBytes !== asset.sizeBytes
+      )
+        denied('artifact_binding_changed');
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      for (;;) {
+        if (signal.aborted) denied('canceled');
+        const next = await opened.reader.next();
+        if (next.done) break;
+        total += next.value.byteLength;
+        if (total > asset.sizeBytes) denied('artifact_bytes_changed');
+        chunks.push(next.value);
+      }
+      if (signal.aborted) denied('canceled');
+      const bytes = Buffer.concat(chunks);
+      if (
+        total !== asset.sizeBytes ||
+        `sha256:${createHash('sha256').update(bytes).digest('hex')}` !== asset.digest
+      )
+        denied('artifact_bytes_changed');
+      let document: unknown;
+      try {
+        document = JSON.parse(new TextDecoder('utf8', { fatal: true }).decode(bytes));
+      } catch {
+        return denied('invalid_mcp_artifact');
+      }
+      if (!document || typeof document !== 'object' || Array.isArray(document))
+        denied('invalid_mcp_artifact');
+      const root = document as Record<string, unknown>;
+      const servers = root['mcpServers'];
+      if (
+        root['$schema'] !== MCP_SCHEMA ||
+        !servers ||
+        typeof servers !== 'object' ||
+        Array.isArray(servers)
+      )
+        denied('invalid_mcp_artifact');
+      const config = (servers as Record<string, unknown>)[context.component.name];
+      if (
+        !config ||
+        typeof config !== 'object' ||
+        Array.isArray(config) ||
+        digest(config) !== digest(context.component.descriptor['config'])
+      )
+        denied('component_config_changed');
+      const descriptor = config as Record<string, unknown>;
+      const url = descriptor['url'];
+      if (descriptor['type'] !== 'streamable-http' || typeof url !== 'string')
+        return denied('transport_not_enabled');
+      return { url, digest: digest(config), asset };
+    } finally {
+      // A hanging or failing byte-reader close makes the surrounding operation fail; it is not ignored.
+      await opened.reader.close();
+    }
+  }
+
+  // ------------------------------------------------------ platform fences
+
+  private async checkActivating(context: StandardResourceContext): Promise<string> {
+    const snapshot = await this.options.platform.inspect(context.actor, context.installationId);
+    if (
+      snapshot.installation.packageId !== context.packageId ||
+      snapshot.installation.controlVersion !== context.controlVersion ||
+      snapshot.installation.desiredState !== 'enabled' ||
+      snapshot.control.phase !== 'activating' ||
+      snapshot.revision.digest !== context.revisionDigest
+    )
+      denied('installation_changed');
+    const acquisition = snapshot.control.acquisitions.find(
+      (row) =>
+        row.key === context.acquisitionKey &&
+        !row.released &&
+        row.componentId === context.component.id
+    );
+    const component = snapshot.revision.components.find((row) => row.id === context.component.id);
+    const assets = snapshot.revision.assets.filter((row) =>
+      component?.assetPaths.includes(row.path)
+    );
+    if (
+      !acquisition ||
+      !component ||
+      digest(component) !== digest(context.component) ||
+      digest(assets) !== digest(context.assets)
+    )
+      denied('component_binding_changed');
+    return snapshot.revision.packageKey;
+  }
+  private async checkResumable(context: StandardResourceContext): Promise<string> {
+    const current = await this.options.platform.authorizeComponent(
+      context.actor,
+      context.installationId,
+      context.component.id,
+      context.controlVersion,
+      context.revisionDigest
+    );
+    if (fingerprintOf(current) !== fingerprintOf(context)) denied('component_binding_changed');
+    const snapshot = await this.options.platform.inspect(context.actor, context.installationId);
+    if (snapshot.revision.digest !== context.revisionDigest) denied('installation_changed');
+    return snapshot.revision.packageKey;
+  }
+  private recheck(live: LiveBinding): Promise<string> {
+    return live.mode === 'activate'
+      ? this.checkActivating(live.context)
+      : this.checkResumable(live.context);
+  }
+
+  // ----------------------------------------------------- acquire / resume
+
+  acquire(
+    context: StandardResourceContext
+  ): Promise<{ resourceId: string; acquisitionKey: string }> {
+    const copied = structuredClone(context);
+    const id = bindingIdOf(copied);
+    if (this.closed) return Promise.reject(new McpBoundaryError('closed'));
+    const existing = this.live.get(id);
+    if (existing) {
+      if (fingerprintOf(existing.context) !== fingerprintOf(copied))
+        return Promise.reject(new McpBoundaryError('binding_conflict'));
+      return existing.preparing;
+    }
+    return this.publish(id, copied, 'activate').preparing;
+  }
+  /** Publish ownership before the first await so a concurrent acquire/release sees it. */
+  private publish(id: string, context: StandardResourceContext, mode: PrepareMode): LiveBinding {
+    const live: LiveBinding = {
+      id,
+      context,
+      stop: new AbortController(),
+      mode,
+      runtime: null,
+      ready: false,
+      packageKey: null,
+      tools: [],
+      preparing: Promise.resolve({ resourceId: id, acquisitionKey: context.acquisitionKey })
+    };
+    this.live.set(id, live);
+    live.preparing = this.prepare(live);
+    return live;
+  }
+  private async prepare(
+    live: LiveBinding
+  ): Promise<{ resourceId: string; acquisitionKey: string }> {
+    const { id, context } = live;
+    const tenantId = context.actor.tenantId;
+    const fingerprint = fingerprintOf(context);
+    const signal = AbortSignal.any([
+      live.stop.signal,
+      AbortSignal.timeout(this.activationTimeoutMs)
+    ]);
+    try {
+      await this.options.store.transact(tenantId, (state) => {
+        const old = state.bindings.find((row) => row.id === id);
+        if (!old) {
+          if (live.mode === 'resume') denied('binding_missing');
+          state.bindings.push({
+            id,
+            tenantId,
+            acquisitionKey: context.acquisitionKey,
+            fingerprint,
+            context,
+            ownerId: this.ownerId,
+            packageKey: null,
+            approvalId: null,
+            approvalRevision: null,
+            state: 'preparing',
+            tools: [],
+            failure: null,
+            createdAt: now(),
+            updatedAt: now()
+          });
+          return;
+        }
+        if (old.fingerprint !== fingerprint) denied('binding_conflict');
+        if (old.state === 'released' || old.state === 'releasing') denied('binding_revoked');
+        if (live.mode === 'resume') {
+          if (old.state !== 'suspended') denied('binding_not_resumable');
+          old.ownerId = this.ownerId;
+          old.state = 'preparing';
+          old.tools = [];
+          old.failure = null;
+          old.updatedAt = now();
+          return;
+        }
+        if (old.ownerId !== this.ownerId) denied('owner_unconfirmed');
+        if (old.state !== 'preparing') denied('binding_requires_release');
+      });
+      const packageKey = await this.recheck(live);
+      const principal =
+        (await raceAbort(this.options.policy.activationPrincipal(context, signal), signal)) ??
+        denied('not_authorized');
+      if (
+        principal.tenantId !== context.actor.tenantId ||
+        principal.subjectId !== context.actor.subjectId ||
+        principal.subjectKind !== context.actor.subjectKind
+      )
+        denied('principal_mismatch');
+      await this.allowed(
+        principal,
+        context.installationId,
+        context.component.id,
+        'connect',
+        signal
+      );
+      const config = await this.configuration(context, signal);
+      const approval = await this.options.store.transact(tenantId, (state) => {
+        const binding = this.owned(state, id, 'preparing');
+        const row =
+          state.approvals.find(
+            (candidate) =>
+              candidate.status === 'approved' &&
+              sameScope(candidate.principal, principal) &&
+              candidate.installationId === context.installationId &&
+              candidate.componentId === context.component.id &&
+              candidate.packageDigest === context.revisionDigest
+          ) ?? denied('connection_not_approved');
+        if (
+          row.configDigest !== config.digest ||
+          row.artifactId !== config.asset.artifactId ||
+          row.artifactDigest !== config.asset.digest ||
+          row.artifactBytes !== config.asset.sizeBytes ||
+          row.url !== config.url
+        )
+          denied('approval_binding_changed');
+        binding.approvalId = row.id;
+        binding.approvalRevision = row.revision;
+        binding.packageKey = packageKey;
+        binding.updatedAt = now();
+        return publicView(row);
+      });
+      if (signal.aborted) denied('canceled');
+      await this.recheck(live);
+      live.packageKey = packageKey;
+      live.runtime = new McpClientRuntime({
+        store: this.options.intents,
+        authority: {
+          authorize: (input) =>
+            this.authorizeBinding(
+              id,
+              input.invocation,
+              input.operation,
+              input.signal,
+              input.toolName
+            )
+        },
+        credentials: { resolve: (input) => this.credentials(id, input.invocation, input.signal) },
+        ...(this.options.decisions ? { decisions: this.options.decisions } : {}),
+        ...(this.options.limits ? { limits: this.options.limits } : {})
+      });
+      const probe = this.activationInvocation(context, approval.principal, id, packageKey);
+      const catalog = await live.runtime.listTools(probe, id, signal);
+      await this.recheck(live);
+      const tools = catalog.filter((tool) => approval.tools.includes(tool.name));
+      await this.options.store.transact(tenantId, (state) => {
+        const binding = this.owned(state, id, 'preparing');
+        const current = state.approvals.find((row) => row.id === approval.id);
+        if (!current || current.status !== 'approved' || current.revision !== approval.revision)
+          denied('approval_changed');
+        binding.state = 'ready';
+        binding.tools = tools;
+        binding.updatedAt = now();
+      });
+      live.tools = tools;
+      live.ready = true;
+      return { resourceId: id, acquisitionKey: context.acquisitionKey };
+    } catch (error) {
+      const failure = boundary(
+        error,
+        live.mode === 'activate' ? 'activation_failed' : 'resume_failed'
+      );
+      let cleanup: string | null = null;
+      if (live.runtime) {
+        try {
+          await raceAbort(live.runtime.close(), AbortSignal.timeout(this.closeTimeoutMs));
+          live.runtime = null;
+        } catch {
+          cleanup = 'cleanup_unconfirmed';
+        }
+      }
+      await this.options.store
+        .transact(tenantId, (state) => {
+          const binding = state.bindings.find((row) => row.id === id);
+          if (
+            binding &&
+            binding.ownerId === this.ownerId &&
+            binding.state !== 'released' &&
+            binding.state !== 'releasing'
+          ) {
+            binding.state = 'failed';
+            binding.failure = cleanup ?? failure.code;
+            binding.tools = [];
+            binding.updatedAt = now();
+          }
+        })
+        .catch(() => undefined);
+      throw failure;
+    }
+  }
+  private owned(state: InstalledMcpState, id: string, expected: 'preparing'): InstalledMcpBinding {
+    const binding = state.bindings.find((row) => row.id === id) ?? denied('binding_missing');
+    if (binding.ownerId !== this.ownerId) denied('owner_unconfirmed');
+    if (binding.state !== expected) denied('binding_revoked');
+    return binding;
+  }
+  private activationInvocation(
+    context: StandardResourceContext,
+    principal: InstalledMcpPrincipal,
+    id: string,
+    packageKey: string
+  ): InvocationContext {
+    return {
+      runId: `activation:${id}`,
+      callId: `catalog:${id}`,
+      attemptId: id,
+      generation: 1,
+      bindingDigest: fingerprintOf(context),
+      principal,
+      modelIdentifier: null,
+      modelSemanticDigest: null,
+      agentReleaseId: null,
+      tool: {
+        capability: `plugin.${packageKey}`,
+        capabilityVersion: '1',
+        plugin: {
+          installationId: context.installationId,
+          installationControlVersion: context.controlVersion,
+          packageKey,
+          packageVersion: `content:${context.revisionDigest}`,
+          packageDigest: context.revisionDigest
+        },
+        operations: []
+      }
+    };
+  }
+
+  // -------------------------------------------------- per-operation fence
+
+  private async current(
+    id: string,
+    tenantId: string
+  ): Promise<{ binding: InstalledMcpBinding; approval: InstalledMcpApproval }> {
+    return this.options.store.transact(tenantId, (state) => {
+      const binding = state.bindings.find((row) => row.id === id) ?? denied('binding_missing');
+      if (binding.ownerId !== this.ownerId) denied('owner_unconfirmed');
+      if (binding.state !== 'preparing' && binding.state !== 'ready') denied('binding_revoked');
+      const approval =
+        state.approvals.find(
+          (row) =>
+            row.id === binding.approvalId &&
+            row.revision === binding.approvalRevision &&
+            row.status === 'approved'
+        ) ?? denied('connection_not_approved');
+      return { binding, approval };
+    });
+  }
+  private async authorizeBinding(
+    id: string,
+    invocation: InvocationContext,
+    operation: McpOperation,
+    signal: AbortSignal,
+    toolName?: string
+  ): Promise<ApprovedMcpConnection> {
+    if (signal.aborted) denied('canceled');
+    const { binding, approval } = await this.current(id, invocation.principal.tenantId);
+    const context = binding.context;
+    if (!sameScope(invocation.principal, approval.principal)) denied('not_authorized');
+    const pin = invocation.tool?.plugin ?? denied('installation_missing');
+    if (
+      pin.installationId !== context.installationId ||
+      pin.installationControlVersion !== context.controlVersion ||
+      pin.packageDigest !== context.revisionDigest
+    )
+      denied('installation_changed');
+    const live = this.live.get(id) ?? denied('owner_unconfirmed');
+    if (binding.state === 'preparing') {
+      // Only this owner's private catalog probe may run against a not-yet-active component.
+      if (
+        (operation !== 'list' && operation !== 'connect') ||
+        toolName !== undefined ||
+        invocation.runId !== `activation:${id}` ||
+        invocation.callId !== `catalog:${id}` ||
+        invocation.attemptId !== id
+      )
+        denied('activation_only');
+      await this.recheck(live);
+    } else {
+      const authorized = await this.options.platform.authorizeComponent(
+        actorOf(invocation.principal),
+        context.installationId,
+        context.component.id,
+        pin.installationControlVersion,
+        pin.packageDigest
+      );
+      if (
+        authorized.acquisitionKey !== context.acquisitionKey ||
+        fingerprintOf(authorized) !== fingerprintOf(context)
+      )
+        denied('component_binding_changed');
+      if (toolName !== undefined) {
+        if (!approval.tools.includes(toolName) || !invocation.tool?.operations.includes(toolName))
+          denied('tool_not_approved');
+      }
+    }
+    await this.allowed(
+      invocation.principal,
+      context.installationId,
+      context.component.id,
+      operation === 'input' ? 'call' : operation,
+      signal,
+      toolName
+    );
+    const final = await this.current(id, invocation.principal.tenantId);
+    if (final.approval.revision !== approval.revision) denied('approval_changed');
+    return {
+      id,
+      revision: digest([id, approval.revision, context.revisionDigest, context.controlVersion]),
+      installationId: context.installationId,
+      profile: approval.profile,
+      credentialRef: approval.id,
+      transport: {
+        kind: 'http',
+        url: approval.url,
+        addresses: approval.addresses,
+        allowPrivateNetwork: approval.allowPrivateNetwork
+      }
+    };
+  }
+  /** Sealed headers are opened per request under the approval's AAD; a tampered row cannot yield a secret. */
+  private async credentials(
+    id: string,
+    invocation: InvocationContext,
+    signal: AbortSignal
+  ): Promise<{ headers: Record<string, string>; sensitiveValues: string[] }> {
+    await this.authorizeBinding(id, invocation, 'connect', signal);
+    const { approval } = await this.current(id, invocation.principal.tenantId);
+    const plaintext = this.options.secrets.decrypt(approval.sealedHeaders, approvalAad(approval));
+    const headers = JSON.parse(plaintext) as Record<string, string>;
+    for (const [name, value] of Object.entries(headers))
+      if (!CREDENTIAL_HEADERS.includes(name.toLowerCase()) || typeof value !== 'string')
+        denied('credential_header_forbidden');
+    return { headers, sensitiveValues: Object.values(headers) };
+  }
+
+  // --------------------------------------------------------- consumption
+
+  private async forInvocation(
+    invocation: InvocationContext,
+    componentId: string
+  ): Promise<{ binding: InstalledMcpBinding; approval: InstalledMcpApproval; live: LiveBinding }> {
+    if (this.closed) denied('closed');
+    const pin = invocation.tool?.plugin ?? denied('installation_missing');
+    const context = await this.options.platform.authorizeComponent(
+      actorOf(invocation.principal),
+      pin.installationId,
+      componentId,
+      pin.installationControlVersion,
+      pin.packageDigest
+    );
+    const id = bindingIdOf(context);
+    const stored = await this.options.store.transact(invocation.principal.tenantId, (state) =>
+      structuredClone(state.bindings.find((row) => row.id === id) ?? denied('binding_missing'))
+    );
+    if (stored.fingerprint !== fingerprintOf(context)) denied('binding_conflict');
+    let live = this.live.get(id);
+    if (!live) {
+      // A cleanly suspended binding may be resumed by this process after re-verification;
+      // a binding another process still marks live is refused until that owner confirms.
+      if (stored.state === 'preparing' || stored.state === 'ready') denied('owner_unconfirmed');
+      if (stored.state !== 'suspended') denied('binding_revoked');
+      live = this.publish(id, stored.context, 'resume');
+    }
+    await live.preparing;
+    const current = await this.current(id, invocation.principal.tenantId);
+    if (current.binding.state !== 'ready' || !live.runtime || !live.ready)
+      denied('binding_not_ready');
+    return { ...current, live };
+  }
+  async listTools(
+    invocation: InvocationContext,
+    componentId: string,
+    signal?: AbortSignal
+  ): Promise<McpTool[]> {
+    const { live } = await this.forInvocation(invocation, componentId);
+    const tools = await live.runtime!.listTools(invocation, live.id, signal);
+    const { approval } = await this.current(live.id, invocation.principal.tenantId);
+    return tools.filter(
+      (tool) =>
+        approval.tools.includes(tool.name) && invocation.tool?.operations.includes(tool.name)
+    );
+  }
+  async call(
+    invocation: InvocationContext,
+    componentId: string,
+    toolName: string,
+    args: Record<string, unknown>,
+    signal?: AbortSignal
+  ): Promise<McpCallOutcome> {
+    const { live } = await this.forInvocation(invocation, componentId);
+    return live.runtime!.call({
+      invocation,
+      connectionId: live.id,
+      toolName,
+      arguments: args,
+      ...(signal ? { signal } : {})
+    });
+  }
+  /**
+   * Startup recovery: re-verify and resume every binding a previous process suspended
+   * cleanly. Each failure is reported (and persisted as `failed`), never hidden.
+   */
+  async resumeSuspended(): Promise<{
+    resumed: string[];
+    failed: { id: string; tenantId: string; code: string }[];
+  }> {
+    if (this.closed) denied('closed');
+    const resumed: string[] = [];
+    const failed: { id: string; tenantId: string; code: string }[] = [];
+    for (const { tenantId, id } of await this.options.store.listSuspended()) {
+      const stored = await this.options.store.transact(tenantId, (state) =>
+        structuredClone(state.bindings.find((row) => row.id === id) ?? null)
+      );
+      if (!stored || stored.state !== 'suspended' || stored.tenantId !== tenantId) continue;
+      const live = this.live.get(id) ?? this.publish(id, stored.context, 'resume');
+      try {
+        await live.preparing;
+        resumed.push(id);
+      } catch (error) {
+        failed.push({ id, tenantId, code: boundary(error, 'resume_failed').code });
+      }
+    }
+    return { resumed, failed };
+  }
+  /** Components this process currently serves; a synchronous projection for executor operation lists. */
+  readyComponents(): InstalledMcpReadyComponent[] {
+    const rows: InstalledMcpReadyComponent[] = [];
+    for (const live of this.live.values()) {
+      if (!live.ready || !live.runtime || live.packageKey === null) continue;
+      rows.push({
+        tenantId: live.context.actor.tenantId,
+        installationId: live.context.installationId,
+        controlVersion: live.context.controlVersion,
+        packageKey: live.packageKey,
+        packageDigest: live.context.revisionDigest,
+        componentId: live.context.component.id,
+        componentName: live.context.component.name,
+        tools: structuredClone(live.tools)
+      });
+    }
+    return rows;
+  }
+
+  // ------------------------------------------------------------- release
+
+  async release(context: StandardResourceContext): Promise<void> {
+    const copied = structuredClone(context);
+    const id = bindingIdOf(copied);
+    const tenantId = copied.actor.tenantId;
+    const fingerprint = fingerprintOf(copied);
+    // The persistent fence comes first: a late acquire or resume for this key is refused
+    // from here on, regardless of which process observes it.
+    const fenced = await this.options.store.transact(tenantId, (state) => {
+      const row = state.bindings.find((value) => value.id === id);
+      if (row) {
+        if (row.fingerprint !== fingerprint) denied('binding_conflict');
+        const previous = row.state;
+        if (previous !== 'released') {
+          row.state = 'releasing';
+          row.updatedAt = now();
+        }
+        return { row: structuredClone(row), previous };
+      }
+      const tombstone: InstalledMcpBinding = {
+        id,
+        tenantId,
+        acquisitionKey: copied.acquisitionKey,
+        fingerprint,
+        context: copied,
+        ownerId: this.ownerId,
+        packageKey: null,
+        approvalId: null,
+        approvalRevision: null,
+        state: 'released',
+        tools: [],
+        failure: 'revoked_before_acquire',
+        createdAt: now(),
+        updatedAt: now()
+      };
+      state.bindings.push(tombstone);
+      return { row: structuredClone(tombstone), previous: 'released' as const };
+    });
+    if (fenced.previous === 'released') return;
+    // `suspended` and (non-cleanup) `failed` rows were persisted only after their owner
+    // confirmed all IO closed; every other live state needs this process or a receipt.
+    const confirmedClosed =
+      fenced.previous === 'suspended' ||
+      (fenced.previous === 'failed' && fenced.row.failure !== 'cleanup_unconfirmed');
+    try {
+      if (fenced.row.ownerId === this.ownerId) {
+        const live = this.live.get(id);
+        if (live) {
+          await raceAbort(this.quiesce(live), AbortSignal.timeout(this.closeTimeoutMs));
+          this.live.delete(id);
+        } else if (!confirmedClosed) denied('owner_cleanup_unconfirmed');
+      } else if (!confirmedClosed) {
+        await this.remoteRelease(fenced.row);
+      }
+      await this.options.store.transact(tenantId, (state) => {
+        const row = state.bindings.find((value) => value.id === id) ?? denied('binding_missing');
+        if (row.state !== 'releasing') denied('binding_changed');
+        row.state = 'released';
+        row.tools = [];
+        row.updatedAt = now();
+      });
+    } catch (error) {
+      // The fence stays in place; the platform records release_failed and recover retries.
+      const unconfirmed = new McpBoundaryError('owner_cleanup_unconfirmed');
+      unconfirmed.cause = error;
+      throw unconfirmed;
+    }
+  }
+  private async remoteRelease(row: InstalledMcpBinding): Promise<void> {
+    const router = this.options.remoteRelease ?? denied('owner_cleanup_unconfirmed');
+    const receipt: InstalledMcpReleaseReceipt = await raceAbort(
+      router({
+        tenantId: row.tenantId,
+        bindingId: row.id,
+        ownerId: row.ownerId
+      }),
+      AbortSignal.timeout(this.closeTimeoutMs)
+    );
+    if (
+      receipt.released !== true ||
+      receipt.bindingId !== row.id ||
+      receipt.ownerId !== row.ownerId
+    )
+      denied('owner_cleanup_unconfirmed');
+  }
+  /** Trusted owner-router entry: the persistent release fence must exist before local IO is confirmed. */
+  async closeOwned(input: {
+    tenantId: string;
+    bindingId: string;
+    ownerId: string;
+  }): Promise<InstalledMcpReleaseReceipt> {
+    const binding = await this.options.store.transact(input.tenantId, (state) =>
+      structuredClone(
+        state.bindings.find((row) => row.id === input.bindingId) ?? denied('binding_missing')
+      )
+    );
+    if (
+      input.ownerId !== this.ownerId ||
+      binding.ownerId !== this.ownerId ||
+      (binding.state !== 'releasing' && binding.state !== 'released')
+    )
+      denied('release_not_fenced');
+    const live = this.live.get(binding.id);
+    if (!live) {
+      if (binding.state !== 'released') denied('owner_cleanup_unconfirmed');
+      return { bindingId: binding.id, ownerId: this.ownerId, released: true };
+    }
+    await raceAbort(this.quiesce(live), AbortSignal.timeout(this.closeTimeoutMs));
+    this.live.delete(binding.id);
+    return { bindingId: binding.id, ownerId: this.ownerId, released: true };
+  }
+  /** Stop admission, wait the activation to settle, then confirm the runtime released its IO. */
+  private async quiesce(live: LiveBinding): Promise<void> {
+    live.ready = false;
+    live.stop.abort();
+    await live.preparing.catch(() => undefined);
+    if (live.runtime) {
+      await live.runtime.close();
+      live.runtime = null;
+    }
+  }
+
+  // ------------------------------------------------------------ shutdown
+
+  /**
+   * Process shutdown: confirm every owned runtime closed, then persist `suspended` so a
+   * later process can resume after re-verification. Unconfirmed IO leaves the binding
+   * `ready` under this owner id, which no other process may adopt without a receipt.
+   */
+  async close(): Promise<void> {
+    this.closed = true;
+    const results = await Promise.allSettled(
+      [...this.live.values()].map((live) => this.suspend(live))
+    );
+    if (results.some((result) => result.status === 'rejected')) denied('owner_cleanup_unconfirmed');
+  }
+  private async suspend(live: LiveBinding): Promise<void> {
+    await raceAbort(this.quiesce(live), AbortSignal.timeout(this.closeTimeoutMs));
+    await this.options.store.transact(live.context.actor.tenantId, (state) => {
+      const row = state.bindings.find((value) => value.id === live.id);
+      if (!row || row.ownerId !== this.ownerId) return;
+      if (row.state === 'ready') row.state = 'suspended';
+      else if (row.state === 'preparing') {
+        row.state = 'failed';
+        row.failure = 'owner_closed';
+      }
+      row.updatedAt = now();
+    });
+    this.live.delete(live.id);
+  }
+}

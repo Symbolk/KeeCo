@@ -1,0 +1,628 @@
+/* ============================================================
+   App Portal Modern Design Enhancements
+   Align all surfaces with the latest design system
+   ============================================================ */
+
+/* ─── Global Design Token Updates ─── */
+.self-theme {
+  --app-card-radius: 12px;
+  --app-control-radius: 10px;
+  --app-card-shadow: 0 2px 8px rgba(124, 58, 237, 0.04), 0 8px 24px rgba(124, 58, 237, 0.06);
+  --app-float-shadow: 0 4px 16px rgba(124, 58, 237, 0.08), 0 16px 48px rgba(124, 58, 237, 0.1);
+}
+
+/* ─── Modern Button Styles (user-home portal only) ─── */
+.self-theme:not(:has(.admin-console-shell)) .ant-btn-primary {
+  border: 0;
+  border-radius: 10px;
+  box-shadow:
+    0 2px 8px rgba(124, 58, 237, 0.18),
+    0 1px 3px rgba(124, 58, 237, 0.1);
+  font-weight: 600;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.self-theme:not(:has(.admin-console-shell)) .ant-btn-primary:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    0 4px 16px rgba(124, 58, 237, 0.28),
+    0 2px 6px rgba(124, 58, 237, 0.14);
+}
+
+.self-theme:not(:has(.admin-console-shell)) .ant-btn-primary:active {
+  transform: translateY(0);
+  box-shadow: 0 1px 4px rgba(124, 58, 237, 0.18);
+}
+
+.self-theme:not(:has(.admin-console-shell)) .ant-btn-default {
+  border-radius: 10px;
+  border: 1px solid var(--app-border-soft);
+  background: var(--app-surface);
+  font-weight: 600;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.self-theme:not(:has(.admin-console-shell)) .ant-btn-default:hover {
+  border-color: var(--app-primary);
+  color: var(--app-primary);
+  background: var(--app-primary-soft);
+}
+
+.self-theme:not(:has(.admin-console-shell)) .ant-btn-sm {
+  border-radius: 8px;
+}
+
+.self-theme:not(:has(.admin-console-shell)) .ant-btn-icon-only {
+  border-radius: 10px;
+}
+
+/* ─── Input & Form Controls (user-home portal only) ─── */
+.self-theme:not(:has(.admin-console-shell)) .ant-input:not(.ant-input-affix-wrapper > .ant-input),
+.self-theme:not(:has(.admin-console-shell)) .ant-input-affix-wrapper {
+  border-radius: 10px;
+  border: 1px solid var(--app-border-soft);
+  transition: all 0.2s ease;
+}
+
+.self-theme:not(:has(.admin-console-shell))
+  .ant-input:not(.ant-input-affix-wrapper > .ant-input):hover,
+.self-theme:not(:has(.admin-console-shell)) .ant-input-affix-wrapper:hover {
+  border-color: var(--app-primary);
+}
+
+.self-theme:not(:has(.admin-console-shell))
+  .ant-input:not(.ant-input-affix-wrapper > .ant-input):focus,
+.self-theme:not(:has(.admin-console-shell))
+  .ant-input-focused:not(.ant-input-affix-wrapper > .ant-input),
+.self-theme:not(:has(.admin-console-shell)) .ant-input-affix-wrapper:focus,
+.self-theme:not(:has(.admin-console-shell)) .ant-input-affix-wrapper-focused {
+  border-color: var(--app-primary);
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.08);
+}
+
+.self-theme:not(:has(.admin-console-shell)) .ant-select-selector {
+  border-radius: 10px !important;
+  border: 1px solid var(--app-border-soft) !important;
+  transition: all 0.2s ease !important;
+}
+
+.self-theme:not(:has(.admin-console-shell)) .ant-select-selector:hover {
+  border-color: var(--app-primary) !important;
+}
+
+.self-theme:not(:has(.admin-console-shell)) .ant-select-focused .ant-select-selector {
+  border-color: var(--app-primary) !important;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.08) !important;
+}
+
+/* ─── Card & Panel Radius Updates ─── */
+.ant-card {
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.ant-card-body {
+  border-radius: 0 0 12px 12px;
+}
+
+.ant-card-head {
+  border-radius: 12px 12px 0 0;
+}
+
+/* ─── Agent/AaaS Card Enhancements ─── */
+.aaas-catalog-card,
+.aaas-agent-card,
+.core-module-catalog-card {
+  border-radius: 12px;
+  border: 1px solid var(--app-border-soft);
+  background: var(--app-surface);
+  box-shadow:
+    0 2px 8px rgba(124, 58, 237, 0.03),
+    0 8px 24px rgba(124, 58, 237, 0.05);
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.aaas-catalog-card:hover,
+.aaas-agent-card:hover,
+.core-module-catalog-card:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 4px 16px rgba(124, 58, 237, 0.08),
+    0 16px 48px rgba(124, 58, 237, 0.1);
+  border-color: rgba(124, 58, 237, 0.3);
+}
+
+/* Agent card icon area */
+.aaas-agent-icon,
+.core-module-agent-icon {
+  border-radius: 12px;
+}
+
+/* ─── AAAS Page Specific ─── */
+.aaas-hero-section {
+  border-radius: 16px;
+  background: var(--app-surface-soft);
+  border: 1px solid var(--app-border-soft);
+  box-shadow:
+    0 4px 20px rgba(124, 58, 237, 0.06),
+    0 16px 48px rgba(124, 58, 237, 0.08);
+}
+
+.aaas-featured-agent-status {
+  border-radius: 14px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border-soft);
+  box-shadow:
+    0 4px 16px rgba(124, 58, 237, 0.05),
+    0 12px 36px rgba(124, 58, 237, 0.07);
+}
+
+.aaas-primary-button {
+  border-radius: 12px !important;
+  height: 48px !important;
+  font-weight: 700 !important;
+  font-size: 15px !important;
+  background: var(--app-primary) !important;
+  color: rgba(255, 255, 255, 0.96) !important;
+  border: 0 !important;
+  box-shadow:
+    0 4px 16px rgba(124, 58, 237, 0.25),
+    0 1px 3px rgba(124, 58, 237, 0.12) !important;
+}
+
+.aaas-primary-button:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    0 6px 20px rgba(124, 58, 237, 0.35),
+    0 2px 6px rgba(124, 58, 237, 0.18) !important;
+}
+
+/* ─── featured agent Page Enhancements ─── */
+.agent-runtime-entry-card {
+  border-radius: 14px;
+  border: 1px solid var(--app-border-soft);
+  background: var(--app-surface);
+  box-shadow:
+    0 2px 8px rgba(124, 58, 237, 0.03),
+    0 8px 24px rgba(124, 58, 237, 0.05);
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.agent-runtime-entry-card:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 4px 16px rgba(124, 58, 237, 0.08),
+    0 16px 48px rgba(124, 58, 237, 0.1);
+  border-color: rgba(124, 58, 237, 0.35);
+}
+
+.agent-runtime-chat-bubble {
+  border-radius: 18px;
+}
+
+.agent-runtime-chat-bubble-user {
+  border-radius: 18px 4px 18px 18px;
+}
+
+.agent-runtime-chat-bubble-assistant {
+  border-radius: 4px 18px 18px 18px;
+}
+
+/* Chat composer */
+.agent-chat-composer-inner {
+  border-radius: 16px;
+  border: 1px solid var(--app-border-soft);
+  box-shadow:
+    0 4px 16px rgba(124, 58, 237, 0.05),
+    0 12px 36px rgba(124, 58, 237, 0.07);
+}
+
+.agent-chat-composer-inner:focus-within {
+  border-color: var(--app-primary);
+  box-shadow:
+    0 0 0 3px rgba(124, 58, 237, 0.08),
+    0 8px 24px rgba(124, 58, 237, 0.1);
+}
+
+.composer-model-select .ant-select-selector {
+  border-radius: 10px !important;
+}
+
+/* ─── Agent/Conversations ─── */
+.conversation-list-item {
+  border-radius: 10px;
+  transition: all 0.15s ease;
+}
+
+.conversation-list-item:hover {
+  background: rgba(124, 58, 237, 0.04);
+}
+
+.conversation-list-item.active {
+  background: rgba(124, 58, 237, 0.08);
+  border-left: 3px solid var(--app-primary);
+}
+
+/* Conversation message bubbles */
+.agent-message-bubble {
+  border-radius: 18px;
+  box-shadow: 0 2px 8px rgba(124, 58, 237, 0.04);
+}
+
+.agent-message-bubble-user {
+  border-radius: 18px 4px 18px 18px;
+  color: rgba(255, 255, 255, 0.96);
+  background: var(--app-primary);
+}
+
+.agent-message-bubble-assistant {
+  border-radius: 4px 18px 18px 18px;
+}
+
+/* ─── Profile Page Enhancements ─── */
+.profile-hero-card {
+  border-radius: 16px;
+  border: 1px solid var(--app-border-soft);
+  background: var(--app-surface);
+  box-shadow:
+    0 4px 20px rgba(124, 58, 237, 0.06),
+    0 16px 48px rgba(124, 58, 237, 0.08);
+}
+
+.profile-kpi-card {
+  border-radius: 12px;
+  border: 1px solid var(--app-border-soft);
+  background: var(--app-surface);
+  box-shadow:
+    0 2px 8px rgba(124, 58, 237, 0.03),
+    0 8px 24px rgba(124, 58, 237, 0.05);
+  transition: all 0.25s ease;
+}
+
+.profile-kpi-card:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    0 4px 16px rgba(124, 58, 237, 0.07),
+    0 12px 36px rgba(124, 58, 237, 0.09);
+}
+
+.profile-avatar-wrap img {
+  border-radius: 16px;
+}
+
+.profile-stat-value {
+  font-weight: 700;
+}
+
+/* Profile info panels */
+.profile-info-panel,
+.profile-usage-panel,
+.profile-security-panel {
+  border-radius: 12px;
+  border: 1px solid var(--app-border-soft);
+  background: var(--app-surface);
+  box-shadow:
+    0 2px 8px rgba(124, 58, 237, 0.03),
+    0 8px 24px rgba(124, 58, 237, 0.05);
+}
+
+/* ─── Table Styles ─── */
+.ant-table {
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.ant-table-container {
+  border-radius: 12px;
+  border: 1px solid var(--app-border-soft);
+}
+
+.ant-table-thead > tr > th {
+  border-radius: 0 !important;
+  background: var(--app-surface-soft);
+  font-weight: 700;
+  color: var(--app-heading);
+  border-bottom: 1px solid var(--app-border-soft);
+}
+
+.ant-table-tbody > tr > td {
+  border-bottom: 1px solid var(--app-border-soft);
+  transition: all 0.15s ease;
+}
+
+.ant-table-tbody > tr:hover > td {
+  background: rgba(124, 58, 237, 0.03);
+}
+
+.ant-table-tbody > tr:nth-child(even) > td {
+  background: color-mix(in srgb, var(--app-surface-soft) 55%, transparent);
+}
+
+.ant-table-tbody > tr:nth-child(even):hover > td {
+  background: rgba(124, 58, 237, 0.03);
+}
+
+/* ─── Tag / Badge Enhancements ─── */
+.ant-tag {
+  border-radius: 20px;
+  font-weight: 600;
+  padding: 2px 12px;
+  border: 0;
+}
+
+.ant-tag-blue {
+  background: rgba(124, 58, 237, 0.1);
+  color: var(--app-primary);
+}
+
+.ant-tag-green {
+  background: rgba(16, 185, 129, 0.1);
+  color: var(--app-success);
+}
+
+.ant-tag-orange {
+  background: rgba(249, 115, 22, 0.1);
+  color: var(--app-warning);
+}
+
+.ant-tag-red {
+  background: rgba(239, 68, 68, 0.1);
+  color: var(--app-error);
+}
+
+.ant-tag-purple {
+  background: rgba(139, 92, 246, 0.1);
+  color: var(--app-ai);
+}
+
+.ant-tag-default {
+  background: rgba(148, 163, 184, 0.1);
+  color: var(--app-muted);
+}
+
+/* ─── Status Indicators ─── */
+.status-dot-online {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--app-success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-success) 20%, transparent);
+  animation: pulse-green 2s infinite;
+}
+
+@keyframes pulse-green {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-success) 20%, transparent);
+  }
+  50% {
+    opacity: 0.8;
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--app-success) 15%, transparent);
+  }
+}
+
+/* ─── Search Bar Enhancements ─── */
+.app-home-command {
+  border-radius: 14px;
+  border: 1px solid var(--app-border-soft);
+  background: var(--app-surface);
+  box-shadow:
+    0 2px 8px rgba(124, 58, 237, 0.04),
+    0 8px 24px rgba(124, 58, 237, 0.06);
+  transition: all 0.2s ease;
+}
+
+.app-home-command:hover {
+  border-color: var(--app-primary);
+  box-shadow:
+    0 4px 16px rgba(124, 58, 237, 0.08),
+    0 16px 48px rgba(124, 58, 237, 0.1);
+}
+
+/* ─── Modal Enhancements ─── */
+.ant-modal {
+  border-radius: 16px;
+}
+
+.ant-modal-content {
+  border-radius: 16px;
+  box-shadow:
+    0 8px 32px rgba(124, 58, 237, 0.12),
+    0 24px 72px rgba(124, 58, 237, 0.15);
+}
+
+.ant-modal-header {
+  border-radius: 16px 16px 0 0;
+}
+
+.ant-modal-footer {
+  border-radius: 0 0 16px 16px;
+}
+
+/* ─── Unified page tabs (marketplace Tabs pattern for all hub pages) ─── */
+.app-page-tabs.ant-tabs .ant-tabs-nav {
+  margin-bottom: 20px;
+}
+
+.app-page-tabs.ant-tabs .ant-tabs-tab {
+  font-weight: 600;
+}
+
+/* Inside flex-column shells that already keep a 20px section gap, the nav
+   margin would double the rhythm — collapse it there. */
+.knowledge-hub > .app-page-tabs.ant-tabs .ant-tabs-nav,
+.memory-workbench > .app-page-tabs.ant-tabs .ant-tabs-nav {
+  margin-bottom: 0;
+}
+
+/* ─── Navigation Tabs ─── */
+.ant-tabs-nav {
+  border-radius: 12px;
+}
+
+.ant-tabs-tab {
+  border-radius: 8px;
+  font-weight: 600;
+  transition: all 0.15s ease;
+}
+
+.ant-tabs-tab-active {
+  font-weight: 700;
+}
+
+.ant-tabs-ink-bar {
+  border-radius: 2px;
+}
+
+/* ─── Side Navigation ─── */
+.app-left-nav-item {
+  border-radius: 10px;
+  transition: all 0.15s ease;
+}
+
+.app-left-nav-item:hover {
+  background: rgba(124, 58, 237, 0.06);
+}
+
+.app-left-nav-item.active {
+  background: var(--app-primary-soft);
+  border-left: 3px solid var(--app-primary);
+  font-weight: 700;
+}
+
+/* ─── Right Sidebar Panels ─── */
+.app-right-panel-card {
+  border-radius: 12px;
+  border: 1px solid var(--app-border-soft);
+  background: var(--app-surface);
+  box-shadow:
+    0 2px 8px rgba(124, 58, 237, 0.03),
+    0 8px 24px rgba(124, 58, 237, 0.05);
+}
+
+/* Recent task list items */
+.recent-task-item {
+  border-radius: 8px;
+  transition: all 0.15s ease;
+}
+
+.recent-task-item:hover {
+  background: rgba(124, 58, 237, 0.04);
+}
+
+/* ─── Collection / Hero Cards ─── */
+.collection-card {
+  border-radius: 12px;
+  border: 1px solid var(--app-border-soft);
+  background: var(--app-surface);
+  box-shadow:
+    0 2px 8px rgba(124, 58, 237, 0.03),
+    0 8px 24px rgba(124, 58, 237, 0.05);
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.collection-card:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 4px 16px rgba(124, 58, 237, 0.08),
+    0 16px 48px rgba(124, 58, 237, 0.1);
+  border-color: rgba(124, 58, 237, 0.3);
+}
+
+/* ─── Unified Entrance Cards ─── */
+.unified-entrance-card {
+  border-radius: 12px;
+  border: 1px solid var(--app-border-soft);
+  background: var(--app-surface);
+  box-shadow:
+    0 2px 8px rgba(124, 58, 237, 0.03),
+    0 8px 24px rgba(124, 58, 237, 0.05);
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.unified-entrance-card:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 4px 16px rgba(124, 58, 237, 0.08),
+    0 16px 48px rgba(124, 58, 237, 0.1);
+  border-color: rgba(124, 58, 237, 0.35);
+}
+
+/* ─── Usage / Billing Cards ─── */
+.usage-card,
+.billing-card {
+  border-radius: 12px;
+  border: 1px solid var(--app-border-soft);
+  background: var(--app-surface);
+  box-shadow:
+    0 2px 8px rgba(124, 58, 237, 0.03),
+    0 8px 24px rgba(124, 58, 237, 0.05);
+}
+
+.usage-progress-bar .ant-progress-bg {
+  border-radius: 4px;
+}
+
+/* ─── Tooltip & Popover ─── */
+.ant-tooltip-inner {
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(124, 58, 237, 0.12);
+}
+
+.ant-popover {
+  border-radius: 12px;
+}
+
+.ant-popover-content {
+  border-radius: 12px;
+  box-shadow:
+    0 4px 16px rgba(124, 58, 237, 0.1),
+    0 16px 48px rgba(124, 58, 237, 0.12);
+}
+
+/* ─── Dropdown & Menu ─── */
+.ant-dropdown-menu {
+  border-radius: 12px;
+  box-shadow:
+    0 4px 16px rgba(124, 58, 237, 0.1),
+    0 16px 48px rgba(124, 58, 237, 0.12);
+}
+
+.ant-dropdown-menu-item {
+  border-radius: 8px;
+  margin: 2px 4px;
+}
+
+html .ant-dropdown .ant-dropdown-menu-item-danger,
+html .ant-dropdown .ant-dropdown-menu-item-danger:hover,
+html .ant-dropdown .ant-dropdown-menu-item-danger.ant-dropdown-menu-item-active {
+  color: var(--app-danger, var(--tlaic-color-danger, #dc2626)) !important;
+  background: transparent !important;
+}
+
+html .ant-dropdown .ant-dropdown-menu-item-danger:hover,
+html .ant-dropdown .ant-dropdown-menu-item-danger.ant-dropdown-menu-item-active {
+  background: var(
+    --tlaic-color-danger-soft,
+    color-mix(in srgb, var(--app-danger, #dc2626) 10%, transparent)
+  ) !important;
+}
+
+/* ─── Dark Theme Adjustments ─── */
+.theme-dark {
+  --app-card-radius: 12px;
+  --app-control-radius: 10px;
+}
+
+.theme-dark .aaas-catalog-card,
+.theme-dark .aaas-agent-card,
+.theme-dark .core-module-catalog-card {
+  border-color: rgba(148, 163, 184, 0.2);
+  background: var(--app-surface);
+}
+
+.theme-dark .ant-table-thead > tr > th {
+  background: var(--app-surface-soft);
+  border-bottom-color: rgba(148, 163, 184, 0.15);
+}

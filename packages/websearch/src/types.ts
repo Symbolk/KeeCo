@@ -1,0 +1,208 @@
+import type { PoolClient } from 'pg';
+
+export type ProviderKind = 'duckduckgo' | 'serpapi';
+export interface WebSearchActor {
+  readonly tenantId: string;
+  readonly subject: { readonly kind: 'user' | 'service'; readonly id: string };
+  readonly workspaceId: string;
+  readonly instanceId?: string;
+}
+export interface ACLPolicy {
+  internetBlacklist: string[];
+  internalWhitelist: string[];
+}
+export interface TenantPolicy extends ACLPolicy {
+  providerKind: ProviderKind;
+  providerEnabled: boolean;
+  hasProviderCredential: boolean;
+  providerCredentialPreview: string;
+  userRateLimitPerMinute: number;
+  tenantRateLimitPerMinute: number;
+  siemWebhookUrl: string;
+}
+export interface PolicyRecord extends Omit<TenantPolicy, 'hasProviderCredential'> {
+  tenantId: string;
+  credentialRef: string | null;
+  credentialProvider: ProviderKind | null;
+  revision: number;
+}
+export interface ProviderRecord {
+  kind: ProviderKind;
+  endpoint: string;
+  enabled: boolean;
+}
+export interface PolicyInput {
+  internetBlacklist?: string[];
+  internalWhitelist?: string[];
+  providerKind?: string;
+  providerEnabled?: boolean;
+  providerApiKey?: string;
+  clearProviderApiKey?: boolean;
+  userRateLimitPerMinute?: number;
+  tenantRateLimitPerMinute?: number;
+  siemWebhookUrl?: string;
+}
+export interface SearchResult {
+  title: string;
+  url: string;
+  snippet?: string;
+}
+export interface SearchResponse {
+  action: 'search';
+  query: string;
+  results: SearchResult[];
+}
+export interface FetchResponse {
+  action: 'fetch';
+  result: {
+    url: string;
+    finalUrl: string;
+    statusCode: number;
+    contentType: string;
+    body: string;
+    truncated: boolean;
+  };
+}
+export interface AuditEvent {
+  id: string;
+  tenantId: string;
+  subject: WebSearchActor['subject'];
+  action: string;
+  resourceId: string;
+  at: string;
+  payload: Readonly<Record<string, unknown>>;
+}
+/** Transaction belongs to this store; external audit adapters must use this client. */
+export interface PolicyTransaction {
+  readonly tenantId: string;
+  readonly client?: PoolClient;
+  /** Memory audit writers stage already-validated nonthrowing writes here. */
+  stage?(commit: () => void): void;
+  read(): Promise<PolicyRecord>;
+  save(record: PolicyRecord): Promise<void>;
+}
+export interface SiemEvent {
+  id: string;
+  tenantId: string;
+  payload: Readonly<Record<string, unknown>>;
+  attempts: number;
+}
+export interface PolicyStore {
+  read(tenantId: string): Promise<PolicyRecord>;
+  provider(kind: ProviderKind): Promise<ProviderRecord | null>;
+  transaction<T>(tenantId: string, work: (tx: PolicyTransaction) => Promise<T>): Promise<T>;
+  enqueue(event: SiemEvent): Promise<void>;
+  pending(limit: number): Promise<SiemEvent[]>;
+  finish(event: SiemEvent, delivered: boolean): Promise<void>;
+}
+export type AuthorizationOperation = 'search' | 'fetch' | 'workspace.access' | 'websearch.manage';
+/** Checks current authenticated account, membership, tenant/workspace and gateway scopes. */
+export interface WebSearchAuthorization {
+  authorize(
+    actor: WebSearchActor,
+    operation: AuthorizationOperation,
+    signal: AbortSignal
+  ): Promise<boolean>;
+}
+export interface AuditPort {
+  record(event: AuditEvent, tx?: PolicyTransaction): Promise<void>;
+}
+/** Structurally satisfied by @keeco/quota QuotaGuard. No private rate authority. */
+export interface RatePort {
+  checkRequest(input: {
+    tenantId: string;
+    subject: string;
+    limit: number;
+    windowMs: number;
+  }): Promise<{ allowed: boolean }>;
+}
+export type WebSearchUsageStatus = 'succeeded' | 'failed' | 'cancelled' | 'truncated' | 'refused';
+export interface UsagePort {
+  record(input: {
+    id: string;
+    tenantId: string;
+    subject: WebSearchActor['subject'];
+    action: 'search' | 'fetch';
+    success: boolean;
+    status: WebSearchUsageStatus;
+    errorCode: string | null;
+    requestCount: number;
+    /** Actual decoded bytes consumed, including rejected, truncated and cancelled responses. */
+    bytes: number;
+    /** Bytes written by our one-use client sockets (headers + body) as reported by Node; 0 when never connected. */
+    sentBytes: number;
+    /** Wall-clock ms from request acceptance (including queue wait) to outcome; excludes accounting writes. */
+    durationMs: number;
+    at: string;
+  }): Promise<void>;
+}
+export interface CredentialCodec {
+  seal(
+    scope: { tenantId: string; provider: ProviderKind; origin: string },
+    secret: string
+  ): Promise<string>;
+  open(
+    scope: { tenantId: string; provider: ProviderKind; origin: string },
+    ref: string
+  ): Promise<string>;
+}
+export type WebSearchErrorCode =
+  | 'authentication_error'
+  | 'invalid_request'
+  | 'policy_denied'
+  | 'rate_limited'
+  | 'semantic_violation'
+  | 'dlp_violation'
+  | 'upstream_error'
+  | 'unavailable'
+  | 'cancelled'
+  | 'deadline_exceeded'
+  | 'queue_full';
+export class WebSearchError extends Error {
+  constructor(
+    readonly code: WebSearchErrorCode,
+    readonly reason: string = code
+  ) {
+    super(code);
+    this.name = 'WebSearchError';
+  }
+}
+export function defaultPolicy(tenantId: string): PolicyRecord {
+  return {
+    tenantId,
+    internetBlacklist: [],
+    internalWhitelist: [],
+    providerKind: 'duckduckgo',
+    providerEnabled: true,
+    credentialRef: null,
+    credentialProvider: null,
+    providerCredentialPreview: '',
+    userRateLimitPerMinute: 30,
+    tenantRateLimitPerMinute: 300,
+    siemWebhookUrl: '',
+    revision: 0
+  };
+}
+export function policyView(record: PolicyRecord): TenantPolicy {
+  return {
+    internetBlacklist: [...record.internetBlacklist],
+    internalWhitelist: [...record.internalWhitelist],
+    providerKind: record.providerKind,
+    providerEnabled: record.providerEnabled,
+    hasProviderCredential:
+      record.credentialRef !== null && record.credentialProvider === record.providerKind,
+    providerCredentialPreview:
+      record.credentialProvider === record.providerKind ? record.providerCredentialPreview : '',
+    userRateLimitPerMinute: record.userRateLimitPerMinute,
+    tenantRateLimitPerMinute: record.tenantRateLimitPerMinute,
+    siemWebhookUrl: record.siemWebhookUrl
+  };
+}
+export const SECURITY_MODULES = [
+  { name: 'rate_limit', displayName: 'Rate Limiting', enabled: true, phase: '1' },
+  { name: 'semantic_waf', displayName: 'Semantic WAF', enabled: true, phase: '2' },
+  { name: 'dlp', displayName: 'DLP', enabled: true, phase: '2' },
+  { name: 'ssrf', displayName: 'SSRF Protection', enabled: true, phase: '1' },
+  { name: 'address_acl', displayName: 'Address ACL', enabled: true, phase: '1' },
+  { name: 'response_cleaner', displayName: 'Response Cleaner', enabled: true, phase: '2' }
+] as const;

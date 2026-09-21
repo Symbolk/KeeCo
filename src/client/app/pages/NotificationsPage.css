@@ -1,0 +1,111 @@
+.app-notifications-page {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  width: min(100%, 1280px);
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 24px 28px 32px;
+}
+
+.app-notifications-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
+}
+
+.app-notifications-header > div {
+  display: grid;
+  gap: 4px;
+}
+
+.app-notifications-header h1,
+.app-notifications-header p {
+  margin: 0;
+}
+
+.app-notifications-header h1 {
+  color: var(--app-heading, #0f172a);
+  font-size: 24px;
+  line-height: 1.25;
+}
+
+.app-notifications-header p,
+.app-notifications-header > span {
+  color: var(--app-muted, #64748b);
+  font-size: 13px;
+}
+
+.app-notifications-empty-state {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 40px 16px;
+  color: var(--app-muted, #64748b);
+  text-align: center;
+}
+
+.app-notifications-empty-state strong {
+  color: var(--app-heading, #0f172a);
+}
+
+.app-notifications-empty-state span {
+  font-size: 12.5px;
+}
+
+.app-notifications-list {
+  display: grid;
+}
+
+.app-notifications-row {
+  display: grid;
+  grid-template-columns: 8px minmax(140px, 0.35fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 2px;
+  border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
+}
+
+.app-notifications-row:last-child {
+  border-bottom: 0;
+}
+
+.app-notifications-row > strong {
+  color: var(--app-heading, #0f172a);
+  font-size: 13px;
+}
+
+.app-notifications-row > span:not(.app-notifications-dot),
+.app-notifications-row > small {
+  color: var(--app-muted, #64748b);
+  font-size: 12.5px;
+}
+
+.app-notifications-dot {
+  width: 7px;
+  height: 7px;
+  background: var(--app-primary, #7c3aed);
+  border-radius: 999px;
+}
+
+.app-notifications-dot.is-warning,
+.app-notifications-dot.is-error {
+  background: var(--app-warning, #fa8c16);
+}
+
+@media (max-width: 860px) {
+  .app-notifications-page {
+    padding: 16px 14px 24px;
+  }
+
+  .app-notifications-row {
+    grid-template-columns: 8px minmax(0, 1fr) auto;
+  }
+
+  .app-notifications-row > span:not(.app-notifications-dot) {
+    grid-column: 2 / -1;
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "id": 2,
+  "method": "session/new",
+  "params": {
+    "cwd": "/tmp/keeco-fixture-workspace",
+    "mcpServers": []
+  }
+}

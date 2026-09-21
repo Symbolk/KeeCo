@@ -1,0 +1,36 @@
+.knowledge-source-picker {
+  display: grid;
+  gap: 12px;
+  padding-top: 8px;
+}
+
+.knowledge-source-picker .ant-select {
+  width: 100%;
+}
+
+.knowledge-source-references {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.knowledge-source-references .ant-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.knowledge-source-references button {
+  overflow: hidden;
+  max-width: 220px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}

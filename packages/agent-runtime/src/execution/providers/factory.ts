@@ -1,0 +1,66 @@
+import { lookupProtocol } from './catalog.js';
+import { ProviderHttpError } from './errors.js';
+import { AnthropicMessagesModelAdapter } from './anthropic.js';
+import { GeminiGenerateContentModelAdapter } from './gemini.js';
+import { OpenAIChatModelAdapter } from './openai-chat.js';
+import { OpenAIResponsesModelAdapter } from './openai-responses.js';
+import type { ProtocolModelClient, ResolvedModelBinding } from './types.js';
+import { KNOWN_PROTOCOLS } from './types.js';
+
+export function isKnownProtocol(protocol: string): protocol is (typeof KNOWN_PROTOCOLS)[number] {
+  return lookupProtocol(protocol) !== undefined;
+}
+
+export function isLanguageProtocol(protocol: string): boolean {
+  return lookupProtocol(protocol)?.modelClient === true;
+}
+
+/**
+ * Build a ModelClient from a P03-resolved database binding. Credentials stay
+ * on the adapter; unsupported catalog protocols fail closed instead of being
+ * silently dropped.
+ */
+export function createProviderModelClient(binding: ResolvedModelBinding): ProtocolModelClient {
+  const protocol = binding.protocol.trim().toLowerCase();
+  const descriptor = lookupProtocol(protocol);
+  const options = {
+    baseUrl: binding.baseUrl,
+    model: binding.model,
+    apiKey: binding.apiKey,
+    ...(binding.timeoutMs !== undefined ? { timeoutMs: binding.timeoutMs } : {}),
+    ...(binding.maxTokens !== undefined ? { maxTokens: binding.maxTokens } : {}),
+    ...(binding.maxResponseBytes !== undefined
+      ? { maxResponseBytes: binding.maxResponseBytes }
+      : {}),
+    id: binding.id ?? `provider:${protocol}:${binding.modelId ?? binding.model}`
+  };
+  if (!descriptor)
+    throw new ProviderHttpError(
+      'provider_unsupported_protocol',
+      0,
+      `model protocol ${protocol} is unsupported`
+    );
+  if (!descriptor.modelClient)
+    throw new ProviderHttpError(
+      'provider_unsupported_protocol',
+      0,
+      `model protocol ${protocol} is not a language ModelClient`
+    );
+  switch (protocol) {
+    case 'openai.chat':
+    case 'ark.chat':
+      return new OpenAIChatModelAdapter(options);
+    case 'openai.responses':
+      return new OpenAIResponsesModelAdapter(options);
+    case 'anthropic.messages':
+      return new AnthropicMessagesModelAdapter(options);
+    case 'gemini.generate_content':
+      return new GeminiGenerateContentModelAdapter(options);
+    default:
+      throw new ProviderHttpError(
+        'provider_unsupported_protocol',
+        0,
+        `model protocol ${protocol} is unsupported`
+      );
+  }
+}

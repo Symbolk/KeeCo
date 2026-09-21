@@ -1,0 +1,239 @@
+import { createProviderModelClient, isLanguageProtocol } from '@keeco/agent-runtime';
+import type { ModelClient, ModelGenerateRequest, ModelResponse } from '@keeco/agent-runtime';
+import type { ModelCatalogStore } from './catalog/port.js';
+import type { ModelRecord, ProviderRecord, RouteRecord } from './catalog/types.js';
+import { CatalogError } from './catalog/types.js';
+import type { ProviderCredentialResolver } from './credentials.js';
+
+/** Who wants the model: a runtime principal is always a concrete tenant user. */
+export interface ModelPrincipal {
+  readonly tenantId: string;
+  readonly userId: string;
+}
+
+/** Authorization port: decides whether a principal may use a catalog model. */
+export interface ModelAccessPolicy {
+  canUse(principal: ModelPrincipal, model: ModelRecord): Promise<boolean>;
+}
+
+/**
+ * Tenant-scoped default policy: platform models (owner null) are open to every
+ * tenant user; private models need the owner or a live grant (user- or
+ * tenant-scoped). This is the P03 fixture — P01/P00 may replace it.
+ */
+export class TenantScopeModelAccessPolicy implements ModelAccessPolicy {
+  constructor(private readonly store: ModelCatalogStore) {}
+
+  async canUse(principal: ModelPrincipal, model: ModelRecord): Promise<boolean> {
+    if (model.tenantId !== principal.tenantId) return false;
+    if (model.ownerUserId === null) return true;
+    if (model.ownerUserId === principal.userId) return true;
+    const grants = await this.store.listGrants(principal.tenantId);
+    return grants.some(
+      (grant) =>
+        grant.modelCatalogId === model.id &&
+        grant.status === 'active' &&
+        (grant.scope === 'tenant' ||
+          (grant.scope === 'user' && grant.subjectId === principal.userId))
+    );
+  }
+}
+
+/** A fully resolved, authorized model binding — everything but the credential. */
+export interface AuthorizedModelBinding {
+  readonly model: ModelRecord;
+  readonly route: RouteRecord;
+  readonly provider: ProviderRecord;
+}
+
+/**
+ * Resolve an identifier (public model_id or any legacy id) to an authorized
+ * binding: identifier → enabled model → policy check → routes in priority
+ * order → provider active with a stored credential. Fails closed with typed
+ * errors (404 unknown, 403 unauthorized, 503 no usable route).
+ */
+export async function resolveAuthorizedModel(
+  store: ModelCatalogStore,
+  policy: ModelAccessPolicy,
+  principal: ModelPrincipal,
+  identifier: string
+): Promise<AuthorizedModelBinding> {
+  const matches = await store.findModelsByIdentifier(principal.tenantId, identifier);
+  const enabled = matches.filter((model) => model.status === 'enabled');
+  if (enabled.length === 0)
+    throw new CatalogError('modelhub_not_found', 404, `model ${identifier} not found`);
+  const model = await firstAuthorized(enabled, policy, principal);
+  if (!model)
+    throw new CatalogError(
+      'model_not_authorized',
+      403,
+      `model ${identifier} exists but is not available to this user`
+    );
+  const routes = (await store.listRoutes(principal.tenantId, model.id)).filter(
+    (route) => route.status === 'enabled'
+  );
+  for (const route of routes) {
+    const provider = await store.getProvider(principal.tenantId, route.providerId);
+    if (!provider) continue;
+    if (provider.status !== 'active') continue;
+    if (!provider.credentialRef) continue;
+    if (!isLanguageProtocol(route.protocol)) continue;
+    return { model, route, provider };
+  }
+  throw new CatalogError(
+    'model_route_unavailable',
+    503,
+    `model ${identifier} has no enabled route to an active credentialed provider`
+  );
+}
+
+async function firstAuthorized(
+  models: readonly ModelRecord[],
+  policy: ModelAccessPolicy,
+  principal: ModelPrincipal
+): Promise<ModelRecord | null> {
+  for (const model of models) {
+    if (await policy.canUse(principal, model)) return model;
+  }
+  return null;
+}
+
+export interface DatabaseModelClientDeps {
+  readonly store: ModelCatalogStore;
+  readonly policy: ModelAccessPolicy;
+  readonly credentials: ProviderCredentialResolver;
+  readonly principal: ModelPrincipal;
+  readonly identifier: string;
+  readonly timeoutMs?: number;
+  readonly maxTokens?: number;
+}
+
+/**
+ * ModelClient bound to database model assets. Every generate() call re-resolves
+ * catalog → authorization → route → provider, then decrypts the credential
+ * exactly at the adapter boundary — the plaintext never appears in the binding,
+ * the transcript, events, or error messages. Adapters are constructed fresh per
+ * call, so route/provider/credential edits take effect without restarts.
+ */
+export function createDatabaseModelClient(deps: DatabaseModelClientDeps): ModelClient {
+  return {
+    id: `db:${deps.identifier}`,
+    async generate(request: ModelGenerateRequest): Promise<ModelResponse> {
+      const binding = await resolveAuthorizedModel(
+        deps.store,
+        deps.policy,
+        deps.principal,
+        deps.identifier
+      );
+      return createBoundModelClient({
+        binding,
+        credentials: deps.credentials,
+        currentProvider: (providerId) =>
+          deps.store.getProvider(deps.principal.tenantId, providerId),
+        ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
+        ...(deps.maxTokens !== undefined ? { maxTokens: deps.maxTokens } : {})
+      }).generate(request);
+    }
+  };
+}
+
+export interface BoundModelClientDeps {
+  /** An already-authorized resolution — typically just revalidated for dispatch. */
+  readonly binding: AuthorizedModelBinding;
+  readonly credentials: ProviderCredentialResolver;
+  /**
+   * Reads the CURRENT provider row per call, for the CREDENTIAL only (E01).
+   * When configured it is the authority and fails closed: a rotated key keeps
+   * working, but a failed lookup, a removed or disabled provider, a missing
+   * credential, or a row that drifted from the sealed binding (tenant,
+   * baseUrl) refuses the call with ZERO external requests — never a silent
+   * fallback to the pinned snapshot key, and never a fresh credential sent to
+   * a stale address. Protocol/upstream semantics stay pinned to the verified
+   * resolution; drift between them is the dispatch revalidator's job (digest
+   * compare, refuse — never reroute). Absent: the pinned record is the
+   * authority (trusted-local profile with no live store).
+   */
+  readonly currentProvider?: (providerId: string) => Promise<ProviderRecord | null>;
+  readonly timeoutMs?: number;
+  readonly maxTokens?: number;
+}
+
+/**
+ * E01 fail-closed credential read of the current provider row. Rotation is
+ * absorbed; authority loss and drift refuse. Failure text is generic — no key
+ * material, no database detail.
+ */
+async function currentProviderOrFail(
+  read: (providerId: string) => Promise<ProviderRecord | null>,
+  binding: AuthorizedModelBinding
+): Promise<ProviderRecord> {
+  let current: ProviderRecord | null;
+  try {
+    current = await read(binding.provider.id);
+  } catch {
+    throw new CatalogError(
+      'modelhub_unavailable',
+      503,
+      'current provider lookup failed; model call refused (fail closed)'
+    );
+  }
+  if (!current) {
+    throw new CatalogError(
+      'model_route_unavailable',
+      503,
+      `provider ${binding.provider.id} no longer exists; model call refused (fail closed)`
+    );
+  }
+  if (current.status !== 'active') {
+    throw new CatalogError(
+      'model_route_unavailable',
+      503,
+      `provider ${binding.provider.id} is not active; model call refused (fail closed)`
+    );
+  }
+  const drift: string[] = [];
+  if (current.tenantId !== binding.provider.tenantId) drift.push('tenantId');
+  if (current.baseUrl !== binding.provider.baseUrl) drift.push('baseUrl');
+  if (drift.length > 0) {
+    throw new CatalogError(
+      'model_route_unavailable',
+      503,
+      `provider ${binding.provider.id} drifted from the authorized binding (${drift.join('/')}); model call refused (fail closed)`
+    );
+  }
+  return current;
+}
+
+/**
+ * E01 single-resolution client: the adapter is built from a PRE-RESOLVED
+ * AuthorizedModelBinding — no second catalog lookup, no second authorization
+ * pass between the fact the dispatcher verified and the call that executes.
+ * Route/upstream/baseUrl semantics come from the pinned resolution; only the
+ * credential is (re)read at each call boundary, so rotating a key keeps
+ * working without ever touching the binding semantics — and losing the
+ * credential authority refuses instead of replaying the old key.
+ */
+export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient {
+  const { binding } = deps;
+  return {
+    id: `bound:${binding.model.modelId}`,
+    async generate(request: ModelGenerateRequest): Promise<ModelResponse> {
+      const provider = deps.currentProvider
+        ? await currentProviderOrFail(deps.currentProvider, binding)
+        : binding.provider;
+      const apiKey = deps.credentials.resolve(provider);
+      const adapter = createProviderModelClient({
+        protocol: binding.route.protocol,
+        baseUrl: binding.provider.baseUrl,
+        model: binding.route.upstreamModelId,
+        apiKey,
+        ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
+        ...(deps.maxTokens !== undefined ? { maxTokens: deps.maxTokens } : {}),
+        modelId: binding.model.modelId,
+        routeId: binding.route.id,
+        tenantId: binding.model.tenantId
+      });
+      return adapter.generate(request);
+    }
+  };
+}

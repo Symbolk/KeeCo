@@ -1,0 +1,17 @@
+node_modules/
+dist/
+*.tsbuildinfo
+config/local.yaml
+.env
+.env.*
+coverage/
+playwright-report/
+test-results/
+.DS_Store
+*.log
+.local/
+public/ui/
+public/.ui-*/
+docs/site/build/
+docs/site/.docusaurus/
+.vitest/

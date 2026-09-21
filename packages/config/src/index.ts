@@ -1,0 +1,489 @@
+import { readFile } from 'node:fs/promises';
+import { isAbsolute, resolve } from 'node:path';
+import { parse } from 'yaml';
+import { z } from 'zod';
+
+const host = z.enum(['127.0.0.1', '::1', '0.0.0.0']);
+const port = z.number().int().min(1).max(65535);
+export const configSchema = z.strictObject({
+  server: z
+    .strictObject({ host: host.default('127.0.0.1'), port: port.default(4310) })
+    .prefault({}),
+  logging: z
+    .strictObject({ level: z.enum(['silent', 'error', 'warn', 'info', 'debug']).default('info') })
+    .prefault({}),
+  monitor: z
+    .strictObject({ capacity: z.number().int().min(10).max(10000).default(300) })
+    .prefault({}),
+  runtime: z
+    .strictObject({
+      authority: z.string().min(1).max(200).default('keeco-local'),
+      workerId: z.string().min(1).max(200).default('gateway-local'),
+      leaseTtlMs: z.number().int().min(1_000).max(3_600_000).default(120_000),
+      /** Local-trusted scope until real authentication arrives with S2. */
+      tenantId: z.string().min(1).max(128).default('local'),
+      workspaceId: z.string().min(1).max(128).default('default')
+    })
+    .prefault({}),
+  /** Redis infrastructure for throttles/limits (P08); null = disabled.
+   *  Consumers: login security and gateway quotas. Sessions, queues and
+   *  business authority stay in PostgreSQL — never in Redis. */
+  redis: z
+    .strictObject({
+      /** host:port (IPv6 in brackets, e.g. "[::1]:6379"). */
+      address: z.string().trim().min(1),
+      password: z.string().default(''),
+      database: z.number().int().min(0).default(0),
+      tls: z.boolean().default(false),
+      connectTimeoutMs: z.number().int().min(100).max(60_000).default(5_000),
+      /** Every key lives under `<keyPrefix>:<tenant>:…`; never points at an
+       *  instance shared with another system unprefixed. */
+      keyPrefix: z
+        .string()
+        .regex(/^[a-z][a-z0-9-]{0,31}$/)
+        .default('keeco')
+    })
+    .nullable()
+    .default(null),
+  database: z
+    .strictObject({
+      connectionString: z
+        .string()
+        .url()
+        .refine((v) => /^postgres(ql)?:\/\//.test(v)),
+      /** PostgreSQL schema holding every table we manage. Keeps KeeCo
+       *  isolated when the database is shared with an existing system. */
+      schema: z
+        .string()
+        .regex(/^[a-z_][a-z0-9_]{0,62}$/)
+        .default('keeco'),
+      maxConnections: z.number().int().min(1).max(50).default(5)
+    })
+    .nullable()
+    .default(null),
+  /** Tool execution outside the gateway process; null = disabled. A bare
+   *  child process is a process boundary, NOT a sandbox: only tools marked
+   *  trust: 'trusted' run in it. Untrusted tools require isolation: 'os'
+   *  (macOS Seatbelt today) and are refused elsewhere. */
+  sandbox: z
+    .strictObject({
+      /** Absolute paths: tools are loaded from disk, never from the network. */
+      tools: z
+        .array(
+          z.strictObject({
+            id: z.string().min(1).max(200),
+            entry: z.string().min(1).max(1024),
+            description: z.string().max(2000).optional(),
+            timeoutMs: z.number().int().min(500).max(600_000).optional(),
+            /** Registered capability version; dispatches at another version fail. */
+            version: z
+              .string()
+              .regex(/^[0-9]+\.[0-9]+\.[0-9]+$/)
+              .max(40)
+              .default('1.0.0'),
+            /** 'untrusted' (default) needs OS isolation; 'trusted' is for
+             *  first-party code the operator vouches for. */
+            trust: z.enum(['trusted', 'untrusted']).default('untrusted')
+          })
+        )
+        .min(1),
+      timeoutMs: z.number().int().min(500).max(600_000).default(30_000),
+      /** 'process' runs only trusted-marked tools; 'os' additionally sandboxes
+       *  untrusted tools on platforms with a verified adapter (macOS). */
+      isolation: z.enum(['process', 'os']).default('process'),
+      readyTimeoutMs: z.number().int().min(500).max(60_000).default(10_000),
+      maxOutputBytes: z.number().int().min(1_024).max(16_777_216).default(262_144),
+      /** Extra read-denied paths under OS isolation (config dir, key stores);
+       *  container/database socket defaults always apply. Trailing * = prefix. */
+      denyReadPaths: z.array(z.string().min(1).max(1_024)).max(64).default([])
+    })
+    .nullable()
+    .default(null),
+  /** Artifact byte storage root (P13); null = disabled. Requires the database
+   *  for metadata; bytes stream to this confined local directory behind the
+   *  BlobStore port (object storage adapters plug into the same port). */
+  artifacts: z
+    .strictObject({
+      directory: z.string().trim().min(1).max(1024)
+    })
+    .nullable()
+    .default(null),
+  /** Installed-MCP serving (P25d, round-22 wiring): the standard package keys
+   *  this process exposes to the model as plugin.<key> capabilities through
+   *  the installed-MCP owner. Outbound MCP is operator-approved, so the served
+   *  set is an operator declaration, never a package claim — every tool still
+   *  requires a per-tenant approval row and per-call authorization. null or
+   *  empty = no MCP executor registers and plugin.<key> capabilities stay
+   *  undeclared (the binding authority refuses them, fail-closed). */
+  mcp: z
+    .strictObject({
+      servedPackages: z.array(z.string().trim().min(1).max(200)).max(64).default([])
+    })
+    .nullable()
+    .default(null),
+  /**
+   * ACP stdio serving and OS-isolated peer spawning (P25c / P07-L).
+   * null = CLI `acp serve`/`acp connect` refuse (the surface is operator-
+   * declared, never implied by a local process). Isolation terms are
+   * validated here so bootstrap can call `createOsIsolatedAgentHost`
+   * without catching and downgrading: memoryBytes is not a field (macOS
+   * cannot prove RLIMIT_AS); `open` network is not a field; credential
+   * names are an allowlist whose values live in gitignored YAML.
+   */
+  acp: z
+    .strictObject({
+      serve: z
+        .strictObject({
+          /** Published agent identity reported on initialize. */
+          agentInfo: z
+            .strictObject({
+              name: z.string().min(1).max(200).default('keeco'),
+              title: z.string().min(1).max(200).optional(),
+              version: z.string().min(1).max(40).default('0.1.0')
+            })
+            .prefault({}),
+          /** Run-declared agent key (idempotency / publication pin). */
+          agentKey: z.string().min(1).max(200).default('keeco-local'),
+          /** Tools submitted with every ACP turn; empty = model-only. */
+          tools: z.array(z.string().min(1).max(120)).max(64).default([]),
+          /**
+           * Operator-declared acting subject. A stdio process is not a
+           * principal; this block is the host admission the CLI mints from.
+           */
+          subject: z.strictObject({
+            kind: z.enum(['user', 'service']),
+            id: z.string().min(1).max(200)
+          }),
+          admissionTtlMs: z.number().int().min(1_000).max(3_600_000).default(60_000)
+        })
+        .optional(),
+      /**
+       * Factory config for `createOsIsolatedAgentHost`. Required to spawn
+       * untrusted ACP peers. Composition fails on unsupported platforms
+       * rather than silently running without isolation.
+       */
+      isolation: z
+        .strictObject({
+          workspaceRoot: z
+            .string()
+            .min(1)
+            .max(1024)
+            .refine((value) => isAbsolute(value), 'acp.isolation.workspaceRoot must be absolute'),
+          extraReadRoots: z
+            .array(
+              z
+                .string()
+                .min(1)
+                .max(1024)
+                .refine(
+                  (value) => isAbsolute(value),
+                  'acp.isolation.extraReadRoots must be absolute'
+                )
+            )
+            .max(16)
+            .default([]),
+          extraWriteRoots: z
+            .array(
+              z
+                .string()
+                .min(1)
+                .max(1024)
+                .refine(
+                  (value) => isAbsolute(value),
+                  'acp.isolation.extraWriteRoots must be absolute'
+                )
+            )
+            .max(16)
+            .default([]),
+          /** Deny-all, or an exact egress allowlist (no wildcards, no `open`). */
+          network: z
+            .union([
+              z.literal('none'),
+              z.strictObject({
+                egress: z
+                  .array(
+                    z.strictObject({
+                      host: z.string().min(1).max(253),
+                      port: port,
+                      protocol: z.enum(['http', 'https'])
+                    })
+                  )
+                  .min(1)
+                  .max(64)
+              })
+            ])
+            .default('none'),
+          /** Names the injector may be asked for; values never appear here. */
+          credentialRefs: z
+            .array(z.string().regex(/^[A-Z_][A-Z0-9_]{0,127}$/))
+            .max(32)
+            .default([]),
+          /**
+           * Named credential values for the isolated child. Keys must be a
+           * subset of credentialRefs. Belongs in gitignored local YAML only.
+           */
+          credentials: z
+            .record(z.string().regex(/^[A-Z_][A-Z0-9_]{0,127}$/), z.string())
+            .default({}),
+          /** Registry env keys a peer may pass (e.g. NODE_USE_ENV_PROXY). */
+          allowedEnvKeys: z.array(z.string().min(1).max(128)).max(32).default([]),
+          denyReadPaths: z.array(z.string().min(1).max(1024)).max(64).default([]),
+          /**
+           * OS-enforced limits. memoryBytes is intentionally absent: macOS
+           * cannot prove it and requesting it is refused at the host.
+           */
+          limits: z
+            .strictObject({
+              cpuSeconds: z.number().int().min(1).max(86_400).optional(),
+              wallClockMs: z.number().int().min(100).max(3_600_000).optional(),
+              maxProcesses: z.literal(1).optional()
+            })
+            .default({})
+        })
+        .refine((value) => {
+          const declared = new Set(value.credentialRefs);
+          const supplied = Object.keys(value.credentials);
+          return (
+            supplied.every((name) => declared.has(name)) &&
+            value.credentialRefs.every((name) => {
+              const secret = value.credentials[name];
+              return typeof secret === 'string' && secret.length > 0;
+            })
+          );
+        }, 'acp.isolation.credentials must supply a non-empty value for every credentialRef and no extras')
+        .nullable()
+        .default(null),
+      /** Approved external ACP agents the client role may spawn. */
+      peers: z
+        .array(
+          z.strictObject({
+            peerId: z.string().min(1).max(200),
+            name: z.string().min(1).max(200),
+            command: z
+              .string()
+              .min(1)
+              .max(1024)
+              .refine((value) => isAbsolute(value), 'acp.peers.command must be an absolute path'),
+            args: z.array(z.string().max(1024)).max(64).default([]),
+            cwd: z
+              .string()
+              .min(1)
+              .max(1024)
+              .refine((value) => isAbsolute(value), 'acp.peers.cwd must be absolute')
+              .optional(),
+            env: z.record(z.string().min(1).max(128), z.string()).default({}),
+            trust: z.enum(['first-party', 'untrusted']).default('untrusted')
+          })
+        )
+        .max(32)
+        .default([])
+    })
+    .nullable()
+    .default(null),
+  /** Document Host callback surface (P14): short-lived bearer tokens sealing
+   *  one tool invocation for out-of-process editing plugins. Requires the
+   *  database (document authority) and the artifact plane (attachment bytes);
+   *  null = the /host/v1 surface stays unmounted. */
+  document: z
+    .strictObject({
+      /** HMAC key for host tokens: standard base64 of ≥16 bytes. Operator
+       *  secret; belongs in gitignored local YAML only. */
+      hostTokenKey: z.base64().refine((value) => Buffer.from(value, 'base64').length >= 16, {
+        message: 'document.hostTokenKey must decode to at least 16 bytes'
+      }),
+      /** Legacy bound: 0 < ttl ≤ 120s. */
+      hostTokenTtlMs: z.number().int().min(1000).max(120_000).default(60_000)
+    })
+    .nullable()
+    .default(null),
+  /** Channel callback surface (P15): provider webhooks and the channel Host
+   *  callback at /host/v1/channels. hostTokenKey seals the short-lived bearer
+   *  capability for installed channel accounts; null = the Host callback
+   *  surface stays unmounted (provider webhooks still answer 404
+   *  channel_not_registered until a channel plugin registers an adapter). */
+  channels: z
+    .strictObject({
+      /** HMAC key for channel host tokens: standard base64 of ≥16 bytes.
+       *  Operator secret; belongs in gitignored local YAML only. */
+      hostTokenKey: z.base64().refine((value) => Buffer.from(value, 'base64').length >= 16, {
+        message: 'channels.hostTokenKey must decode to at least 16 bytes'
+      }),
+      /** Legacy bound: 0 < ttl ≤ 120s. */
+      hostTokenTtlMs: z.number().int().min(1000).max(120_000).default(60_000),
+      /** Legacy Messaging.StatusNoticeEnabled default true. */
+      statusNoticeEnabled: z.boolean().default(true),
+      /** Legacy RateLimit.ChannelInboundLimit/Window: 60 per minute. */
+      inboundRateLimit: z.number().int().min(1).max(100_000).default(60),
+      inboundRateWindowMs: z.number().int().min(1000).max(3_600_000).default(60_000)
+    })
+    .nullable()
+    .default(null),
+  /** Knowledge-base retrieval engine (P16). null = the knowledge surface is
+   *  degraded: every engine-dependent call answers knowledge_engine_unavailable
+   *  while repository reads keep working. 'embedded' indexes into PostgreSQL;
+   *  'ragflow' delegates to an external RAGFlow deployment; 'fake' is a
+   *  deterministic in-memory engine for local flow testing. */
+  knowledge: z
+    .strictObject({
+      engine: z.enum(['embedded', 'ragflow', 'fake']).default('embedded'),
+      /** RAGFlow connection settings; required when engine is 'ragflow'. The
+       *  API key is infrastructure configuration and belongs in gitignored
+       *  local YAML only. */
+      ragflow: z
+        .strictObject({
+          baseUrl: z
+            .string()
+            .url()
+            .refine((v) => /^https?:\/\//.test(v)),
+          apiKey: z.string().default(''),
+          timeoutMs: z.number().int().min(1_000).max(120_000).default(30_000)
+        })
+        .nullable()
+        .default(null)
+    })
+    .refine((value) => value.engine !== 'ragflow' || value.ragflow !== null, {
+      message: 'knowledge.ragflow is required when knowledge.engine is ragflow'
+    })
+    .nullable()
+    .default(null),
+  /** Memory workbench plugin connections (P16 batch 5): external memory
+   *  providers such as OpenViking. null = no plugin configured; the workbench
+   *  items/graph surface keeps working and plugin calls answer invalid. */
+  memoryWorkbench: z
+    .strictObject({
+      /** Default provider id appended when missing from the plugins list
+       *  (legacy MemoryProvider). */
+      provider: z.string().max(200).default(''),
+      /** Base URL paired with the default provider (legacy MemoryBaseURL). */
+      baseUrl: z.string().max(1024).default(''),
+      /** Legacy MemoryPlugins CSV: "id=baseUrl" entries, ids without "="
+       *  take an empty base URL. */
+      plugins: z.string().max(4096).default('')
+    })
+    .nullable()
+    .default(null),
+  /** Platform-level authorization posture for governed workflow capability
+   *  nodes (legacy UCP/DAP enforcement mode). Process-level, not persisted;
+   *  operators may flip it at runtime via POST /api/v1/workflows/authorization-mode. */
+  workflowRuntime: z
+    .strictObject({
+      authorizationMode: z.enum(['observe', 'enforce']).default('observe')
+    })
+    .prefault({}),
+  /** Session-cookie identity (S2). Requires the database; users and sessions
+   *  live in PostgreSQL, never in YAML. */
+  identity: z
+    .strictObject({
+      cookieName: z
+        .string()
+        .regex(/^[A-Za-z0-9_-]{1,64}$/)
+        .default('keeco_session'),
+      /** Set true behind TLS termination; local http development keeps false. */
+      cookieSecure: z.boolean().default(false),
+      sessionTtlMs: z.number().int().min(60_000).max(2_592_000_000).default(28_800_000),
+      rememberMeTtlMs: z.number().int().min(3_600_000).max(31_536_000_000).default(2_592_000_000),
+      maxLoginAttempts: z.number().int().min(3).max(20).default(5),
+      lockoutMs: z.number().int().min(60_000).max(86_400_000).default(900_000),
+      /** Legacy deployment's password pepper for read-only verification of
+       *  pre-migration peppered-SHA256 hashes (docs/migration/data-mapping.md).
+       *  Set only for the transition window; accounts upgrade to PBKDF2 on
+       *  first successful login. Never logged. */
+      legacyPasswordPepper: z.string().min(1).optional()
+    })
+    .prefault({}),
+  /** Provider-credential sealing for the database model catalog (P03).
+   *  null disables the catalog surface and database model resolution.
+   *  The master key seals provider credentials at rest (AES-256-GCM, legacy
+   *  Go format compatible); it belongs in gitignored local YAML only. */
+  secrets: z
+    .strictObject({
+      /** Standard base64 of exactly 32 bytes (generateMasterKey()). Required
+       *  unless allowDevFallback is explicitly enabled. */
+      masterKey: z.base64().length(44).optional(),
+      /** Retired master keys kept decryptable inside a rotation window. */
+      previousMasterKeys: z.array(z.base64().length(44)).default([]),
+      /** Legacy fixed-seed development key. Local development only — never
+       *  enable against real data; real deployments set masterKey. */
+      allowDevFallback: z.boolean().default(false)
+    })
+    .refine((value) => value.masterKey !== undefined || value.allowDevFallback, {
+      message: 'secrets.masterKey is required unless allowDevFallback is enabled'
+    })
+    .nullable()
+    .default(null),
+  /** Development conveniences; never set in production deployments. */
+  dev: z
+    .strictObject({
+      /** Single-port development: proxy the client dev server through the
+       * gateway. Non-service paths (and WebSocket upgrades) forward to this
+       * upstream instead of the built client bundle. */
+      ui: z
+        .strictObject({
+          upstream: z
+            .string()
+            .refine(
+              (v) => /^http:\/\/[^\s]+$/.test(v) && !v.endsWith('/'),
+              'dev.ui.upstream must be an http:// URL without a trailing slash'
+            )
+        })
+        .nullable()
+        .default(null)
+    })
+    .prefault({}),
+  /** Development-only model override for catalog-less environments. The
+   *  production model authority is the database catalog (model-gateway);
+   *  when a database and secrets are configured this block is ignored. */
+  models: z
+    .strictObject({
+      default: z.strictObject({
+        /** Legacy gateway protocol identifiers, so old provider records transfer. */
+        protocol: z.enum(['openai.chat', 'anthropic.messages']),
+        baseUrl: z
+          .string()
+          .url()
+          .refine((v) => /^https?:\/\//.test(v)),
+        model: z.string().min(1).max(200),
+        apiKey: z.string().min(1),
+        timeoutMs: z.number().int().min(1_000).max(600_000).default(120_000),
+        maxTokens: z.number().int().min(1).max(200_000).default(8192)
+      })
+    })
+    .nullable()
+    .default(null)
+});
+export type AppConfig = z.infer<typeof configSchema>;
+export type DatabaseConfig = NonNullable<AppConfig['database']>;
+
+export function configPath(args: string[]): string {
+  const flag = args.indexOf('--config');
+  if (flag >= 0 && (!args[flag + 1] || args[flag + 1]?.startsWith('--'))) {
+    throw new Error('--config requires a YAML file path');
+  }
+  return resolve(flag >= 0 ? args[flag + 1]! : 'config/local.yaml');
+}
+
+export async function loadConfig(filename: string): Promise<AppConfig> {
+  let content: string;
+  try {
+    content = await readFile(filename, 'utf8');
+  } catch {
+    throw new Error('Configuration unavailable. Run npm run setup or supply --config <file>.');
+  }
+  let data: unknown;
+  try {
+    data = parse(content, { maxAliasCount: 20 });
+  } catch {
+    throw new Error('Invalid YAML configuration. Check syntax; values are not logged.');
+  }
+  const result = configSchema.safeParse(data);
+  if (!result.success) {
+    const fields = result.error.issues.map((i) => i.path.join('.') || 'root').join(', ');
+    throw new Error(`Invalid configuration fields: ${fields}`);
+  }
+  return result.data;
+}
+
+export function apiOrigin(config: AppConfig): string {
+  const hostname = config.server.host === '0.0.0.0' ? '127.0.0.1' : config.server.host;
+  return `http://${hostname === '::1' ? '[::1]' : hostname}:${config.server.port}`;
+}

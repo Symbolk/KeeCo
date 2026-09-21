@@ -1,0 +1,290 @@
+// Persistent architecture-boundary regressions.
+//
+// Every scenario runs against an isolated throwaway fixture root (built under
+// the OS temp dir, never against the real tree), so each guard behaviour is
+// pinned independently of repo state. The three cases Codex reproduced on an
+// earlier AST-based checker are marked [codex-repro]; they must stay failing
+// on the violation side (or clean on the allowance side) forever.
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, describe, expect, it } from 'vitest';
+import { runBoundaryCheck } from '../scripts/check-boundaries.mjs';
+import type { BoundaryResult } from '../scripts/check-boundaries.mjs';
+import { extractModuleReferences, parseSource } from '../scripts/lib/ast-imports.mjs';
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+const roots: string[] = [];
+
+/** Create an isolated fixture workspace from a relPath → content map. */
+async function fixture(name: string, files: Record<string, string>): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), `keeco-boundaries-${name}-`));
+  roots.push(root);
+  for (const [rel, content] of Object.entries(files)) {
+    await mkdir(dirname(join(root, rel)), { recursive: true });
+    await writeFile(join(root, rel), content);
+  }
+  return root;
+}
+
+const manifest = (name: string, deps: Record<string, string> = {}) =>
+  `${JSON.stringify({ name, dependencies: deps }, null, 2)}\n`;
+
+async function rendered(root: string): Promise<string[]> {
+  const result: BoundaryResult = await runBoundaryCheck(root);
+  return result.violations.map((v) => `${v.file}:${v.line}: ${v.rule}: ${v.message}`);
+}
+
+describe('boundary guard regressions', () => {
+  it('clean fixture produces zero violations', async () => {
+    const root = await fixture('clean', {
+      'packages/contracts/package.json': manifest('@keeco/contracts', { zod: '^3' }),
+      'packages/contracts/src/index.ts':
+        "import { z } from 'zod';\nexport const sessionContract = z.object({ token: z.string() });\n",
+      'src/client/package.json': manifest('@keeco/client', {
+        '@keeco/contracts': 'workspace:*'
+      }),
+      'src/client/app/main.tsx':
+        "import { sessionContract } from '@keeco/contracts';\nexport const parsed = sessionContract;\n"
+    });
+    expect(await rendered(root)).toEqual([]);
+  });
+
+  // [codex-repro 1] contracts re-exporting a sibling package must be caught by
+  // closure analysis, not just by bare workspace names — and the sibling's
+  // transitive Node dependency is a violation with the chain that reached it.
+  it('contracts re-export escaping the package plus transitive node:fs is flagged', async () => {
+    const root = await fixture('contracts-escape', {
+      'packages/contracts/package.json': manifest('@keeco/contracts', { zod: '^3' }),
+      'packages/contracts/src/index.ts':
+        "export * from '../../storage/src/index.js';\nimport type { Stored } from '../../storage/src/index.js';\nexport type S = Stored;\n",
+      'packages/storage/package.json': manifest('@keeco/storage'),
+      'packages/storage/src/index.ts':
+        "import { readFile } from 'node:fs';\nexport const read = readFile;\n"
+    });
+    const lines = await rendered(root);
+    expect(
+      lines.some((line) =>
+        line.includes(
+          'contracts-browser: contracts closure escapes to packages/storage/src/index.ts via export-from'
+        )
+      )
+    ).toBe(true);
+    expect(
+      lines.some(
+        (line) =>
+          line.includes('contracts must be browser-safe: import "node:fs"') &&
+          line.includes('(via packages/contracts/src/index.ts:1)')
+      )
+    ).toBe(true);
+  });
+
+  // [codex-repro 2] a browser file importing backend code by relative path must
+  // get the same backend rules applied to the resolved target.
+  it('client relative import into apps/api plus transitive node:fs is flagged', async () => {
+    const root = await fixture('client-escape', {
+      'src/client/app/main.tsx':
+        "import { internal } from '../../../apps/api/src/internal.js';\nexport const value = internal;\n",
+      'apps/api/src/internal.ts':
+        "import { readFile } from 'node:fs';\nexport const internal = readFile;\n"
+    });
+    const lines = await rendered(root);
+    expect(
+      lines.some((line) =>
+        line.includes('client-browser: browser code imports backend file apps/api/src/internal.ts')
+      )
+    ).toBe(true);
+    expect(
+      lines.some(
+        (line) =>
+          line.includes('browser runtime closure must stay browser-safe: import "node:fs"') &&
+          line.includes('(reached from production via src/client/app/main.tsx:1)')
+      )
+    ).toBe(true);
+  });
+
+  // [codex-repro 3] @keeco/contracts is the browser-safe public contract
+  // package: legal frontend consumption (source AND manifest) must be allowed,
+  // with safety guaranteed by the contracts closure check, not by banning use.
+  it('client consuming @keeco/contracts in source and manifest is legal', async () => {
+    const root = await fixture('contracts-legal', {
+      'packages/contracts/package.json': manifest('@keeco/contracts', { zod: '^3' }),
+      'packages/contracts/src/index.ts':
+        "import { z } from 'zod';\nexport const contract = z.object({ ok: z.boolean() });\n",
+      'src/client/package.json': manifest('@keeco/client', {
+        '@keeco/contracts': 'workspace:*'
+      }),
+      'src/client/shared/api/endpoints.ts':
+        "import { contract } from '@keeco/contracts';\nexport const check = contract;\n"
+    });
+    expect(await rendered(root)).toEqual([]);
+  });
+
+  it('tsconfig alias escaping to backend is flagged; intra-client alias is clean', async () => {
+    const root = await fixture('alias', {
+      'src/client/tsconfig.json': JSON.stringify({
+        compilerOptions: {
+          baseUrl: '.',
+          paths: {
+            '@backend/*': ['../../apps/api/src/*'],
+            '@tlaic/shared/*': ['shared/*']
+          }
+        }
+      }),
+      'src/client/app/page.tsx':
+        "import { internal } from '@backend/internal.js';\nexport const v = internal;\n",
+      'src/client/app/ok.tsx':
+        "import { helper } from '@tlaic/shared/api/helper.js';\nexport const h = helper;\n",
+      'src/client/shared/api/helper.ts': 'export const helper = 1;\n',
+      'apps/api/src/internal.ts':
+        "import { readFile } from 'node:fs';\nexport const internal = readFile;\n"
+    });
+    const lines = await rendered(root);
+    expect(
+      lines.some((line) =>
+        line.includes(
+          'client-browser: browser code imports backend file apps/api/src/internal.ts via import "@backend/internal.js"'
+        )
+      )
+    ).toBe(true);
+    // the legal intra-client alias must not be reported
+    expect(lines.some((line) => line.includes('src/client/shared/api/helper.ts'))).toBe(false);
+  });
+
+  it('dynamic import literal escaping contracts is flagged', async () => {
+    const root = await fixture('dynamic-escape', {
+      'packages/contracts/package.json': manifest('@keeco/contracts', { zod: '^3' }),
+      'packages/contracts/src/index.ts':
+        "const storage = await import('../../storage/src/index.js');\nexport const s = storage;\n",
+      'packages/storage/package.json': manifest('@keeco/storage'),
+      'packages/storage/src/index.ts': 'export const read = 1;\n'
+    });
+    const lines = await rendered(root);
+    expect(
+      lines.some((line) =>
+        line.includes(
+          'contracts closure escapes to packages/storage/src/index.ts via dynamic-import'
+        )
+      )
+    ).toBe(true);
+  });
+
+  it('import-equals to legacy RPC is flagged as legacy-backend-dep', async () => {
+    const root = await fixture('import-equals', {
+      'packages/peer/package.json': manifest('@keeco/peer'),
+      'packages/peer/src/index.ts':
+        "import legacy = require('@tlaic/legacy-rpc');\nexport const client = legacy;\n"
+    });
+    const lines = await rendered(root);
+    expect(
+      lines.some((line) =>
+        line.includes(
+          'legacy-backend-dep: legacy Go backend / RPC client dependency "@tlaic/legacy-rpc" (import-equals)'
+        )
+      )
+    ).toBe(true);
+  });
+
+  it('type-position import(...) escaping contracts is flagged', async () => {
+    const root = await fixture('import-type', {
+      'packages/contracts/package.json': manifest('@keeco/contracts', { zod: '^3' }),
+      'packages/contracts/src/index.ts':
+        "export type Stored = import('../../storage/src/index.js').Stored;\n",
+      'packages/storage/package.json': manifest('@keeco/storage'),
+      'packages/storage/src/index.ts': 'export type Stored = { a: 1 };\n'
+    });
+    const lines = await rendered(root);
+    expect(
+      lines.some((line) =>
+        line.includes('contracts closure escapes to packages/storage/src/index.ts via import-type')
+      )
+    ).toBe(true);
+  });
+
+  it('a newly added workspace package referencing apps is flagged', async () => {
+    const root = await fixture('new-workspace', {
+      'apps/api/package.json': manifest('@keeco/api'),
+      'apps/api/src/index.ts': 'export const handler = 1;\n',
+      'packages/newthing/package.json': manifest('@keeco/newthing'),
+      'packages/newthing/src/index.ts': "export const load = () => import('@keeco/api');\n"
+    });
+    const lines = await rendered(root);
+    expect(
+      lines.some((line) =>
+        line.includes('pkg-imports-app: package references app via dynamic-import "@keeco/api"')
+      )
+    ).toBe(true);
+  });
+
+  // A helper living under a test directory is not a browser entry, but once
+  // production code imports it, it joins the production closure — directory
+  // placement alone exempts nothing.
+  it('production reaching a test-dir Node helper is flagged with the chain', async () => {
+    const root = await fixture('test-helper', {
+      'src/client/app/prod.tsx':
+        "import { helper } from './__tests__/nodeHelper.js';\nexport const use = helper;\n",
+      'src/client/app/__tests__/nodeHelper.ts':
+        "import { readFileSync } from 'node:fs';\nexport const helper = () => readFileSync;\n"
+    });
+    const lines = await rendered(root);
+    expect(
+      lines.some(
+        (line) =>
+          line.includes('browser runtime closure must stay browser-safe: import "node:fs"') &&
+          line.includes('(reached from production via src/client/app/prod.tsx:1)')
+      )
+    ).toBe(true);
+  });
+
+  it('extractModuleReferences covers every import form exactly once', () => {
+    const sf = parseSource(
+      'forms.ts',
+      [
+        "import { a } from 'mod-a';",
+        "import type { T } from 'mod-b';",
+        "import 'mod-side-effect';",
+        "export { b } from 'mod-c';",
+        "export * from 'mod-d';",
+        "export * as ns from 'mod-e';",
+        "const dyn = await import('mod-f');",
+        "const req = require('mod-g');",
+        "import eq = require('mod-h');",
+        "export type Q = import('mod-i').Q;",
+        'const opaque = await import(buildName());',
+        'void a; void b; void dyn; void req; void eq; void opaque;'
+      ].join('\n')
+    );
+    const refs = extractModuleReferences(sf);
+    const byKind = new Map<string, number>();
+    for (const ref of refs) byKind.set(ref.kind, (byKind.get(ref.kind) ?? 0) + 1);
+    // value import and `import type` both surface as kind 'import',
+    // distinguished by the typeOnly flag
+    expect(byKind.get('import')).toBe(2);
+    expect(refs.find((r) => r.kind === 'import' && r.specifier === 'mod-a')?.typeOnly).toBe(false);
+    expect(refs.find((r) => r.specifier === 'mod-b')?.typeOnly).toBe(true);
+    expect(byKind.get('side-effect')).toBe(1);
+    // export { b } from + export * from + export * as ns
+    expect(byKind.get('export-from')).toBe(3);
+    expect(byKind.get('dynamic-import')).toBe(2); // literal + expression (unresolvable)
+    expect(byKind.get('require')).toBe(1);
+    expect(byKind.get('import-equals')).toBe(1);
+    expect(byKind.get('import-type')).toBe(1);
+    // expression specifiers are extracted but explicitly unresolvable
+    const opaque = refs
+      .filter((r) => r.kind === 'dynamic-import')
+      .find((r) => r.specifier === null);
+    expect(opaque).toBeDefined();
+    expect(opaque?.typeOnly).toBe(false);
+  });
+
+  it('the real repository passes the boundary check', async () => {
+    const result = await runBoundaryCheck(repoRoot);
+    expect(result.violations).toEqual([]);
+    expect(result.stats.graphFiles).toBeGreaterThan(0);
+  });
+});
+
+afterAll(async () => {
+  await Promise.all(roots.map((root) => rm(root, { recursive: true, force: true })));
+});

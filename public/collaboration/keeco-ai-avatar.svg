@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="shell" x1="14" y1="13" x2="50" y2="56" gradientUnits="userSpaceOnUse"><stop stop-color="#fff"/><stop offset=".55" stop-color="#ece6fc"/><stop offset="1" stop-color="#bfa6e9"/></linearGradient>
+    <linearGradient id="face" x1="18" y1="25" x2="48" y2="48" gradientUnits="userSpaceOnUse"><stop stop-color="#353465"/><stop offset="1" stop-color="#171d4f"/></linearGradient>
+    <linearGradient id="eyes" x1="21" y1="33" x2="24" y2="43" gradientUnits="userSpaceOnUse"><stop stop-color="#82e2ff"/><stop offset="1" stop-color="#b88afb"/></linearGradient>
+  </defs>
+  <circle cx="32" cy="32" r="31" fill="#f1eafa"/>
+  <path d="M32 15V9" stroke="#a999d7" stroke-width="2.8" stroke-linecap="round"/><circle cx="32" cy="8" r="3.2" fill="#baace8"/>
+  <rect x="7" y="29" width="7" height="14" rx="3.5" fill="#c1c6f6"/><rect x="50" y="29" width="7" height="14" rx="3.5" fill="#bcc5f3"/>
+  <rect x="11" y="17" width="42" height="37" rx="14" fill="url(#shell)" stroke="#d5c6ef"/>
+  <rect x="16" y="25" width="32" height="23" rx="9" fill="url(#face)"/>
+  <ellipse cx="25" cy="36" rx="3" ry="4.2" fill="url(#eyes)"/><ellipse cx="39" cy="36" rx="3" ry="4.2" fill="url(#eyes)"/>
+  <path d="M29 42c1.9 1.6 4.1 1.6 6 0" stroke="#bba0ff" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M20 28c3-1 6-1 8-1" stroke="#fff" stroke-opacity=".3" stroke-width="2" stroke-linecap="round"/>
+</svg>

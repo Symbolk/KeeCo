@@ -1,0 +1,362 @@
+import { randomUUID } from 'node:crypto';
+import {
+  canonicalSkillManifest,
+  digestPattern,
+  identifierPattern,
+  sha256Digest,
+  type SkillManifest
+} from './manifest.js';
+import { readInstructionDocument, type SkillArtifactAccess } from './instruction.js';
+import { SkillError } from './types.js';
+import type {
+  SkillAssetMetaRecord,
+  SkillDraftRecord,
+  SkillRecord,
+  SkillRevisionRecord,
+  SkillRevocationRecord
+} from './types.js';
+import type { SkillStore } from './store.js';
+
+const newId = (prefix: string) => `${prefix}_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+
+const DRAFT_SOURCE_REF_PATTERN = /^(experience|conversion):/;
+const MAX_DRAFT_SOURCE_REF = 160;
+const MAX_DRAFT_CONTENT_BYTES = 64 * 1024;
+
+export class SkillService {
+  constructor(
+    private readonly store: SkillStore,
+    private readonly now: () => Date = () => new Date(),
+    /**
+     * E01 round-6 byte-read port: when present, v2 publishing requires every
+     * asset digest to be proven by THIS tenant's live artifact record, and
+     * readInstruction reads bytes only through that proof. Absent (legacy
+     * assembly), v2 reads fail closed — a digest alone never authorizes.
+     */
+    private readonly artifacts?: SkillArtifactAccess
+  ) {}
+
+  async createSkill(input: {
+    tenantId: string;
+    key: string;
+    name: string;
+    description?: string;
+    actor: string;
+  }): Promise<SkillRecord> {
+    const key = input.key.trim();
+    const name = input.name.trim();
+    const description = (input.description ?? '').trim();
+    if (
+      input.tenantId.trim() === '' ||
+      input.actor.trim() === '' ||
+      name === '' ||
+      name.length > 200 ||
+      description.length > 2000 ||
+      !identifierPattern.test(key)
+    ) {
+      throw new SkillError('invalid_skill', 'skill identity fields are invalid');
+    }
+    const now = this.now();
+    const record: SkillRecord = {
+      id: newId('skl'),
+      tenantId: input.tenantId,
+      key,
+      name,
+      description,
+      status: 'active',
+      latestRevisionId: null,
+      latestRevisionNumber: 0,
+      latestRevisionDigest: null,
+      latestRevisionStatus: null,
+      latestRevisionRevoked: false,
+      latestOperations: [],
+      createdBy: input.actor,
+      createdAt: now,
+      updatedAt: now
+    };
+    if ((await this.store.createSkill(record)) === 'conflict') {
+      throw new SkillError('skill_key_conflict', `skill key "${key}" already exists`);
+    }
+    return record;
+  }
+
+  async updateProfile(input: {
+    tenantId: string;
+    skillId: string;
+    name: string;
+    description?: string;
+  }): Promise<SkillRecord> {
+    const skill = await this.mustSkill(input.tenantId, input.skillId);
+    if (skill.status !== 'active') {
+      throw new SkillError('skill_archived', 'archived skills accept no profile updates');
+    }
+    const name = input.name.trim();
+    const description = (input.description ?? '').trim();
+    if (name === '' || name.length > 200 || description.length > 2000) {
+      throw new SkillError('invalid_skill', 'skill profile fields are invalid');
+    }
+    await this.store.updateSkillProfile(input.tenantId, skill.id, name, description, this.now());
+    return this.mustSkill(input.tenantId, skill.id);
+  }
+
+  async archiveSkill(tenantId: string, skillId: string): Promise<SkillRecord> {
+    const skill = await this.mustSkill(tenantId, skillId);
+    await this.store.updateSkillStatus(tenantId, skill.id, 'archived', this.now());
+    return this.mustSkill(tenantId, skill.id);
+  }
+
+  async getSkill(tenantId: string, key: { id?: string; key?: string }): Promise<SkillRecord> {
+    const skill = await this.store.getSkill(tenantId, key);
+    if (!skill) throw new SkillError('skill_not_found', 'skill not found');
+    return skill;
+  }
+
+  listSkills(tenantId: string, limit = 50): Promise<SkillRecord[]> {
+    return this.store.listSkills(tenantId, Math.min(Math.max(limit, 1), 200));
+  }
+
+  /**
+   * Private authoring draft. Digest rule mirrors the legacy DraftContentDigest:
+   * sha256 over JSON [sourceRef, sourceDigest, content]; sourceRef must carry
+   * an experience:/conversion: provenance prefix. A saved draft is never a
+   * runtime capability.
+   */
+  async putDraft(input: {
+    tenantId: string;
+    skillId: string;
+    ownerUserId: string;
+    sourceRef: string;
+    sourceDigest: string;
+    content: string;
+  }): Promise<SkillDraftRecord> {
+    await this.mustSkill(input.tenantId, input.skillId);
+    const sourceRef = input.sourceRef.trim();
+    const sourceDigest = input.sourceDigest.trim();
+    const contentBytes = new TextEncoder().encode(input.content);
+    // Lone surrogates make the string ill-formed (UTF-8 would be lossy).
+    const wellFormed =
+      !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(input.content);
+    if (
+      sourceRef === '' ||
+      sourceRef.length > MAX_DRAFT_SOURCE_REF ||
+      !DRAFT_SOURCE_REF_PATTERN.test(sourceRef) ||
+      !digestPattern.test(sourceDigest) ||
+      input.content.trim() === '' ||
+      contentBytes.byteLength > MAX_DRAFT_CONTENT_BYTES ||
+      !wellFormed ||
+      input.content.includes('\0')
+    ) {
+      throw new SkillError('invalid_draft', 'draft fields are invalid');
+    }
+    const record: SkillDraftRecord = {
+      tenantId: input.tenantId,
+      skillId: input.skillId,
+      ownerUserId: input.ownerUserId,
+      sourceRef,
+      sourceDigest,
+      content: input.content,
+      contentDigest: sha256Digest(JSON.stringify([sourceRef, sourceDigest, input.content])),
+      updatedAt: this.now()
+    };
+    await this.store.putDraft(record);
+    return record;
+  }
+
+  getDraft(tenantId: string, skillId: string): Promise<SkillDraftRecord | null> {
+    return this.store.getDraft(tenantId, skillId);
+  }
+
+  discardDraft(tenantId: string, skillId: string): Promise<boolean> {
+    return this.store.deleteDraft(tenantId, skillId);
+  }
+
+  /** Asset metadata registration; bytes are the caller's/P13's responsibility. */
+  async registerAssetMeta(input: {
+    tenantId: string;
+    mediaType: string;
+    sizeBytes: number;
+    contentDigest: string;
+    actor: string;
+  }): Promise<{ meta: SkillAssetMetaRecord; created: boolean }> {
+    if (input.tenantId.trim() === '' || input.actor.trim() === '') {
+      throw new SkillError('invalid_manifest', 'tenant/actor required');
+    }
+    const meta: SkillAssetMetaRecord = {
+      tenantId: input.tenantId,
+      contentDigest: input.contentDigest.trim(),
+      mediaType: input.mediaType.trim(),
+      sizeBytes: input.sizeBytes,
+      createdBy: input.actor,
+      createdAt: this.now()
+    };
+    const outcome = await this.store.putAssetMeta(meta);
+    return { meta, created: outcome === 'created' };
+  }
+
+  getAssetMeta(tenantId: string, contentDigest: string): Promise<SkillAssetMetaRecord | null> {
+    return this.store.getAssetMeta(tenantId, contentDigest);
+  }
+
+  /**
+   * Publish an immutable revision. Identical-manifest republish is an
+   * idempotent skip (returns the latest revision unchanged); any asset digest
+   * change forces a new revision number. E01 round-6: with the artifact port
+   * assembled, a v2 closure is only publishable when EVERY asset digest is
+   * proven by this tenant's live artifact record at exactly the declared
+   * size — the upload/association path is the artifact plane itself, never
+   * an unverified metadata declaration.
+   */
+  async publishRevision(input: {
+    tenantId: string;
+    skillId: string;
+    manifest: SkillManifest;
+    sourceDigest?: string;
+    actor: string;
+  }): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }> {
+    if (input.actor.trim() === '') throw new SkillError('invalid_revision', 'actor required');
+    const canonical = canonicalSkillManifest(input.manifest);
+    const sourceDigest = input.sourceDigest?.trim() || canonical.digest;
+    if (!digestPattern.test(sourceDigest)) {
+      throw new SkillError('invalid_revision', 'sourceDigest must be sha256:<hex>');
+    }
+    if (this.artifacts && (canonical.manifest.assets?.length ?? 0) > 0) {
+      for (const asset of canonical.manifest.assets ?? []) {
+        const proof = await this.artifacts.liveArtifactByDigest(
+          input.tenantId,
+          asset.contentDigest
+        );
+        if (!proof || proof.status !== 'available' || proof.digest !== asset.contentDigest)
+          throw new SkillError(
+            'skill_bytes_missing',
+            `asset ${asset.path} has no available artifact record in this tenant; upload the bytes through the artifact plane before publishing`
+          );
+        if (proof.sizeBytes !== asset.sizeBytes)
+          throw new SkillError(
+            'skill_bytes_missing',
+            `asset ${asset.path} declares ${asset.sizeBytes} bytes but the tenant's artifact holds ${proof.sizeBytes}; publish refused`
+          );
+      }
+    }
+    return this.store.appendRevision({
+      tenantId: input.tenantId,
+      skillId: input.skillId,
+      now: this.now(),
+      skipIfLatestDigest: canonical.digest,
+      make: () => ({
+        id: newId('srev'),
+        status: 'ready',
+        manifest: canonical.manifest,
+        manifestDigest: canonical.digest,
+        sourceDigest,
+        reasonCodes: [],
+        revoked: false,
+        createdBy: input.actor,
+        createdAt: this.now()
+      })
+    });
+  }
+
+  /** Blocked import placeholder: reason codes recorded, no manifest attached. */
+  async recordNeedsResolution(input: {
+    tenantId: string;
+    skillId: string;
+    sourceDigest: string;
+    reasonCodes: string[];
+    actor: string;
+  }): Promise<SkillRevisionRecord> {
+    const reasonCodes = input.reasonCodes.map((code) => code.trim());
+    if (
+      input.actor.trim() === '' ||
+      !digestPattern.test(input.sourceDigest.trim()) ||
+      reasonCodes.length === 0 ||
+      reasonCodes.some((code) => !identifierPattern.test(code))
+    ) {
+      throw new SkillError('invalid_revision', 'needs-resolution revision fields are invalid');
+    }
+    const { revision } = await this.store.appendRevision({
+      tenantId: input.tenantId,
+      skillId: input.skillId,
+      now: this.now(),
+      make: () => ({
+        id: newId('srev'),
+        status: 'needs_resolution',
+        manifest: null,
+        manifestDigest: null,
+        sourceDigest: input.sourceDigest.trim(),
+        reasonCodes,
+        revoked: false,
+        createdBy: input.actor,
+        createdAt: this.now()
+      })
+    });
+    return revision;
+  }
+
+  /** Tombstone a revision. Repeat calls replay the first revocation. */
+  async revokeRevision(input: {
+    tenantId: string;
+    revisionId: string;
+    reasonCode: string;
+    actor: string;
+  }): Promise<{ revocation: SkillRevocationRecord; replayed: boolean }> {
+    const reasonCode = input.reasonCode.trim();
+    if (input.actor.trim() === '' || !identifierPattern.test(reasonCode)) {
+      throw new SkillError('invalid_revision', 'revocation reason code is invalid');
+    }
+    return this.store.revokeRevision({
+      tenantId: input.tenantId,
+      revisionId: input.revisionId,
+      now: this.now(),
+      revocation: {
+        id: newId('srvk'),
+        tenantId: input.tenantId,
+        revisionId: input.revisionId,
+        reasonCode,
+        createdBy: input.actor,
+        createdAt: this.now()
+      }
+    });
+  }
+
+  async getRevision(tenantId: string, revisionId: string): Promise<SkillRevisionRecord> {
+    const revision = await this.store.getRevision(tenantId, revisionId);
+    if (!revision) throw new SkillError('revision_not_found', 'revision not found');
+    return revision;
+  }
+
+  /**
+   * The verified entry instruction document (E01 round-6): the one read
+   * workers and the execution-binding authority share — tenant-owned,
+   * resource-proven, digest- and size-verified, stream-limited. v2 requires
+   * the artifact port; without it the v2 read fails closed inside the domain
+   * rule rather than trusting a bare digest (v1 renders from the manifest).
+   */
+  async readInstruction(
+    tenantId: string,
+    revisionId: string,
+    options: { signal?: AbortSignal; deadlineMs?: number } = {}
+  ): Promise<ReturnType<typeof readInstructionDocument>> {
+    const revision = await this.getRevision(tenantId, revisionId);
+    return readInstructionDocument({
+      tenantId,
+      revision,
+      ...(this.artifacts ? { artifacts: this.artifacts } : {}),
+      ...(options.signal ? { signal: options.signal } : {}),
+      ...(options.deadlineMs !== undefined ? { deadlineMs: options.deadlineMs } : {})
+    });
+  }
+
+  listRevisions(tenantId: string, skillId: string): Promise<SkillRevisionRecord[]> {
+    return this.store.listRevisions(tenantId, skillId);
+  }
+
+  getRevocation(tenantId: string, revisionId: string): Promise<SkillRevocationRecord | null> {
+    return this.store.getRevocation(tenantId, revisionId);
+  }
+
+  private async mustSkill(tenantId: string, skillId: string): Promise<SkillRecord> {
+    const skill = await this.store.getSkill(tenantId, { id: skillId });
+    if (!skill) throw new SkillError('skill_not_found', 'skill not found');
+    return skill;
+  }
+}

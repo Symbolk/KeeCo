@@ -1,0 +1,714 @@
+import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
+import { checkAttemptBudget, checkCallBudget } from '../domain/state.js';
+import type {
+  AttemptRecord,
+  CallRecord,
+  CheckpointRecord,
+  RunRecord,
+  TaskRecord
+} from '../domain/state.js';
+import type {
+  ApplyReceiptResult,
+  CancelResult,
+  CreateCallInput,
+  CreateCallResult,
+  DispatchClaim,
+  DriverPatch,
+  EventsPage,
+  RecoveryAction,
+  RewindResult,
+  RunEventRow,
+  RunScope,
+  RunStore,
+  SubmitOutcome,
+  SubmitRunInput
+} from './port.js';
+import { assertTransition } from './port.js';
+
+interface OutboxRow {
+  id: number;
+  runId: string;
+  callId: string;
+  generation: number;
+  claimed: boolean;
+  claimedBy: string | null;
+  claimedAt: Date | null;
+  createdAt: Date;
+}
+
+const clone = <T>(value: T): T => structuredClone(value);
+
+/**
+ * In-memory RunStore for tests and local runs without PostgreSQL. Implements
+ * the exact same transactional contract as the PostgreSQL store; the shared
+ * contract test suite runs against both. Not a durable authority — never use
+ * it as a multi-replica shared source of truth.
+ */
+export class InMemoryRunStore implements RunStore {
+  private runs = new Map<string, RunRecord>();
+  private tasks = new Map<string, TaskRecord>();
+  private calls = new Map<string, CallRecord>();
+  private attempts = new Map<string, AttemptRecord>();
+  private checkpoints = new Map<string, CheckpointRecord>();
+  private events = new Map<string, RunEventRow[]>();
+  private outbox: OutboxRow[] = [];
+  private nextOutboxId = 1;
+  private queue: Promise<unknown> = Promise.resolve();
+
+  /** Serializes operations the way one SQL transaction per call would. */
+  private transaction<T>(work: () => Promise<T> | T): Promise<T> {
+    const run = this.queue.then(() => work());
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  private emit(
+    runId: string,
+    type: string,
+    payload: Record<string, unknown>,
+    now: Date
+  ): RunEventRow {
+    const existing = this.events.get(runId) ?? [];
+    const row: RunEventRow = {
+      runId,
+      eventSeq: existing.length ? existing[existing.length - 1]!.eventSeq + 1 : 1,
+      eventId: `${runId}:${existing.length + 1}`,
+      type,
+      occurredAt: now,
+      payload: clone(payload)
+    };
+    existing.push(row);
+    this.events.set(runId, existing);
+    return row;
+  }
+
+  async submitRun(input: SubmitRunInput): Promise<SubmitOutcome> {
+    return this.transaction(() => {
+      for (const run of this.runs.values()) {
+        if (
+          run.tenantId === input.tenantId &&
+          run.workspaceId === input.workspaceId &&
+          run.idempotencyKey === input.idempotencyKey
+        ) {
+          return {
+            outcome: run.idempotencyDigest === input.idempotencyDigest ? 'duplicate' : 'conflict',
+            run: clone(run)
+          } as SubmitOutcome;
+        }
+      }
+      const now = input.now;
+      const run: RunRecord = {
+        id: input.runId,
+        tenantId: input.tenantId,
+        workspaceId: input.workspaceId,
+        idempotencyKey: input.idempotencyKey,
+        idempotencyDigest: input.idempotencyDigest,
+        binding: input.binding === null ? null : clone(input.binding),
+        authority: input.authority,
+        status: 'pending',
+        input: {
+          prompt: input.prompt,
+          tools: [...input.tools],
+          principal: input.principal === null ? null : clone(input.principal),
+          history: input.history === null ? null : clone(input.history)
+        },
+        output: null,
+        failure: null,
+        budget: { ...input.budget },
+        usage: { callsCreated: 0, attemptsCreated: 0 },
+        leaseGeneration: 1,
+        barrier: { active: false, reason: null, targetCheckpointId: null },
+        driverState: null,
+        driverVersion: 0,
+        createdAt: now,
+        updatedAt: now
+      };
+      this.runs.set(run.id, run);
+      this.tasks.set(input.taskId, {
+        id: input.taskId,
+        runId: run.id,
+        status: 'pending',
+        checkpointId: null,
+        createdAt: now,
+        updatedAt: now
+      });
+      this.emit(run.id, 'run.created', { prompt: input.prompt }, now);
+      return { outcome: 'created', run: clone(run) } satisfies SubmitOutcome;
+    });
+  }
+
+  async getRun(runId: string): Promise<RunRecord | null> {
+    const run = this.runs.get(runId);
+    return run ? clone(run) : null;
+  }
+
+  async getRunByIdempotency(scope: RunScope, idempotencyKey: string): Promise<RunRecord | null> {
+    for (const run of this.runs.values()) {
+      if (
+        run.tenantId === scope.tenantId &&
+        run.workspaceId === scope.workspaceId &&
+        run.idempotencyKey === idempotencyKey
+      )
+        return clone(run);
+    }
+    return null;
+  }
+
+  async listRuns(
+    scope: RunScope,
+    options: { limit: number; afterCreatedAt?: Date; afterRunId?: string }
+  ): Promise<RunRecord[]> {
+    const all = [...this.runs.values()]
+      .filter((run) => run.tenantId === scope.tenantId && run.workspaceId === scope.workspaceId)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
+    let rows = all;
+    if (options.afterCreatedAt && options.afterRunId) {
+      const after = options.afterCreatedAt;
+      rows = all.filter(
+        (run) =>
+          run.createdAt.getTime() > after.getTime() ||
+          (run.createdAt.getTime() === after.getTime() && run.id > options.afterRunId!)
+      );
+    }
+    return rows.slice(0, options.limit).map(clone);
+  }
+
+  async getTask(taskId: string): Promise<TaskRecord | null> {
+    const task = this.tasks.get(taskId);
+    return task ? clone(task) : null;
+  }
+
+  async advanceDriver(
+    runId: string,
+    expectedVersion: number,
+    patch: DriverPatch,
+    now: Date
+  ): Promise<RunRecord | null> {
+    return this.transaction(() => {
+      const run = this.runs.get(runId);
+      if (!run || run.driverVersion !== expectedVersion) return null;
+      if (patch.status && patch.status !== run.status) {
+        assertTransition(run.status, patch.status);
+        run.status = patch.status;
+      }
+      if (patch.driverState !== undefined) run.driverState = clone(patch.driverState);
+      if (patch.output !== undefined) run.output = patch.output;
+      if (patch.failure !== undefined) run.failure = patch.failure ? { ...patch.failure } : null;
+      if (patch.barrier) run.barrier = { ...patch.barrier };
+      run.driverVersion += 1;
+      run.updatedAt = now;
+      if (patch.event) this.emit(runId, patch.event.type, patch.event.payload, now);
+      return clone(run);
+    });
+  }
+
+  async saveCheckpoint(input: {
+    id: string;
+    runId: string;
+    generation: number;
+    state: unknown;
+    reason: string;
+    now: Date;
+  }): Promise<CheckpointRecord> {
+    return this.transaction(() => {
+      const record: CheckpointRecord = {
+        id: input.id,
+        runId: input.runId,
+        generation: input.generation,
+        state: clone(input.state),
+        reason: input.reason,
+        createdAt: input.now
+      };
+      this.checkpoints.set(record.id, record);
+      return clone(record);
+    });
+  }
+
+  async getCheckpoint(checkpointId: string): Promise<CheckpointRecord | null> {
+    const record = this.checkpoints.get(checkpointId);
+    return record ? clone(record) : null;
+  }
+
+  async listCheckpoints(runId: string, limit = 50): Promise<CheckpointRecord[]> {
+    return [...this.checkpoints.values()]
+      .filter((record) => record.runId === runId)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
+      .slice(0, limit)
+      .map(clone);
+  }
+
+  async createCall(input: CreateCallInput): Promise<CreateCallResult> {
+    return this.transaction(() => {
+      const run = this.runs.get(input.runId);
+      if (!run) return { outcome: 'rejected', reason: 'run-missing' };
+      if (run.status !== 'running') return { outcome: 'rejected', reason: 'run-not-active' };
+      if (run.barrier.active) return { outcome: 'rejected', reason: 'barrier-active' };
+      for (const call of this.calls.values())
+        if (call.runId === input.runId && call.idempotencyKey === input.idempotencyKey)
+          return { outcome: 'rejected', reason: 'duplicate' };
+      if (!checkCallBudget(run, input.now).ok) return { outcome: 'rejected', reason: 'budget' };
+      const call: CallRecord = {
+        id: input.callId,
+        runId: run.id,
+        taskId: this.taskIdForRun(run.id),
+        kind: input.kind,
+        status: 'intended',
+        capabilityId: input.capabilityId,
+        capabilityVersion: input.capabilityVersion,
+        input: clone(input.input),
+        idempotencyKey: input.idempotencyKey,
+        generation: run.leaseGeneration,
+        attemptCount: 0,
+        sideEffect: input.sideEffect,
+        deadlineAt: input.deadlineAt,
+        result: null,
+        error: null,
+        createdAt: input.now,
+        updatedAt: input.now
+      };
+      this.calls.set(call.id, call);
+      run.usage.callsCreated += 1;
+      run.updatedAt = input.now;
+      this.outbox.push({
+        id: this.nextOutboxId++,
+        runId: run.id,
+        callId: call.id,
+        generation: run.leaseGeneration,
+        claimed: false,
+        claimedBy: null,
+        claimedAt: null,
+        createdAt: input.now
+      });
+      return { outcome: 'created', call: clone(call) } satisfies CreateCallResult;
+    });
+  }
+
+  private taskIdForRun(runId: string): string {
+    for (const task of this.tasks.values()) if (task.runId === runId) return task.id;
+    throw new Error(`Run ${runId} has no task`);
+  }
+
+  async listCalls(runId: string, statuses?: CallRecord['status'][]): Promise<CallRecord[]> {
+    return [...this.calls.values()]
+      .filter((call) => call.runId === runId && (!statuses || statuses.includes(call.status)))
+      .map(clone);
+  }
+
+  async claimDispatch(input: {
+    workerId: string;
+    leaseTtlMs: number;
+    now: Date;
+    selectTarget?: (info: { call: CallRecord; run: RunRecord }) => {
+      id: string;
+      kind: 'local-trusted' | 'sandbox' | 'remote-device';
+    } | null;
+  }): Promise<DispatchClaim | null> {
+    return this.transaction(() => {
+      // Voided entries (rewound/canceled branch) are consumed and skipped so
+      // they never strand later dispatchable work behind them.
+      for (;;) {
+        const entry = this.outbox.find((row) => !row.claimed);
+        if (!entry) return null;
+        entry.claimed = true;
+        entry.claimedBy = input.workerId;
+        entry.claimedAt = input.now;
+        const call = this.calls.get(entry.callId);
+        const run = this.runs.get(entry.runId);
+        if (!call || !run) return null;
+        if (
+          call.status !== 'intended' ||
+          run.status !== 'running' ||
+          run.barrier.active ||
+          call.generation !== run.leaseGeneration
+        )
+          continue;
+        // A PRESENT selector returning null means "no admissible target" —
+        // that is 'unassigned' and the caller refuses with zero execution.
+        // Only an ABSENT selector falls back to the local-trusted default.
+        const selected = input.selectTarget
+          ? input.selectTarget({ call: clone(call), run: clone(run) })
+          : ({ id: 'local-trusted', kind: 'local-trusted' } as const);
+        const target = selected ?? null;
+        const attempt: AttemptRecord = {
+          id: `att_${entry.id}_${Math.random().toString(36).slice(2, 10)}`,
+          callId: call.id,
+          runId: run.id,
+          generation: run.leaseGeneration,
+          targetId: target?.id ?? 'unassigned',
+          status: 'in-flight',
+          leaseExpiresAt: new Date(input.now.getTime() + input.leaseTtlMs),
+          dispatchedAt: input.now,
+          settledAt: null,
+          receipt: null
+        };
+        this.attempts.set(attempt.id, attempt);
+        call.status = 'dispatched';
+        call.attemptCount += 1;
+        call.updatedAt = input.now;
+        run.usage.attemptsCreated += 1;
+        run.updatedAt = input.now;
+        const command: ExecutionCommand = {
+          callId: call.id,
+          attemptId: attempt.id,
+          leaseGeneration: attempt.generation,
+          capabilityId: call.capabilityId,
+          capabilityVersion: call.capabilityVersion,
+          input: clone(call.input),
+          idempotencyKey: call.idempotencyKey,
+          deadlineMs: call.deadlineAt ? call.deadlineAt.getTime() - input.now.getTime() : 60_000,
+          authorization: {
+            tenantId: run.tenantId,
+            workspaceId: run.workspaceId,
+            subject: `run:${run.id}`,
+            grants: [call.capabilityId]
+          },
+          target: { id: attempt.targetId, kind: target?.kind ?? 'local-trusted' }
+        };
+        return {
+          command,
+          attempt: clone(attempt),
+          call: clone(call),
+          run: clone(run)
+        } satisfies DispatchClaim;
+      }
+    });
+  }
+
+  async applyReceipt(input: {
+    attemptId: string;
+    receipt: ExecutionReceipt;
+    authorization?: { subject: string };
+    now: Date;
+  }): Promise<ApplyReceiptResult> {
+    return this.transaction(() => {
+      const attempt = this.attempts.get(input.attemptId);
+      if (!attempt) throw new Error('Attempt not found');
+      const call = this.calls.get(attempt.callId)!;
+      const run = this.runs.get(attempt.runId)!;
+      if (attempt.status !== 'in-flight') {
+        // E01 R: an identical redelivery is a duplicate; a LATER real outcome
+        // is a fact — archived (event + attempt untouched) without ever
+        // advancing settled state (F2 separation of receive and advance).
+        if (input.receipt.outcome === attempt.status)
+          return { result: 'duplicate', attempt: clone(attempt) } satisfies ApplyReceiptResult;
+        this.emit(
+          run.id,
+          'attempt.late_receipt_archived',
+          {
+            attemptId: attempt.id,
+            callId: attempt.callId,
+            settledOutcome: attempt.status,
+            lateOutcome: input.receipt.outcome
+          },
+          input.now
+        );
+        return {
+          result: 'archived',
+          attempt: clone(attempt),
+          reason: 'attempt-settled',
+          call: clone(call)
+        } satisfies ApplyReceiptResult;
+      }
+      attempt.status = input.receipt.outcome;
+      attempt.settledAt = input.now;
+      attempt.receipt = clone(input.receipt);
+      if (
+        attempt.generation !== run.leaseGeneration ||
+        call.generation !== run.leaseGeneration ||
+        call.status !== 'dispatched'
+      ) {
+        this.emit(
+          run.id,
+          'attempt.receipt-archived',
+          { attemptId: attempt.id, callId: call.id, outcome: input.receipt.outcome },
+          input.now
+        );
+        return {
+          result: 'archived',
+          attempt: clone(attempt),
+          reason: call.status !== 'dispatched' ? 'call-inactive' : 'stale-generation',
+          call: clone(call)
+        } satisfies ApplyReceiptResult;
+      }
+      switch (input.receipt.outcome) {
+        case 'succeeded':
+          call.status = 'succeeded';
+          call.result = clone(input.receipt.output ?? {});
+          break;
+        case 'failed':
+          call.status = 'failed';
+          call.error = input.receipt.error
+            ? { ...input.receipt.error }
+            : { code: 'unknown', message: 'Failed' };
+          break;
+        case 'timed-out':
+          call.status = 'failed';
+          call.error = { code: 'timed_out', message: 'Attempt timed out' };
+          break;
+        case 'canceled':
+          call.status = 'canceled';
+          break;
+        case 'external-unknown':
+          // E01 R: no terminal evidence — the call settles UNKNOWN (never a
+          // fabricated 'failed', which would license a blind retry), the run
+          // converges through the unknown-side-effect failure path.
+          call.status = 'unknown';
+          call.error = input.receipt.error
+            ? { ...input.receipt.error }
+            : { code: 'external_unknown', message: 'No terminal evidence for the external effect' };
+          break;
+      }
+      call.updatedAt = input.now;
+      this.emit(
+        run.id,
+        'call.settled',
+        { callId: call.id, outcome: input.receipt.outcome },
+        input.now
+      );
+      let runFinalized = false;
+      if (run.status === 'canceling' && !this.hasInFlight(run.id)) {
+        assertTransition(run.status, 'canceled');
+        run.status = 'canceled';
+        run.updatedAt = input.now;
+        runFinalized = true;
+        this.emit(run.id, 'run.canceled', {}, input.now);
+      }
+      return {
+        result: 'settled',
+        call: clone(call),
+        run: clone(run),
+        runFinalized
+      } satisfies ApplyReceiptResult;
+    });
+  }
+
+  private hasInFlight(runId: string): boolean {
+    for (const attempt of this.attempts.values())
+      if (attempt.runId === runId && attempt.status === 'in-flight') return true;
+    return false;
+  }
+
+  async cancelRun(runId: string, now: Date): Promise<CancelResult> {
+    return this.transaction(() => {
+      const run = this.runs.get(runId);
+      if (!run) return { outcome: 'rejected', reason: 'run-missing' } satisfies CancelResult;
+      if (['succeeded', 'failed', 'canceled'].includes(run.status))
+        return { outcome: 'rejected', reason: 'terminal' } satisfies CancelResult;
+      // Undispatched intents are dropped outright; dispatched calls stay open so
+      // their receipts can record what the executor actually did before converging.
+      for (const call of this.calls.values()) {
+        if (call.runId !== runId || call.status !== 'intended') continue;
+        call.status = 'canceled';
+        call.updatedAt = now;
+        for (const entry of this.outbox)
+          if (entry.callId === call.id && !entry.claimed) {
+            entry.claimed = true;
+            entry.claimedBy = 'cancel';
+            entry.claimedAt = now;
+          }
+      }
+      if (this.hasInFlight(runId)) {
+        if (run.status !== 'canceling') {
+          assertTransition(run.status, 'canceling');
+          run.status = 'canceling';
+          this.emit(runId, 'run.cancel_requested', {}, now);
+        }
+        run.updatedAt = now;
+        return { outcome: 'canceling', run: clone(run) } satisfies CancelResult;
+      }
+      if (run.status !== 'canceling') assertTransition(run.status, 'canceling');
+      assertTransition('canceling', 'canceled');
+      run.status = 'canceled';
+      run.updatedAt = now;
+      this.emit(runId, 'run.canceled', {}, now);
+      return { outcome: 'canceled', run: clone(run) } satisfies CancelResult;
+    });
+  }
+
+  async rewindRun(runId: string, checkpointId: string, now: Date): Promise<RewindResult> {
+    return this.transaction(() => {
+      const run = this.runs.get(runId);
+      if (!run) return { outcome: 'rejected', reason: 'run-missing' } satisfies RewindResult;
+      if (['succeeded', 'failed', 'canceled'].includes(run.status))
+        return { outcome: 'rejected', reason: 'terminal' } satisfies RewindResult;
+      if (run.barrier.active)
+        return { outcome: 'rejected', reason: 'barrier-active' } satisfies RewindResult;
+      const checkpoint = this.checkpoints.get(checkpointId);
+      if (!checkpoint)
+        return { outcome: 'rejected', reason: 'checkpoint-missing' } satisfies RewindResult;
+      if (checkpoint.runId !== runId)
+        return { outcome: 'rejected', reason: 'checkpoint-foreign' } satisfies RewindResult;
+      run.barrier = { active: true, reason: 'rewind', targetCheckpointId: checkpointId };
+      run.leaseGeneration += 1;
+      // Old in-flight attempts stay open: their late receipts must be archived
+      // as facts (F2), not silently discarded as duplicates.
+      for (const call of this.calls.values()) {
+        if (call.runId !== runId) continue;
+        if (call.status === 'intended' || call.status === 'dispatched') {
+          call.status = 'canceled';
+          call.updatedAt = now;
+        }
+      }
+      for (const entry of this.outbox)
+        if (entry.runId === runId && !entry.claimed) {
+          entry.claimed = true;
+          entry.claimedBy = 'rewind';
+          entry.claimedAt = now;
+        }
+      run.driverState = clone(checkpoint.state);
+      run.driverVersion += 1;
+      run.barrier = { active: false, reason: 'rewound', targetCheckpointId: checkpointId };
+      run.updatedAt = now;
+      this.emit(runId, 'run.rewound', { checkpointId, generation: run.leaseGeneration }, now);
+      return {
+        outcome: 'rewound',
+        run: clone(run),
+        checkpoint: clone(checkpoint)
+      } satisfies RewindResult;
+    });
+  }
+
+  async listActiveRunIds(limit: number): Promise<string[]> {
+    return [...this.runs.values()]
+      .filter(
+        (run) => run.status === 'pending' || run.status === 'running' || run.status === 'canceling'
+      )
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
+      .slice(0, limit)
+      .map((run) => run.id);
+  }
+
+  async recoverExpired(input: { now: Date; limit: number }): Promise<RecoveryAction[]> {
+    const actions: RecoveryAction[] = [];
+    const expired = [...this.attempts.values()]
+      .filter((attempt) => attempt.status === 'in-flight' && attempt.leaseExpiresAt <= input.now)
+      .sort((a, b) => a.dispatchedAt.getTime() - b.dispatchedAt.getTime())
+      .slice(0, input.limit);
+    for (const candidate of expired) {
+      const action = await this.transaction(() => {
+        const attempt = this.attempts.get(candidate.id);
+        if (!attempt || attempt.status !== 'in-flight')
+          return { action: 'skipped', runId: candidate.runId } as RecoveryAction;
+        const call = this.calls.get(attempt.callId)!;
+        const run = this.runs.get(attempt.runId)!;
+        attempt.status = 'stale';
+        attempt.settledAt = input.now;
+        if (call.status !== 'dispatched') {
+          if (run.status === 'canceling' && !this.hasInFlight(run.id)) {
+            run.status = 'canceled';
+            run.updatedAt = input.now;
+            this.emit(run.id, 'run.canceled', { via: 'lease-expiry' }, input.now);
+          }
+          return { action: 'skipped', runId: run.id } as RecoveryAction;
+        }
+        const deadlineExceeded =
+          run.createdAt.getTime() + run.budget.runDeadlineMs <= input.now.getTime();
+        const decision =
+          deadlineExceeded && call.sideEffect === 'none'
+            ? 'fail-run'
+            : call.sideEffect === 'external-unknown'
+              ? 'unknown'
+              : 'retry';
+        if (decision === 'unknown') {
+          call.status = 'unknown';
+          call.updatedAt = input.now;
+          this.emit(run.id, 'call.side-effect-unknown', { callId: call.id }, input.now);
+          assertTransition(run.status, 'failed');
+          run.status = 'failed';
+          run.failure = {
+            code: 'unknown_side_effect',
+            message: `Call ${call.id} expired with unknown external side effect`
+          };
+          run.updatedAt = input.now;
+          this.emit(run.id, 'run.failed', { code: run.failure.code }, input.now);
+          return {
+            action: 'run-failed',
+            runId: run.id,
+            code: 'unknown_side_effect',
+            message: run.failure.message
+          } as RecoveryAction;
+        }
+        if (run.status === 'canceling') {
+          // A canceling run never re-queues work: the expired attempt's call
+          // converges to canceled once nothing is in flight (unknown external
+          // effects already failed the run above instead).
+          call.status = 'canceled';
+          call.updatedAt = input.now;
+          if (!this.hasInFlight(run.id)) {
+            assertTransition(run.status, 'canceled');
+            run.status = 'canceled';
+            run.updatedAt = input.now;
+            this.emit(run.id, 'run.canceled', { via: 'lease-expiry' }, input.now);
+            return { action: 'run-canceled', runId: run.id } as RecoveryAction;
+          }
+          return { action: 'skipped', runId: run.id } as RecoveryAction;
+        }
+        if (decision === 'fail-run') {
+          call.status = 'failed';
+          call.error = { code: 'deadline_exceeded', message: 'Run deadline exceeded' };
+          call.updatedAt = input.now;
+          assertTransition(run.status, 'failed');
+          run.status = 'failed';
+          run.failure = { code: 'budget_exhausted', message: 'Run deadline exceeded' };
+          run.updatedAt = input.now;
+          this.emit(run.id, 'run.failed', { code: run.failure.code }, input.now);
+          return {
+            action: 'run-failed',
+            runId: run.id,
+            code: 'budget_exhausted',
+            message: run.failure.message
+          } as RecoveryAction;
+        }
+        if (!checkAttemptBudget(run, call, input.now).ok) {
+          call.status = 'failed';
+          call.error = { code: 'attempt_budget', message: 'Attempt budget exhausted' };
+          call.updatedAt = input.now;
+          this.emit(run.id, 'call.settled', { callId: call.id, outcome: 'failed' }, input.now);
+          return {
+            action: 'call-failed',
+            runId: run.id,
+            callId: call.id,
+            code: 'attempt_budget'
+          } as RecoveryAction;
+        }
+        call.status = 'intended';
+        call.updatedAt = input.now;
+        this.outbox.push({
+          id: this.nextOutboxId++,
+          runId: run.id,
+          callId: call.id,
+          generation: run.leaseGeneration,
+          claimed: false,
+          claimedBy: null,
+          claimedAt: null,
+          createdAt: input.now
+        });
+        this.emit(run.id, 'call.re-dispatched', { callId: call.id }, input.now);
+        return { action: 're-dispatched', runId: run.id, callId: call.id } as RecoveryAction;
+      });
+      actions.push(action);
+    }
+    return actions;
+  }
+
+  async appendEvent(
+    runId: string,
+    event: { type: string; payload: Record<string, unknown> },
+    now: Date
+  ): Promise<RunEventRow> {
+    return this.transaction(() => this.emit(runId, event.type, event.payload, now));
+  }
+
+  async listEvents(runId: string, afterSequence: number, limit: number): Promise<EventsPage> {
+    const rows = (this.events.get(runId) ?? []).filter((row) => row.eventSeq > afterSequence);
+    const page = rows.slice(0, limit).map(clone);
+    const head = this.events.get(runId)?.at(-1)?.eventSeq ?? 0;
+    return {
+      events: page,
+      cursor: page.length ? page[page.length - 1]!.eventSeq : afterSequence,
+      head,
+      gap: false,
+      snapshotRequired: afterSequence > head
+    };
+  }
+}

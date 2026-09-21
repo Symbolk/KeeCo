@@ -1,0 +1,1184 @@
+import { App as AntdApp } from 'antd';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  AgentInputComposer,
+  type AgentInputComposerCommand,
+  type AgentInputComposerContentReference,
+  type AgentInputComposerCollaborationMode,
+  type AgentInputComposerPermissionMode
+} from './AgentInputComposer';
+
+function ComposerHarness({
+  onSubmit = vi.fn(),
+  onFilesSelected,
+  commands,
+  onCommandSelect
+}: {
+  onSubmit?: () => void;
+  onFilesSelected?: (files: File[]) => void;
+  commands?: readonly AgentInputComposerCommand[];
+  onCommandSelect?: (command: AgentInputComposerCommand) => void;
+}) {
+  const [value, setValue] = useState('');
+  const [permission, setPermission] = useState<AgentInputComposerPermissionMode>('on_demand');
+  const [collaborationMode, setCollaborationMode] =
+    useState<AgentInputComposerCollaborationMode>('adaptive');
+  return (
+    <AntdApp>
+      <AgentInputComposer
+        value={value}
+        onValueChange={setValue}
+        onSubmit={onSubmit}
+        permission={permission}
+        onPermissionChange={setPermission}
+        collaborationMode={collaborationMode}
+        onCollaborationModeChange={setCollaborationMode}
+        onFilesSelected={onFilesSelected}
+        commands={commands}
+        onCommandSelect={onCommandSelect}
+        agents={[{ id: 'agent-1', name: '财务助手', description: '审核报销材料' }]}
+        modelId="model-1"
+        models={[
+          {
+            modelId: 'model-1',
+            displayName: 'Qwen Plus',
+            providerName: '通义千问'
+          }
+        ]}
+      />
+    </AntdApp>
+  );
+}
+
+describe('AgentInputComposer', () => {
+  afterEach(cleanup);
+
+  it('selects a personal upstream model immediately without a catalog import', async () => {
+    const onModelChange = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value="草稿"
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          modelId="auto"
+          onModelChange={onModelChange}
+          models={[
+            {
+              modelId: 'personal/mine/vendor/upstream',
+              displayName: 'upstream',
+              providerId: 'mine',
+              providerName: '自建供应商',
+              personalDirect: true
+            }
+          ]}
+        />
+      </AntdApp>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /模型.*自动选择/ }));
+    expect(screen.getByText('个人供应商 · 直接使用')).toBeTruthy();
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'upstream，供应商：自建供应商' }));
+    expect(onModelChange).toHaveBeenCalledWith('personal/mine/vendor/upstream');
+  });
+
+  it('keeps personal providers visible before models load and requests their models on selection', async () => {
+    const loadProvider = vi.fn();
+    const reloadProviders = vi.fn();
+    const onModelChange = vi.fn();
+    const props = {
+      value: '保留草稿',
+      onValueChange: vi.fn(),
+      onSubmit: vi.fn(),
+      onModelProviderSelect: loadProvider,
+      onModelProvidersReload: reloadProviders,
+      onModelChange,
+      modelId: 'auto'
+    };
+    const provider = { id: 'personal', name: '我的供应商', personal: true };
+    const { rerender } = render(
+      <AntdApp>
+        <AgentInputComposer {...props} modelProviders={[provider]} />
+      </AntdApp>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /模型.*自动选择/ }));
+    expect(reloadProviders).toHaveBeenCalledTimes(1);
+    expect(loadProvider).toHaveBeenCalledWith('personal');
+    const supplier = screen.getByRole('button', { name: '我的供应商，个人供应商' });
+    fireEvent.click(supplier);
+    expect(loadProvider).toHaveBeenCalledTimes(2);
+    rerender(
+      <AntdApp>
+        <AgentInputComposer {...props} modelProviders={[{ ...provider, loading: true }]} />
+      </AntdApp>
+    );
+    expect(screen.getByText('正在加载该供应商的模型…')).toBeTruthy();
+    rerender(
+      <AntdApp>
+        <AgentInputComposer
+          {...props}
+          modelProviders={[{ ...provider, error: '个人模型加载失败，请重试' }]}
+        />
+      </AntdApp>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '重试加载模型' }));
+    expect(loadProvider).toHaveBeenCalledTimes(3);
+    rerender(
+      <AntdApp>
+        <AgentInputComposer {...props} modelProviders={[{ ...provider, modelsLoaded: true }]} />
+      </AntdApp>
+    );
+    expect(screen.getByText('供应商暂未返回可用模型，点击供应商可重新加载')).toBeTruthy();
+    rerender(
+      <AntdApp>
+        <AgentInputComposer
+          {...props}
+          modelProviders={[{ ...provider, modelsLoaded: true }]}
+          models={[
+            {
+              modelId: 'gpt',
+              modelCatalogId: 'personal-catalog-id',
+              providerId: 'personal',
+              providerName: '我的供应商',
+              displayName: '自建模型'
+            },
+            {
+              modelId: 'disabled',
+              providerId: 'personal',
+              providerName: '我的供应商',
+              unavailableReason: '模型已停用'
+            }
+          ]}
+        />
+      </AntdApp>
+    );
+    expect(
+      (
+        screen.getByRole('menuitemradio', {
+          name: 'disabled，供应商：我的供应商'
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true);
+    fireEvent.click(screen.getByRole('menuitemradio', { name: '自建模型，供应商：我的供应商' }));
+    expect(onModelChange).toHaveBeenCalledWith('personal-catalog-id');
+    expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
+      '保留草稿'
+    );
+  });
+
+  it('renders model parameters from the selected ModelHub profile', async () => {
+    const onModelParameterChange = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value=""
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          modelId="qwen"
+          onModelParameterChange={onModelParameterChange}
+          models={[
+            {
+              modelId: 'qwen',
+              displayName: 'Qwen',
+              providerName: 'SophNet',
+              nativeProtocols: ['openai.chat'],
+              protocolCapabilities: {
+                'openai.chat': {
+                  parameterProfile: {
+                    revision: 'qwen-v1',
+                    controls: [
+                      {
+                        id: 'reasoning.effort',
+                        label: '思考强度',
+                        widget: 'select',
+                        options: [
+                          { value: 'low', label: '低' },
+                          { value: 'high', label: '高' }
+                        ],
+                        bindings: [
+                          {
+                            target: 'body',
+                            path: 'reasoning_effort',
+                            values: { low: 'low', high: 'high' }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]}
+        />
+      </AntdApp>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /思考强度/ }));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: '高' }));
+    expect(onModelParameterChange).toHaveBeenCalledWith('reasoning.effort', 'high');
+    expect(screen.queryByRole('menuitem', { name: /速度/ })).toBeNull();
+  });
+
+  it('keeps a model selectable when no protocol route is configured', async () => {
+    const onModelChange = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value="保留我的PPT需求"
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          modelId="ready"
+          onModelChange={onModelChange}
+          models={[
+            {
+              modelId: 'ready',
+              displayName: '可用模型',
+              providerName: '供应商',
+              nativeProtocols: ['openai.chat']
+            },
+            {
+              modelId: 'unconfigured',
+              displayName: '未配置模型',
+              providerName: '供应商',
+              nativeProtocols: []
+            }
+          ]}
+        />
+      </AntdApp>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
+    expect(screen.queryByRole('menuitem', { name: /思考强度/ })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /速度/ })).toBeNull();
+    fireEvent.click(await screen.findByRole('menuitem', { name: /模型.*可用模型/ }));
+    const unconfigured = await screen.findByRole('menuitemradio', {
+      name: '未配置模型，供应商：供应商'
+    });
+    expect((unconfigured as HTMLButtonElement).disabled).toBe(false);
+    expect(unconfigured.textContent).not.toContain('未配置可用聊天协议');
+    expect(
+      (screen.getByRole('menuitemradio', { name: '可用模型，供应商：供应商' }) as HTMLButtonElement)
+        .disabled
+    ).toBe(false);
+    fireEvent.click(unconfigured);
+    expect(onModelChange).toHaveBeenCalledWith('unconfigured');
+    expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
+      '保留我的PPT需求'
+    );
+  });
+
+  it('preserves a draft during a model-list failure and allows retry before sending', () => {
+    const onSubmit = vi.fn();
+    const onModelsReload = vi.fn();
+    const props = {
+      value: '继续整理发布说明',
+      onValueChange: vi.fn(),
+      onSubmit,
+      onModelsReload
+    };
+    const { rerender } = render(
+      <AgentInputComposer {...props} modelsError="模型列表加载失败，请重试。" />
+    );
+    expect(screen.getByRole('alert').textContent).toContain('模型列表加载失败');
+    const input = screen.getByRole('textbox', { name: '消息输入' });
+    expect((input as HTMLTextAreaElement).value).toBe(props.value);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '重新加载模型' }));
+    expect(onModelsReload).toHaveBeenCalledOnce();
+
+    rerender(<AgentInputComposer {...props} />);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect((input as HTMLTextAreaElement).value).toBe(props.value);
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    expect(onSubmit).toHaveBeenCalledOnce();
+  });
+
+  it('keeps cancellation available when the model list fails during execution', () => {
+    const stop = vi.fn();
+    render(
+      <AgentInputComposer
+        value=""
+        onValueChange={vi.fn()}
+        onSubmit={vi.fn()}
+        modelsError="模型列表加载失败，请重试。"
+        actionLayout="single"
+        execution={{ busy: true, stop: { onAction: stop } }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '中断执行' }));
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it('owns the homepage extension, permission and send interactions', () => {
+    const onSubmit = vi.fn();
+    render(<ComposerHarness onSubmit={onSubmit} onFilesSelected={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    const panel = screen.getByRole('menu', { name: '添加内容' });
+    expect(
+      within(panel)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent)
+    ).toEqual(['附件', '执行机制', '智能体', '技能']);
+    expect(within(panel).queryByRole('option', { name: /顺序执行/ })).toBeNull();
+
+    fireEvent.mouseEnter(within(panel).getByRole('menuitem', { name: '执行机制' }));
+    fireEvent.click(screen.getByRole('option', { name: /顺序执行/ }));
+    expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();
+    expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
+      '#顺序执行 '
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    fireEvent.mouseEnter(screen.getByRole('menuitem', { name: '技能' }));
+    fireEvent.click(screen.getByRole('option', { name: /\/总结/ }));
+    expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
+      '#顺序执行 /总结 '
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '选择执行权限' }));
+    fireEvent.click(
+      within(screen.getByRole('menu', { name: '执行权限' })).getAllByRole('menuitemradio')[0]
+    );
+    expect(screen.getByRole('button', { name: '选择执行权限' }).textContent).toContain('请求批准');
+
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    fireEvent.mouseEnter(screen.getByRole('menuitem', { name: '执行机制' }));
+    expect(screen.getByRole('option', { name: /顺序执行/ }).getAttribute('aria-selected')).toBe(
+      'true'
+    );
+    fireEvent.click(screen.getByRole('option', { name: /顺序执行/ }));
+
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes + and @ palettes on Escape or a click outside', () => {
+    render(<ComposerHarness onFilesSelected={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    expect(screen.getByRole('menu', { name: '添加内容' })).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();
+    expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
+      ''
+    );
+
+    const input = screen.getByRole('textbox', { name: '消息输入' });
+    fireEvent.change(input, { target: { value: '@' } });
+    expect(screen.getByRole('listbox', { name: '选择智能体' })).toBeTruthy();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole('listbox', { name: '选择智能体' })).toBeNull();
+    expect((input as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('opens the file picker immediately from the plus attachment item', () => {
+    render(<ComposerHarness onFilesSelected={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]');
+    expect(fileInput).toBeTruthy();
+    const openPicker = vi.spyOn(fileInput as HTMLInputElement, 'click');
+    fireEvent.click(screen.getByRole('menuitem', { name: '附件' }));
+    expect(openPicker).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();
+    expect(screen.queryByRole('listbox', { name: '附件' })).toBeNull();
+  });
+
+  it('exposes explicit host commands in their own plus-menu category', () => {
+    const onCommandSelect = vi.fn();
+    const command: AgentInputComposerCommand = {
+      id: 'compact-context',
+      name: '压缩/compact',
+      description: '整理当前协作历史，并归并到协作记忆'
+    };
+    render(<ComposerHarness commands={[command]} onCommandSelect={onCommandSelect} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    const panel = screen.getByRole('menu', { name: '添加内容' });
+    expect(within(panel).getByRole('menuitem', { name: '指令' })).toBeTruthy();
+    fireEvent.mouseEnter(within(panel).getByRole('menuitem', { name: '指令' }));
+    const commands = screen.getByRole('listbox', { name: '指令' });
+    fireEvent.click(within(commands).getByRole('option', { name: /压缩\/compact/ }));
+
+    expect(onCommandSelect).not.toHaveBeenCalled();
+    expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();
+    expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
+      '/压缩 '
+    );
+  });
+
+  it('groups orchestration modes in the slash palette and keeps the current mode selected', () => {
+    render(<ComposerHarness />);
+
+    const input = screen.getByRole('textbox', { name: '消息输入' });
+    fireEvent.change(input, { target: { value: '/' } });
+    const palette = screen.getByRole('listbox', { name: '选择快捷指令' });
+    expect(
+      within(palette)
+        .getAllByRole('region')
+        .map((section) => section.getAttribute('aria-label'))
+    ).toEqual(['执行机制', '技能']);
+    expect(
+      within(palette).getByRole('option', { name: /ReAct/ }).getAttribute('aria-selected')
+    ).toBe('true');
+
+    fireEvent.change(input, { target: { value: '/并行' } });
+    expect(within(palette).getByRole('option', { name: /依赖并行/ })).toBeTruthy();
+    expect(within(palette).queryByRole('option', { name: /ReAct/ })).toBeNull();
+    expect(within(palette).queryByRole('option', { name: /总结/ })).toBeNull();
+    fireEvent.click(within(palette).getByRole('option', { name: /依赖并行/ }));
+    expect((input as HTMLTextAreaElement).value).toBe('#依赖并行 ');
+    expect(screen.queryByRole('listbox', { name: '选择快捷指令' })).toBeNull();
+  });
+
+  it('keeps multiple file-content references compact, continuously numbered and individually editable', () => {
+    const locate = vi.fn();
+    const commit = vi.fn();
+    function ReferenceHarness() {
+      const [references, setReferences] = useState<AgentInputComposerContentReference[]>([
+        {
+          id: 'office:deck:title',
+          title: '计划.pptx',
+          location: '第 1 页 · 标题',
+          detail: 'PPTX · 版本 3',
+          items: [
+            { id: 'note-1', text: '标题压缩到十二个字。' },
+            { id: 'note-2', text: '保留绿色。' }
+          ]
+        },
+        {
+          id: 'office:deck:summary',
+          title: '计划.pptx',
+          location: '第 2 页 · 摘要',
+          detail: 'PPTX · 版本 3',
+          items: [{ id: 'note-3', text: '改成三条结论。' }]
+        },
+        {
+          id: 'office:deck:timeline',
+          title: '计划.pptx',
+          location: '第 3 页 · 时间轴',
+          detail: 'PPTX · 版本 3',
+          items: [{ id: 'note-4', text: '突出九月节点。' }]
+        }
+      ]);
+      return (
+        <AntdApp>
+          <AgentInputComposer
+            value=""
+            onValueChange={vi.fn()}
+            onSubmit={vi.fn()}
+            contentReferences={references}
+            onContentReferenceSelect={locate}
+            onContentReferenceRemove={(reference) =>
+              setReferences((current) => current.filter((item) => item.id !== reference.id))
+            }
+            onContentReferenceItemChange={(reference, itemId, text) =>
+              setReferences((current) =>
+                current.map((item) =>
+                  item.id === reference.id
+                    ? {
+                        ...item,
+                        items: item.items.map((note) =>
+                          note.id === itemId ? { ...note, text } : note
+                        )
+                      }
+                    : item
+                )
+              )
+            }
+            onContentReferenceItemCommit={commit}
+            onContentReferenceItemRemove={(reference, itemId) =>
+              setReferences((current) =>
+                current.map((item) =>
+                  item.id === reference.id
+                    ? { ...item, items: item.items.filter((note) => note.id !== itemId) }
+                    : item
+                )
+              )
+            }
+          />
+        </AntdApp>
+      );
+    }
+
+    render(<ReferenceHarness />);
+    const region = screen.getByRole('region', { name: '已引用文件内容' });
+    expect(within(region).getByText('3 个引用')).toBeTruthy();
+    expect(within(region).getByLabelText('文件内容引用 1：第 1 页 · 标题')).toBeTruthy();
+    expect(within(region).getByLabelText('文件内容引用 2：第 2 页 · 摘要')).toBeTruthy();
+    expect(within(region).getByLabelText('文件内容引用 3：第 3 页 · 时间轴')).toBeTruthy();
+    expect(within(region).queryAllByRole('textbox')).toHaveLength(0);
+
+    fireEvent.click(
+      within(region).getByRole('button', { name: '展开并定位引用 2：第 2 页 · 摘要' })
+    );
+    expect(locate).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'office:deck:summary' }));
+    expect(within(region).getByRole('textbox', { name: '编辑引用 2 的批注 1' })).toBeTruthy();
+    expect(within(region).queryByRole('textbox', { name: '编辑引用 1 的批注 1' })).toBeNull();
+
+    fireEvent.click(
+      within(region).getByRole('button', { name: '展开并定位引用 1：第 1 页 · 标题' })
+    );
+    const first = within(region).getByRole('textbox', { name: '编辑引用 1 的批注 1' });
+    fireEvent.change(first, { target: { value: '标题改为十二字以内。' } });
+    fireEvent.blur(first);
+    expect(commit).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'office:deck:title' }),
+      'note-1',
+      '标题改为十二字以内。'
+    );
+    fireEvent.click(within(region).getByRole('button', { name: '移除引用 1 的批注 2' }));
+    expect(within(region).queryByRole('textbox', { name: '编辑引用 1 的批注 2' })).toBeNull();
+
+    fireEvent.click(within(region).getByRole('button', { name: '移除文件内容引用 2' }));
+    expect(within(region).getByText('2 个引用')).toBeTruthy();
+    expect(within(region).getByLabelText('文件内容引用 1：第 1 页 · 标题')).toBeTruthy();
+    expect(within(region).getByLabelText('文件内容引用 2：第 3 页 · 时间轴')).toBeTruthy();
+    expect(within(region).queryByLabelText('文件内容引用 3：第 3 页 · 时间轴')).toBeNull();
+  });
+
+  it('lets a host disable capabilities and use the compact variant', () => {
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          ariaLabel="工作流调试输入区"
+          density="compact"
+          inputAriaLabel="调试消息"
+          inputDisabled
+          value=""
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          features={{
+            extensions: false,
+            files: false,
+            agents: false,
+            quickCommands: false,
+            permission: false,
+            model: false,
+            voice: false
+          }}
+        />
+      </AntdApp>
+    );
+
+    const composer = screen.getByRole('region', { name: '工作流调试输入区' });
+    expect(composer.getAttribute('data-density')).toBe('compact');
+    expect(screen.queryByRole('button', { name: '打开扩展菜单' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '选择执行权限' })).toBeNull();
+    expect(
+      (screen.getByRole('textbox', { name: '调试消息' }) as HTMLTextAreaElement).disabled
+    ).toBe(true);
+  });
+
+  it('owns optional suggestion rendering and seeds the controlled input', () => {
+    render(
+      <AntdApp>
+        <ComposerHarnessWithSuggestions />
+      </AntdApp>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '生成一个材料初审技能' }));
+    expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
+      '生成一个材料初审技能'
+    );
+  });
+
+  it('pastes copied files and drops mixed formats into the host', () => {
+    const onFilesSelected = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value=""
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          onFilesSelected={onFilesSelected}
+        />
+      </AntdApp>
+    );
+
+    const notes = new File(['brief'], 'brief.md', { type: 'text/markdown' });
+    const screenshot = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'shot.png', {
+      type: 'image/png'
+    });
+    const composer = screen
+      .getByRole('region', { name: '消息输入区' })
+      .closest('.agent-input-composer');
+    expect(composer).toBeTruthy();
+    fireEvent.paste(composer!, {
+      clipboardData: {
+        files: [notes],
+        items: [{ kind: 'file', type: notes.type, getAsFile: () => notes }],
+        types: ['Files']
+      }
+    });
+    fireEvent.drop(composer!, {
+      dataTransfer: {
+        files: [screenshot],
+        items: [{ kind: 'file', type: screenshot.type, getAsFile: () => screenshot }],
+        types: ['Files']
+      }
+    });
+
+    expect(onFilesSelected).toHaveBeenCalledTimes(2);
+    expect(onFilesSelected.mock.calls[0][0]).toHaveLength(1);
+    expect(onFilesSelected.mock.calls[0][0][0].name).toBe('brief.md');
+    expect(onFilesSelected.mock.calls[1][0][0].name).toBe('shot.png');
+    expect(document.querySelector<HTMLInputElement>('input[type="file"]')?.accept).toBe('');
+  });
+
+  it('pastes a clipboard image only once when files and items both carry it', () => {
+    const onFilesSelected = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value=""
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          onFilesSelected={onFilesSelected}
+        />
+      </AntdApp>
+    );
+
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    const fromFiles = new File([bytes], 'image.png', { type: 'image/png', lastModified: 1 });
+    const fromItems = new File([bytes], 'image.png', { type: 'image/png', lastModified: 2 });
+    const composer = screen
+      .getByRole('region', { name: '消息输入区' })
+      .closest('.agent-input-composer');
+    fireEvent.paste(composer!, {
+      clipboardData: {
+        files: [fromFiles],
+        items: [{ kind: 'file', type: fromItems.type, getAsFile: () => fromItems }],
+        types: ['Files']
+      }
+    });
+
+    expect(onFilesSelected).toHaveBeenCalledTimes(1);
+    expect(onFilesSelected.mock.calls[0][0]).toHaveLength(1);
+    expect(onFilesSelected.mock.calls[0][0][0].name).toBe('image.png');
+  });
+
+  it('converts a paste longer than 500 characters into an input.md attachment', async () => {
+    const onFilesSelected = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value=""
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          onFilesSelected={onFilesSelected}
+          attachments={[
+            {
+              localId: 'existing',
+              name: 'input.md',
+              mediaType: 'text/markdown',
+              sizeBytes: 12,
+              state: 'ready'
+            }
+          ]}
+        />
+      </AntdApp>
+    );
+
+    const longText = '字'.repeat(501);
+    const composer = screen
+      .getByRole('region', { name: '消息输入区' })
+      .closest('.agent-input-composer');
+    fireEvent.paste(composer!, {
+      clipboardData: {
+        files: [],
+        items: [],
+        types: ['text/plain'],
+        getData: (type: string) => (type === 'text/plain' || type === 'text' ? longText : '')
+      }
+    });
+
+    expect(onFilesSelected).toHaveBeenCalledTimes(1);
+    const [files] = onFilesSelected.mock.calls[0] as [File[]];
+    expect(files[0].name).toBe('input-2.md');
+    await expect(files[0].text()).resolves.toBe(longText);
+  });
+
+  it('keeps short pasted text in the input instead of attaching it', () => {
+    const onFilesSelected = vi.fn();
+    const onValueChange = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value=""
+          onValueChange={onValueChange}
+          onSubmit={vi.fn()}
+          onFilesSelected={onFilesSelected}
+        />
+      </AntdApp>
+    );
+
+    fireEvent.paste(screen.getByRole('textbox', { name: '消息输入' }), {
+      clipboardData: {
+        files: [],
+        items: [],
+        types: ['text/plain'],
+        getData: () => '请总结这段短内容'
+      }
+    });
+
+    expect(onFilesSelected).not.toHaveBeenCalled();
+  });
+
+  it('renders compact attachment tiles and only exposes zoom and remove actions', () => {
+    const onAttachmentRemove = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value=""
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          onAttachmentRemove={onAttachmentRemove}
+          attachments={[
+            {
+              localId: 'image-1',
+              name: 'image.png',
+              mediaType: 'image/png',
+              sizeBytes: 2048,
+              state: 'uploading',
+              previewUrl: 'blob:image-preview'
+            },
+            {
+              localId: 'file-1',
+              name: 'brief.md',
+              mediaType: 'text/markdown',
+              sizeBytes: 12,
+              state: 'ready'
+            }
+          ]}
+        />
+      </AntdApp>
+    );
+
+    const attachments = screen.getByLabelText('本轮附件');
+    expect(within(attachments).queryByText('image.png')).toBeNull();
+    expect(within(attachments).queryByText('brief.md')).toBeNull();
+    expect(within(attachments).queryByText('上传解析中')).toBeNull();
+    expect(within(attachments).queryByText('2 KB')).toBeNull();
+    expect(attachments.querySelector('.agent-home-attachment-thumb')?.getAttribute('src')).toBe(
+      'blob:image-preview'
+    );
+
+    fireEvent.click(within(attachments).getByRole('button', { name: '放大附件 image.png' }));
+    expect(screen.getByRole('dialog', { name: 'image.png' })).toBeTruthy();
+    fireEvent.click(within(attachments).getByRole('button', { name: '移除附件 image.png' }));
+    expect(onAttachmentRemove).toHaveBeenCalledWith('image-1');
+  });
+
+  it('surfaces a failed attachment as an alert without hiding send', () => {
+    const onSubmit = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value="读一下这个文件在做什么"
+          onValueChange={vi.fn()}
+          onSubmit={onSubmit}
+          attachments={[
+            {
+              localId: 'file-1',
+              name: '论文升级版.doc',
+              mediaType: 'application/msword',
+              sizeBytes: 12,
+              state: 'error',
+              error: '暂不支持这种文件格式'
+            }
+          ]}
+        />
+      </AntdApp>
+    );
+
+    const attachments = screen.getByLabelText('本轮附件');
+    expect(within(attachments).getByRole('alert')).toBeTruthy();
+    expect(within(attachments).getByLabelText('论文升级版.doc：暂不支持这种文件格式')).toBeTruthy();
+    const send = screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement;
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets ready attachments send without typed text and keeps them above the input', () => {
+    const onSubmit = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value=""
+          onValueChange={vi.fn()}
+          onSubmit={onSubmit}
+          attachments={[
+            {
+              localId: 'file-1',
+              name: 'brief.md',
+              mediaType: 'text/markdown',
+              sizeBytes: 12,
+              state: 'ready',
+              attachment: {
+                id: 'attachment-1',
+                name: 'brief.md',
+                mediaType: 'text/markdown',
+                sizeBytes: 12,
+                contentDigest: `sha256:${'a'.repeat(64)}`,
+                extractedCharacters: 12,
+                truncated: false,
+                status: 'ready',
+                createdAt: '2026-08-26T12:00:00Z'
+              }
+            }
+          ]}
+        />
+      </AntdApp>
+    );
+
+    const stack = document.querySelector('.agent-home-composer-input-stack');
+    expect(stack).toBeTruthy();
+    const attachments = within(stack as HTMLElement).getByLabelText('本轮附件');
+    const input = within(stack as HTMLElement).getByRole('textbox', { name: '消息输入' });
+    expect(
+      attachments.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(within(attachments).queryByText('brief.md')).toBeNull();
+    expect(within(attachments).queryByText('上传解析中')).toBeNull();
+    expect(within(attachments).getByRole('button', { name: '放大附件 brief.md' })).toBeTruthy();
+    expect(within(attachments).getByRole('button', { name: '移除附件 brief.md' })).toBeTruthy();
+    const send = screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement;
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps selected agent chips above the input with attachments and references', () => {
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value="@信息核验助手 "
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          selectedParticipants={[{ id: 'agent-verify', kind: 'agent', name: '信息核验助手' }]}
+          onSelectedParticipantsChange={vi.fn()}
+          attachments={[
+            {
+              localId: 'file-1',
+              name: 'brief.md',
+              mediaType: 'text/markdown',
+              sizeBytes: 12,
+              state: 'ready',
+              attachment: {
+                id: 'attachment-1',
+                name: 'brief.md',
+                mediaType: 'text/markdown',
+                sizeBytes: 12,
+                contentDigest: `sha256:${'a'.repeat(64)}`,
+                extractedCharacters: 12,
+                truncated: false,
+                status: 'ready',
+                createdAt: '2026-08-26T12:00:00Z'
+              }
+            }
+          ]}
+        />
+      </AntdApp>
+    );
+
+    const stack = document.querySelector('.agent-home-composer-input-stack');
+    expect(stack).toBeTruthy();
+    const chips = within(stack as HTMLElement).getByLabelText('已选择的协作智能体');
+    const attachments = within(stack as HTMLElement).getByLabelText('本轮附件');
+    const input = within(stack as HTMLElement).getByRole('textbox', { name: '消息输入' });
+    expect(chips.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      attachments.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      chips.compareDocumentPosition(attachments) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(within(chips).getByRole('button', { name: '移除智能体 信息核验助手' })).toBeTruthy();
+    expect(screen.queryByLabelText('已选择的协作智能体')).toBe(chips);
+  });
+
+  it('stages busy drafts above the input and dispatches steer or queue from hover actions', async () => {
+    const onSteer = vi.fn().mockResolvedValue(true);
+    const onQueue = vi.fn().mockResolvedValue(true);
+    render(
+      <AntdApp>
+        <BusyDraftComposerHarness onSteer={onSteer} onQueue={onQueue} />
+      </AntdApp>
+    );
+
+    expect(screen.queryByRole('button', { name: '引导当前轮' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '排队下一轮' })).toBeNull();
+    const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+    const send = screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement;
+    fireEvent.change(input, { target: { value: '补充负责人信息' } });
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
+    expect(onSteer).not.toHaveBeenCalled();
+    expect(onQueue).not.toHaveBeenCalled();
+    expect(input.value).toBe('');
+    const queue = screen.getByRole('region', { name: '候选队列' });
+    expect(within(queue).getByText('补充负责人信息')).toBeTruthy();
+    expect(within(queue).getByText('1 条候选消息')).toBeTruthy();
+
+    fireEvent.click(within(queue).getByRole('button', { name: '选择发送方式' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '立即发出' }));
+    await waitFor(() => expect(onSteer).toHaveBeenCalledTimes(1));
+    expect(onSteer).toHaveBeenCalledWith('补充负责人信息');
+    expect(screen.queryByRole('region', { name: '候选队列' })).toBeNull();
+
+    fireEvent.change(input, { target: { value: '下一轮再核对结论' } });
+    fireEvent.click(send);
+    const queued = screen.getByRole('region', { name: '候选队列' });
+    fireEvent.click(within(queued).getByRole('button', { name: '选择发送方式' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '排队' }));
+    await waitFor(() => expect(onQueue).toHaveBeenCalledTimes(1));
+    expect(onQueue).toHaveBeenCalledWith('下一轮再核对结论');
+  });
+
+  it('lets a busy draft return to the input or be removed from the candidate queue', () => {
+    render(
+      <AntdApp>
+        <BusyDraftComposerHarness />
+      </AntdApp>
+    );
+
+    const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: '先核对风险' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    fireEvent.change(input, { target: { value: '再补负责人' } });
+    fireEvent.click(
+      within(screen.getByRole('region', { name: '候选队列' })).getByRole('button', {
+        name: '编辑候选消息'
+      })
+    );
+    expect(input.value).toBe('先核对风险');
+    expect(
+      within(screen.getByRole('region', { name: '候选队列' })).getByText('再补负责人')
+    ).toBeTruthy();
+
+    fireEvent.click(
+      within(screen.getByRole('region', { name: '候选队列' })).getByRole('button', {
+        name: '删除候选消息'
+      })
+    );
+    expect(screen.queryByRole('region', { name: '候选队列' })).toBeNull();
+  });
+
+  it('blocks staging a busy draft when references would be lost', () => {
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value="补充负责人信息"
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          messageReferences={[
+            { id: 'message-1', role: 'assistant', author: '主持人', content: '原结论' }
+          ]}
+          execution={{
+            busy: true,
+            append: { onSteer: vi.fn(), onQueue: vi.fn() }
+          }}
+        />
+      </AntdApp>
+    );
+    expect((screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    expect(screen.queryByRole('region', { name: '候选队列' })).toBeNull();
+  });
+
+  it('renders usage, then plugin icon, then the model selector', () => {
+    const onOpen = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value=""
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          pluginControl={{ count: 3, onOpen }}
+          usageMeter={
+            <span role="meter" aria-label="用量">
+              用量
+            </span>
+          }
+          modelId="model-1"
+          models={[
+            {
+              modelId: 'model-1',
+              displayName: 'Qwen Plus',
+              providerName: '通义千问'
+            }
+          ]}
+        />
+      </AntdApp>
+    );
+
+    const usage = screen.getByRole('meter', { name: '用量' });
+    const control = screen.getByRole('button', { name: '插件，当前 3 项' });
+    const model = screen.getByRole('button', { name: '配置模型与执行偏好' });
+    expect(control.closest('.agent-home-composer-actions')).toBeTruthy();
+    expect(control.querySelector('.lucide-blocks')).toBeTruthy();
+    expect(control.textContent).not.toContain('插件');
+    expect(usage.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(control.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(control);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps plus, permission, plugin, model, voice and send visible in start and end clusters', () => {
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value=""
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          pluginControl={{ count: 2, onOpen: vi.fn() }}
+          modelId="model-1"
+          models={[
+            {
+              modelId: 'model-1',
+              displayName: 'Qwen Plus',
+              providerName: '通义千问'
+            }
+          ]}
+        />
+      </AntdApp>
+    );
+
+    const composer = screen.getByRole('region', { name: '消息输入区' });
+    const plus = within(composer).getByRole('button', { name: '打开扩展菜单' });
+    const permission = within(composer).getByRole('button', { name: '选择执行权限' });
+    const plugin = within(composer).getByRole('button', { name: '插件，当前 2 项' });
+    const model = within(composer).getByRole('button', { name: '配置模型与执行偏好' });
+    const voice = within(composer).getByRole('button', { name: /语音输入/ });
+    const send = within(composer).getByRole('button', { name: '发送消息' });
+    const start = plus.closest('.agent-composer__actions');
+    const end = send.closest('.agent-composer__actions');
+
+    expect(start).toBeTruthy();
+    expect(end).toBeTruthy();
+    expect(start).not.toBe(end);
+    expect(start?.contains(permission)).toBe(true);
+    expect(end?.contains(plugin)).toBe(true);
+    expect(end?.contains(model)).toBe(true);
+    expect(model.querySelector('.lucide-sparkles')).toBeTruthy();
+    expect(model.querySelector('img')).toBeNull();
+    expect(end?.contains(voice)).toBe(true);
+    expect(composer.querySelector('.agent-home-composer-actions')?.childElementCount).toBe(2);
+  });
+
+  it('shows a single stop control while execution is busy', () => {
+    const onStop = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value=""
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          execution={{
+            busy: true,
+            stop: { onAction: onStop }
+          }}
+        />
+      </AntdApp>
+    );
+
+    const composer = screen.getByRole('region', { name: '消息输入区' });
+    expect(within(composer).getByRole('button', { name: '停止当前执行' })).toBeTruthy();
+    expect(within(composer).queryByRole('button', { name: '暂停执行' })).toBeNull();
+    expect(within(composer).queryByRole('button', { name: '继续执行' })).toBeNull();
+    expect(within(composer).queryByRole('button', { name: '发送消息' })).toBeNull();
+    fireEvent.click(within(composer).getByRole('button', { name: '停止当前执行' }));
+    expect(onStop).toHaveBeenCalledTimes(1);
+  });
+});
+
+function BusyDraftComposerHarness({
+  onSteer = vi.fn().mockResolvedValue(true),
+  onQueue = vi.fn().mockResolvedValue(true)
+}: {
+  onSteer?: (text: string) => void | Promise<boolean | void>;
+  onQueue?: (text: string) => void | Promise<boolean | void>;
+}) {
+  const [value, setValue] = useState('');
+  return (
+    <AgentInputComposer
+      value={value}
+      onValueChange={setValue}
+      onSubmit={vi.fn()}
+      execution={{ busy: true, append: { onSteer, onQueue } }}
+    />
+  );
+}
+
+function ComposerHarnessWithSuggestions() {
+  const [value, setValue] = useState('');
+  return (
+    <AgentInputComposer
+      value={value}
+      onValueChange={setValue}
+      onSubmit={vi.fn()}
+      suggestions={['生成一个材料初审技能']}
+    />
+  );
+}
+
+it('restores a selected personal model label and its provider after page reload', async () => {
+  const loadProvider = vi.fn();
+  const props = {
+    value: '',
+    onValueChange: vi.fn(),
+    onSubmit: vi.fn(),
+    modelId: 'personal/owned/glm-5.3-flash',
+    onModelChange: vi.fn(),
+    onModelProviderSelect: loadProvider
+  };
+  const { rerender } = render(
+    <AntdApp>
+      <AgentInputComposer {...props} />
+    </AntdApp>
+  );
+  expect(screen.getByRole('button', { name: '配置模型与执行偏好' }).textContent).toContain(
+    'glm-5.3-flash'
+  );
+  expect(screen.getByRole('button', { name: '配置模型与执行偏好' }).textContent).not.toContain(
+    'personal/'
+  );
+  expect(loadProvider).not.toHaveBeenCalled();
+  const provider = { id: 'owned', name: '智谱 Z.AI', personal: true };
+  rerender(
+    <AntdApp>
+      <AgentInputComposer {...props} modelProviders={[provider]} />
+    </AntdApp>
+  );
+  await waitFor(() => expect(loadProvider).toHaveBeenCalledWith('owned'));
+  rerender(
+    <AntdApp>
+      <AgentInputComposer
+        {...props}
+        modelProviders={[provider]}
+        models={[
+          {
+            modelId: props.modelId,
+            displayName: 'GLM-5.3-Flash',
+            providerId: 'owned',
+            providerName: provider.name,
+            personalDirect: true
+          }
+        ]}
+      />
+    </AntdApp>
+  );
+  expect(screen.getByRole('button', { name: '配置模型与执行偏好' }).textContent).toContain(
+    'GLM-5.3-Flash'
+  );
+  expect(loadProvider).toHaveBeenCalledTimes(1);
+  cleanup();
+});

@@ -1,0 +1,280 @@
+.admin-ui-page {
+  display: grid;
+  width: 100%;
+  gap: 16px;
+}
+
+.admin-ui-page-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  min-width: 0;
+  gap: 16px;
+}
+
+.admin-ui-page-heading h2.ant-typography,
+.admin-ui-page-heading h3.ant-typography {
+  margin: 0 0 6px;
+  color: var(--admin-ui-heading);
+  font-size: 26px;
+  font-weight: 860;
+  line-height: 1.18;
+}
+
+.admin-ui-page-heading .ant-typography-secondary {
+  color: var(--admin-ui-muted);
+  font-size: 14px;
+}
+
+.admin-ui-heading-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  color: var(--admin-color-text-secondary, #617091);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.admin-ui-card.panel,
+.tenant-instances-page > .panel,
+.tenant-observability-page .panel,
+.tenant-observability-page .metric-card {
+  background: var(--admin-color-bg-container, rgba(255, 255, 255, 0.96)) !important;
+  border-color: var(--admin-color-border, rgba(217, 227, 243, 0.98)) !important;
+  border-radius: 8px;
+  box-shadow: var(--admin-shadow-card, 0 14px 36px rgba(23, 48, 96, 0.06));
+}
+
+.admin-ui-card > .ant-card-head,
+.tenant-instances-page > .panel > .ant-card-head,
+.tenant-observability-page .panel > .ant-card-head {
+  min-height: 52px;
+  border-bottom-color: var(--admin-color-split, #edf2fa);
+}
+
+.admin-ui-card > .ant-card-head .ant-card-head-title,
+.tenant-instances-page > .panel > .ant-card-head .ant-card-head-title {
+  color: var(--admin-ui-heading);
+  font-weight: 820;
+}
+
+.admin-ui-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.admin-ui-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(152px, 188px));
+  justify-content: start;
+  gap: 10px;
+}
+
+.admin-ui-card.ant-card {
+  min-width: 0;
+  background: var(--admin-color-bg-container, rgba(255, 255, 255, 0.96));
+  border-color: var(--admin-color-border, rgba(217, 227, 243, 0.98));
+  border-radius: 8px;
+  box-shadow: var(--admin-shadow-card, 0 12px 28px rgba(23, 48, 96, 0.045));
+}
+
+.admin-ui-card > .ant-card-head {
+  min-width: 0;
+}
+
+.admin-ui-card > .ant-card-body {
+  min-width: 0;
+}
+
+.admin-ui-metric-grid .admin-ui-card.ant-card {
+  box-shadow: none;
+}
+
+.admin-ui-metric-grid .admin-ui-card > .ant-card-body {
+  display: grid;
+  align-content: center;
+  min-height: 82px;
+  gap: 5px;
+  padding: 12px 14px;
+}
+
+.admin-ui-metric-grid .ant-typography {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--admin-color-text-secondary, #617091);
+  font-size: 12px;
+  font-weight: 760;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-ui-metric-value {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--admin-ui-heading);
+  font-size: 22px;
+  font-weight: 850;
+  line-height: 1.05;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-ui-metric-grid .ant-tag {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline-end: 0;
+  overflow: hidden;
+  font-weight: 720;
+  text-overflow: ellipsis;
+}
+
+.admin-ui-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  align-items: stretch;
+  gap: 12px;
+}
+
+.admin-ui-card-grid .admin-ui-card > .ant-card-head {
+  min-height: 46px;
+}
+
+.admin-ui-card-grid .admin-ui-card > .ant-card-body {
+  padding: 14px 16px;
+}
+
+.admin-ui-split-grid {
+  display: grid;
+  grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+}
+
+.admin-ui-split-grid > .admin-ui-card {
+  min-width: 0;
+}
+
+.admin-ui-list-stack {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.admin-ui-kpi-card {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  align-items: center;
+  min-height: 116px;
+  gap: 16px;
+  padding: 20px;
+  background: var(--admin-color-bg-container);
+  border: 1px solid var(--admin-color-border);
+  border-radius: 8px;
+  box-shadow: 0 14px 36px rgba(23, 48, 96, 0.06);
+}
+
+.admin-provider-kpi-grid,
+.admin-model-kpi-grid {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.admin-ui-kpi-icon,
+.tenant-runtime-config-card > span,
+.tenant-runtime-metric > span,
+.tenant-runtime-op-card > span,
+.tenant-watermark-icon {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  color: var(--admin-ui-tone, var(--admin-ui-blue));
+  background: color-mix(
+    in srgb,
+    var(--admin-ui-tone, var(--admin-ui-blue)) 14%,
+    var(--admin-color-bg-container)
+  );
+  border-radius: 999px;
+}
+
+.admin-ui-kpi-card div,
+.tenant-runtime-config-card div,
+.tenant-runtime-metric div,
+.tenant-runtime-op-card div {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.admin-ui-kpi-card small,
+.tenant-runtime-config-card small,
+.tenant-runtime-metric small,
+.tenant-runtime-op-card small {
+  color: var(--admin-color-text-secondary, #52617e);
+  font-size: 13px;
+  font-weight: 760;
+}
+
+.admin-ui-kpi-card strong,
+.tenant-runtime-config-card strong,
+.tenant-runtime-metric strong,
+.tenant-runtime-op-card strong {
+  overflow: hidden;
+  color: var(--admin-ui-heading);
+  font-size: 28px;
+  font-weight: 860;
+  line-height: 1.12;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-ui-kpi-card strong {
+  font-size: clamp(22px, 2vw, 28px);
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.admin-ui-kpi-card strong small {
+  color: var(--admin-color-text-secondary, #50607f);
+  font-size: 18px;
+}
+
+.admin-ui-kpi-card em,
+.tenant-runtime-config-card em,
+.tenant-runtime-metric em,
+.tenant-runtime-op-card em {
+  overflow: hidden;
+  color: var(--admin-color-text-tertiary, #7484a4);
+  font-size: 13px;
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-ui-tone-blue {
+  --admin-ui-tone: var(--admin-ui-blue);
+}
+
+.admin-ui-tone-green {
+  --admin-ui-tone: var(--admin-ui-green);
+}
+
+.admin-ui-tone-purple {
+  --admin-ui-tone: var(--admin-ui-purple);
+}
+
+.admin-ui-tone-orange {
+  --admin-ui-tone: var(--admin-ui-orange);
+}
+
+.admin-ui-tone-teal {
+  --admin-ui-tone: var(--admin-ui-teal);
+}
+
+.admin-ui-tone-red {
+  --admin-ui-tone: var(--admin-ui-red);
+}

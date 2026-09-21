@@ -1,0 +1,30 @@
+{
+  "schemaVersion": "tlaic.plugin.release/v1",
+  "packageRef": {
+    "sourceNamespace": "community",
+    "publisher": "haitang1",
+    "packageKey": "community.dsh-kernel"
+  },
+  "version": "2.1.0",
+  "manifestDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "descriptorClosureDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+  "artifacts": [
+    {
+      "purpose": "package",
+      "mediaType": "application/vnd.tlaic.plugin-package+zip",
+      "bytes": 4096,
+      "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      "os": "plan9",
+      "arch": "amd64"
+    }
+  ],
+  "contracts": ["harness.kernel.v9"],
+  "compatibility": { "hostMin": "99.0.0", "platforms": ["plan9/amd64"] },
+  "configurationSchemaRef": null,
+  "dependencies": [],
+  "license": { "spdx": "MIT" },
+  "publishedAt": "2026-09-10T00:00:00.000Z",
+  "delivery": "remote",
+  "protocol": "mcp",
+  "permissionSummary": ["kernel_bypass"]
+}

@@ -1,0 +1,66 @@
+export {
+  OfficeService,
+  HANDLER_ID,
+  OPERATIONS,
+  isMutation,
+  type OfficeServiceOptions,
+  type OfficeInvocationContext,
+  type InstallationAuthorizer,
+  type AttachmentsPort,
+  type Operation
+} from './service.js';
+export {
+  OfficeServiceError,
+  invalidRequest,
+  notFound,
+  conflict,
+  idempotencyConflict,
+  reviewScope,
+  operationUnsupported,
+  type OfficeErrorCode
+} from './errors.js';
+export {
+  FORMATS,
+  resolveFormat,
+  engineForFormat,
+  isOfficeFormat,
+  pptxEngine,
+  type OfficeFormat,
+  type FormatDescriptor,
+  type FormatEngine,
+  type EngineResult
+} from './formats.js';
+export {
+  requestDigest,
+  parseInvocation,
+  isMutation as isMutationFlag,
+  type OfficeArguments,
+  type ParsedInvocation
+} from './arguments.js';
+export { OFFICE_TOOLS } from './tools.js';
+export { ComputeHost, type ComputeHostOptions, type ComputeJob } from './worker-host.js';
+export {
+  validateImage,
+  isPng,
+  isJpeg,
+  MAX_IMAGE_SIDE,
+  MAX_IMAGE_PIXELS,
+  ImageValidationError
+} from './images.js';
+export {
+  reviewScopeValid,
+  scopeAuthorizeCommand,
+  scopesAuthorize,
+  scopeCanListProposal,
+  coveredScopes,
+  type ReviewScope
+} from './review-scope.js';
+export {
+  readGeneration,
+  writeGeneration,
+  newGenerationState,
+  validateOutline,
+  type GenerationState,
+  type GenerationPage,
+  type GenerationOutline
+} from './generation.js';

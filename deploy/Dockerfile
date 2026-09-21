@@ -1,0 +1,59 @@
+# D01 clean-container delivery (P20).
+#
+# Builder compatibility note (verified live against docker --context
+# colima-super-entry, server 29.5.2, no buildx plugin): COPY --parents and
+# RUN --mount are NOT usable here — the legacy build path flattens --parents
+# and rejects --mount. This file therefore uses only plain, long-supported
+# instructions: whole-tree COPYs keep the manifest list generic (a new
+# workspace under apps/, packages/ or src/client is covered without editing
+# this file), and .dockerignore is a whitelist so nothing outside the listed
+# trees can enter the context at all. Trade-off: source edits re-run npm ci
+# (weaker layer caching) — documented in docs/verification/P20.md.
+#
+# Secrets and operator state never enter the image: .dockerignore excludes
+# config/, .env, keys, node_modules and local data; the build runs
+# `npm run build` only — no `npm run setup`, so no config/local.yaml is ever
+# created inside a layer. The runtime stage serves one port as the
+# unprivileged `node` user with dist/, migrations and deploy/container.yaml.
+FROM node:24-bookworm-slim AS build
+WORKDIR /app
+ENV NPM_CONFIG_FUND=false NPM_CONFIG_AUDIT=false
+COPY package.json package-lock.json .npmrc ./
+COPY tsconfig.json tsconfig.base.json ./
+COPY vendor vendor
+COPY apps apps
+COPY packages packages
+COPY src src
+RUN npm ci
+COPY public public
+COPY migrations migrations
+COPY deploy/container.yaml deploy/container.yaml
+# Build server + client, prune dev dependencies, then remove workspace
+# symlinks that would dangle in the runtime stage: the runtime copies
+# node_modules/apps/packages/dist/migrations/deploy but NOT src/ or vendor/,
+# so a link like node_modules/@keeco/client -> ../../src/client must not
+# ship. The walk never follows symlinks and keeps every link whose target
+# exists inside the copied roots (verified again inside the running container
+# during delivery).
+RUN npm run build && npm prune --omit=dev && node -e "const fs=require('node:fs'),p=require('node:path');const base=process.cwd();const roots=['node_modules','apps','packages','dist','migrations','deploy','package.json','package-lock.json'].map((r)=>p.resolve(base,r));const allowed=(t)=>roots.some((r)=>t===r||t.startsWith(r+p.sep));const walk=(dir)=>{let entries;try{entries=fs.readdirSync(dir,{withFileTypes:true})}catch{return}for(const e of entries){const full=p.join(dir,e.name);if(e.isSymbolicLink()){let target;try{target=p.resolve(p.dirname(full),fs.readlinkSync(full))}catch{target=''}if(!target||!fs.existsSync(target)||!allowed(target)){fs.rmSync(full);console.log('removed link',full)}}else if(e.isDirectory()){walk(full)}}};walk(p.join(base,'node_modules'));walk(p.join(base,'apps'));walk(p.join(base,'packages'))"
+
+FROM node:24-bookworm-slim AS runtime
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=build --chown=node:node /app/package.json /app/package-lock.json ./
+# node_modules keeps npm's workspace symlinks (@keeco/* -> packages/*);
+# apps/ and packages/ are copied too, so every remaining link resolves
+# inside /app (the src/client link is pruned by the build step above).
+COPY --from=build --chown=node:node /app/node_modules ./node_modules
+COPY --from=build --chown=node:node /app/apps ./apps
+COPY --from=build --chown=node:node /app/packages ./packages
+COPY --from=build --chown=node:node /app/dist ./dist
+COPY --from=build --chown=node:node /app/migrations ./migrations
+COPY --from=build --chown=node:node /app/deploy/container.yaml ./deploy/container.yaml
+USER node
+EXPOSE 4310
+# /health/live is process truth; /health/ready reports database state and is
+# expected to answer 503 (fail closed) when started without a database.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:4310/health/live').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+CMD ["node", "apps/api/dist/index.js", "--config", "deploy/container.yaml"]

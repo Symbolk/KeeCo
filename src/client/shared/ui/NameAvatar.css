@@ -1,0 +1,24 @@
+.name-avatar {
+  --name-avatar-size: 32px;
+  --name-avatar-color: var(--app-primary, var(--admin-color-primary, #7c3aed));
+  --name-avatar-background: var(--app-primary-soft, var(--admin-color-primary-soft, #f3e8ff));
+  --name-avatar-font-size: 13px;
+  --name-avatar-font-weight: 800;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: var(--name-avatar-size);
+  height: var(--name-avatar-size);
+  min-width: var(--name-avatar-size);
+  min-height: var(--name-avatar-size);
+  overflow: hidden;
+  color: var(--name-avatar-color);
+  font-size: var(--name-avatar-font-size);
+  font-weight: var(--name-avatar-font-weight);
+  line-height: 1;
+  letter-spacing: 0;
+  white-space: nowrap;
+  user-select: none;
+  background: var(--name-avatar-background);
+  border-radius: 999px;
+}

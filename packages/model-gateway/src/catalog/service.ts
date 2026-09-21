@@ -1,0 +1,671 @@
+import { randomUUID } from 'node:crypto';
+import type { ProviderProbe, DiscoveredModel } from '../discovery.js';
+import type { ProviderCredentialResolver, CredentialStatus } from '../credentials.js';
+import type { ModelAccessPolicy, ModelPrincipal } from '../resolver.js';
+import { resolveAuthorizedModel } from '../resolver.js';
+import type {
+  CatalogActor,
+  GrantRecord,
+  ModelPreferenceRecord,
+  ModelRecord,
+  ProtocolCheckRecord,
+  ProviderRecord,
+  RouteRecord
+} from './types.js';
+import { CatalogError } from './types.js';
+import type { ListPage, ModelCatalogStore, RoutePatch } from './port.js';
+
+/** List scoping: platform rows are admin-managed, own rows are the self/MaaS scope. */
+export type CatalogScope = 'platform' | 'own';
+
+export interface ProviderInput {
+  readonly providerKey: string;
+  readonly name: string;
+  readonly baseUrl: string;
+  /** Write-only: sealed before it reaches the store. */
+  readonly apiKey: string | null;
+  readonly rpmLimit?: number | null;
+  readonly tpmLimit?: number | null;
+  readonly status?: 'active' | 'disabled';
+}
+
+export interface ProviderUpdateInput {
+  readonly name?: string;
+  readonly baseUrl?: string;
+  /** Write-only: sealed when present; absence never touches the stored credential. */
+  readonly apiKey?: string | null;
+  readonly rpmLimit?: number | null;
+  readonly tpmLimit?: number | null;
+  readonly status?: 'active' | 'disabled';
+}
+
+export interface ModelInput {
+  readonly providerId: string;
+  readonly modelId: string;
+  readonly legacyModelIds?: readonly string[];
+  readonly upstreamModelId: string;
+  readonly upstreamModelName?: string | null;
+  readonly baseModelName?: string | null;
+  readonly displayName: string;
+  readonly modelVendor?: string | null;
+  readonly modelTypes?: readonly string[];
+  readonly modelFeatures?: readonly string[];
+  readonly protocolCapabilities?: unknown;
+  readonly webSearchEnabled?: boolean;
+  readonly contextLength?: number | null;
+  readonly maxOutputTokens?: number | null;
+  readonly modelSource?: string | null;
+  readonly pricing?: Record<string, unknown> | null;
+  readonly status?: 'enabled' | 'disabled';
+  /** Protocol used for the auto-managed catalog_default route. */
+  readonly protocol?: RouteRecord['protocol'];
+}
+
+export interface GrantInput {
+  readonly modelCatalogId: string;
+  readonly scope: 'tenant' | 'team' | 'user';
+  readonly subjectId: string;
+}
+
+/**
+ * Model update input: store patch fields plus the default-route protocol,
+ * which is not a models column — it lands on the auto-managed route.
+ */
+export interface ModelUpdateInput {
+  readonly providerId?: string;
+  readonly modelId?: string;
+  readonly legacyModelIds?: readonly string[];
+  readonly upstreamModelId?: string;
+  readonly upstreamModelName?: string | null;
+  readonly baseModelName?: string | null;
+  readonly displayName?: string;
+  readonly modelVendor?: string | null;
+  readonly modelTypes?: readonly string[];
+  readonly modelFeatures?: readonly string[];
+  readonly protocolCapabilities?: unknown;
+  readonly webSearchEnabled?: boolean;
+  readonly contextLength?: number | null;
+  readonly maxOutputTokens?: number | null;
+  readonly modelSource?: string | null;
+  readonly pricing?: Record<string, unknown> | null;
+  readonly status?: 'enabled' | 'disabled';
+  readonly protocol?: RouteRecord['protocol'];
+}
+
+/** JSON-facing provider view: the sealed credential never appears. */
+export interface ProviderView {
+  readonly id: string;
+  readonly providerKey: string;
+  readonly name: string;
+  readonly baseUrl: string;
+  readonly rpmLimit: number | null;
+  readonly tpmLimit: number | null;
+  readonly status: string;
+  readonly ownerUserId: string | null;
+  readonly hasCredential: boolean;
+  readonly credentialStatus: CredentialStatus;
+  readonly apiKeyPreview: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface ModelView {
+  readonly id: string;
+  readonly providerId: string;
+  readonly ownerUserId: string | null;
+  readonly modelId: string;
+  readonly legacyModelIds: readonly string[];
+  readonly upstreamModelId: string;
+  readonly upstreamModelName: string | null;
+  readonly baseModelName: string | null;
+  readonly displayName: string;
+  readonly modelVendor: string | null;
+  readonly modelTypes: readonly string[];
+  readonly modelFeatures: readonly string[];
+  readonly protocolCapabilities: unknown;
+  readonly webSearchEnabled: boolean;
+  readonly contextLength: number | null;
+  readonly maxOutputTokens: number | null;
+  readonly modelSource: string | null;
+  readonly pricing: Record<string, unknown> | null;
+  readonly status: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface RouteView {
+  readonly id: string;
+  readonly modelCatalogId: string;
+  readonly providerId: string;
+  readonly upstreamModelId: string;
+  readonly priority: number;
+  readonly weight: number;
+  readonly complianceTags: readonly string[];
+  readonly protocol: string;
+  readonly status: string;
+  readonly routeKind: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface GrantView {
+  readonly id: string;
+  readonly modelCatalogId: string;
+  readonly scope: string;
+  readonly subjectId: string;
+  readonly status: string;
+  readonly createdAt: string;
+}
+
+/**
+ * Catalog application service: CRUD with actor scoping, credential masking,
+ * discovery/protocol probes, grants and runtime preferences. Authorization is
+ * scope-driven: admin actors manage platform rows, self actors manage their own;
+ * nothing here trusts client-supplied tenant or owner ids.
+ */
+export class ModelCatalogService {
+  constructor(
+    private readonly store: ModelCatalogStore,
+    private readonly credentials: ProviderCredentialResolver,
+    private readonly probe: ProviderProbe,
+    private readonly policy: ModelAccessPolicy
+  ) {}
+
+  // ---- providers ----
+
+  async createProvider(actor: CatalogActor, input: ProviderInput): Promise<ProviderView> {
+    if (input.providerKey.length === 0 || input.baseUrl.length === 0)
+      throw new CatalogError(
+        'modelhub_invalid_request',
+        400,
+        'providerKey and baseUrl are required'
+      );
+    const scope = requiredScope(actor);
+    const created = await this.store.createProvider({
+      id: randomUUID(),
+      tenantId: actor.tenantId,
+      providerKey: input.providerKey,
+      name: input.name,
+      baseUrl: input.baseUrl,
+      credentialRef: input.apiKey ? this.credentials.seal(input.apiKey) : '',
+      rpmLimit: input.rpmLimit ?? null,
+      tpmLimit: input.tpmLimit ?? null,
+      status: input.status ?? 'active',
+      ownerUserId: scope === 'platform' ? null : requireUserId(actor)
+    });
+    if (created.outcome === 'conflict')
+      throw new CatalogError(
+        'modelhub_conflict',
+        409,
+        `provider ${input.providerKey} already exists in this scope`
+      );
+    return this.providerView(created.provider);
+  }
+
+  async listProviders(
+    actor: CatalogActor,
+    scope: CatalogScope,
+    page?: ListPage
+  ): Promise<ProviderView[]> {
+    const rows = await this.store.listProviders(actor.tenantId, {
+      ownerUserId: scopeOwner(actor, scope),
+      ...(page !== undefined ? { page } : {})
+    });
+    return rows.map((row) => this.providerView(row));
+  }
+
+  async getProvider(actor: CatalogActor, id: string): Promise<ProviderView> {
+    const row = await this.store.getProvider(actor.tenantId, id);
+    if (!row) throw new CatalogError('modelhub_not_found', 404, `provider ${id} not found`);
+    if (!this.maySee(actor, row.ownerUserId))
+      throw new CatalogError('modelhub_not_found', 404, `provider ${id} not found`);
+    return this.providerView(row);
+  }
+
+  async updateProvider(
+    actor: CatalogActor,
+    id: string,
+    input: ProviderUpdateInput
+  ): Promise<ProviderView> {
+    const patch = {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.baseUrl !== undefined ? { baseUrl: input.baseUrl } : {}),
+      ...(input.rpmLimit !== undefined ? { rpmLimit: input.rpmLimit } : {}),
+      ...(input.tpmLimit !== undefined ? { tpmLimit: input.tpmLimit } : {}),
+      ...(input.status !== undefined ? { status: input.status } : {}),
+      // apiKey is write-only: present → re-seal; absent → leave the stored one.
+      ...(input.apiKey !== undefined && input.apiKey !== null
+        ? { credentialRef: this.credentials.seal(input.apiKey) }
+        : {})
+    };
+    const updated = await this.store.updateProvider(
+      actor.tenantId,
+      id,
+      patch,
+      scopeOwner(actor, requiredScope(actor))
+    );
+    if (!updated) throw new CatalogError('modelhub_not_found', 404, `provider ${id} not found`);
+    return this.providerView(updated);
+  }
+
+  async deleteProvider(actor: CatalogActor, id: string): Promise<void> {
+    const outcome = await this.store.deleteProvider(
+      actor.tenantId,
+      id,
+      scopeOwner(actor, requiredScope(actor))
+    );
+    if (outcome === 'missing')
+      throw new CatalogError('modelhub_not_found', 404, `provider ${id} not found`);
+  }
+
+  async discoverModels(actor: CatalogActor, providerId: string): Promise<DiscoveredModel[]> {
+    const provider = await this.mustSeeProvider(actor, providerId);
+    return this.probe.discoverModels(provider);
+  }
+
+  async checkProtocol(
+    actor: CatalogActor,
+    providerId: string,
+    protocol: string,
+    upstreamModelId?: string
+  ): Promise<ProtocolCheckRecord> {
+    const provider = await this.mustSeeProvider(actor, providerId);
+    return this.probe.checkProtocol(actor, provider, protocol, upstreamModelId);
+  }
+
+  async listProtocolChecks(
+    actor: CatalogActor,
+    providerId: string,
+    limit = 20
+  ): Promise<ProtocolCheckRecord[]> {
+    await this.mustSeeProvider(actor, providerId);
+    return this.store.listProtocolChecks(actor.tenantId, providerId, limit);
+  }
+
+  // ---- models ----
+
+  async createModel(actor: CatalogActor, input: ModelInput): Promise<ModelView> {
+    if (input.modelId.length === 0 || input.upstreamModelId.length === 0)
+      throw new CatalogError(
+        'modelhub_invalid_request',
+        400,
+        'modelId and upstreamModelId are required'
+      );
+    const scope = requiredScope(actor);
+    const ownerUserId = scope === 'platform' ? null : requireUserId(actor);
+    const provider = await this.store.getProvider(actor.tenantId, input.providerId);
+    if (!provider || !this.maySee(actor, provider.ownerUserId))
+      throw new CatalogError(
+        'modelhub_not_found',
+        404,
+        `provider ${input.providerId} not found in this scope`
+      );
+    const created = await this.store.createModel({
+      id: randomUUID(),
+      tenantId: actor.tenantId,
+      providerId: input.providerId,
+      ownerUserId,
+      modelId: input.modelId,
+      legacyModelIds: input.legacyModelIds ?? [],
+      upstreamModelId: input.upstreamModelId,
+      upstreamModelName: input.upstreamModelName ?? null,
+      baseModelName: input.baseModelName ?? null,
+      displayName: input.displayName,
+      modelVendor: input.modelVendor ?? null,
+      modelTypes: input.modelTypes ?? [],
+      modelFeatures: input.modelFeatures ?? [],
+      protocolCapabilities: input.protocolCapabilities ?? null,
+      webSearchEnabled: input.webSearchEnabled ?? false,
+      contextLength: input.contextLength ?? null,
+      maxOutputTokens: input.maxOutputTokens ?? null,
+      modelSource: input.modelSource ?? null,
+      pricing: input.pricing ?? null,
+      status: input.status ?? 'enabled'
+    });
+    if (created.outcome === 'conflict')
+      throw new CatalogError(
+        'modelhub_conflict',
+        409,
+        `model ${input.modelId} already exists in this scope`
+      );
+    await this.store.syncDefaultRoute({
+      tenantId: actor.tenantId,
+      modelCatalogId: created.model.id,
+      providerId: input.providerId,
+      upstreamModelId: input.upstreamModelId,
+      priority: 100,
+      weight: 100,
+      complianceTags: [],
+      protocolCapabilities: null,
+      protocol: input.protocol ?? 'openai.chat',
+      status: 'enabled'
+    });
+    return this.modelView(created.model);
+  }
+
+  async listModels(
+    actor: CatalogActor,
+    scope: CatalogScope,
+    options: { providerId?: string; status?: string; page?: ListPage } = {}
+  ): Promise<ModelView[]> {
+    const rows = await this.store.listModels(actor.tenantId, {
+      ownerUserId: scopeOwner(actor, scope),
+      ...(options.providerId !== undefined ? { providerId: options.providerId } : {}),
+      ...(options.status !== undefined ? { status: options.status } : {}),
+      ...(options.page !== undefined ? { page: options.page } : {})
+    });
+    return rows.map((row) => this.modelView(row));
+  }
+
+  async getModel(actor: CatalogActor, id: string): Promise<ModelView> {
+    const row = await this.mustSeeModel(actor, id);
+    return this.modelView(row);
+  }
+
+  /**
+   * Self-facing view filter: 'authoring' shows the user's own models;
+   * 'execution' shows every enabled model this user is authorized to run
+   * (platform models plus own/granted private ones). 'full' is both.
+   */
+  async listModelsForUser(
+    actor: CatalogActor,
+    view: 'full' | 'authoring' | 'execution'
+  ): Promise<ModelView[]> {
+    const userId = requireUserId(actor);
+    const principal: ModelPrincipal = { tenantId: actor.tenantId, userId };
+    const rows = await this.store.listModels(actor.tenantId, {});
+    const keep = async (row: ModelRecord): Promise<boolean> => {
+      if (view === 'authoring') return row.ownerUserId === userId;
+      if (view === 'full') return row.ownerUserId === userId || this.policy.canUse(principal, row);
+      if (row.status !== 'enabled') return false;
+      return this.policy.canUse(principal, row);
+    };
+    const visible: ModelView[] = [];
+    for (const row of rows) {
+      if (await keep(row)) visible.push(this.modelView(row));
+    }
+    return visible;
+  }
+
+  async updateModel(actor: CatalogActor, id: string, input: ModelUpdateInput): Promise<ModelView> {
+    const { protocol, ...patch } = input;
+    const updated = await this.store.updateModel(
+      actor.tenantId,
+      id,
+      patch,
+      scopeOwner(actor, requiredScope(actor))
+    );
+    if (!updated) throw new CatalogError('modelhub_not_found', 404, `model ${id} not found`);
+    // Provider/upstream/protocol edits flow into the auto-managed
+    // catalog_default route; priority/weight/compliance settings survive.
+    if (
+      patch.providerId !== undefined ||
+      patch.upstreamModelId !== undefined ||
+      protocol !== undefined
+    ) {
+      const existing = (await this.store.listRoutes(actor.tenantId, updated.id)).find(
+        (route) => route.routeKind === 'catalog_default'
+      );
+      await this.store.syncDefaultRoute({
+        tenantId: actor.tenantId,
+        modelCatalogId: updated.id,
+        providerId: updated.providerId,
+        upstreamModelId: updated.upstreamModelId,
+        priority: existing?.priority ?? 100,
+        weight: existing?.weight ?? 100,
+        complianceTags: existing?.complianceTags ?? [],
+        protocolCapabilities: existing?.protocolCapabilities ?? null,
+        protocol: protocol ?? existing?.protocol ?? 'openai.chat',
+        status: existing?.status ?? 'enabled'
+      });
+    }
+    return this.modelView(updated);
+  }
+
+  async deleteModel(actor: CatalogActor, id: string): Promise<void> {
+    const outcome = await this.store.deleteModel(
+      actor.tenantId,
+      id,
+      scopeOwner(actor, requiredScope(actor))
+    );
+    if (outcome === 'missing')
+      throw new CatalogError('modelhub_not_found', 404, `model ${id} not found`);
+  }
+
+  // ---- routes ----
+
+  async listRoutes(actor: CatalogActor, modelId: string): Promise<RouteView[]> {
+    const model = await this.mustSeeModel(actor, modelId);
+    const rows = await this.store.listRoutes(actor.tenantId, model.id);
+    return rows.map(routeView);
+  }
+
+  async createManualRoute(
+    actor: CatalogActor,
+    input: {
+      modelCatalogId: string;
+      providerId: string;
+      upstreamModelId: string;
+      priority?: number;
+      weight?: number;
+      complianceTags?: readonly string[];
+      protocol?: RouteRecord['protocol'];
+      status?: 'enabled' | 'disabled';
+    }
+  ): Promise<RouteView> {
+    const model = await this.mustSeeModel(actor, input.modelCatalogId);
+    const created = await this.store.createManualRoute({
+      tenantId: actor.tenantId,
+      modelCatalogId: model.id,
+      providerId: input.providerId,
+      upstreamModelId: input.upstreamModelId,
+      priority: input.priority ?? 50,
+      weight: input.weight ?? 100,
+      complianceTags: input.complianceTags ?? [],
+      protocolCapabilities: null,
+      protocol: input.protocol ?? 'openai.chat',
+      status: input.status ?? 'enabled'
+    });
+    if (created.outcome === 'not-found')
+      throw new CatalogError(
+        'modelhub_not_found',
+        404,
+        `model ${input.modelCatalogId} not found in this scope`
+      );
+    return routeView(created.route);
+  }
+
+  async updateRoute(actor: CatalogActor, routeId: string, patch: RoutePatch): Promise<RouteView> {
+    const updated = await this.store.updateRoute(actor.tenantId, routeId, patch);
+    if (!updated) throw new CatalogError('modelhub_not_found', 404, `route ${routeId} not found`);
+    return routeView(updated);
+  }
+
+  async deleteRoute(actor: CatalogActor, routeId: string): Promise<void> {
+    const outcome = await this.store.deleteRoute(actor.tenantId, routeId);
+    if (outcome === 'missing')
+      throw new CatalogError('modelhub_not_found', 404, `route ${routeId} not found`);
+  }
+
+  // ---- grants (tenant admin only) ----
+
+  async createGrant(actor: CatalogActor, input: GrantInput): Promise<GrantView> {
+    requireAdmin(actor);
+    const model = await this.store.getModel(actor.tenantId, input.modelCatalogId);
+    if (!model)
+      throw new CatalogError('modelhub_not_found', 404, `model ${input.modelCatalogId} not found`);
+    const created = await this.store.createGrant({
+      id: randomUUID(),
+      tenantId: actor.tenantId,
+      modelCatalogId: input.modelCatalogId,
+      scope: input.scope,
+      subjectId: input.subjectId,
+      status: 'active'
+    });
+    if (created.outcome === 'conflict')
+      throw new CatalogError('modelhub_conflict', 409, 'grant already exists');
+    return grantView(created.grant);
+  }
+
+  async listGrants(actor: CatalogActor): Promise<GrantView[]> {
+    requireAdmin(actor);
+    const rows = await this.store.listGrants(actor.tenantId);
+    return rows.map(grantView);
+  }
+
+  async deleteGrant(actor: CatalogActor, id: string): Promise<void> {
+    requireAdmin(actor);
+    const outcome = await this.store.deleteGrant(actor.tenantId, id);
+    if (outcome === 'missing')
+      throw new CatalogError('modelhub_not_found', 404, `grant ${id} not found`);
+  }
+
+  // ---- runtime preferences ----
+
+  async savePreference(
+    actor: CatalogActor,
+    input: {
+      modelScope: 'tenant' | 'personal';
+      defaultModelId: string;
+      defaultModelName?: string | null;
+    }
+  ): Promise<ModelPreferenceRecord> {
+    const userId = requireUserId(actor);
+    // The preferred model must actually resolve for this user — no dead defaults.
+    const principal: ModelPrincipal = { tenantId: actor.tenantId, userId };
+    await resolveAuthorizedModel(this.store, this.policy, principal, input.defaultModelId);
+    return this.store.savePreference({
+      tenantId: actor.tenantId,
+      userId,
+      modelScope: input.modelScope,
+      defaultModelId: input.defaultModelId,
+      defaultModelName: input.defaultModelName ?? null
+    });
+  }
+
+  async getPreference(
+    actor: CatalogActor,
+    modelScope: 'tenant' | 'personal'
+  ): Promise<ModelPreferenceRecord | null> {
+    return this.store.getPreference(actor.tenantId, requireUserId(actor), modelScope);
+  }
+
+  // ---- view helpers ----
+
+  providerView(provider: ProviderRecord): ProviderView {
+    const described = this.credentials.describe(provider);
+    return {
+      id: provider.id,
+      providerKey: provider.providerKey,
+      name: provider.name,
+      baseUrl: provider.baseUrl,
+      rpmLimit: provider.rpmLimit,
+      tpmLimit: provider.tpmLimit,
+      status: provider.status,
+      ownerUserId: provider.ownerUserId,
+      hasCredential: described.hasCredential,
+      credentialStatus: described.credentialStatus,
+      apiKeyPreview: described.apiKeyPreview,
+      createdAt: provider.createdAt.toISOString(),
+      updatedAt: provider.updatedAt.toISOString()
+    };
+  }
+
+  modelView(model: ModelRecord): ModelView {
+    return {
+      id: model.id,
+      providerId: model.providerId,
+      ownerUserId: model.ownerUserId,
+      modelId: model.modelId,
+      legacyModelIds: [...model.legacyModelIds],
+      upstreamModelId: model.upstreamModelId,
+      upstreamModelName: model.upstreamModelName,
+      baseModelName: model.baseModelName,
+      displayName: model.displayName,
+      modelVendor: model.modelVendor,
+      modelTypes: [...model.modelTypes],
+      modelFeatures: [...model.modelFeatures],
+      protocolCapabilities: model.protocolCapabilities,
+      webSearchEnabled: model.webSearchEnabled,
+      contextLength: model.contextLength,
+      maxOutputTokens: model.maxOutputTokens,
+      modelSource: model.modelSource,
+      pricing: model.pricing,
+      status: model.status,
+      createdAt: model.createdAt.toISOString(),
+      updatedAt: model.updatedAt.toISOString()
+    };
+  }
+
+  private maySee(actor: CatalogActor, ownerUserId: string | null): boolean {
+    if (actor.admin) return true;
+    return ownerUserId !== null && ownerUserId === actor.userId;
+  }
+
+  private async mustSeeProvider(actor: CatalogActor, id: string): Promise<ProviderRecord> {
+    const row = await this.store.getProvider(actor.tenantId, id);
+    if (!row || !this.maySee(actor, row.ownerUserId))
+      throw new CatalogError('modelhub_not_found', 404, `provider ${id} not found`);
+    return row;
+  }
+
+  private async mustSeeModel(actor: CatalogActor, id: string): Promise<ModelRecord> {
+    const row = await this.store.getModel(actor.tenantId, id);
+    if (!row || !this.maySee(actor, row.ownerUserId))
+      throw new CatalogError('modelhub_not_found', 404, `model ${id} not found`);
+    return row;
+  }
+}
+
+function requireAdmin(actor: CatalogActor): void {
+  if (!actor.admin)
+    throw new CatalogError('modelhub_unauthorized', 403, 'tenant admin scope required');
+}
+
+function requireUserId(actor: CatalogActor): string {
+  if (actor.userId === null)
+    throw new CatalogError('modelhub_unauthorized', 401, 'authenticated user required');
+  return actor.userId;
+}
+
+/** Admin actors default to the platform scope; self actors to their own rows. */
+function requiredScope(actor: CatalogActor): CatalogScope {
+  return actor.admin ? 'platform' : 'own';
+}
+
+function scopeOwner(actor: CatalogActor, scope: CatalogScope): string | null {
+  if (scope === 'platform') {
+    if (!actor.admin)
+      throw new CatalogError('modelhub_unauthorized', 403, 'tenant admin scope required');
+    return null;
+  }
+  return requireUserId(actor);
+}
+
+function routeView(route: RouteRecord): RouteView {
+  return {
+    id: route.id,
+    modelCatalogId: route.modelCatalogId,
+    providerId: route.providerId,
+    upstreamModelId: route.upstreamModelId,
+    priority: route.priority,
+    weight: route.weight,
+    complianceTags: [...route.complianceTags],
+    protocol: route.protocol,
+    status: route.status,
+    routeKind: route.routeKind,
+    createdAt: route.createdAt.toISOString(),
+    updatedAt: route.updatedAt.toISOString()
+  };
+}
+
+function grantView(grant: GrantRecord): GrantView {
+  return {
+    id: grant.id,
+    modelCatalogId: grant.modelCatalogId,
+    scope: grant.scope,
+    subjectId: grant.subjectId,
+    status: grant.status,
+    createdAt: grant.createdAt.toISOString()
+  };
+}

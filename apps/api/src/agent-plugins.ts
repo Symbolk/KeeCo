@@ -1,0 +1,121 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import {
+  AgentPlatformError,
+  type AgentPluginView,
+  type PluginCatalog
+} from '@keeco/agent-platform';
+
+/**
+ * Agent plugin catalog REST surface (P12c batch 6 b-4a), ported from the
+ * legacy Go `agent/transport/http/plugin_handler.go`:
+ * - `GET /api/v1/plugins` — member-readable (workspace.access), all scopes;
+ * - `GET /api/self/v1/plugins` — self audience (usage.view_self), own scopes.
+ * The catalog port has no adapter in this profile (the plugin-platform
+ * projection plane lands with a later P10 batch), so both endpoints fail
+ * bounded with 503 plugin_catalog_unavailable — the exact legacy nil-port
+ * branch. `limit` parses like legacy: non-numeric → 400
+ * plugin_catalog_query_invalid; absent/0 = unbounded.
+ */
+
+export interface AgentPluginRouteOptions {
+  catalog: PluginCatalog | null;
+  resolveActor: (
+    request: FastifyRequest
+  ) =>
+    | { tenantId: string; userId: string; admin: boolean }
+    | Promise<{ tenantId: string; userId: string; admin: boolean }>;
+}
+
+function fail(
+  reply: FastifyReply,
+  request: FastifyRequest,
+  status: number,
+  code: string,
+  message: string
+): FastifyReply {
+  return reply.code(status).send({ error: { code, message, requestId: request.id } });
+}
+
+function toPluginView(view: AgentPluginView) {
+  return {
+    installationHandle: view.installationHandle,
+    packageKey: view.packageKey,
+    packageVersion: view.packageVersion,
+    pluginKey: view.pluginKey,
+    displayName: view.displayName,
+    description: view.description,
+    projectionDigest: view.projectionDigest,
+    policyReceiptDigest: view.policyReceiptDigest,
+    componentKey: view.componentKey,
+    componentKind: view.componentKind,
+    definitionRevisionDigest: view.definitionRevisionDigest,
+    interfaceSchemaDigest: view.interfaceSchemaDigest,
+    operations: [...view.operations],
+    protocol: view.protocol
+  };
+}
+
+export function registerAgentPluginRoutes(
+  app: FastifyInstance,
+  options: AgentPluginRouteOptions
+): void {
+  const { catalog, resolveActor } = options;
+
+  const listPlugins = (includeAllScopes: boolean) => {
+    return async (request: FastifyRequest, reply: FastifyReply) => {
+      const who = await resolveActor(request);
+      // Legacy order: the nil-port 503 fires before query parsing.
+      if (!catalog) {
+        return fail(
+          reply,
+          request,
+          503,
+          'plugin_catalog_unavailable',
+          'Plugin catalog is unavailable.'
+        );
+      }
+      const query = request.query as Record<string, string | undefined>;
+      let limit = 0;
+      const raw = query['limit']?.trim();
+      if (raw) {
+        // Legacy strconv.Atoi: optional sign + digits only.
+        if (!/^[+-]?\d+$/.test(raw)) {
+          return fail(
+            reply,
+            request,
+            400,
+            'plugin_catalog_query_invalid',
+            'Plugin catalog query is invalid.'
+          );
+        }
+        limit = Number.parseInt(raw, 10);
+      }
+      try {
+        // The identity model has no workspace scopes yet; the audience carries
+        // an empty scope list (documented deviation from the legacy principal
+        // WorkspaceScope wiring).
+        const views = await catalog.listPlugins(
+          {
+            tenantId: who.tenantId,
+            userId: who.userId,
+            workspaceIds: [],
+            includeAllScopes
+          },
+          limit
+        );
+        return reply.send({ data: views.map(toPluginView) });
+      } catch (error) {
+        if (error instanceof AgentPlatformError && error.code === 'plugin_catalog_query_invalid') {
+          return fail(reply, request, 400, error.code, error.message);
+        }
+        if (error instanceof AgentPlatformError && error.code === 'plugin_catalog_unavailable') {
+          return fail(reply, request, 503, error.code, error.message);
+        }
+        throw error;
+      }
+    };
+  };
+
+  app.get('/api/v1/plugins', listPlugins(true));
+  app.get('/api/self/v1/plugins', listPlugins(false));
+}

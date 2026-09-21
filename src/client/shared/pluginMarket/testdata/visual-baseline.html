@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Plugin display visual baseline</title>
+    <link rel="stylesheet" href="../plugin-ui.css" />
+    <style>
+      body {
+        margin: 0;
+        background: #eef3fb;
+      }
+      .lk-plugin {
+        max-width: 1184px;
+        margin: 0 auto;
+        padding: 32px 24px 48px;
+      }
+      .lk-plugin[data-viewport='narrow'] {
+        max-width: 390px;
+        padding: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="lk-plugin" data-viewport="desktop">
+      <div class="lk-list" data-viewport="desktop" data-bind="viewport">
+        <button type="button" class="lk-card-button" aria-label="查看插件 DSH 持久记忆">
+          <span class="lk-card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <rect
+                x="4"
+                y="4"
+                width="16"
+                height="16"
+                rx="4"
+                stroke="currentColor"
+                stroke-width="1.5"
+              />
+              <path d="M8 12h8M12 8v8" stroke="currentColor" stroke-width="1.5" />
+            </svg>
+          </span>
+          <div class="lk-card-body">
+            <div class="lk-card-heading">
+              <h3 class="lk-card-title">DSH 持久记忆</h3>
+              <span class="lk-source">社区</span>
+            </div>
+            <p class="lk-card-summary">租户隔离的持久记忆</p>
+            <div class="lk-card-footer">
+              <ul class="lk-tags" aria-label="适用场景">
+                <li>memory</li>
+              </ul>
+              <div class="lk-card-meta">
+                <span>haitang1</span>
+                <span>v1.0.0</span>
+              </div>
+            </div>
+          </div>
+        </button>
+        <button type="button" class="lk-card-button" aria-label="查看插件 企业远程通道">
+          <span class="lk-card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <rect
+                x="4"
+                y="4"
+                width="16"
+                height="16"
+                rx="4"
+                stroke="currentColor"
+                stroke-width="1.5"
+              />
+              <path d="M8 12h8M12 8v8" stroke="currentColor" stroke-width="1.5" />
+            </svg>
+          </span>
+          <div class="lk-card-body">
+            <div class="lk-card-heading">
+              <h3 class="lk-card-title">企业远程通道</h3>
+              <span class="lk-source">企业</span>
+            </div>
+            <p class="lk-card-summary">Host 持有的远程 MCP 绑定</p>
+            <div class="lk-card-footer">
+              <ul class="lk-tags" aria-label="适用场景">
+                <li>channel</li>
+              </ul>
+              <div class="lk-card-meta">
+                <span>Enterprise</span>
+                <span>v2.1.0</span>
+              </div>
+            </div>
+          </div>
+        </button>
+      </div>
+      <article
+        class="lk-detail"
+        data-viewport="desktop"
+        data-bind="viewport"
+        role="region"
+        aria-label="DSH 持久记忆"
+      >
+        <header class="lk-heading">
+          <div class="lk-title-row">
+            <span class="lk-detail-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none">
+                <rect
+                  x="4"
+                  y="4"
+                  width="16"
+                  height="16"
+                  rx="4"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                />
+                <path d="M8 12h8M12 8v8" stroke="currentColor" stroke-width="1.5" />
+              </svg>
+            </span>
+            <div>
+              <h1 class="lk-detail-title">DSH 持久记忆</h1>
+              <p class="lk-publisher">社区 · haitang1</p>
+            </div>
+          </div>
+          <p class="lk-detail-summary">租户隔离的持久记忆</p>
+          <ul class="lk-tags lk-detail-tags" aria-label="适用场景">
+            <li>memory</li>
+          </ul>
+        </header>
+        <div class="lk-layout">
+          <div class="lk-article">
+            <p>
+              展示文档来自 <code>tlaic.plugin.display/v1</code>，桌面与窄屏共用同一套 Community 视觉
+              token。
+            </p>
+          </div>
+          <aside class="lk-sidebar" aria-label="获取与状态">
+            <section class="lk-acquire">
+              <h2>获取与状态</h2>
+              <button type="button" class="lk-action">查看详情</button>
+              <button type="button" class="lk-action">安装</button>
+              <dl class="lk-facts">
+                <div>
+                  <dt>来源</dt>
+                  <dd>社区</dd>
+                </div>
+                <div>
+                  <dt>交付</dt>
+                  <dd>远程服务</dd>
+                </div>
+                <div>
+                  <dt>版本</dt>
+                  <dd>v1.0.0</dd>
+                </div>
+                <div>
+                  <dt>协议</dt>
+                  <dd>MCP</dd>
+                </div>
+              </dl>
+            </section>
+          </aside>
+        </div>
+      </article>
+    </main>
+    <script>
+      const viewport = new URLSearchParams(location.search).get('viewport') || 'desktop';
+      document.querySelector('.lk-plugin').dataset.viewport = viewport;
+      document.querySelectorAll('[data-bind="viewport"]').forEach((node) => {
+        node.dataset.viewport = viewport;
+      });
+    </script>
+  </body>
+</html>

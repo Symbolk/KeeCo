@@ -1,0 +1,118 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { AgentAuthoringService } from '@keeco/agent-platform';
+
+/**
+ * Legacy agent-center self-service read surface (`/api/self/v1/agent-center/*`)
+ * consumed by the imported frontend (home, market, agent launch).
+ *
+ * Honesty rule: this projects the KeeCo agent-authoring domain, which is a
+ * different (finer-grained) model than the legacy AaaS catalog. Until the
+ * legacy agent catalog is migrated into KeeCo, the projection lists the
+ * tenant's authored agents with neutral presentation defaults — no ratings,
+ * no fake usage counts, no launch routes that cannot work. Grants have no
+ * KeeCo-domain counterpart yet, so the grants list is an honest empty list
+ * rather than a fabricated catalog.
+ */
+
+interface AgentCenterRouteOptions {
+  service: AgentAuthoringService;
+}
+
+interface AgentView {
+  id: string;
+  tenantId: string;
+  name: string;
+  subtitle: string;
+  description: string;
+  plugin: string;
+  department: string;
+  tags: string[];
+  listTags: string[];
+  icon: string;
+  accent: string;
+  rating: number;
+  usageCount: number;
+  launchRoute: string;
+  launchQuery: Record<string, never>;
+  status: string;
+  ownerUserId: string;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function toAgentView(record: {
+  id: string;
+  tenantId: string;
+  name: string;
+  createdBy: string;
+  createdAt: Date;
+  updatedAt: Date;
+}): AgentView {
+  return {
+    id: record.id,
+    tenantId: record.tenantId,
+    name: record.name,
+    subtitle: '',
+    description: '',
+    plugin: '',
+    department: '',
+    tags: [],
+    listTags: [],
+    icon: '',
+    accent: '',
+    rating: 0,
+    usageCount: 0,
+    launchRoute: '',
+    launchQuery: {},
+    status: 'active',
+    ownerUserId: record.createdBy,
+    sortOrder: 0,
+    createdAt: record.createdAt.toISOString(),
+    updatedAt: record.updatedAt.toISOString()
+  };
+}
+
+function unauthorized(reply: FastifyReply, request: FastifyRequest): FastifyReply {
+  return reply.code(401).send({
+    error: { code: 'E100002', message: 'Authentication required', requestId: request.id }
+  });
+}
+
+export function registerAgentCenterRoutes(
+  app: FastifyInstance,
+  options: AgentCenterRouteOptions
+): void {
+  const listFor = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    filter: (view: AgentView, userId: string) => boolean
+  ): Promise<unknown> => {
+    const principal = request.sessionPrincipal;
+    if (!principal) return unauthorized(reply, request);
+    const agents = await options.service.listAgents(principal.user.tenantId);
+    const userId = principal.user.id;
+    const data = agents.map(toAgentView).filter((view) => filter(view, userId));
+    return reply.send({ data, total: data.length, hasMore: false });
+  };
+
+  app.get('/api/self/v1/agent-center/agents', async (request, reply) =>
+    listFor(request, reply, () => true)
+  );
+
+  app.get('/api/self/v1/agent-center/agents/mine', async (request, reply) =>
+    listFor(request, reply, (view, userId) => view.ownerUserId === userId)
+  );
+
+  app.get('/api/self/v1/agent-center/agents/discover', async (request, reply) =>
+    listFor(request, reply, () => true)
+  );
+
+  app.get('/api/self/v1/agent-center/grants', async (request, reply) => {
+    const principal = request.sessionPrincipal;
+    if (!principal) return unauthorized(reply, request);
+    // No KeeCo-domain grant store yet: the legacy grant catalog migrates
+    // later; an empty list is the honest state, not a fake catalog.
+    return reply.send({ data: [], total: 0, hasMore: false });
+  });
+}

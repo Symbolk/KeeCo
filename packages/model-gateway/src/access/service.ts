@@ -1,0 +1,419 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import type { GatewayApiKeyStore } from './port.js';
+import { hashGatewayToken, isPlausibleToken, lookupDigests, schemeMatches } from './hashing.js';
+import {
+  CURRENT_HASH_SCHEME,
+  GatewayKeyError,
+  type GatewayApiKeyRecord,
+  type GatewayApiKeyView,
+  type GatewayKeyPurpose
+} from './types.js';
+
+export { hashGatewayToken } from './hashing.js';
+
+/**
+ * Gateway key lifecycle (P09; P01c extends it for service-account-bound
+ * keys and legacy hash schemes). Mirrors the legacy scheme's essentials:
+ * versioned hash with direct lookup, masked preview for display,
+ * expiry/revocation/rotation, verification-only legacy schemes with a
+ * compare-and-swap upgrade on first successful use (legacy v1→v2 parity,
+ * generalized: any legacy scheme upgrades to CURRENT).
+ *
+ * Differences from legacy are deliberate: plain `rotate` replaces the hash
+ * atomically on the row (the legacy CAS window is not needed for a
+ * single-writer admin action) and — like the legacy personal-key SQL —
+ * refuses to touch keys bound to a service account, which rotate through
+ * the governed path with an overlap window (governed.ts). Plaintext is
+ * returned exactly once, in the create/rotate response.
+ */
+
+const TOKEN_PREFIX = 'lkdg_';
+
+function generateToken(): string {
+  return `${TOKEN_PREFIX}${randomBytes(24).toString('base64url')}`;
+}
+
+function previewOf(token: string): string {
+  return `${token.slice(0, 9)}…${token.slice(-4)}`;
+}
+
+export function toGatewayKeyView(record: GatewayApiKeyRecord): GatewayApiKeyView {
+  const { tokenHash, ...view } = record;
+  void tokenHash; // the hash never leaves the store boundary
+  return view;
+}
+
+export interface CreateGatewayKeyInput {
+  readonly tenantId: string;
+  readonly userId?: string | null;
+  readonly name: string;
+  readonly scopes?: Record<string, unknown>;
+  /** ISO timestamp; absent = never expires. */
+  readonly expiresAt?: string | null;
+  /** P01c: bind to an identity service account (governed path only). */
+  readonly serviceAccountId?: string | null;
+  readonly purpose?: GatewayKeyPurpose;
+}
+
+/**
+ * Optional account-liveness reader for governed keys. The PostgreSQL store
+ * already joins the account into `findByHashes` (legacy findActiveByDigests
+ * parity), so this is defense in depth: when wired, a bound key whose
+ * account is disabled fails the very next verification.
+ */
+export interface GatewayServiceAccountReader {
+  isAccountActive(tenantId: string, serviceAccountId: string): Promise<boolean>;
+}
+
+export interface GatewayKeyServiceOptions {
+  readonly now?: () => Date;
+  readonly accounts?: GatewayServiceAccountReader | null;
+  /** ≥32-byte legacy deployment pepper, or null when none is configured. */
+  readonly legacyPepper?: Uint8Array | null;
+}
+
+export class GatewayKeyService {
+  private readonly now: () => Date;
+  private readonly accounts: GatewayServiceAccountReader | null;
+  private readonly legacyPepper: Uint8Array | null;
+  private closedFlag = false;
+  private active = 0;
+  private readonly idle: Array<() => void> = [];
+
+  constructor(
+    private readonly store: GatewayApiKeyStore,
+    options: GatewayKeyServiceOptions = {}
+  ) {
+    this.now = options.now ?? (() => new Date());
+    this.accounts = options.accounts ?? null;
+    this.legacyPepper = options.legacyPepper ?? null;
+  }
+
+  get closed(): boolean {
+    return this.closedFlag;
+  }
+
+  /** Stop admitting new work; in-flight calls still settle. */
+  close(): void {
+    this.closedFlag = true;
+  }
+
+  /** Resolves when every admitted call has settled (plugin disposal waits). */
+  drain(): Promise<void> {
+    if (this.active === 0) return Promise.resolve();
+    return new Promise((resolve) => this.idle.push(resolve));
+  }
+
+  private assertOpen(): void {
+    if (this.closedFlag) {
+      throw new GatewayKeyError('gateway_key_unavailable', 'gateway key service is closed');
+    }
+  }
+
+  private async track<T>(work: () => Promise<T>): Promise<T> {
+    this.assertOpen();
+    this.active += 1;
+    try {
+      return await work();
+    } finally {
+      this.active -= 1;
+      if (this.active === 0) {
+        for (const resolve of this.idle.splice(0)) resolve();
+      }
+    }
+  }
+
+  /** Returns the view plus the plaintext token — shown once, then lost. */
+  async create(input: CreateGatewayKeyInput): Promise<{ key: GatewayApiKeyView; token: string }> {
+    return this.track(async () => {
+      const token = generateToken();
+      const now = this.now().toISOString();
+      const purpose = input.purpose ?? 'general';
+      const record: GatewayApiKeyRecord = {
+        id: `gk_${randomUUID()}`,
+        tenantId: input.tenantId,
+        userId: input.userId ?? null,
+        name: input.name,
+        tokenPreview: previewOf(token),
+        tokenHash: hashGatewayToken(token),
+        scopes: input.scopes ?? {},
+        status: 'active',
+        expiresAt: input.expiresAt ?? null,
+        lastUsedAt: null,
+        revokedAt: null,
+        createdAt: now,
+        updatedAt: now,
+        serviceAccountId: input.serviceAccountId ?? null,
+        purpose,
+        appKind: purpose === 'coding_agent' ? 'coding_agent' : 'api_key',
+        rotationDueAt: null,
+        replacementKeyId: null,
+        hashScheme: CURRENT_HASH_SCHEME
+      };
+      await this.store.insert(record);
+      return { key: toGatewayKeyView(record), token };
+    });
+  }
+
+  /**
+   * Authenticate a presented token. The lookup tries every digest this
+   * deployment can compute (current + legacy v1 always, legacy v2 with the
+   * pepper); the matched row's declared scheme then verifies the token
+   * constant-time, and a legacy row is CAS-upgraded to CURRENT in place.
+   * Active, unexpired, rotation-not-due keys pass. Bound keys additionally
+   * require a live service account — the `accounts` reader is the sole
+   * liveness check, so production wiring must provide it (the C5 machine
+   * credential authority wires it to the identity service-account store).
+   * Successful verification stamps `last_used_at` best-effort.
+   */
+  async verify(token: string): Promise<GatewayApiKeyView> {
+    return this.track(async () => {
+      if (!isPlausibleToken(token)) {
+        throw new GatewayKeyError('gateway_key_invalid', 'malformed gateway API key');
+      }
+      const now = this.now();
+      const digests = lookupDigests(token, this.legacyPepper);
+      const record = await this.store.findByHashes(digests.map((entry) => entry.digest));
+      if (!record) throw new GatewayKeyError('gateway_key_invalid', 'unknown gateway API key');
+      const scheme = record.hashScheme ?? CURRENT_HASH_SCHEME;
+      if (!schemeMatches(token, scheme, record.tokenHash, this.legacyPepper)) {
+        // Same-hash collision across schemes is cryptographically impossible;
+        // reaching here means a store returned a row the digest did not match.
+        throw new GatewayKeyError('gateway_key_invalid', 'unknown gateway API key');
+      }
+      this.assertUsable(record, now);
+      await this.assertAccountAlive(record);
+      if (scheme !== CURRENT_HASH_SCHEME) {
+        // Verification-only legacy scheme: upgrade on first success. A false
+        // return (concurrent upgrade / revocation) is benign — the presented
+        // token already proved itself against the old row.
+        await this.store
+          .compareAndSwapHash(
+            record.tenantId,
+            record.id,
+            record.tokenHash,
+            hashGatewayToken(token),
+            CURRENT_HASH_SCHEME,
+            now.toISOString()
+          )
+          .catch(() => false);
+      }
+      try {
+        await this.store.update(record.tenantId, record.id, {
+          lastUsedAt: now.toISOString(),
+          updatedAt: now.toISOString()
+        });
+      } catch {
+        // Stamping is observability, not authorization; never fail the call on it.
+      }
+      return toGatewayKeyView(record);
+    });
+  }
+
+  /**
+   * The usability checks shared by verify (token path) and inspect (id path):
+   * status, expiry, overlap deadline. Each failure keeps its DISTINCT error
+   * code so revalidation can map it to a reason. Bound-account liveness is
+   * the separate async `assertAccountAlive` (the `accounts` reader is the
+   * sole check for it).
+   */
+  private assertUsable(record: GatewayApiKeyRecord, now: Date): void {
+    if (record.status !== 'active') {
+      throw new GatewayKeyError('gateway_key_revoked', 'gateway API key has been revoked');
+    }
+    if (record.expiresAt !== null && new Date(record.expiresAt).getTime() <= now.getTime()) {
+      throw new GatewayKeyError('gateway_key_expired', 'gateway API key has expired');
+    }
+    if (
+      record.rotationDueAt !== null &&
+      record.rotationDueAt !== undefined &&
+      new Date(record.rotationDueAt).getTime() <= now.getTime()
+    ) {
+      throw new GatewayKeyError(
+        'gateway_key_rotation_due',
+        'gateway API key rotation overlap window has closed'
+      );
+    }
+  }
+
+  /** Bound-key account liveness (the `accounts` reader is the sole check). */
+  private async assertAccountAlive(record: GatewayApiKeyRecord): Promise<void> {
+    if (
+      record.serviceAccountId &&
+      this.accounts &&
+      !(await this.accounts.isAccountActive(record.tenantId, record.serviceAccountId))
+    ) {
+      throw new GatewayKeyError('gateway_key_revoked', 'gateway API key account is disabled');
+    }
+  }
+
+  /**
+   * Id-keyed revalidation read (plan §5): the CURRENT usability verdict for a
+   * credential REFERENCE (what a held binding carries), without any token.
+   * Same conditions as verify, same distinct codes, same re-read semantics —
+   * revoke/disable/expiry/overlap all land on the next call.
+   */
+  async inspect(tenantId: string, id: string): Promise<GatewayApiKeyView> {
+    return this.track(async () => {
+      const record = await this.store.findById(tenantId, id);
+      if (!record) throw new GatewayKeyError('gateway_key_not_found', 'gateway API key not found');
+      this.assertUsable(record, this.now());
+      await this.assertAccountAlive(record);
+      return toGatewayKeyView(record);
+    });
+  }
+
+  async revoke(tenantId: string, id: string): Promise<GatewayApiKeyView> {
+    return this.track(async () => {
+      const record = await this.requirePersonalKey(tenantId, id);
+      const now = this.now().toISOString();
+      await this.store.update(tenantId, id, { status: 'revoked', revokedAt: now, updatedAt: now });
+      return toGatewayKeyView({ ...record, status: 'revoked', revokedAt: now, updatedAt: now });
+    });
+  }
+
+  /**
+   * Replace the secret in place: same key id/scopes, new token. The old token
+   * stops authenticating as soon as the update commits. Returns the new
+   * plaintext exactly once. Service-account-bound keys are not personal:
+   * they rotate through the governed overlap path (governed.ts), so this
+   * port reports them as not found exactly like the legacy self-key SQL.
+   */
+  async rotate(tenantId: string, id: string): Promise<{ key: GatewayApiKeyView; token: string }> {
+    return this.track(async () => {
+      const record = await this.requirePersonalKey(tenantId, id);
+      const token = generateToken();
+      const now = this.now().toISOString();
+      const next: GatewayApiKeyRecord = {
+        ...record,
+        tokenHash: hashGatewayToken(token),
+        tokenPreview: previewOf(token),
+        updatedAt: now
+      };
+      await this.store.update(tenantId, id, {
+        tokenHash: next.tokenHash,
+        tokenPreview: next.tokenPreview,
+        updatedAt: now
+      });
+      return { key: toGatewayKeyView(next), token };
+    });
+  }
+
+  async list(tenantId: string): Promise<GatewayApiKeyView[]> {
+    return this.track(async () => (await this.store.list(tenantId)).map(toGatewayKeyView));
+  }
+
+  /**
+   * Long-run credential hand-over (plan §5): verify that the credential a
+   * run HOLDS may move to the proposed replacement — same tenant, same
+   * service subject, the exact successor recorded by the governed rotate,
+   * no scope expansion per dimension, and the successor itself usable.
+   * The proposed id is OPTIONAL: when a run has not been told its target,
+   * the stored `replacement_key_id` on the held row is the only nominee —
+   * an explicit id must match it exactly, so a caller cannot steer the
+   * hand-over anywhere the governed rotate did not record. First
+   * implementation is deliberately conservative: anything else is a
+   * RECOVERABLE rejection (the run stays pending; the caller records it via
+   * GovernedGatewayKeyService.recordRotationLinkRejection).
+   */
+  async verifyRotationLink(query: {
+    readonly tenantId: string;
+    readonly subjectId: string;
+    readonly heldCredentialId: string;
+    readonly proposedCredentialId?: string | null;
+  }): Promise<GatewayRotationLinkVerdict> {
+    return this.track(async () => {
+      const held = await this.store.findById(query.tenantId, query.heldCredentialId);
+      if (!held || held.serviceAccountId !== query.subjectId) {
+        return { ok: false, reason: 'held_not_found' };
+      }
+      // The held row is read RAW (no usability assertion) on purpose: the
+      // hand-over must stay available after the overlap deadline — that is
+      // precisely when a still-pending run needs to move to the successor.
+      const proposedId = query.proposedCredentialId ?? held.replacementKeyId ?? null;
+      if (proposedId === null) {
+        return { ok: false, reason: 'no_link', proposedCredentialId: null };
+      }
+      const proposed = await this.store.findById(query.tenantId, proposedId);
+      if (!proposed) {
+        return { ok: false, reason: 'proposed_not_found', proposedCredentialId: proposedId };
+      }
+      if (proposed.serviceAccountId !== query.subjectId) {
+        return { ok: false, reason: 'subject_mismatch', proposedCredentialId: proposedId };
+      }
+      if ((held.replacementKeyId ?? null) !== proposed.id) {
+        return { ok: false, reason: 'no_link', proposedCredentialId: proposedId };
+      }
+      // Non-expansion per dimension, legacy empty-array semantics: an empty
+      // HELD dimension is "no restriction recorded" (nothing to widen); a
+      // non-empty held dimension demands a non-empty, subset proposed one —
+      // dropping to empty would mean unrestricted, i.e. WIDER.
+      const dims: Array<[readonly string[], readonly string[]]> = [
+        [keyArray(held.scopes, 'names'), keyArray(proposed.scopes, 'names')],
+        [keyArray(held.scopes, 'endpoints'), keyArray(proposed.scopes, 'endpoints')],
+        [keyArray(held.scopes, 'models'), keyArray(proposed.scopes, 'models')],
+        [keyArray(held.scopes, 'workspaces'), keyArray(proposed.scopes, 'workspaces')],
+        [keyArray(held.scopes, 'ipAllowlist'), keyArray(proposed.scopes, 'ipAllowlist')]
+      ];
+      for (const [heldDim, proposedDim] of dims) {
+        if (heldDim.length === 0) continue;
+        if (proposedDim.length === 0) {
+          return { ok: false, reason: 'scope_expansion', proposedCredentialId: proposedId };
+        }
+        const heldSet = new Set(heldDim);
+        for (const value of proposedDim) {
+          if (!heldSet.has(value)) {
+            return { ok: false, reason: 'scope_expansion', proposedCredentialId: proposedId };
+          }
+        }
+      }
+      try {
+        const usable = await this.inspect(query.tenantId, proposed.id);
+        return { ok: true, replacement: usable };
+      } catch (error) {
+        if (error instanceof GatewayKeyError) {
+          return {
+            ok: false,
+            reason: 'proposed_unusable',
+            code: error.code,
+            proposedCredentialId: proposedId
+          };
+        }
+        throw error;
+      }
+    });
+  }
+
+  private async requirePersonalKey(tenantId: string, id: string): Promise<GatewayApiKeyRecord> {
+    const record = await this.store.findById(tenantId, id);
+    if (!record || record.serviceAccountId) {
+      throw new GatewayKeyError('gateway_key_not_found', 'gateway API key not found');
+    }
+    return record;
+  }
+}
+
+/** Scope-array reader over the 0010 scopes jsonb convention. */
+function keyArray(scopes: Record<string, unknown>, key: string): string[] {
+  const value = scopes[key];
+  return Array.isArray(value) ? value.map((entry) => String(entry)) : [];
+}
+
+export type GatewayRotationLinkReason =
+  | 'held_not_found'
+  | 'proposed_not_found'
+  | 'subject_mismatch'
+  | 'no_link'
+  | 'scope_expansion'
+  | 'proposed_unusable';
+
+export type GatewayRotationLinkVerdict =
+  | { readonly ok: true; readonly replacement: GatewayApiKeyView }
+  | {
+      readonly ok: false;
+      readonly reason: GatewayRotationLinkReason;
+      /** Present for 'proposed_unusable': the inspect error code. */
+      readonly code?: GatewayKeyError['code'];
+      /** The successor this verdict assessed (null: no link recorded). */
+      readonly proposedCredentialId?: string | null;
+    };

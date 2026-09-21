@@ -1,0 +1,15 @@
+{
+  "name": "@keeco/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@keeco/contracts": "0.1.0",
+    "@keeco/config": "0.1.0",
+    "@keeco/storage": "0.1.0",
+    "@keeco/agent-runtime": "0.1.0",
+    "@keeco/identity": "0.1.0",
+    "@keeco/protocol-acp": "0.1.0",
+    "@keeco/secrets": "0.1.0"
+  }
+}

@@ -1,0 +1,2336 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { IncomingMessage } from 'node:http';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import type { Duplex } from 'node:stream';
+import type { Fiber } from 'cordis';
+import Fastify, { LogController } from 'fastify';
+import helmet from '@fastify/helmet';
+import staticFiles from '@fastify/static';
+import websocket from '@fastify/websocket';
+import type { AppConfig } from '@keeco/config';
+import { systemStatusSchema, type SystemStatus } from '@keeco/contracts';
+import { createPool, databaseStatus } from '@keeco/storage';
+import {
+  AgentRunService,
+  AnthropicMessagesModelAdapter,
+  EchoModelAdapter,
+  InMemoryRunStore,
+  IsolatedProcessTarget,
+  LocalTrustedTarget,
+  OpenAIChatModelAdapter,
+  PgRunStore,
+  builtinTestCapabilities,
+  createRunHistoryReader,
+  type ModelClient
+} from '@keeco/agent-runtime';
+import { InMemoryImportStore, PgImportStore } from '@keeco/imports';
+import {
+  IdentityAuthorizationService,
+  IdentityService,
+  LoginThrottle,
+  PgIdentityAuditWriter,
+  PgIdentityStore,
+  PgIdentityTransactor,
+  PgRoleDirectoryStore,
+  PgServiceAccountStore,
+  ServiceAccountService,
+  INSTALLED_MCP_ACTION_PERMISSIONS,
+  STANDARD_ACTION_PERMISSIONS
+} from '@keeco/identity';
+import { SecretsBox } from '@keeco/secrets';
+import {
+  GatewayKeyService,
+  ModelCatalogService,
+  PgGatewayApiKeyStore,
+  PgModelCatalogStore,
+  ProviderCredentialResolver,
+  ProviderProbe,
+  TenantScopeModelAccessPolicy,
+  createDispatchModelClient,
+  createMeteredModelClient,
+  type AuthorizedModelBinding,
+  type CatalogActor,
+  type ModelCatalogStore,
+  type ModelPrincipal
+} from '@keeco/model-gateway';
+import {
+  NonModelUsageMetering,
+  PgUsageOutboxStore,
+  PgUsageStore,
+  ResilientUsageStore,
+  UsageMeter,
+  UsageOutboxFlusher,
+  type UsagePricingResolver
+} from '@keeco/usage';
+import { QuotaGuard, createInMemoryRateWindows } from '@keeco/quota';
+import { RedisNamespace, connectRedis, createRateLimiter } from '@keeco/redis';
+import { PgSkillStore, SkillService } from '@keeco/skills';
+import {
+  PluginPlatformService,
+  PgPluginPlatformStore,
+  StandardPluginService,
+  type PluginActivator,
+  type StandardAuthority
+} from '@keeco/plugin-platform';
+import {
+  InstalledMcpOwner,
+  PgInstalledMcpStore,
+  PgMcpIntentStore,
+  type InstalledMcpPolicy
+} from '@keeco/protocol-mcp';
+import { ArtifactService, FsBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
+import { HostTokenSigner, PgDocumentStore } from '@keeco/document';
+import { NotificationService, PgNotificationStore } from '@keeco/notifications';
+import { AsrService, PgAsrStore } from '@keeco/asr';
+import {
+  CoreMemoryService,
+  MemoryError,
+  MemoryService,
+  PgCoreMemoryAgentStore,
+  PgCoreMemoryCollaborationStore,
+  PgCoreMemoryIdentityStore,
+  PgMemoryStoreRepository,
+  loadBundledCoreMemoryGuide,
+  type CoreMemoryCollaborationAccess
+} from '@keeco/memory';
+import {
+  ChannelError,
+  ChannelHostTokenSigner,
+  ChannelRateLimitError,
+  ChannelRegistry,
+  InboundService,
+  OutboundDispatcher,
+  OutboundRunCompletion,
+  OutboundService,
+  PgOutboundStore,
+  PgRunCompletionRouteStore,
+  RunCompletionReconciler,
+  unwiredChannelIdentities,
+  unwiredConversationStarter,
+  type ChannelAdapter,
+  type ChannelAdmissionLimiter,
+  type ChannelIdentityResolver,
+  type ConversationStarter,
+  type FeishuBotLinkResolver,
+  type OutboundCipher,
+  type RunLauncher,
+  type RunOutcomeReader
+} from '@keeco/channels';
+import { registerChannelRoutes } from './channels.js';
+import { registerChannelHostRoutes, type ChannelHostBinder } from './channel-host.js';
+import { DocumentHostAttachments } from './document-attachments.js';
+import { registerDocumentHostRoutes } from './document-host.js';
+import { registerPluginToolRoutes } from './plugin-tools.js';
+import { registerNotificationRoutes } from './notifications.js';
+import { ASR_STREAM_PROTOCOL, registerAsrRoutes, registerAsrStreamRoute } from './asr.js';
+import { registerMemoryRoutes } from './memory.js';
+import { registerCoreMemoryRoutes } from './core-memory.js';
+import { registerMatterRoutes } from './matter.js';
+import { registerKnowledgeRoutes } from './knowledge.js';
+import { registerMemoryWorkbenchRoutes } from './memory-workbench.js';
+import {
+  MemoryWorkbenchService,
+  OpenVikingMemoryPlugin,
+  PgMemoryWorkbenchStore,
+  UnavailableMemoryPlugin,
+  type MemoryWorkbenchPlugin
+} from '@keeco/memory-workbench';
+import {
+  EmbeddedKnowledgeEngine,
+  FakeKnowledgeEngine,
+  KnowledgeService,
+  PgKnowledgeRepository,
+  RagflowKnowledgeEngine,
+  KNOWLEDGE_PERM_CONTENT_MANAGE,
+  type KnowledgeEngineAdapter
+} from '@keeco/knowledge';
+import { AgentAuthoringService, PgAgentPlatformStore } from '@keeco/agent-platform';
+import { MatterService, PgMatterStore } from '@keeco/matter';
+import {
+  AgentLifecycleService,
+  CandidateConfigurationService,
+  CandidateEvidenceService,
+  CandidatePluginResolutionService,
+  ConstructionService,
+  InProcessConstructionCoordinator,
+  InstallationConfigurationService,
+  OciStudioService,
+  RuntimePackageDraftService,
+  RuntimePackageImageService,
+  WorkflowAuthorizationModeController,
+  WorkflowAuthoringService,
+  WorkflowDebugService,
+  WorkflowLifecycleService
+} from '@keeco/agent-platform';
+import {
+  CollaborationService,
+  InMemoryCollaborationStore,
+  PgCollaborationStore
+} from '@keeco/collaboration';
+import { acceptsHtml, isServicePath } from './ui.js';
+import { createUpgradeBridge, registerDevUiProxy } from './devUi.js';
+import { CORDIS_VERSION, createPlatformRuntime } from './runtime.js';
+import { registerAuthRoutes } from './auth.js';
+import { createSessionGuard } from './session-auth.js';
+import { registerModelCatalogRoutes } from './model-catalog.js';
+import { registerRuntimeModeRoutes } from './runtime-modes.js';
+import { registerAgentCenterRoutes } from './agent-center.js';
+import { registerAutomationRoutes } from './automations.js';
+import { registerCollaborationDefaultsRoutes } from './collaboration-defaults.js';
+import { registerUsageStatisticsRoutes } from './usage-statistics.js';
+import { registerTelemetryRoutes } from './telemetry.js';
+import { registerBrandingRoutes } from './branding.js';
+import {
+  BrandingService,
+  PgBrandingAuditWriter,
+  PgBrandingHostResolver,
+  PgBrandingStore,
+  PgBrandingTransactor
+} from '@keeco/branding';
+import { registerGatewayAdminRoutes } from './gateway-admin.js';
+import { registerPluginPlatformRoutes } from './plugin-platform.js';
+import { registerArtifactRoutes } from './artifacts.js';
+import { registerAgentPlatformRoutes } from './agent-platform.js';
+import { registerAgentLifecycleRoutes } from './agent-lifecycle.js';
+import { registerAgentConstructionRoutes } from './agent-construction.js';
+import { registerAgentRuntimePackageRoutes } from './agent-runtime-package.js';
+import { registerAgentPluginRoutes } from './agent-plugins.js';
+import { registerAgentPluginResolutionRoutes } from './agent-plugin-resolutions.js';
+import { registerAgentCandidateConfigurationRoutes } from './agent-candidate-configuration.js';
+import { registerAgentCandidateEvidenceRoutes } from './agent-candidate-evidence.js';
+import { registerAgentInstallationConfigurationRoutes } from './agent-installation-configuration.js';
+import { registerWorkflowRoutes } from './workflows.js';
+import { CordisPluginActivator } from './plugin-activator.js';
+import {
+  createPluginTarget,
+  registerOrReplaceTrustedPluginExecutor,
+  registerTrustedPluginExecutor,
+  unregisterTrustedPluginExecutorInstance,
+  trustedPluginExecutors
+} from './plugin-execution.js';
+import { createMcpPluginExecutor } from './mcp-invoker.js';
+import { registerAgentAttachmentRoutes } from './agent-attachments.js';
+import {
+  createOfficePluginExecutor,
+  createOfficePluginToolInvoker,
+  firstPartyOfficeAuthorizer,
+  officeAttachmentsFromDocumentHost
+} from './office-invoker.js';
+import { ComputeHost } from '@keeco/office';
+import { registerRunRoutes } from './runs.js';
+import {
+  agentPinAuthorityOf,
+  artifactsSkillAccess,
+  executionBindingPlugin,
+  httpExecutionPrincipal,
+  modelAuthorityOf,
+  outerRunPrincipalOf,
+  skillAuthorityOf,
+  accountAuthorityOf,
+  serviceAccountLivenessAuthorityOf,
+  type ExecutionBindingService
+} from './execution-binding.js';
+import { registerImportRoutes } from './imports.js';
+import { McpInputDecisionRegistry, registerMcpAdminRoutes } from './mcp-admin.js';
+import { registerCollaborationRoutes } from './collaborations.js';
+import { registerCollaborationLegacyRoutes } from './collaboration-legacy.js';
+import {
+  CHANNEL_PROTOCOL,
+  RUNTIME_PROTOCOL,
+  registerCollaborationWebSockets
+} from './collaboration-ws.js';
+
+export async function buildApp(
+  config: AppConfig,
+  options: {
+    uiDirectory?: string;
+    identity?: IdentityService;
+    modelClient?: ModelClient;
+    pluginActivator?: PluginActivator;
+    /** P15 batch 3 test seams: channel adapters (provider decoder/sender
+     *  plugins are the batch-5 evaluation), identity/conversation/launcher
+     *  ports (the P01/P12 gaps stay unwired in production), binder, bot-link. */
+    channelAdapters?: ChannelAdapter[];
+    channelIdentities?: ChannelIdentityResolver;
+    channelConversations?: ConversationStarter;
+    channelLauncher?: RunLauncher;
+    channelAdmissionLimiter?: ChannelAdmissionLimiter | null;
+    channelBinder?: ChannelHostBinder | null;
+    channelBotLink?: FeishuBotLinkResolver | null;
+  } = {}
+) {
+  const uiDirectory = resolve(options.uiDirectory ?? 'dist/client');
+  const hasUI = existsSync(resolve(uiDirectory, 'index.html'));
+  // Single-port development: a configured upstream replaces the built bundle
+  // with the live client dev server, proxied behind the gateway port.
+  const devUi = config.dev?.ui ? new URL(config.dev.ui.upstream) : null;
+  const startedAt = new Date().toISOString();
+  const started = performance.now();
+  const runtime = await createPlatformRuntime(config.monitor.capacity);
+  const monitor = runtime.monitor;
+  const dbSchema = config.database?.schema ?? 'keeco';
+  const pool = config.database
+    ? createPool(config.database, () => {
+        monitor.record({
+          layer: 'L5',
+          level: 'error',
+          component: 'storage',
+          name: 'connection.failed',
+          message: 'Database connection failed; details withheld'
+        });
+      })
+    : null;
+  // Without a database the run ledger is process-local: fine for a single
+  // local node, never a multi-replica source of truth (memory store contract).
+  const runStore = pool ? new PgRunStore(pool) : new InMemoryRunStore();
+  const importStore = pool ? new PgImportStore(pool) : new InMemoryImportStore();
+  const collaborationStore = pool
+    ? new PgCollaborationStore(pool)
+    : new InMemoryCollaborationStore();
+  // Identity needs durable users/sessions: with a database the PG store is the
+  // authority; without one the feature stays unavailable (no in-memory login
+  // pretending to be persistent). Tests may inject a service explicitly.
+  // The store is hoisted (round 22): the resource-authorization plane below
+  // reads users through the SAME store instance.
+  const identityStore = pool ? new PgIdentityStore(pool) : null;
+  const identity =
+    options.identity ??
+    (identityStore
+      ? new IdentityService({
+          store: identityStore,
+          tenantId: config.runtime.tenantId,
+          sessionTtlMs: config.identity.sessionTtlMs,
+          rememberMeTtlMs: config.identity.rememberMeTtlMs,
+          throttle: new LoginThrottle({
+            maxAttempts: config.identity.maxLoginAttempts,
+            lockoutMs: config.identity.lockoutMs
+          }),
+          legacyPasswordPepper: config.identity.legacyPasswordPepper
+        })
+      : null);
+  const scope = { tenantId: config.runtime.tenantId, workspaceId: config.runtime.workspaceId };
+  // Session enforcement for business surfaces. Active only when identity is:
+  // without a database the foundation stays in its documented trusted-local
+  // profile (single operator, loopback-class trust) and these routes stay open.
+  const sessionGuard = identity
+    ? createSessionGuard({ identity, cookieName: config.identity.cookieName })
+    : null;
+  /**
+   * Business prefixes that require a session once identity is active. Auth,
+   * login-config, health and system status stay public; the /me family does
+   * its own check inside the auth routes. Boundary-matched, so `/api/v1/model`
+   * covers models/providers/routes/grants without catching unrelated paths.
+   */
+  const PROTECTED_API_PREFIXES = [
+    '/api/v1/collaborations',
+    '/api/v1/automation-tasks',
+    '/api/v1/automation-runs',
+    '/api/v1/runs',
+    '/api/v1/imports',
+    '/api/v1/models',
+    '/api/v1/model-providers',
+    '/api/v1/model-routes',
+    '/api/v1/model-grants',
+    '/api/self/v1/models',
+    '/api/self/v1/maas',
+    '/api/self/v1/runtime',
+    '/api/self/v1/collaboration-defaults',
+    '/api/self/v1/agent-center',
+    '/api/runtime',
+    '/api/self/v1/plugins',
+    '/api/self/v1/agent-attachments',
+    '/api/self/v1/notifications',
+    '/api/center/v1/settings/asr',
+    '/api/v1/memory',
+    '/api/v1/memory-workbench',
+    '/api/v1/knowledge',
+    '/api/self/v1/core-memory',
+    '/api/self/v1/collaboration-memory',
+    '/api/self/v1/knowledge',
+    '/api/self/v1/matters',
+    '/api/self/v1/matter',
+    '/api/self/v1/matter-stats',
+    '/api/self/v1/matter-workspace',
+    '/api/self/v1/matter-documents',
+    '/api/self/v1/matter-memory',
+    '/api/self/v1/matter-events',
+    '/api/self/v1/matter-members',
+    '/api/self/v1/matter-facts',
+    '/api/self/v1/collaboration-matter-context',
+    '/api/self/v1/collaboration-matter-bindings',
+    '/api/self/v1/asr-preference',
+    '/api/center/v1/integrations',
+    '/api/v1/gateway-keys',
+    '/api/v1/usage',
+    '/api/self/v1/usage',
+    '/api/v1/plugin-packages',
+    '/api/v1/plugin-installations',
+    '/api/v1/plugins',
+    '/api/v1/artifacts',
+    '/api/v1/agents',
+    '/api/v1/workflows',
+    '/api/v1/agent-installations',
+    '/api/v1/build-environment',
+    '/api/v1/runtime-package-images',
+    '/api/v1/monitor',
+    '/api/v1/mcp'
+  ];
+  /**
+   * Tenant-scoped permission judgment at the resource boundary (P01 round-23
+   * 收编): the directory is the sole authority (D4) — one targeted authorize()
+   * per request, per route, no ambient permission set on the principal.
+   * FAIL-CLOSED: when the resource authorization plane is absent (no database
+   * assembly), every judgment is false — no fallback to a local role set, no
+   * second authority.
+   */
+  const hasTenantPermission = async (
+    user: { id: string; tenantId: string },
+    permission: string
+  ): Promise<boolean> => {
+    if (!resourceAuthorization) return false;
+    const decision = await resourceAuthorization.authorize({
+      subjectId: user.id,
+      scope: { kind: 'tenant', tenantId: user.tenantId },
+      permission
+    });
+    return decision.allowed;
+  };
+  // 'model.manage' is held by exactly system_admin/tenant_admin/model_admin,
+  // so the effective set is identical to the interim CATALOG_ADMIN_ROLES
+  // mapping it replaced.
+  const isCatalogAdmin = (user: { id: string; tenantId: string }): Promise<boolean> =>
+    hasTenantPermission(user, 'model.manage');
+  // Provider-credential sealing (P03): the database model catalog is the model
+  // authority. Without a configured master key the catalog surface and
+  // database model resolution stay disabled — no silent plaintext fallback.
+  const secretsBox = config.secrets
+    ? new SecretsBox({
+        ...(config.secrets.masterKey !== undefined ? { masterKey: config.secrets.masterKey } : {}),
+        previousMasterKeys: config.secrets.previousMasterKeys,
+        allowDevFallback: config.secrets.allowDevFallback
+      })
+    : null;
+  const catalogStore = pool && secretsBox ? new PgModelCatalogStore(pool) : null;
+  const catalogCredentials = secretsBox ? new ProviderCredentialResolver(secretsBox) : null;
+  const modelPolicy = catalogStore ? new TenantScopeModelAccessPolicy(catalogStore) : null;
+  const modelCatalog =
+    catalogStore && catalogCredentials && modelPolicy
+      ? new ModelCatalogService(
+          catalogStore,
+          catalogCredentials,
+          new ProviderProbe({ store: catalogStore, credentials: catalogCredentials }),
+          modelPolicy
+        )
+      : null;
+  // Gateway admin (P09): API key lifecycle and the usage ledger read model.
+  // Database-backed only — without PostgreSQL these routes stay unregistered,
+  // same honesty rule as the catalog surface.
+  // The key store is hoisted (round 22): the execution-binding service-account
+  // liveness port below reads key facts through the SAME store instance.
+  const gatewayKeyStore = pool ? new PgGatewayApiKeyStore(pool) : null;
+  const gatewayKeys = gatewayKeyStore ? new GatewayKeyService(gatewayKeyStore) : null;
+  // Plugin platform (P10): lifecycle state machine over durable rows;
+  // database-backed only, same honesty rule. Trusted packages assemble
+  // through the official Cordis Context (allow-listed modules only); tests
+  // may inject an activator explicitly.
+  const pluginPlatform = pool
+    ? new PluginPlatformService(new PgPluginPlatformStore(pool), {
+        activator: options.pluginActivator ?? new CordisPluginActivator(runtime.context)
+      })
+    : null;
+  // Artifact storage (P13): metadata rows in PostgreSQL plus content-addressed
+  // blobs under the configured filesystem directory; disabled without either —
+  // same honesty rule as the catalog and plugin surfaces.
+  const artifactMeta = pool && config.artifacts ? new PgArtifactMetaStore(pool) : null;
+  // Hoisted (E01 round-5): the blob plane is shared by the artifact routes and
+  // the execution-binding skill authority, which reads v2 entry bytes through
+  // the SAME authorized content-addressed store.
+  const blobStore = config.artifacts ? new FsBlobStore(config.artifacts.directory) : null;
+  const artifacts =
+    artifactMeta !== null && blobStore !== null
+      ? new ArtifactService(artifactMeta, blobStore)
+      : null;
+  // Identity resource-authorization plane (P01b/P01c, round-22 wiring): the
+  // directory-backed services that judge user AND service subjects. Two
+  // authorization instances break the create/judge cycle — the service-account
+  // service gates itself through the user-subject instance, while resource
+  // judgments (standard plugin platform, installed MCP, catalog admin) run on
+  // the service-wired one (pattern pinned by
+  // tests/identity-authorization-resource-pg.test.ts).
+  const identityTransactor = pool ? new PgIdentityTransactor(pool) : null;
+  const identityAudit = new PgIdentityAuditWriter();
+  const roleDirectory = pool ? new PgRoleDirectoryStore(pool) : null;
+  const userAuthorization =
+    identityStore && identityTransactor && roleDirectory
+      ? new IdentityAuthorizationService({
+          users: identityStore,
+          directory: roleDirectory,
+          transactor: identityTransactor,
+          audit: identityAudit
+        })
+      : null;
+  const serviceAccounts =
+    pool && userAuthorization && identityTransactor
+      ? new ServiceAccountService({
+          store: new PgServiceAccountStore(pool),
+          authorization: userAuthorization,
+          transactor: identityTransactor,
+          audit: identityAudit
+        })
+      : null;
+  const resourceAuthorization =
+    identityStore && identityTransactor && roleDirectory && serviceAccounts
+      ? new IdentityAuthorizationService({
+          users: identityStore,
+          directory: roleDirectory,
+          serviceAccounts: serviceAccounts.authority,
+          transactor: identityTransactor,
+          audit: identityAudit
+        })
+      : null;
+  // Standard plugin stack (P25, round-22 wiring): the resource-operation
+  // authority is the identity authorization plane through the thin adapters
+  // whose ONLY basis is the mapping contract in
+  // packages/identity/src/resource-permissions.ts. Until the 0050 seed
+  // migration runs, the new codes answer unknown_permission — fail-closed.
+  const standardAuthority: StandardAuthority | null = resourceAuthorization
+    ? {
+        authorize: (actor, action, _target) =>
+          resourceAuthorization
+            .authorize({
+              subjectId: actor.subjectId,
+              subjectKind: actor.subjectKind,
+              scope: { kind: 'tenant', tenantId: actor.tenantId },
+              permission: STANDARD_ACTION_PERMISSIONS[action]
+            })
+            .then((decision) => decision.allowed)
+      }
+    : null;
+  const mcpPolicy: InstalledMcpPolicy | null = resourceAuthorization
+    ? {
+        // Round 25 production wiring: the workspace dimension is a configured
+        // deployment fact (config.runtime.workspaceId scopes every execution
+        // principal in this profile), not a package/request claim; the actor
+        // record carries the trusted subject. The owner still rejects any
+        // principal whose tenant/subject disagree with the platform actor
+        // (principal_mismatch), and source never participates in the approval
+        // scope — no live request channel exists at startup resume, so the
+        // server-internal derivation claims 'trusted-local', never a session.
+        activationPrincipal: (context) =>
+          Promise.resolve({
+            tenantId: context.actor.tenantId,
+            workspaceId: config.runtime.workspaceId,
+            subjectId: context.actor.subjectId,
+            subjectKind: context.actor.subjectKind,
+            source: 'trusted-local'
+          }),
+        authorize: ({ principal, operation }) =>
+          resourceAuthorization
+            .authorize({
+              subjectId: principal.subjectId,
+              subjectKind: principal.subjectKind,
+              scope: { kind: 'tenant', tenantId: principal.tenantId },
+              permission: INSTALLED_MCP_ACTION_PERMISSIONS[operation]
+            })
+            .then((decision) => decision.allowed)
+      }
+    : null;
+  // Late-bound delegate (InstalledMcpOptions contract): the owner is a
+  // StandardPluginService option, yet reads the service back for inspect /
+  // authorizeComponent. The ref is assigned synchronously below, before any
+  // owner operation can run.
+  const standardPluginsRef: { current: StandardPluginService | null } = { current: null };
+  // Hoisted (round 25): the MCP admin HTTP surface lists approvals through the
+  // SAME store instance the owner writes.
+  const installedMcpStore = pool ? new PgInstalledMcpStore(pool) : null;
+  // Elicitation decision port (round 25): parks peer input requests until an
+  // authorized operator settles them over HTTP; fail-closed when absent.
+  const mcpInputDecisions = installedMcpStore ? new McpInputDecisionRegistry() : null;
+  const installedMcp =
+    pool && installedMcpStore && artifacts && secretsBox && mcpPolicy && mcpInputDecisions
+      ? new InstalledMcpOwner({
+          store: installedMcpStore,
+          platform: {
+            inspect: (actor, id) => {
+              const service = standardPluginsRef.current;
+              if (!service) throw new Error('Standard plugin service is not assembled');
+              return service.inspect(actor, id);
+            },
+            authorizeComponent: (actor, id, componentId, expected, digest) => {
+              const service = standardPluginsRef.current;
+              if (!service) throw new Error('Standard plugin service is not assembled');
+              return service.authorizeComponent(actor, id, componentId, expected, digest);
+            }
+          },
+          artifacts,
+          policy: mcpPolicy,
+          secrets: secretsBox,
+          intents: new PgMcpIntentStore(pool),
+          decisions: mcpInputDecisions
+        })
+      : null;
+  const standardPlugins =
+    pool && artifacts && standardAuthority
+      ? new StandardPluginService(new PgPluginPlatformStore(pool), {
+          artifacts,
+          authority: standardAuthority,
+          owners: installedMcp ? { 'mcp-server': installedMcp } : {}
+        })
+      : null;
+  standardPluginsRef.current = standardPlugins;
+  // MCP executors (P25d, round-22): one executor per operator-declared served
+  // package (config.mcp.servedPackages), registered BEFORE createPluginTarget
+  // snapshots the registry below. Operations are a live projection of
+  // approved, ready components — an unapproved package declares the capability
+  // with zero operations. Resume re-verifies bindings a previous process
+  // suspended cleanly; per-binding failures are reported, never thrown into
+  // startup.
+  if (installedMcp) {
+    for (const packageKey of new Set(config.mcp?.servedPackages ?? [])) {
+      registerTrustedPluginExecutor(
+        createMcpPluginExecutor({ owner: installedMcp, pluginKey: packageKey }).executor
+      );
+    }
+    const resumed = await installedMcp.resumeSuspended();
+    for (const failure of resumed.failed) {
+      monitor.record({
+        layer: 'L3',
+        level: 'error',
+        component: 'protocol-mcp',
+        name: 'installed_mcp.resume_failed',
+        message: `installed MCP binding ${failure.id} (tenant ${failure.tenantId}) failed to resume: ${failure.code}`
+      });
+    }
+  }
+  // Skills domain (E01 round-4/6): the binding authority pins skill revisions
+  // with verified entry-content digests; database-backed only, same honesty
+  // rule as every other surface — without a pool no skill pins are minted and
+  // pinned-skill runs fail closed. Round-6: the artifact byte port makes the
+  // skills domain itself authorize v2 entry bytes through THIS tenant's live
+  // artifact records (upload/proof live in the artifact plane); without the
+  // artifact plane v2 publish/read fail closed — a digest alone authorizes
+  // nothing.
+  const skills = pool
+    ? new SkillService(
+        new PgSkillStore(pool),
+        undefined,
+        artifacts ? artifactsSkillAccess(artifacts) : undefined
+      )
+    : null;
+  // Agent authoring (P12a): drafts/editor/revisions over durable rows;
+  // database-backed only, same honesty rule as the catalog surface.
+  const agentPlatformStore = pool ? new PgAgentPlatformStore(pool) : null;
+  const agentPlatform = agentPlatformStore ? new AgentAuthoringService(agentPlatformStore) : null;
+  const agentLifecycle = agentPlatformStore ? new AgentLifecycleService(agentPlatformStore) : null;
+  // Document authority (P14 batch 2): the Host callback surface mounts only
+  // with the database (revision/proposal/receipt store), a configured host
+  // token key, and the artifact plane carrying attachment bytes — the legacy
+  // constructor refused to build the handler without all three.
+  const documentStore = pool ? new PgDocumentStore(pool) : null;
+  // Notifications (P15 batch 1): database-backed only, owner-scoped self reads.
+  const notifications = pool ? new NotificationService(new PgNotificationStore(pool)) : null;
+  // Memory stores (P16 batch 1): per-tenant memory-store configuration
+  // registry; database-backed only (legacy module refused to build without it).
+  const memoryStores = pool ? new MemoryService(new PgMemoryStoreRepository(pool)) : null;
+  // Knowledge bases (P16 batches 3+4): database-backed only (legacy module
+  // refused to build without it). The engine assembles from configuration —
+  // legacy module.go: '' (unset) is degraded mode, an unknown type fails
+  // startup rather than silently degrading.
+  const knowledgeEngine: KnowledgeEngineAdapter | null = (() => {
+    if (!pool || !config.knowledge) return null;
+    switch (config.knowledge.engine) {
+      case 'embedded':
+        return new EmbeddedKnowledgeEngine(pool);
+      case 'fake':
+        return new FakeKnowledgeEngine();
+      case 'ragflow':
+        return new RagflowKnowledgeEngine({
+          baseUrl: config.knowledge.ragflow!.baseUrl,
+          apiKey: config.knowledge.ragflow!.apiKey,
+          timeoutMs: config.knowledge.ragflow!.timeoutMs
+        });
+    }
+  })();
+  const knowledge = pool
+    ? new KnowledgeService(new PgKnowledgeRepository(pool), knowledgeEngine)
+    : null;
+  // Memory workbench (P16 batch 5): database-backed only (legacy module
+  // refused to build without it). Plugin specs assemble from configuration —
+  // legacy module.go parsePluginSpecs/newPlugin: CSV "id=baseUrl" entries,
+  // the default provider appended when missing, unknown ids become
+  // unavailablePlugin (a registered id whose every call fails bounded).
+  const memoryWorkbenchPlugins: MemoryWorkbenchPlugin[] = (() => {
+    const configured = config.memoryWorkbench;
+    if (!configured) return [];
+    const specs: { id: string; baseUrl: string }[] = [];
+    for (const part of configured.plugins.split(',')) {
+      const trimmed = part.trim();
+      if (trimmed === '') continue;
+      const cut = trimmed.indexOf('=');
+      const id = (cut >= 0 ? trimmed.slice(0, cut) : trimmed).trim().toLowerCase();
+      if (id === '') continue;
+      specs.push({ id, baseUrl: cut >= 0 ? trimmed.slice(cut + 1).trim() : '' });
+    }
+    const provider = configured.provider.trim().toLowerCase();
+    if (provider !== '' && !specs.some((spec) => spec.id === provider)) {
+      specs.push({ id: provider, baseUrl: configured.baseUrl.trim() });
+    }
+    const seen = new Set<string>();
+    const plugins: MemoryWorkbenchPlugin[] = [];
+    for (const spec of specs) {
+      if (seen.has(spec.id)) continue;
+      seen.add(spec.id);
+      const baseUrl = spec.baseUrl.replace(/\/+$/, '');
+      plugins.push(
+        spec.id === 'openviking' || spec.id === 'tl-memory-svc'
+          ? new OpenVikingMemoryPlugin(baseUrl)
+          : new UnavailableMemoryPlugin(spec.id, baseUrl)
+      );
+    }
+    return plugins;
+  })();
+  const memoryWorkbench = pool
+    ? new MemoryWorkbenchService(new PgMemoryWorkbenchStore(pool), memoryWorkbenchPlugins)
+    : null;
+  // ASR bridging (P15 batch 4): settings/preferences persist sealed provider
+  // credentials, so the surface needs both the database and the secrets box;
+  // without them the routes stay unmounted (honest 404, never faked).
+  const asr =
+    pool && secretsBox
+      ? new AsrService(
+          new PgAsrStore(pool, {
+            seal: (plaintext) => secretsBox.encrypt(plaintext),
+            open: (ciphertext) => secretsBox.decrypt(ciphertext)
+          })
+        )
+      : null;
+  // Channels (P15 batch 3): the provider-neutral messaging backbone. Provider
+  // adapters arrive through the registry seam (channel plugins are the
+  // batch-5 evaluation); identity resolution and conversation/runtime
+  // bridging stay unwired ports until P01/P12 land — admission fails bounded,
+  // never faked.
+  const channelRegistry = new ChannelRegistry(options.channelAdapters ?? []);
+  const channelCipher: OutboundCipher | null = secretsBox
+    ? {
+        seal: (plaintext, aad) =>
+          Promise.resolve(secretsBox.encrypt(plaintext.toString('utf8'), aad)),
+        open: (ciphertext, aad) =>
+          Promise.resolve(Buffer.from(secretsBox.decrypt(ciphertext, aad), 'utf8'))
+      }
+    : null;
+  const channelOutboundStore = pool ? new PgOutboundStore(pool) : null;
+  const channelOutbound =
+    channelOutboundStore && channelCipher
+      ? new OutboundService(channelOutboundStore, channelCipher)
+      : null;
+  const channelCompletion = channelOutbound ? new OutboundRunCompletion(channelOutbound) : null;
+  const channelRouteStore = pool ? new PgRunCompletionRouteStore(pool) : null;
+  // The run outcome reader bridges into the agent runtime (P12 wiring gap);
+  // until then every reconcile pass releases routes for the next scan.
+  const channelOutcomeReader: RunOutcomeReader = {
+    outcome: () =>
+      Promise.reject(new ChannelError('channel_unavailable', 'messaging: channel is unavailable'))
+  };
+  const channelReconciler =
+    channelRouteStore && channelCompletion
+      ? new RunCompletionReconciler(channelRouteStore, channelOutcomeReader, channelCompletion)
+      : null;
+  const channelDispatcher =
+    channelOutboundStore && channelCipher
+      ? new OutboundDispatcher(channelOutboundStore, channelCipher, channelRegistry.senders())
+      : null;
+  const documentAttachments =
+    artifacts !== null && artifactMeta !== null
+      ? new DocumentHostAttachments(artifacts, artifactMeta)
+      : null;
+  const documentHost =
+    documentStore !== null && config.document !== null && documentAttachments !== null
+      ? {
+          store: documentStore,
+          attachments: documentAttachments,
+          tokens: new HostTokenSigner(
+            Buffer.from(config.document.hostTokenKey, 'base64'),
+            config.document.hostTokenTtlMs,
+            { store: documentStore }
+          )
+        }
+      : null;
+  // Office (P14-5b production wiring): executor for agent plugin.keeco/office
+  // plus the frontend plugin-tool HTTP path. Requires the Document store and
+  // the artifact plane; without either the HTTP invoker stays null (503).
+  let officeComputeHost: ComputeHost | null = null;
+  let officeRuntime: ReturnType<typeof createOfficePluginExecutor> | null = null;
+  if (documentStore !== null && documentAttachments !== null) {
+    officeComputeHost = new ComputeHost();
+    officeRuntime = createOfficePluginExecutor({
+      store: documentStore,
+      attachments: officeAttachmentsFromDocumentHost(documentAttachments),
+      compute: (job, signal) => officeComputeHost!.run(job, signal),
+      installationAuthorizer: firstPartyOfficeAuthorizer()
+    });
+    registerOrReplaceTrustedPluginExecutor(officeRuntime.executor);
+  }
+  // Candidate plugin resolution (P12c batch 6 b-4b): the package-source
+  // resolver, binder and source-validator ports have no adapter in this
+  // profile (P10 projection plane), so package selections answer the legacy
+  // bounded 503 plugin_materialization_unavailable; provider-revision
+  // selections resolve against the durable plugin_* rows.
+  const pluginResolutions = agentPlatformStore
+    ? new CandidatePluginResolutionService(agentPlatformStore)
+    : null;
+  // Candidate configuration resolution (P12c batch 6 b-4c): the model and
+  // dependency revision resolver ports have no adapter in this profile, so
+  // POST /configuration-resolution answers the legacy bounded 503
+  // candidate_configuration_resolvers_unavailable; the detail endpoint reads
+  // the durable row without the ports.
+  const candidateConfigurations = agentPlatformStore
+    ? new CandidateConfigurationService(agentPlatformStore)
+    : null;
+  // Candidate validation evidence (P12c batch 6 b-4d): the list endpoint
+  // reads durable rows; recording stays service-internal until the
+  // StartValidation batch lands.
+  const candidateEvidence = agentPlatformStore
+    ? new CandidateEvidenceService(agentPlatformStore)
+    : null;
+  // Installation desired configuration (P12c batch 6 b-4e): no external port —
+  // manifest decoding is local, so the service is always constructible when a
+  // store exists.
+  const installationConfiguration = agentPlatformStore
+    ? new InstallationConfigurationService(agentPlatformStore)
+    : null;
+  const workflowAuthoring = agentPlatformStore
+    ? new WorkflowAuthoringService(agentPlatformStore)
+    : null;
+  const workflowLifecycle = agentPlatformStore
+    ? new WorkflowLifecycleService(agentPlatformStore)
+    : null;
+  const workflowDebug = agentPlatformStore ? new WorkflowDebugService(agentPlatformStore) : null;
+  // Runtime package drafts (P12c batch 6 b-3a): authoring codec + baseline
+  // catalog are native to the package, so the service is always available
+  // when the store is. Constructed before ConstructionService so the OCI
+  // Studio manifestDraftDigest binding (b-3c) can be injected.
+  const runtimePackageDrafts = agentPlatformStore
+    ? new RuntimePackageDraftService(agentPlatformStore)
+    : null;
+  // Runtime package image inspection (P12c batch 6 b-3c): no registry
+  // inspector or local image sources adapter exists in this profile, so every
+  // image capability fails bounded (503 runtime_package_image_unavailable).
+  const runtimePackageImages = agentPlatformStore ? new RuntimePackageImageService({}) : null;
+  // Agent construction / build plane (P12c batch 6): durable run rows with an
+  // in-process coordinator; no build sandbox adapter in this profile, so
+  // artifact builds fail bounded (artifact_build_unavailable + retry).
+  const agentConstruction = agentPlatformStore
+    ? new ConstructionService(agentPlatformStore, {
+        coordinator: new InProcessConstructionCoordinator(),
+        ...(runtimePackageDrafts !== null ? { runtimePackageDrafts } : {})
+      })
+    : null;
+  // OCI Studio projection (P12c batch 6 b-2): pure read over durable rows;
+  // admission state comes from the lifecycle service port.
+  const ociStudio =
+    agentPlatformStore && agentLifecycle
+      ? new OciStudioService(agentPlatformStore, agentLifecycle)
+      : null;
+  // Metering durability (P09): the write path is the resilient store — a
+  // transient ledger failure lands in the usage_outbox table and the flusher
+  // replays it with backoff; the admin read model passes straight through.
+  const usageOutbox = pool ? new PgUsageOutboxStore(pool) : null;
+  const pgUsageStore = pool ? new PgUsageStore(pool) : null;
+  const usageLedger =
+    pool && usageOutbox && pgUsageStore ? new ResilientUsageStore(pgUsageStore, usageOutbox) : null;
+  const usageFlusher =
+    usageOutbox && usageLedger ? new UsageOutboxFlusher(usageOutbox, usageLedger) : null;
+  usageFlusher?.start();
+  // Non-model metering (P21b 等域的事件入口)：复用同一 PgUsageStore 的非模型
+  // 账本与 outbox；持久化失败经 onError 告警，不用内存顶替。下游在无数据库
+  // 时必须显式拒绝（null 注入即 unavailable）。
+  const nonModelUsage = pgUsageStore
+    ? new NonModelUsageMetering(pgUsageStore, {
+        onError: (message) => app.log.warn(message)
+      })
+    : null;
+  nonModelUsage?.start();
+  // Redis throttles (P08): configured = fail-fast connect; absent = the
+  // single-process in-memory windows (multi-replica deployments must set redis).
+  const redisConnection = config.redis
+    ? await connectRedis({
+        address: config.redis.address,
+        ...(config.redis.password ? { password: config.redis.password } : {}),
+        database: config.redis.database,
+        tls: config.redis.tls,
+        connectTimeoutMs: config.redis.connectTimeoutMs
+      })
+    : null;
+  const quotaGuard = new QuotaGuard(
+    redisConnection
+      ? createRateLimiter(redisConnection, new RedisNamespace(config.redis!.keyPrefix))
+      : createInMemoryRateWindows()
+  );
+  // Channel admission limiter (P15 batch 3): Redis window, fail CLOSED — the
+  // binding-code claim flow travels this path, so a Redis outage rejects
+  // admissions instead of silently dropping the brute-force bound. Without
+  // Redis the limiter is absent (legacy: absent only in tests).
+  const redisRateLimiter = redisConnection
+    ? createRateLimiter(redisConnection, new RedisNamespace(config.redis!.keyPrefix)).forTenant(
+        'platform'
+      )
+    : null;
+  const wiredChannelLimiter: ChannelAdmissionLimiter | null = redisRateLimiter
+    ? {
+        allowChannelInbound: async (provider, providerUserId) => {
+          let result;
+          try {
+            result = await redisRateLimiter.consume(
+              `channel-inbound:${provider}:${providerUserId}`,
+              config.channels?.inboundRateLimit ?? 60,
+              config.channels?.inboundRateWindowMs ?? 60_000
+            );
+          } catch {
+            throw new ChannelRateLimitError(null); // fail closed
+          }
+          if (!result.allowed)
+            throw new ChannelRateLimitError(Math.max(result.resetAtMs - Date.now(), 0));
+        }
+      }
+    : null;
+  const channelAdmissionLimiter =
+    options.channelAdmissionLimiter !== undefined
+      ? options.channelAdmissionLimiter
+      : wiredChannelLimiter;
+  const channelInbound = new InboundService({
+    identities: options.channelIdentities ?? unwiredChannelIdentities,
+    conversations: options.channelConversations ?? unwiredConversationStarter,
+    launcher: channelCompletion && channelReconciler ? (options.channelLauncher ?? null) : null,
+    completion: channelCompletion,
+    routes: channelReconciler,
+    outbound: channelOutbound,
+    statusNotice: config.channels?.statusNoticeEnabled ?? true,
+    admissionLimiter: channelAdmissionLimiter,
+    onWarn: (message, context) => app.log.warn(context, message)
+  });
+  // Pricing comes from the catalog row itself (0006 models.pricing); an
+  // unpriced model meters with a null cost, never a zero.
+  const usagePricing: UsagePricingResolver | null = catalogStore
+    ? {
+        pricingFor: async ({ tenantId, modelCatalogId }) => {
+          if (!modelCatalogId) return null;
+          const model = await catalogStore.getModel(tenantId, modelCatalogId);
+          return model?.pricing ?? null;
+        }
+      }
+    : null;
+  const usageMeter = usageLedger ? new UsageMeter(usageLedger, usagePricing) : null;
+  // Model binding (E01): dispatched runs authorize as their OWN principal —
+  // the trusted invocation context derived from the persisted binding — and
+  // the dispatch client verifies the sealed model semantics at its single,
+  // final resolution before the wire (quota, adapter and metering all consume
+  // that one result). Legacy/ad-hoc calls keep the runtime worker principal
+  // with the same default resolution. The YAML models.default block remains an
+  // explicit dev override for catalog-less environments only; the echo adapter
+  // is the labeled development stand-in, never a model integration.
+  const runtimeModelPrincipal: ModelPrincipal = {
+    tenantId: config.runtime.tenantId,
+    userId: config.runtime.workerId
+  };
+  const resolveDefaultModelId = async (
+    store: ModelCatalogStore,
+    principal: ModelPrincipal
+  ): Promise<string> => {
+    const preference =
+      (await store.getPreference(principal.tenantId, principal.userId, 'tenant')) ??
+      (await store.getPreference(principal.tenantId, principal.userId, 'personal'));
+    if (preference) return preference.defaultModelId;
+    const models = await store.listModels(principal.tenantId, {
+      ownerUserId: null,
+      status: 'enabled'
+    });
+    const first = models[0];
+    if (!first)
+      throw new Error(
+        'No enabled platform model in the database catalog; add one via the model catalog API'
+      );
+    return first.modelId;
+  };
+  const databaseModelClient: ModelClient | null =
+    catalogStore && catalogCredentials && modelPolicy
+      ? createDispatchModelClient({
+          store: catalogStore,
+          policy: modelPolicy,
+          credentials: catalogCredentials,
+          fallbackPrincipal: runtimeModelPrincipal,
+          resolveDefaultIdentifier: resolveDefaultModelId,
+          // Provider rpm quota (P09): consumed from the SAME single verified
+          // resolution, before the upstream call; tpm needs post-call token
+          // accounting — registered as a gap.
+          onQuota: async (binding) => {
+            if (binding.provider.rpmLimit === null) return;
+            await quotaGuard.enforceRequest({
+              tenantId: binding.model.tenantId,
+              subject: `provider:${binding.provider.id}:rpm`,
+              limit: binding.provider.rpmLimit,
+              windowMs: 60_000
+            });
+          },
+          ...(usageMeter
+            ? {
+                wrap: (
+                  inner: ModelClient,
+                  binding: AuthorizedModelBinding,
+                  principal: ModelPrincipal
+                ) =>
+                  createMeteredModelClient(inner, usageMeter, {
+                    tenantId: binding.model.tenantId,
+                    // Metered as the run principal (the billable subject),
+                    // never as the worker.
+                    subjectUserId: principal.userId,
+                    // One id per generate() invocation: adapter-internal
+                    // retries share it; a new driver attempt is a new billable
+                    // call.
+                    requestId: `api:${randomUUID()}`,
+                    modelCatalogId: binding.model.id,
+                    modelId: binding.model.modelId,
+                    routeId: binding.route.id,
+                    providerId: binding.provider.id,
+                    protocol: binding.route.protocol
+                  })
+              }
+            : {})
+        })
+      : null;
+  const provider = databaseModelClient ? null : (config.models?.default ?? null);
+  const modelClient: ModelClient =
+    options.modelClient ??
+    databaseModelClient ??
+    (provider
+      ? provider.protocol === 'anthropic.messages'
+        ? new AnthropicMessagesModelAdapter({
+            baseUrl: provider.baseUrl,
+            model: provider.model,
+            apiKey: provider.apiKey,
+            timeoutMs: provider.timeoutMs,
+            maxTokens: provider.maxTokens,
+            id: `provider:${provider.protocol}`
+          })
+        : new OpenAIChatModelAdapter({
+            baseUrl: provider.baseUrl,
+            model: provider.model,
+            apiKey: provider.apiKey,
+            timeoutMs: provider.timeoutMs,
+            maxTokens: provider.maxTokens,
+            id: `provider:${provider.protocol}`
+          })
+      : new EchoModelAdapter());
+  // Tool code runs in an isolated child process, never in the gateway. A
+  // bare child process is a process boundary only — untrusted tools are
+  // refused on it; they require sandbox.isolation: 'os' (macOS Seatbelt).
+  // Local-trusted capabilities keep priority; the sandbox only takes what it
+  // explicitly registers. Not configured = no out-of-process tools at all.
+  const sandbox = config.sandbox
+    ? new IsolatedProcessTarget({
+        tools: config.sandbox.tools,
+        timeoutMs: config.sandbox.timeoutMs,
+        isolation: config.sandbox.isolation,
+        readyTimeoutMs: config.sandbox.readyTimeoutMs,
+        maxOutputBytes: config.sandbox.maxOutputBytes,
+        denyReadPaths: config.sandbox.denyReadPaths,
+        id: 'isolated-sandbox',
+        onEvent: (name, message) =>
+          monitor.record({
+            layer: 'L3',
+            level: 'warn',
+            component: 'sandbox',
+            name,
+            message
+          })
+      })
+    : null;
+  // One capability registry for submission-time fact sealing AND dispatch-time
+  // execution (E01): the resolver admits a capability only on a target in this
+  // array, and the dispatcher executes on the same instances — sealed facts and
+  // executed calls can never disagree.
+  const pluginTarget = createPluginTarget(trustedPluginExecutors);
+  const targets = [
+    new LocalTrustedTarget(modelClient, builtinTestCapabilities()),
+    pluginTarget,
+    ...(sandbox ? [sandbox] : [])
+  ];
+  // E01 execution-binding authority (official Cordis plugin, rule 8): mounted
+  // on the platform runtime context only in the authenticated profile. The
+  // composition root contributes dependencies and nothing else — identity
+  // (account liveness), agent lifecycle + candidate configuration (release
+  // pins and the release's model/skill/plugin selections), the model catalog
+  // (authorized resolution + credential authority), skills revisions,
+  // plugin-platform rows, the shared targets, the scope. The domain compiler
+  // itself is ExecutionBindingAuthority in @keeco/agent-runtime; with a
+  // missing model authority (no database catalog) it refuses every
+  // authenticated submission — the echo stand-in never degrades into one.
+  let executionBinding: ExecutionBindingService | null = null;
+  if (identity) {
+    const bindingFiber: Fiber = runtime.context.plugin(executionBindingPlugin, {
+      account: accountAuthorityOf(identity),
+      agents: agentLifecycle ? agentPinAuthorityOf(agentLifecycle, candidateConfigurations) : null,
+      model:
+        catalogStore && modelPolicy
+          ? modelAuthorityOf(catalogStore, modelPolicy, catalogCredentials)
+          : null,
+      skills: skills ? skillAuthorityOf(skills) : null,
+      plugins: pluginPlatform,
+      // P25b/P01c (round-22 wiring): service-kind subjects are judged through
+      // the scope-aware service-account liveness port over the SAME
+      // service-account authority and gateway key store assembled above;
+      // without a database the port stays null and the authority REFUSES them
+      // (missing_service) instead of treating them as bootstrap-minted users.
+      services:
+        serviceAccounts && gatewayKeyStore
+          ? serviceAccountLivenessAuthorityOf(serviceAccounts.authority, gatewayKeyStore)
+          : null,
+      targets,
+      scope
+    });
+    await bindingFiber; // activation settled (or startup fails honestly)
+    executionBinding = runtime.context.executionBinding;
+  }
+  const service = new AgentRunService({
+    store: runStore,
+    targets,
+    authority: config.runtime.authority,
+    scope,
+    workerId: config.runtime.workerId,
+    leaseTtlMs: config.runtime.leaseTtlMs,
+    context: runtime.agentContext,
+    // E01 authenticated mode: the official execution-binding plugin (mounted
+    // on the platform runtime context) is the single admission authority —
+    // submission resolves and seals, dispatch revalidates the sealed facts,
+    // recovery quarantines binding-less active runs. Without identity the
+    // trusted-local profile keeps its documented binding-free semantics.
+    ...(executionBinding ? { resolver: executionBinding, revalidator: executionBinding } : {}),
+    // E01 H1 (round-9 production wiring): the authoritative history reader
+    // over the SAME ledger this service dispatches from. Submissions that
+    // carry server-validated prior-run references now validate and load
+    // through it; before this wiring they failed closed with
+    // history_unavailable (503) rather than executing as empty history.
+    history: createRunHistoryReader(runStore),
+    onObservation: (observation) =>
+      monitor.record({
+        layer: observation.layer,
+        level: observation.level,
+        component: observation.component,
+        name: observation.name,
+        message: observation.runId
+          ? `${observation.message} (run ${observation.runId})`
+          : observation.message
+      })
+  });
+  const collaboration = new CollaborationService({
+    store: collaborationStore,
+    runs: service,
+    runLedger: runStore,
+    scope,
+    onObservation: (observation) =>
+      monitor.record({
+        layer: observation.layer,
+        level: observation.level,
+        component: observation.component,
+        name: observation.name,
+        message: observation.collaborationId
+          ? `${observation.message} (collaboration ${observation.collaborationId})`
+          : observation.message
+      })
+  });
+  // Core memory (P16 batch 2): self + collaboration memory snapshots and CAS
+  // updates over the identity/agent/collaboration memory columns. Database-
+  // backed only; without a pool the routes stay unmounted (honest 404).
+  const coreMemoryCollaborationAccess: CoreMemoryCollaborationAccess = {
+    requireMembership: async (actor, collaborationId) => {
+      const record = await collaboration.getCollaboration(collaborationId);
+      if (!record || record.tenantId !== actor.tenantId)
+        throw new MemoryError('collaboration_not_found', 'No such collaboration.');
+      const member = await collaboration.membership(collaborationId, 'human', actor.userId);
+      if (!member || member.status !== 'active')
+        throw new MemoryError(
+          'collaboration_membership_required',
+          'Core memory requires an active collaboration membership.'
+        );
+    },
+    listCollaborators: async (_actor, collaborationId) => {
+      const participants = await collaboration.listParticipants(collaborationId);
+      return participants.map((participant) => ({
+        principalType: participant.principalType,
+        principalId: participant.principalId,
+        role: participant.role,
+        status: participant.status
+      }));
+    }
+  };
+  const coreMemory = pool
+    ? new CoreMemoryService({
+        collaborations: coreMemoryCollaborationAccess,
+        memory: new PgCoreMemoryCollaborationStore(pool),
+        identities: new PgCoreMemoryIdentityStore(pool),
+        agents: new PgCoreMemoryAgentStore(pool),
+        guide: loadBundledCoreMemoryGuide()
+      })
+    : null;
+  // Matter (协作事项, P16 batch 6/7a): board, members, memory, workspace and
+  // collaboration binding surfaces. Database-backed only; without a pool the
+  // routes stay unmounted (honest 404), like the legacy module.
+  const matterIdClock = (): Date => new Date();
+  const matterIds = (prefix: string): string =>
+    `${prefix}_${createHash('sha256').update(`${prefix}:${matterIdClock().toISOString()}:${Math.random()}`).digest('hex').slice(0, 24)}`;
+  const matter = pool
+    ? new MatterService({
+        store: PgMatterStore.forPool(pool),
+        ids: matterIds,
+        now: matterIdClock,
+        workspaceId: config.runtime.workspaceId
+      })
+    : null;
+  const app = Fastify({
+    logger:
+      config.logging.level === 'silent'
+        ? false
+        : {
+            level: config.logging.level,
+            redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]']
+          },
+    logController: new LogController({ disableRequestLogging: true }),
+    genReqId: () => randomUUID(),
+    requestIdHeader: false,
+    bodyLimit: 65536,
+    // Legacy chi had no param length cap; the plugin tool surface validates
+    // path values itself at ≤256 chars, so the router must let them through.
+    maxParamLength: 256,
+    requestTimeout: 15000,
+    keepAliveTimeout: 5000
+  });
+  const streams = new Set<() => void>();
+  // Single-flight execution pump (R09): interval ticks, HTTP submit/rewind
+  // kicks and legacy-WS command kicks all funnel through one pass, so a slow
+  // model call can never stack overlapping dispatch loops. A kick while a pass
+  // is in flight schedules exactly one follow-up. Runs live in the ledger, so
+  // they keep advancing regardless of client connections — a disconnect never
+  // implicitly cancels a task.
+  let pumpRunning = false;
+  let pumpAgain = false;
+  let pumpClosing = false;
+  let pumpSettled: Promise<void> = Promise.resolve();
+  const runPass = async (): Promise<void> => {
+    try {
+      await service.recover();
+      await service.dispatchAll();
+    } catch (error) {
+      monitor.record({
+        layer: 'L3',
+        level: 'error',
+        component: 'agent-runtime',
+        name: 'dispatch.tick_failed',
+        message: error instanceof Error ? error.message : 'dispatcher tick failed'
+      });
+    }
+    try {
+      await collaboration.reconcileAll();
+    } catch (error) {
+      monitor.record({
+        layer: 'L1',
+        level: 'error',
+        component: 'collaboration',
+        name: 'reconcile.tick_failed',
+        message: error instanceof Error ? error.message : 'reconcile tick failed'
+      });
+    }
+  };
+  const kickExecution = (): void => {
+    if (pumpClosing) return;
+    if (pumpRunning) {
+      pumpAgain = true;
+      return;
+    }
+    pumpRunning = true;
+    pumpSettled = (async () => {
+      try {
+        do {
+          pumpAgain = false;
+          await runPass();
+        } while (pumpAgain);
+      } finally {
+        pumpRunning = false;
+      }
+    })();
+  };
+  const tickMs = Math.max(5_000, Math.floor(config.runtime.leaseTtlMs / 2));
+  const dispatcher = setInterval(kickExecution, tickMs);
+  dispatcher.unref();
+  // Channel outbox dispatcher + run-completion reconciler (P15 batch 3): the
+  // composition root drives the legacy 2s scan loops; both are durable PG
+  // workers, so process shutdown simply stops ticking (leases recover).
+  const channelOutboundTick = channelDispatcher
+    ? setInterval(() => {
+        void channelDispatcher.dispatchDue().catch((error: unknown) => {
+          monitor.record({
+            layer: 'L3',
+            level: 'error',
+            component: 'channels',
+            name: 'outbound.tick_failed',
+            message: error instanceof Error ? error.message : 'channel outbound tick failed'
+          });
+        });
+      }, channelDispatcher.scanIntervalMs)
+    : null;
+  channelOutboundTick?.unref();
+  const channelReconcileTick = channelReconciler
+    ? setInterval(() => {
+        void channelReconciler.reconcileOnce().catch((error: unknown) => {
+          monitor.record({
+            layer: 'L3',
+            level: 'error',
+            component: 'channels',
+            name: 'reconcile.tick_failed',
+            message: error instanceof Error ? error.message : 'channel reconcile tick failed'
+          });
+        });
+      }, channelReconciler.scanIntervalMs)
+    : null;
+  channelReconcileTick?.unref();
+  // Knowledge ingestion lifecycle poller (P16 batch 4): the legacy 30s
+  // RunProgressPoller sweep (limit 50); a null engine sweeps nothing.
+  const knowledgePollTick = knowledge
+    ? setInterval(() => {
+        void knowledge.pollIngestionProgress(50).catch((error: unknown) => {
+          monitor.record({
+            layer: 'L3',
+            level: 'error',
+            component: 'knowledge',
+            name: 'lifecycle.sweep_failed',
+            message: error instanceof Error ? error.message : 'knowledge lifecycle sweep failed'
+          });
+        });
+      }, 30_000)
+    : null;
+  knowledgePollTick?.unref();
+  app.decorateRequest('sessionPrincipal', null);
+  app.addHook('onRequest', async (request, reply) => {
+    reply.header('x-request-id', request.id);
+    if (request.url.startsWith('/api/')) reply.header('cache-control', 'no-store');
+    if (!sessionGuard) return;
+    const pathname = request.url.split('?')[0]!;
+    if (
+      !PROTECTED_API_PREFIXES.some(
+        (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+      )
+    )
+      return;
+    const principal = await sessionGuard.require(request, reply);
+    if (principal) request.sessionPrincipal = principal;
+  });
+  app.addHook('onSend', async (_request, reply, payload) => {
+    if (String(reply.getHeader('content-type')).startsWith('text/html'))
+      reply.header('cache-control', 'no-store');
+    return payload;
+  });
+  app.setErrorHandler((error, request, reply) => {
+    const candidate =
+      error instanceof Error && 'statusCode' in error ? error.statusCode : undefined;
+    const statusCode =
+      typeof candidate === 'number' && candidate >= 400 && candidate < 500 ? candidate : 500;
+    app.log.error({ requestId: request.id, statusCode }, 'Request failed');
+    reply.code(statusCode).send({
+      error: {
+        code: statusCode === 500 ? 'INTERNAL_ERROR' : 'INVALID_REQUEST',
+        message: statusCode === 500 ? 'Request could not be completed' : 'Invalid request',
+        requestId: request.id
+      }
+    });
+  });
+  app.addHook('preClose', async () => {
+    for (const close of streams) close();
+    clearInterval(dispatcher);
+    if (channelOutboundTick) clearInterval(channelOutboundTick);
+    if (channelReconcileTick) clearInterval(channelReconcileTick);
+    if (knowledgePollTick) clearInterval(knowledgePollTick);
+    // Shutdown convergence: stop accepting kicks, wait out the in-flight pass,
+    // then drain what settled receipts left dispatchable and converge outer
+    // runs once more. Drain failures must not mask resource cleanup.
+    pumpClosing = true;
+    await pumpSettled;
+    try {
+      await service.drain();
+      await collaboration.reconcileAll();
+    } catch (error) {
+      monitor.record({
+        layer: 'L3',
+        level: 'error',
+        component: 'agent-runtime',
+        name: 'dispatch.shutdown_failed',
+        message: error instanceof Error ? error.message : 'shutdown drain failed'
+      });
+    }
+  });
+  app.addHook('onClose', async () => {
+    usageFlusher?.stop();
+    // Waits for an in-flight non-model replay; the pool stays open until the
+    // shared cleanup below ends it.
+    await nonModelUsage?.close();
+    // Installed-MCP owner (round 22): suspends every served binding after
+    // confirming its IO closed. Must complete BEFORE the pool ends — the
+    // owner persists binding state through it (P25d: owner.close() precedes
+    // the standard plugin service, which itself owns no resources).
+    await installedMcp?.close();
+    // Any elicitation still parked must resolve 'cancel' before the pool ends.
+    mcpInputDecisions?.close();
+    await officeRuntime?.close();
+    if (officeRuntime) {
+      unregisterTrustedPluginExecutorInstance(officeRuntime.executor);
+    }
+    if (officeComputeHost) await officeComputeHost.dispose();
+    const results = await Promise.allSettled([
+      runtime.close(),
+      sandbox?.close(),
+      redisConnection?.close(),
+      pool?.end()
+    ]);
+    const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    if (failed.length)
+      throw new AggregateError(
+        failed.map((r) => r.reason),
+        'Resource cleanup failed'
+      );
+  });
+
+  async function status(): Promise<SystemStatus> {
+    const database = pool ? await databaseStatus(pool, dbSchema) : 'disabled';
+    const memory = process.memoryUsage();
+    return systemStatusSchema.parse({
+      name: 'KeeCo',
+      version: '0.1.0',
+      profile: 'foundation',
+      ui: devUi ? 'dev-proxy' : hasUI ? 'bundled' : 'not-imported',
+      ready: database === 'ready' || database === 'disabled',
+      startedAt,
+      uptimeSeconds: (performance.now() - started) / 1000,
+      nodeVersion: process.versions.node,
+      cordisVersion: CORDIS_VERSION,
+      instanceId: monitor.instanceId,
+      memory: { rssBytes: memory.rss, heapUsedBytes: memory.heapUsed },
+      database,
+      components: [
+        {
+          id: 'api',
+          name: 'Platform API',
+          state: 'active',
+          description: 'HTTP / JSON · request identity · health'
+        },
+        {
+          id: 'cordis',
+          name: 'Cordis Runtime',
+          state: 'active',
+          description: 'Official Cordis · activation scope · cleanup'
+        },
+        {
+          id: 'monitor',
+          name: 'Runtime Monitor',
+          state: 'active',
+          description: 'Bounded diagnostics · SSE · L4 / L5'
+        },
+        {
+          id: 'storage',
+          name: 'PostgreSQL',
+          state:
+            database === 'ready' ? 'active' : database === 'disabled' ? 'disabled' : 'unavailable',
+          description: 'Connection pool · forward-only migrations'
+        },
+        {
+          id: 'harness',
+          name: 'Native Harness',
+          state: 'active',
+          description: 'Run ledger · driver loop · local execution · recovery'
+        },
+        {
+          id: 'model',
+          name: 'Model Provider',
+          state: databaseModelClient ? 'active' : provider ? 'active' : 'disabled',
+          description: databaseModelClient
+            ? 'Database catalog · authorized per-call resolution · sealed credentials'
+            : provider
+              ? `${provider.protocol} · ${provider.model} · YAML dev override`
+              : 'Echo fallback · no provider configured'
+        },
+        {
+          id: 'model-catalog',
+          name: 'Model Catalog',
+          state: modelCatalog ? 'active' : 'disabled',
+          description: modelCatalog
+            ? 'Database providers/models/routes/grants · masked write-only credentials'
+            : pool
+              ? 'Disabled: secrets.masterKey not configured'
+              : 'No database configured'
+        },
+        {
+          id: 'gateway-admin',
+          name: 'Gateway Admin',
+          state: gatewayKeys && usageLedger ? 'active' : 'disabled',
+          description:
+            gatewayKeys && usageLedger
+              ? 'API key lifecycle · usage ledger queries · tenant-scoped'
+              : 'No database configured'
+        },
+        {
+          id: 'metering',
+          name: 'Usage Metering',
+          state: usageMeter ? 'active' : 'disabled',
+          description: usageMeter
+            ? 'Metered model calls · durable outbox · backoff replay'
+            : 'No database configured'
+        },
+        {
+          id: 'quota',
+          name: 'Gateway Quota',
+          state: 'active',
+          description: redisConnection
+            ? 'Redis fixed windows · multi-instance safe'
+            : 'In-memory windows · single-process only (redis not configured)'
+        },
+        {
+          id: 'plugin-platform',
+          name: 'Plugin Platform',
+          state: pluginPlatform ? 'active' : 'disabled',
+          description: pluginPlatform
+            ? 'Import metadata · lifecycle CAS · trusted-only activation'
+            : 'No database configured'
+        },
+        {
+          id: 'artifacts',
+          name: 'Artifact Storage',
+          state: artifacts ? 'active' : 'disabled',
+          description: artifacts
+            ? `Content-addressed blobs · idempotent upload · ${config.artifacts!.directory}`
+            : 'No database or artifacts.directory configured'
+        },
+        {
+          id: 'agent-platform',
+          name: 'Agent Authoring',
+          state: agentPlatform ? 'active' : 'disabled',
+          description: agentPlatform
+            ? 'Drafts CAS · editor view · revisions · admission/release lifecycle'
+            : 'No database configured'
+        },
+        {
+          id: 'workflow-authoring',
+          name: 'Workflow Authoring',
+          state: workflowAuthoring ? 'active' : 'disabled',
+          description: workflowAuthoring
+            ? 'Workflow drafts CAS · editor view · revision pins · agent binding'
+            : 'No database configured'
+        },
+        {
+          id: 'collaboration',
+          name: 'Collaboration',
+          state: 'active',
+          description: 'Outer lifecycle · participants · messages · events'
+        },
+        {
+          id: 'sandbox',
+          name: 'Isolated Tool Host',
+          state: sandbox ? 'active' : 'disabled',
+          description: sandbox
+            ? `${config.sandbox!.tools.length} tool(s) · isolation: ${config.sandbox!.isolation} · scrubbed env`
+            : 'No out-of-process tools configured'
+        },
+        {
+          id: 'imports',
+          name: 'Ecosystem Imports',
+          state: 'active',
+          description: 'DSH / Skills / MCP · static inspection · ledger records'
+        },
+        {
+          id: 'identity',
+          name: 'Identity',
+          state: identity ? 'active' : 'disabled',
+          description: identity
+            ? 'Session-cookie auth · PG users/sessions · login throttling'
+            : 'No database configured · auth endpoints report unavailable'
+        },
+        {
+          id: 'document',
+          name: 'Document',
+          state: documentHost ? 'active' : 'planned',
+          description: documentHost
+            ? 'Host callbacks /host/v1 · revisions · proposals · receipts · attachments'
+            : 'Content / revisions · proposals · receipts'
+        }
+      ]
+    });
+  }
+
+  try {
+    await app.register(helmet, {
+      // The Node origin is HTTP. Helmet's HTTPS-only defaults (HSTS and
+      // upgrade-insecure-requests) make browsers rewrite LAN http://host:8080
+      // module URLs to https and blank the SPA. A TLS edge may add them.
+      strictTransportSecurity: false,
+      contentSecurityPolicy: {
+        directives: {
+          styleSrc: ["'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net'],
+          fontSrc: ["'self'", 'data:', 'https://cdn.jsdelivr.net'],
+          imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+          workerSrc: ["'self'", 'blob:'],
+          upgradeInsecureRequests: null,
+          // Dev-proxy mode only: Vite's react-refresh preamble is an inline
+          // script and the HMR client opens a WebSocket to the dev server.
+          ...(devUi
+            ? {
+                scriptSrc: ["'self'", "'unsafe-inline'"],
+                connectSrc: ["'self'", `ws://${devUi.host}`, `wss://${devUi.host}`]
+              }
+            : {})
+        }
+      }
+    });
+    app.get('/health/live', async () => ({ status: 'alive' }));
+    app.get('/health/ready', async (_request, reply) => {
+      const current = await status();
+      return reply
+        .code(current.ready ? 200 : 503)
+        .send({ ready: current.ready, database: current.database });
+    });
+    app.get('/api/v1/system', async (request) => {
+      monitor.record({
+        layer: 'L5',
+        level: 'info',
+        component: 'api',
+        name: 'system.inspected',
+        message: 'Platform status requested',
+        requestId: request.id
+      });
+      return status();
+    });
+    app.get('/api/v1/monitor/events', async () => monitor.snapshot());
+    registerRunRoutes(app, {
+      service,
+      store: runStore,
+      scope,
+      monitor,
+      kickExecution,
+      // E01: the run binds to the session principal — server-derived, never
+      // accepted from the body. Trusted-local keeps the binding-free profile.
+      principalOf: (request) =>
+        request.sessionPrincipal ? httpExecutionPrincipal(request.sessionPrincipal, scope) : null
+    });
+    registerImportRoutes(app, {
+      store: importStore,
+      monitor,
+      pluginPlatform,
+      resolveActor: async (request) => {
+        const principal = request.sessionPrincipal;
+        if (!principal)
+          throw new Error('Ecosystem register route reached without a session principal');
+        return {
+          tenantId: principal.user.tenantId,
+          userId: principal.user.id,
+          admin: await isCatalogAdmin(principal.user)
+        };
+      }
+    });
+    registerCollaborationRoutes(app, {
+      service: collaboration,
+      monitor,
+      kickExecution,
+      // E01: outer runs persist the session principal from the first durable
+      // write; every continuation inherits it through the ledger.
+      outerPrincipalOf: (request) =>
+        outerRunPrincipalOf(
+          request.sessionPrincipal ? httpExecutionPrincipal(request.sessionPrincipal, scope) : null
+        )
+    });
+    // Legacy frontend REST read models (/api/self/v1/collaboration*); the
+    // session guard is enforced inside the handlers when identity is active.
+    registerCollaborationLegacyRoutes(app, {
+      service: collaboration,
+      monitor,
+      guard: sessionGuard
+    });
+    registerAuthRoutes(app, {
+      identity,
+      cookie: { name: config.identity.cookieName, secure: config.identity.cookieSecure },
+      hostname: config.server.host,
+      monitor
+    });
+    // Database model catalog (P03): provider/model/route/grant CRUD, discovery
+    // and protocol checks, self/MaaS surface, runtime preferences. The actor
+    // is resolved only from the session principal set by the auth hook —
+    // every catalog path sits behind a PROTECTED_API_PREFIXES entry.
+    if (modelCatalog) {
+      registerModelCatalogRoutes(app, {
+        service: modelCatalog,
+        resolveActor: async (request): Promise<CatalogActor> => {
+          const principal = request.sessionPrincipal;
+          if (!principal)
+            throw new Error('Model catalog route reached without a session principal');
+          return {
+            tenantId: principal.user.tenantId,
+            userId: principal.user.id,
+            admin: await isCatalogAdmin(principal.user)
+          };
+        }
+      });
+    }
+    // Legacy runtime-mode catalog projection consumed by the imported
+    // frontend; readiness is honest: only the model harness contract is
+    // satisfied today, other modes list as unavailable with a reason.
+    registerRuntimeModeRoutes(app, {
+      satisfiedContracts: new Set(modelCatalog ? ['harness.model.v1'] : [])
+    });
+    // Browser RUM ingress (public by contract, bounded and non-identifying).
+    registerTelemetryRoutes(app, { monitor });
+    if (pool) {
+      registerBrandingRoutes(app, {
+        service: new BrandingService({
+          store: new PgBrandingStore(pool),
+          hostResolver: new PgBrandingHostResolver(pool),
+          audit: new PgBrandingAuditWriter(pool),
+          transactor: new PgBrandingTransactor(pool),
+          permission: {
+            authorize: async (query) =>
+              (await hasTenantPermission(
+                { id: query.userId, tenantId: query.tenantId },
+                query.permission
+              ))
+                ? 'allow'
+                : 'deny'
+          }
+        })
+      });
+    }
+    // Legacy agent-center self-service reads (home/market/launch surfaces):
+    // honest projection of the KeeCo authoring domain; grants stay an empty
+    // list until the legacy AaaS catalog is migrated.
+    if (agentPlatform) {
+      registerAgentCenterRoutes(app, { service: agentPlatform });
+    }
+    // Automation reads return an honest empty state until the scheduler
+    // domain migrates; writes fail loudly with 501 (see automations.ts).
+    registerAutomationRoutes(app);
+    if (pool) {
+      registerCollaborationDefaultsRoutes(app, pool);
+      registerUsageStatisticsRoutes(app, pool);
+    }
+    if (gatewayKeys && usageLedger) {
+      registerGatewayAdminRoutes(app, {
+        keys: gatewayKeys,
+        usage: usageLedger,
+        resolveActor: async (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal)
+            throw new Error('Gateway admin route reached without a session principal');
+          return {
+            tenantId: principal.user.tenantId,
+            userId: principal.user.id,
+            admin: await isCatalogAdmin(principal.user)
+          };
+        }
+      });
+    }
+    if (pluginPlatform) {
+      registerPluginPlatformRoutes(app, {
+        service: pluginPlatform,
+        resolveActor: async (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal)
+            throw new Error('Plugin platform route reached without a session principal');
+          return {
+            tenantId: principal.user.tenantId,
+            userId: principal.user.id,
+            admin: await isCatalogAdmin(principal.user)
+          };
+        }
+      });
+    }
+    // Installed-MCP management (P25d, round 25): operator approval/revocation
+    // of outbound connections and the elicitation decision surface. The
+    // directory is the sole authority — every route judges mcp.approve per
+    // request, fail-closed when the authorization plane is absent.
+    if (installedMcp && installedMcpStore && mcpInputDecisions) {
+      registerMcpAdminRoutes(app, {
+        owner: installedMcp,
+        store: installedMcpStore,
+        decisions: mcpInputDecisions,
+        workspaceId: config.runtime.workspaceId,
+        resolveActor: async (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal) throw new Error('MCP admin route reached without a session principal');
+          return {
+            tenantId: principal.user.tenantId,
+            userId: principal.user.id
+          };
+        },
+        hasPermission: (actor, permission) =>
+          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission)
+      });
+    }
+    // Artifact storage (P13): any authenticated principal uploads/reads within
+    // their own tenant — the tenant boundary is the isolation, no admin role.
+    if (artifacts) {
+      registerArtifactRoutes(app, {
+        service: artifacts,
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal) throw new Error('Artifact route reached without a session principal');
+          return {
+            tenantId: principal.user.tenantId,
+            userId: principal.user.id
+          };
+        }
+      });
+    }
+    // Document Host callbacks (P14 batch 2): /host/v1 authorizes with the
+    // sealed bearer host token, never with the session cookie.
+    if (documentHost) {
+      registerDocumentHostRoutes(app, documentHost);
+    }
+    // Plugin tool invocation (P14 batch 3 / Office HTTP): the first-party
+    // Office installation is dispatched when the Document+artifact planes
+    // exist; other installations stay 404; without Office the port is null
+    // and the route answers the legacy bounded 503 plugin_tool_unavailable.
+    registerPluginToolRoutes(app, {
+      invoker: officeRuntime ? createOfficePluginToolInvoker(officeRuntime.service) : null
+    });
+    // Office render preview (and export) download: the frontend fetches
+    // `/api/self/v1/agent-attachments/download` by the caller-named id the
+    // Office service published onto DocumentHostAttachments. Missing plane
+    // answers 503; other agent-attachment verbs stay unregistered.
+    registerAgentAttachmentRoutes(app, { attachments: documentAttachments });
+    // Notifications (P15 batch 1): owner-scoped list + mark-read; the legacy
+    // module has no public create route (Create is an internal module port).
+    if (notifications) {
+      registerNotificationRoutes(app, {
+        service: notifications,
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal) throw new Error('Notification route reached without a session principal');
+          return {
+            tenantId: principal.user.tenantId,
+            userId: principal.user.id
+          };
+        }
+      });
+    }
+    // ASR settings/preferences (P15 batch 4): tenant settings management
+    // reuses the interim catalog-admin role mapping until the identity task
+    // publishes a resource-operation authorization port.
+    if (asr) {
+      registerAsrRoutes(app, {
+        service: asr,
+        resolveActor: async (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal) throw new Error('ASR route reached without a session principal');
+          return {
+            tenantId: principal.user.tenantId,
+            userId: principal.user.id,
+            admin: await isCatalogAdmin(principal.user)
+          };
+        }
+      });
+    }
+    if (memoryStores) {
+      registerMemoryRoutes(app, {
+        service: memoryStores,
+        resolveActor: async (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal) throw new Error('Memory route reached without a session principal');
+          return {
+            tenantId: principal.user.tenantId,
+            userId: principal.user.id,
+            admin: await isCatalogAdmin(principal.user)
+          };
+        }
+      });
+    }
+    if (coreMemory) {
+      registerCoreMemoryRoutes(app, {
+        service: coreMemory,
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal) throw new Error('Core memory route reached without a session principal');
+          return { tenantId: principal.user.tenantId, userId: principal.user.id };
+        }
+      });
+    }
+    if (matter) {
+      registerMatterRoutes(app, {
+        service: matter,
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal) throw new Error('Matter route reached without a session principal');
+          return { tenantId: principal.user.tenantId, userId: principal.user.id };
+        }
+      });
+    }
+    // Memory workbench: legacy module refused to build without a database, so
+    // the surface stays unmounted in the no-database profile (honest 404).
+    if (memoryWorkbench) {
+      registerMemoryWorkbenchRoutes(app, {
+        service: memoryWorkbench,
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal)
+            throw new Error('Memory workbench route reached without a session principal');
+          return { tenantId: principal.user.tenantId, userId: principal.user.id };
+        }
+      });
+    }
+    // Knowledge bases: routes mount even without a database — the legacy nil
+    // service answers 503 knowledge_unavailable rather than vanishing (honest
+    // degradation). Interim P01 mapping: the content-manage permission comes
+    // from the catalog-admin role set until the resource-operation port lands.
+    registerKnowledgeRoutes(app, {
+      service: knowledge,
+      resolveActor: async (request) => {
+        const principal = request.sessionPrincipal;
+        if (!principal) throw new Error('Knowledge route reached without a session principal');
+        return {
+          tenantId: principal.user.tenantId,
+          userId: principal.user.id,
+          // 0052: the knowledge surface judges its own code now — the widening
+          // grants workspace.content.manage to model_admin, keeping the
+          // effective role set identical to the model.manage derivation.
+          permissions: (await hasTenantPermission(principal.user, KNOWLEDGE_PERM_CONTENT_MANAGE))
+            ? [KNOWLEDGE_PERM_CONTENT_MANAGE]
+            : []
+        };
+      }
+    });
+    // Channel webhooks (P15 batch 3): registered even with an empty registry —
+    // unknown providers answer 404 channel_not_registered before any decode
+    // side effect, so route registration never widens the admitted set.
+    registerChannelRoutes(app, {
+      registry: channelRegistry,
+      inbound: channelInbound,
+      botLink: options.channelBotLink ?? null,
+      requireAdmin: isCatalogAdmin
+    });
+    // Channel Host callbacks: sealed bearer token surface, mounted only with a
+    // configured host token key (same rule as the document Host surface). The
+    // identity-side binder is the P01 gap — the binding branch answers the
+    // legacy bounded 503 unavailable until it lands.
+    if (config.channels) {
+      registerChannelHostRoutes(app, {
+        tokens: new ChannelHostTokenSigner(
+          Buffer.from(config.channels.hostTokenKey, 'base64'),
+          config.channels.hostTokenTtlMs
+        ),
+        inbound: channelInbound,
+        binder: options.channelBinder ?? null,
+        limiter: channelAdmissionLimiter
+      });
+    }
+    // Agent authoring (P12a): same member-capability rule — any authenticated
+    // principal authors within their own tenant.
+    if (agentPlatform) {
+      registerAgentPlatformRoutes(app, {
+        service: agentPlatform,
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal)
+            throw new Error('Agent platform route reached without a session principal');
+          return {
+            tenantId: principal.user.tenantId,
+            userId: principal.user.id
+          };
+        }
+      });
+    }
+    if (agentLifecycle) {
+      registerAgentLifecycleRoutes(app, {
+        lifecycle: agentLifecycle,
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal)
+            throw new Error('Agent lifecycle route reached without a session principal');
+          return {
+            tenantId: principal.user.tenantId,
+            userId: principal.user.id
+          };
+        }
+      });
+    }
+    if (agentConstruction && ociStudio) {
+      registerAgentConstructionRoutes(app, {
+        construction: agentConstruction,
+        ociStudio,
+        resolveActor: async (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal)
+            throw new Error('Agent construction route reached without a session principal');
+          return {
+            tenantId: principal.user.tenantId,
+            userId: principal.user.id,
+            admin: await isCatalogAdmin(principal.user)
+          };
+        }
+      });
+    }
+    if (runtimePackageDrafts) {
+      registerAgentRuntimePackageRoutes(app, {
+        drafts: runtimePackageDrafts,
+        images: runtimePackageImages,
+        resolveActor: async (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal)
+            throw new Error('Agent runtime package route reached without a session principal');
+          return {
+            tenantId: principal.user.tenantId,
+            userId: principal.user.id,
+            admin: await isCatalogAdmin(principal.user)
+          };
+        }
+      });
+    }
+    // Agent plugin catalog (P12c batch 6 b-4a): the catalog port has no
+    // adapter in this profile, so both endpoints answer the legacy nil-port
+    // 503 until the plugin-platform projection plane lands (P10 later batch).
+    if (agentPlatformStore) {
+      registerAgentPluginRoutes(app, {
+        catalog: null,
+        resolveActor: async (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal) throw new Error('Agent plugin route reached without a session principal');
+          return {
+            tenantId: principal.user.tenantId,
+            userId: principal.user.id,
+            admin: await isCatalogAdmin(principal.user)
+          };
+        }
+      });
+    }
+    if (pluginResolutions) {
+      registerAgentPluginResolutionRoutes(app, {
+        resolutions: pluginResolutions,
+        resolveActor: async (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal)
+            throw new Error('Agent plugin resolution route reached without a session principal');
+          return {
+            tenantId: principal.user.tenantId,
+            userId: principal.user.id,
+            admin: await isCatalogAdmin(principal.user)
+          };
+        }
+      });
+    }
+    if (candidateConfigurations) {
+      registerAgentCandidateConfigurationRoutes(app, {
+        configurations: candidateConfigurations,
+        resolveActor: async (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal)
+            throw new Error(
+              'Agent candidate configuration route reached without a session principal'
+            );
+          return {
+            tenantId: principal.user.tenantId,
+            userId: principal.user.id,
+            admin: await isCatalogAdmin(principal.user)
+          };
+        }
+      });
+    }
+    if (candidateEvidence) {
+      registerAgentCandidateEvidenceRoutes(app, {
+        evidence: candidateEvidence,
+        resolveActor: async (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal)
+            throw new Error('Agent candidate evidence route reached without a session principal');
+          return {
+            tenantId: principal.user.tenantId,
+            userId: principal.user.id,
+            admin: await isCatalogAdmin(principal.user)
+          };
+        }
+      });
+    }
+    if (installationConfiguration) {
+      registerAgentInstallationConfigurationRoutes(app, {
+        configuration: installationConfiguration,
+        resolveActor: async (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal)
+            throw new Error(
+              'Agent installation configuration route reached without a session principal'
+            );
+          return {
+            tenantId: principal.user.tenantId,
+            userId: principal.user.id,
+            admin: await isCatalogAdmin(principal.user)
+          };
+        }
+      });
+    }
+    // Workflow authoring (P12c): same member-capability rule; the
+    // bound-workflow pair lives here because a bind must prove the target
+    // workflow exists in the same tenant.
+    if (workflowAuthoring && workflowLifecycle && workflowDebug) {
+      registerWorkflowRoutes(app, {
+        service: workflowAuthoring,
+        lifecycle: workflowLifecycle,
+        debug: workflowDebug,
+        authorizationMode: new WorkflowAuthorizationModeController(
+          config.workflowRuntime.authorizationMode
+        ),
+        resolveActor: async (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal) throw new Error('Workflow route reached without a session principal');
+          return {
+            tenantId: principal.user.tenantId,
+            userId: principal.user.id,
+            admin: await isCatalogAdmin(principal.user)
+          };
+        }
+      });
+    }
+    // Legacy frontend collaboration WebSockets: only the two old subprotocols
+    // are accepted; anything else fails the upgrade. The plugin attaches its
+    // router to a private, never-listening dispatch server because the real
+    // server's upgrade event is arbitrated below — that is what keeps a Vite
+    // HMR bridge and a websocket route from racing for the same socket.
+    const wsDispatch = createServer();
+    await app.register(websocket, {
+      options: {
+        server: wsDispatch,
+        handleProtocols: (protocols: Set<string>) =>
+          protocols.has(CHANNEL_PROTOCOL)
+            ? CHANNEL_PROTOCOL
+            : protocols.has(RUNTIME_PROTOCOL)
+              ? RUNTIME_PROTOCOL
+              : protocols.has(ASR_STREAM_PROTOCOL)
+                ? ASR_STREAM_PROTOCOL
+                : false
+      }
+    });
+    registerCollaborationWebSockets(app, {
+      service: collaboration,
+      monitor,
+      kickExecution,
+      // Connection-lifetime session revocation (P01/P06): when identity is
+      // active, established collaboration sockets re-validate periodically
+      // and before every command. Trusted-local (no identity) keeps the
+      // legacy ungated semantics.
+      ...(identity
+        ? {
+            sessionRevalidation: {
+              validate: (token: string) =>
+                identity.resolveSession(token).then((live) => live !== null)
+            }
+          }
+        : {})
+    });
+    // ASR streaming relay (P15 batch 4): one authenticated connection bridges
+    // browser PCM audio to the tenant/user-configured upstream provider.
+    if (asr) {
+      registerAsrStreamRoute(app, {
+        service: asr,
+        resolveActor: async (request) => {
+          const principal = request.raw.sessionPrincipal;
+          // Trusted-local profile (no identity) falls back to the legacy
+          // placeholder scope, same rule as the runtime channel.
+          return {
+            tenantId: principal?.user.tenantId ?? config.runtime.tenantId,
+            userId: principal?.user.id ?? 'legacy-web',
+            admin: principal ? await isCatalogAdmin(principal.user) : true
+          };
+        }
+      });
+    }
+    const bridgeUpgrade = devUi ? createUpgradeBridge(devUi) : null;
+    /** The subprotocols a client offered on the wire, split and trimmed. */
+    const offeredProtocols = (header: string | string[] | undefined): string[] =>
+      (Array.isArray(header) ? header.join(',') : (header ?? ''))
+        .split(',')
+        .map((entry) => entry.trim());
+    const onUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
+      if (isServicePath(request.url ?? '/')) {
+        // ws upgrades protocol-less clients unconditionally (handleProtocols
+        // only runs when the client offered one), so the legacy-subprotocol
+        // requirement is enforced here, before the websocket router.
+        const offered = offeredProtocols(request.headers['sec-websocket-protocol']);
+        if (
+          !offered.includes(CHANNEL_PROTOCOL) &&
+          !offered.includes(RUNTIME_PROTOCOL) &&
+          !offered.includes(ASR_STREAM_PROTOCOL)
+        ) {
+          socket.destroy();
+          return;
+        }
+        // Session gate (S2): when identity is active the upgrade needs a
+        // valid session cookie and a same-origin Origin header; rejected
+        // sockets get a plain HTTP status before destruction.
+        if (!sessionGuard) {
+          wsDispatch.emit('upgrade', request, socket, head);
+          return;
+        }
+        void sessionGuard
+          .verifyUpgrade(request)
+          .then((result) => {
+            if (socket.destroyed) return;
+            if ('principal' in result) {
+              // Hand the verified principal (and its raw token, so the socket
+              // layer can re-resolve the session for the connection's
+              // lifetime) to the websocket router so legacy commands act as
+              // the session user, not a claimed identity.
+              request.sessionPrincipal = result.principal;
+              request.sessionToken = result.sessionToken;
+              wsDispatch.emit('upgrade', request, socket, head);
+              return;
+            }
+            const statusText = result.status === 403 ? 'Forbidden' : 'Unauthorized';
+            socket.write(`HTTP/1.1 ${result.status} ${statusText}\r\nConnection: close\r\n\r\n`);
+            socket.destroy();
+          })
+          .catch(() => {
+            if (!socket.destroyed) socket.destroy();
+          });
+      } else if (bridgeUpgrade) {
+        bridgeUpgrade(request, socket, head);
+      } else {
+        socket.destroy();
+      }
+    };
+    app.server.on('upgrade', onUpgrade);
+    app.addHook('onClose', async () => {
+      app.server.off('upgrade', onUpgrade);
+      wsDispatch.close();
+    });
+    if (!pool)
+      monitor.record({
+        layer: 'L3',
+        level: 'warn',
+        component: 'agent-runtime',
+        name: 'store.memory_local',
+        message: 'Run ledger is in-memory (no database configured): single local node only'
+      });
+    if (pool && !secretsBox)
+      monitor.record({
+        layer: 'L3',
+        level: 'warn',
+        component: 'model-gateway',
+        name: 'catalog.disabled_no_secrets',
+        message:
+          'Database configured but secrets.masterKey is not: the model catalog surface and database model resolution are disabled'
+      });
+    if (config.models?.default && databaseModelClient)
+      monitor.record({
+        layer: 'L3',
+        level: 'warn',
+        component: 'model-gateway',
+        name: 'model.yaml_override_ignored',
+        message:
+          'models.default is set but the database catalog is the model authority; the YAML block is ignored (dev override for catalog-less environments only)'
+      });
+    if (!databaseModelClient && !provider)
+      monitor.record({
+        layer: 'L3',
+        level: 'warn',
+        component: 'agent-runtime',
+        name: 'model.echo_local',
+        message:
+          'No model provider configured: runs answer from the local echo adapter, which is not a model integration'
+      });
+    app.get('/api/v1/monitor/stream', (request, reply) => {
+      if (streams.size >= 32 || monitor.subscriberCount >= 32)
+        return reply.code(503).send({
+          error: {
+            code: 'STREAM_LIMIT',
+            message: 'Monitor stream limit reached',
+            requestId: request.id
+          }
+        });
+      reply.hijack();
+      reply.raw.writeHead(200, {
+        'content-type': 'text/event-stream',
+        'cache-control': 'no-store',
+        'x-accel-buffering': 'no',
+        'x-request-id': request.id
+      });
+      let heartbeat: ReturnType<typeof setInterval> | undefined;
+      let closed = false;
+      let unsubscribe: () => void = () => {};
+      const close = () => {
+        if (closed) return;
+        closed = true;
+        if (heartbeat) clearInterval(heartbeat);
+        unsubscribe();
+        streams.delete(close);
+        reply.raw.end();
+      };
+      const send = () => {
+        if (closed) return;
+        const snapshot = monitor.snapshot();
+        // Each message replaces the diagnostic window. No claim of durable event replay.
+        if (
+          !reply.raw.write(
+            `event: snapshot\nid: ${snapshot.cursor}\ndata: ${JSON.stringify(snapshot)}\n\n`
+          )
+        )
+          close();
+      };
+      streams.add(close);
+      unsubscribe = monitor.subscribe(send);
+      reply.raw.on('close', close);
+      send();
+      if (!closed) {
+        heartbeat = setInterval(() => {
+          if (!reply.raw.write(': heartbeat\n\n')) close();
+        }, 15000);
+        heartbeat.unref();
+      }
+    });
+    if (devUi) {
+      registerDevUiProxy(app, devUi);
+      monitor.record({
+        layer: 'L5',
+        level: 'info',
+        component: 'api',
+        name: 'ui.dev_proxy',
+        message: `Serving the client dev server through the gateway (${devUi.host})`
+      });
+    } else if (hasUI)
+      await app.register(staticFiles, {
+        root: uiDirectory,
+        dotfiles: 'deny',
+        cacheControl: false,
+        allowedPath: (_pathName, _root, request) => !isServicePath(request.url)
+      });
+    app.setNotFoundHandler((request, reply) => {
+      const pathname = request.url.split('?')[0]!;
+      const reserved = isServicePath(pathname) || /^\/assets(\/|$)/.test(pathname);
+      const navigation =
+        (request.method === 'GET' || request.method === 'HEAD') &&
+        acceptsHtml(request.headers.accept);
+      if (
+        !devUi &&
+        hasUI &&
+        navigation &&
+        !reserved &&
+        !pathname.split('/').some((part) => part.includes('.'))
+      ) {
+        return reply.header('cache-control', 'no-store').sendFile('index.html');
+      }
+      return reply
+        .code(404)
+        .send({ error: { code: 'NOT_FOUND', message: 'Route not found', requestId: request.id } });
+    });
+    await app.ready();
+    monitor.record({
+      layer: 'L5',
+      level: 'info',
+      component: 'api',
+      name: 'platform.ready',
+      message: 'KeeCo foundation initialized'
+    });
+    return { app, monitor, runtime, mcpInputDecisions };
+  } catch (error) {
+    await app.close();
+    throw error;
+  }
+}

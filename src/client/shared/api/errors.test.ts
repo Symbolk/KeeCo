@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest';
+import { setupI18n } from '../i18n';
+import {
+  ApiError,
+  apiLoginAttempt,
+  apiOrgValidationIssues,
+  apiProblemCode,
+  localizedApiErrorMessage
+} from './errors';
+
+describe('apiProblemCode', () => {
+  it('reads the stable gateway problem identifier', () => {
+    expect(
+      apiProblemCode(
+        new ApiError(400, 'retry without streaming', {
+          code: 'gateway_protocol_fallback_required'
+        })
+      )
+    ).toBe('gateway_protocol_fallback_required');
+  });
+
+  it('prefers the gateway classification without overwriting the upstream code', () => {
+    const body = {
+      code: 'upstream_busy',
+      error: { message: 'private upstream failure', code: 'provider_overloaded' }
+    };
+
+    expect(
+      apiProblemCode(
+        new ApiError(503, 'private upstream failure', body, { gatewayCode: 'E200006' })
+      )
+    ).toBe('E200006');
+    expect(body.code).toBe('upstream_busy');
+    expect(body.error.code).toBe('provider_overloaded');
+  });
+});
+
+describe('apiOrgValidationIssues', () => {
+  it('reads public organization snapshot issues', () => {
+    expect(
+      apiOrgValidationIssues(
+        new ApiError(422, 'Organization data contains validation errors. [invalid_org_snapshot]', {
+          code: 'invalid_org_snapshot',
+          issues: [
+            {
+              code: 'unknown_parent_department',
+              path: 'departments.d1.parentExternalId',
+              message: 'parent missing'
+            },
+            { code: 1, path: 'bad', message: 'ignored' }
+          ]
+        })
+      )
+    ).toEqual([
+      {
+        code: 'unknown_parent_department',
+        path: 'departments.d1.parentExternalId',
+        message: 'parent missing'
+      }
+    ]);
+  });
+
+  it('returns no issues when the problem has none', () => {
+    expect(
+      apiOrgValidationIssues(
+        new ApiError(503, 'unavailable', { code: 'feishu_org_request_failed' })
+      )
+    ).toEqual([]);
+  });
+});
+
+describe('localizedApiErrorMessage', () => {
+  const translations: Record<string, string> = {
+    'errors.E100002': '密码错误，请重新输入'
+  };
+  const translate = (key: string, options: { defaultValue: string }) =>
+    translations[key] ?? options.defaultValue;
+
+  it('uses the localized message for a known backend error code', () => {
+    const error = new ApiError(401, 'Password is incorrect.', {
+      code: 'E100002'
+    });
+
+    expect(localizedApiErrorMessage(error, translate, '登录失败')).toBe('密码错误，请重新输入');
+  });
+
+  it('uses the backend message when the error code has no translation', () => {
+    const error = new ApiError(409, 'The account requires manual review.', {
+      code: 'manual_review_required'
+    });
+
+    expect(localizedApiErrorMessage(error, translate, '登录失败')).toBe(
+      'The account requires manual review.'
+    );
+  });
+
+  it('uses the caller fallback for non-API errors', () => {
+    expect(localizedApiErrorMessage(new Error('boom'), translate, '登录失败')).toBe('登录失败');
+  });
+
+  it('appends server-authoritative login attempts inside the localized error sentence', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(401, 'Password is incorrect.', {
+      code: 'E100002',
+      loginAttempt: { remaining: 3, maximum: 5, retryAfterSeconds: 896 }
+    });
+
+    expect(
+      localizedApiErrorMessage(error, (key, options) => i18n.t(key, options), '登录失败')
+    ).toBe('密码错误，请重新输入，剩余重试次数（3/5），896 秒后重置');
+  });
+
+  it('keeps the localized base message when login attempt feedback is malformed', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(401, 'Password is incorrect.', {
+      code: 'E100002',
+      loginAttempt: { remaining: '3', maximum: 5, retryAfterSeconds: 896 }
+    });
+
+    expect(apiLoginAttempt(error)).toBeUndefined();
+    expect(
+      localizedApiErrorMessage(error, (key, options) => i18n.t(key, options), '登录失败')
+    ).toBe('密码错误，请重新输入');
+  });
+
+  it('rejects impossible login attempt ranges', () => {
+    const error = new ApiError(401, 'Password is incorrect.', {
+      code: 'E100002',
+      loginAttempt: { remaining: 6, maximum: 5, retryAfterSeconds: 896 }
+    });
+
+    expect(apiLoginAttempt(error)).toBeUndefined();
+  });
+});

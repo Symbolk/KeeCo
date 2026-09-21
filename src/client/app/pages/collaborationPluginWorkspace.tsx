@@ -1,0 +1,60 @@
+import type { CollaborationRunView, PluginCombinationView } from '@tlaic/shared/api';
+import { useState } from 'react';
+import { CollaborationPluginPanel } from './CollaborationPluginModal';
+import { PluginCombinationPanel, type PluginCombinationAgent } from './PluginCombinationModal';
+import './collaborationPluginWorkspace.css';
+
+export function CollaborationPluginWorkspace({
+  run,
+  combination,
+  agents,
+  onCombinationChange,
+  onPluginCountChange
+}: {
+  run?: CollaborationRunView;
+  combination: PluginCombinationView;
+  agents: PluginCombinationAgent[];
+  onCombinationChange: (combination: PluginCombinationView) => void;
+  onPluginCountChange?: (count: number) => void;
+}) {
+  const [nextForRun, setNextForRun] = useState<string>();
+  const runtime = Boolean(run && nextForRun !== run.runId);
+
+  return (
+    <section className="agent-home-plugin-workspace" aria-label="协作插件">
+      {run ? (
+        <div className="collaboration-plugin-context">
+          <div className="tm-option-switch" role="tablist" aria-label="插件使用范围">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={runtime}
+              onClick={() => setNextForRun(undefined)}
+            >
+              本轮执行
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!runtime}
+              onClick={() => setNextForRun(run.runId)}
+            >
+              下一轮搭配
+            </button>
+          </div>
+          <p>{runtime ? '能力与调用记录对应本轮任务。' : '为下一次提交搭配工具与能力。'}</p>
+        </div>
+      ) : null}
+      {runtime ? (
+        <CollaborationPluginPanel enabled run={run} onPluginCountChange={onPluginCountChange} />
+      ) : (
+        <PluginCombinationPanel
+          enabled
+          combination={combination}
+          agents={agents}
+          onChange={onCombinationChange}
+        />
+      )}
+    </section>
+  );
+}

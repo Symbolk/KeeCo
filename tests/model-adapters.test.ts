@@ -1,0 +1,1081 @@
+import { createServer, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  AgentRunService,
+  AnthropicMessagesModelAdapter,
+  createProviderModelClient,
+  GeminiGenerateContentModelAdapter,
+  InMemoryRunStore,
+  LocalTrustedTarget,
+  OpenAIChatModelAdapter,
+  OpenAIResponsesModelAdapter,
+  ProviderHttpError,
+  builtinTestCapabilities,
+  type DriverTranscriptEntry,
+  type ModelClient,
+  type ModelStreamDelta
+} from '@keeco/agent-runtime';
+
+/**
+ * HTTP provider adapter contract against local node:http mock servers.
+ * Covers URL/auth, P02 transcript replay, public-safe errors, truncation,
+ * redirects, size limits, SSE, cancel settlement, and protocol factory.
+ */
+
+/**
+ * Narrows the round-20 submit union — these suites proceed on the run the
+ * ledger accepted, so a refusal fails the test with its reason instead of a
+ * TypeError on a missing property.
+ */
+const runOf = (submitted: Awaited<ReturnType<AgentRunService['submit']>>) => {
+  if (submitted.outcome === 'refused')
+    throw new Error(`submission refused: ${submitted.reason} (${submitted.message})`);
+  return submitted.run;
+};
+
+interface CapturedRequest {
+  method: string;
+  url: string;
+  headers: Record<string, string | string[] | undefined>;
+  body: Record<string, unknown> | null;
+}
+
+const servers: Server[] = [];
+
+function respondJson(response: ServerResponse, body: unknown, status = 200): void {
+  response.writeHead(status, { 'content-type': 'application/json' });
+  response.end(JSON.stringify(body));
+}
+
+async function mockServer(
+  handler: (request: CapturedRequest, response: ServerResponse) => void
+): Promise<{ baseUrl: string; requests: CapturedRequest[] }> {
+  const requests: CapturedRequest[] = [];
+  const server = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => chunks.push(chunk));
+    request.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8');
+      const captured: CapturedRequest = {
+        method: request.method ?? '',
+        url: request.url ?? '',
+        headers: { ...request.headers },
+        body: raw ? (JSON.parse(raw) as Record<string, unknown>) : null
+      };
+      requests.push(captured);
+      handler(captured, response);
+    });
+  });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address() as AddressInfo;
+  return { baseUrl: `http://127.0.0.1:${address.port}`, requests };
+}
+
+afterEach(async () => {
+  await Promise.all(
+    servers.splice(0).map(
+      (server) =>
+        new Promise<void>((resolve) => {
+          server.closeAllConnections?.();
+          server.close(() => resolve());
+        })
+    )
+  );
+});
+
+const OPENAI_BODY = {
+  choices: [
+    {
+      finish_reason: 'tool_calls',
+      message: {
+        content: 'hi there',
+        tool_calls: [
+          {
+            id: 'call_1',
+            type: 'function',
+            function: { name: 'test.echo', arguments: '{"text":"x"}' }
+          }
+        ]
+      }
+    }
+  ],
+  usage: { prompt_tokens: 11, completion_tokens: 4, total_tokens: 15 }
+};
+
+const ANTHROPIC_BODY = {
+  stop_reason: 'tool_use',
+  content: [
+    { type: 'text', text: 'answer text' },
+    { type: 'tool_use', id: 'tu_1', name: 'test.echo', input: { text: 'x' } }
+  ],
+  usage: { input_tokens: 8, output_tokens: 3 }
+};
+
+const V1_TRANSCRIPT: DriverTranscriptEntry[] = [
+  { role: 'user', content: 'use the tool' },
+  { role: 'assistant', content: '', toolName: 'test.echo' },
+  { role: 'tool', content: 'keeco', toolCallId: 'tc_1', toolName: 'test.echo' }
+];
+
+const V2_TRANSCRIPT: DriverTranscriptEntry[] = [
+  { role: 'user', content: 'use the tools' },
+  {
+    role: 'assistant',
+    content: '',
+    toolCalls: [
+      { id: 'tc_1', name: 'test.echo', arguments: '{"text":"verbatim"}' },
+      { id: 'tc_2', name: 'test.fail', arguments: '{"reason":"nope"}' }
+    ]
+  },
+  { role: 'tool', content: 'ok', toolCallId: 'tc_1', toolName: 'test.echo' },
+  { role: 'tool', content: 'failed', toolCallId: 'tc_2', toolName: 'test.fail' }
+];
+
+function expectPublicFailure(
+  error: unknown,
+  code: string,
+  secrets: string[]
+): asserts error is ProviderHttpError {
+  expect(error).toBeInstanceOf(ProviderHttpError);
+  const failure = error as ProviderHttpError;
+  expect(failure.code).toBe(code);
+  for (const secret of secrets) expect(failure.message).not.toContain(secret);
+}
+
+describe('openai chat adapter', () => {
+  it('posts to {base}/v1/chat/completions with Bearer auth and parses tool_calls', async () => {
+    const mock = await mockServer((request, response) => respondJson(response, OPENAI_BODY));
+    const adapter = new OpenAIChatModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'test-model',
+      apiKey: 'sk-test-key'
+    });
+    expect(adapter.id).toBe('openai-chat:test-model');
+    const result = await adapter.generate({
+      transcript: [{ role: 'user', content: 'hello' }],
+      tools: []
+    });
+    expect(mock.requests).toHaveLength(1);
+    const request = mock.requests[0]!;
+    expect(request.method).toBe('POST');
+    expect(request.url).toBe('/v1/chat/completions');
+    expect(request.headers['authorization']).toBe('Bearer sk-test-key');
+    expect(request.body).toMatchObject({ model: 'test-model', stream: false, max_tokens: 8192 });
+    expect(request.body?.['messages']).toEqual([{ role: 'user', content: 'hello' }]);
+    expect(result).toMatchObject({
+      content: 'hi there',
+      toolCalls: [{ id: 'call_1', name: 'test.echo', arguments: '{"text":"x"}' }],
+      finishReason: 'tool_calls',
+      usage: { promptTokens: 11, completionTokens: 4, totalTokens: 15 }
+    });
+  });
+
+  it('keeps an explicit version segment in the base URL verbatim', async () => {
+    const mock = await mockServer((request, response) => respondJson(response, OPENAI_BODY));
+    const adapter = new OpenAIChatModelAdapter({
+      baseUrl: `${mock.baseUrl}/v3`,
+      model: 'm',
+      apiKey: 'k',
+      maxTokens: 1234
+    });
+    await adapter.generate({ transcript: [{ role: 'user', content: 'hi' }], tools: [] });
+    expect(mock.requests[0]!.url).toBe('/v3/chat/completions');
+    expect(mock.requests[0]!.body?.['max_tokens']).toBe(1234);
+  });
+
+  it('rebuilds v1 assistant tool_calls with empty arguments from the flat transcript', async () => {
+    const mock = await mockServer((request, response) => respondJson(response, OPENAI_BODY));
+    const adapter = new OpenAIChatModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k'
+    });
+    await adapter.generate({
+      transcript: V1_TRANSCRIPT,
+      tools: [{ id: 'test.echo', description: 'Echo text', inputSchema: { type: 'object' } }]
+    });
+    const body = mock.requests[0]!.body!;
+    expect(body['messages']).toEqual([
+      { role: 'user', content: 'use the tool' },
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [
+          { id: 'tc_1', type: 'function', function: { name: 'test.echo', arguments: '{}' } }
+        ]
+      },
+      { role: 'tool', tool_call_id: 'tc_1', content: 'keeco' }
+    ]);
+    expect(body['tools']).toEqual([
+      {
+        type: 'function',
+        function: {
+          name: 'test.echo',
+          description: 'Echo text',
+          parameters: { type: 'object' }
+        }
+      }
+    ]);
+  });
+
+  it('replays v2 toolCalls arguments and multiple tools verbatim', async () => {
+    const mock = await mockServer((request, response) => respondJson(response, OPENAI_BODY));
+    const adapter = new OpenAIChatModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k'
+    });
+    await adapter.generate({
+      transcript: V2_TRANSCRIPT,
+      tools: [{ id: 'test.echo' }, { id: 'test.fail' }]
+    });
+    const messages = mock.requests[0]!.body!['messages'] as unknown[];
+    expect(messages[1]).toEqual({
+      role: 'assistant',
+      content: null,
+      tool_calls: [
+        {
+          id: 'tc_1',
+          type: 'function',
+          function: { name: 'test.echo', arguments: '{"text":"verbatim"}' }
+        },
+        {
+          id: 'tc_2',
+          type: 'function',
+          function: { name: 'test.fail', arguments: '{"reason":"nope"}' }
+        }
+      ]
+    });
+  });
+});
+
+describe('anthropic messages adapter', () => {
+  it('posts to {base}/v1/messages with x-api-key and version headers', async () => {
+    const mock = await mockServer((request, response) => respondJson(response, ANTHROPIC_BODY));
+    const adapter = new AnthropicMessagesModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'claude-test',
+      apiKey: 'ant-key'
+    });
+    expect(adapter.id).toBe('anthropic-messages:claude-test');
+    const result = await adapter.generate({
+      transcript: [{ role: 'user', content: 'hello' }],
+      tools: []
+    });
+    const request = mock.requests[0]!;
+    expect(request.url).toBe('/v1/messages');
+    expect(request.headers['x-api-key']).toBe('ant-key');
+    expect(request.headers['anthropic-version']).toBe('2023-06-01');
+    expect(request.headers['authorization']).toBeUndefined();
+    expect(request.body).toMatchObject({ model: 'claude-test', max_tokens: 8192 });
+    expect(result).toMatchObject({
+      content: 'answer text',
+      toolCalls: [{ id: 'tu_1', name: 'test.echo', arguments: '{"text":"x"}' }],
+      finishReason: 'tool_calls',
+      usage: { promptTokens: 8, completionTokens: 3, totalTokens: 11 }
+    });
+  });
+
+  it('maps the v1 transcript to tool_use / tool_result blocks and tools to input_schema', async () => {
+    const mock = await mockServer((request, response) => respondJson(response, ANTHROPIC_BODY));
+    const adapter = new AnthropicMessagesModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k'
+    });
+    const transcript: DriverTranscriptEntry[] = [
+      { role: 'user', content: 'use the tool' },
+      { role: 'assistant', content: 'thinking', toolName: 'test.echo' },
+      { role: 'tool', content: 'keeco', toolCallId: 'tc_1', toolName: 'test.echo' }
+    ];
+    await adapter.generate({
+      transcript,
+      tools: [{ id: 'test.echo', description: 'Echo text' }]
+    });
+    const body = mock.requests[0]!.body!;
+    expect(body['messages']).toEqual([
+      { role: 'user', content: 'use the tool' },
+      {
+        role: 'assistant',
+        content: [
+          { type: 'text', text: 'thinking' },
+          { type: 'tool_use', id: 'tc_1', name: 'test.echo', input: {} }
+        ]
+      },
+      {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: 'tc_1', content: 'keeco' }]
+      }
+    ]);
+    expect(body['tools']).toEqual([
+      {
+        name: 'test.echo',
+        description: 'Echo text',
+        input_schema: { type: 'object', properties: {} }
+      }
+    ]);
+  });
+
+  it('replays v2 tool-use input objects from verbatim arguments', async () => {
+    const mock = await mockServer((request, response) => respondJson(response, ANTHROPIC_BODY));
+    const adapter = new AnthropicMessagesModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k'
+    });
+    await adapter.generate({ transcript: V2_TRANSCRIPT, tools: [] });
+    const messages = mock.requests[0]!.body!['messages'] as { content: unknown[] }[];
+    expect(messages[1]!.content).toEqual([
+      { type: 'tool_use', id: 'tc_1', name: 'test.echo', input: { text: 'verbatim' } },
+      { type: 'tool_use', id: 'tc_2', name: 'test.fail', input: { reason: 'nope' } }
+    ]);
+  });
+});
+
+describe('openai responses adapter', () => {
+  it('posts to {base}/v1/responses and parses function_call output items', async () => {
+    const mock = await mockServer((_request, response) =>
+      respondJson(response, {
+        status: 'completed',
+        output: [
+          { type: 'message', content: [{ type: 'output_text', text: 'hi' }] },
+          {
+            type: 'function_call',
+            call_id: 'call_1',
+            name: 'test.echo',
+            arguments: '{"text":"x"}'
+          }
+        ],
+        usage: { input_tokens: 2, output_tokens: 3, total_tokens: 5 }
+      })
+    );
+    const adapter = new OpenAIResponsesModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'gpt-test',
+      apiKey: 'sk-resp'
+    });
+    const result = await adapter.generate({
+      transcript: V2_TRANSCRIPT,
+      tools: [{ id: 'test.echo' }]
+    });
+    expect(mock.requests[0]!.url).toBe('/v1/responses');
+    expect(mock.requests[0]!.headers['authorization']).toBe('Bearer sk-resp');
+    expect(mock.requests[0]!.body?.['input']).toEqual([
+      { type: 'message', role: 'user', content: 'use the tools' },
+      {
+        type: 'function_call',
+        call_id: 'tc_1',
+        name: 'test.echo',
+        arguments: '{"text":"verbatim"}'
+      },
+      {
+        type: 'function_call',
+        call_id: 'tc_2',
+        name: 'test.fail',
+        arguments: '{"reason":"nope"}'
+      },
+      { type: 'function_call_output', call_id: 'tc_1', output: 'ok' },
+      { type: 'function_call_output', call_id: 'tc_2', output: 'failed' }
+    ]);
+    expect(result).toMatchObject({
+      content: 'hi',
+      toolCalls: [{ id: 'call_1', name: 'test.echo', arguments: '{"text":"x"}' }],
+      finishReason: 'tool_calls',
+      usage: { promptTokens: 2, completionTokens: 3, totalTokens: 5 }
+    });
+  });
+});
+
+describe('gemini generateContent adapter', () => {
+  it('posts to v1beta models:generateContent with x-goog-api-key', async () => {
+    const mock = await mockServer((_request, response) =>
+      respondJson(response, {
+        candidates: [
+          {
+            finishReason: 'STOP',
+            content: {
+              parts: [{ text: 'hi' }, { functionCall: { name: 'test.echo', args: { text: 'x' } } }]
+            }
+          }
+        ],
+        usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 2, totalTokenCount: 6 }
+      })
+    );
+    const adapter = new GeminiGenerateContentModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'gemini-test',
+      apiKey: 'goog-key'
+    });
+    const result = await adapter.generate({
+      transcript: V2_TRANSCRIPT,
+      tools: [{ id: 'test.echo' }]
+    });
+    const request = mock.requests[0]!;
+    expect(request.url).toBe('/v1beta/models/gemini-test:generateContent');
+    expect(request.headers['x-goog-api-key']).toBe('goog-key');
+    expect(request.headers['authorization']).toBeUndefined();
+    expect(result).toMatchObject({
+      content: 'hi',
+      toolCalls: [{ name: 'test.echo', arguments: '{"text":"x"}' }],
+      finishReason: 'tool_calls',
+      usage: { promptTokens: 4, completionTokens: 2, totalTokens: 6 }
+    });
+    const contents = request.body!['contents'] as unknown[];
+    expect(contents[1]).toMatchObject({
+      role: 'model',
+      parts: [
+        { functionCall: { name: 'test.echo', args: { text: 'verbatim' } } },
+        { functionCall: { name: 'test.fail', args: { reason: 'nope' } } }
+      ]
+    });
+  });
+});
+
+describe('provider failure behavior', () => {
+  it('reports HTTP errors without leaking the api key or upstream body', async () => {
+    const apiKey = 'sk-super-secret-value';
+    const mock = await mockServer((_request, response) =>
+      respondJson(response, { error: `upstream exploded for ${apiKey}` }, 500)
+    );
+    const adapter = new OpenAIChatModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey
+    });
+    const failure = adapter.generate({ transcript: [{ role: 'user', content: 'x' }], tools: [] });
+    await expect(failure).rejects.toBeInstanceOf(ProviderHttpError);
+    await failure.catch((error: ProviderHttpError) => {
+      expectPublicFailure(error, 'provider_http_error', [apiKey, 'upstream exploded', 'sk-super']);
+      expect(error.status).toBe(500);
+      expect(error.message).toContain('500');
+    });
+  });
+
+  it('rejects redirects without following or echoing the Location body', async () => {
+    const apiKey = 'sk-redirect-secret';
+    const mock = await mockServer((_request, response) => {
+      response.writeHead(302, {
+        location: `https://evil.example/steal?key=${apiKey}`,
+        'content-type': 'application/json'
+      });
+      response.end(JSON.stringify({ error: apiKey }));
+    });
+    const adapter = new OpenAIChatModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey
+    });
+    await adapter.generate({ transcript: [{ role: 'user', content: 'x' }], tools: [] }).then(
+      () => {
+        throw new Error('expected redirect failure');
+      },
+      (error: unknown) => {
+        expectPublicFailure(error, 'provider_redirect', [apiKey, 'evil.example', 'steal']);
+        expect((error as ProviderHttpError).status).toBe(302);
+      }
+    );
+  });
+
+  it('rejects truncated OpenAI completions instead of accepting finish_reason=length', async () => {
+    const mock = await mockServer((_request, response) =>
+      respondJson(response, {
+        choices: [{ finish_reason: 'length', message: { content: 'partial answer' } }],
+        usage: { prompt_tokens: 9, completion_tokens: 8192, total_tokens: 8201 }
+      })
+    );
+    const adapter = new OpenAIChatModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k'
+    });
+    await adapter.generate({ transcript: [{ role: 'user', content: 'x' }], tools: [] }).then(
+      () => {
+        throw new Error('expected truncated failure');
+      },
+      (error: unknown) => {
+        expectPublicFailure(error, 'provider_truncated', ['partial answer']);
+        expect((error as ProviderHttpError).usage).toEqual({
+          promptTokens: 9,
+          completionTokens: 8192,
+          totalTokens: 8201
+        });
+      }
+    );
+  });
+
+  it('rejects illegal JSON objects that carry no message', async () => {
+    const mock = await mockServer((_request, response) => respondJson(response, { choices: [] }));
+    const adapter = new OpenAIChatModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k'
+    });
+    await expect(
+      adapter.generate({ transcript: [{ role: 'user', content: 'x' }], tools: [] })
+    ).rejects.toMatchObject({ code: 'provider_invalid_response' });
+  });
+
+  it('rejects oversized responses without copying the body into the error', async () => {
+    const blob = 'SECRET-PAYLOAD-' + 'x'.repeat(200);
+    const mock = await mockServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ choices: [{ message: { content: blob } }] }));
+    });
+    const adapter = new OpenAIChatModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k',
+      maxResponseBytes: 64
+    });
+    await adapter.generate({ transcript: [{ role: 'user', content: 'x' }], tools: [] }).then(
+      () => {
+        throw new Error('expected size failure');
+      },
+      (error: unknown) => {
+        expectPublicFailure(error, 'provider_response_too_large', ['SECRET-PAYLOAD']);
+      }
+    );
+  });
+
+  it('surfaces timeouts as status 0', async () => {
+    const mock = await mockServer(() => {
+      // Handler never responds; the adapter must give up on its own clock.
+    });
+    const adapter = new AnthropicMessagesModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k',
+      timeoutMs: 250
+    });
+    await expect(
+      adapter.generate({ transcript: [{ role: 'user', content: 'x' }], tools: [] })
+    ).rejects.toMatchObject({ status: 0, code: 'provider_timeout' });
+  });
+
+  it('settles caller abort as provider_cancelled', async () => {
+    const controller = new AbortController();
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const mock = await mockServer(async () => {
+      release?.();
+      await new Promise(() => undefined);
+    });
+    const adapter = new OpenAIChatModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k',
+      timeoutMs: 5_000
+    });
+    const pending = adapter.generate({
+      transcript: [{ role: 'user', content: 'x' }],
+      tools: [],
+      signal: controller.signal
+    });
+    await gate;
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ code: 'provider_cancelled', status: 0 });
+  });
+});
+
+describe('streaming SSE', () => {
+  it('assembles OpenAI chat deltas, finish_reason and usage', async () => {
+    const mock = await mockServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.write(
+        'data: {"choices":[{"delta":{"content":"hel"}}]}\n\n' +
+          'data: {"choices":[{"delta":{"content":"lo"}}]}\n\n' +
+          'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3}}\n\n' +
+          'data: [DONE]\n\n'
+      );
+      response.end();
+    });
+    const adapter = new OpenAIChatModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k'
+    });
+    const deltas: ModelStreamDelta[] = [];
+    const result = await adapter.generate({
+      transcript: [{ role: 'user', content: 'hi' }],
+      tools: [],
+      stream: true,
+      onDelta: (delta) => deltas.push(delta)
+    });
+    expect(mock.requests[0]!.body?.['stream']).toBe(true);
+    expect(deltas.map((delta) => delta.text).filter(Boolean)).toEqual(['hel', 'lo']);
+    expect(result).toMatchObject({
+      content: 'hello',
+      toolCalls: [],
+      finishReason: 'stop',
+      usage: { promptTokens: 1, completionTokens: 2, totalTokens: 3 }
+    });
+  });
+
+  it('keeps usage on stream cancel instead of treating it as zero-cost', async () => {
+    const controller = new AbortController();
+    const mock = await mockServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.write(
+        'data: {"choices":[{"delta":{"content":"hel"}}],"usage":{"prompt_tokens":4,"completion_tokens":1,"total_tokens":5}}\n\n'
+      );
+      setTimeout(() => controller.abort(), 20);
+    });
+    const adapter = new OpenAIChatModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k',
+      timeoutMs: 5_000
+    });
+    await adapter
+      .generate({
+        transcript: [{ role: 'user', content: 'hi' }],
+        tools: [],
+        stream: true,
+        signal: controller.signal
+      })
+      .then(
+        () => {
+          throw new Error('expected cancel');
+        },
+        (error: unknown) => {
+          expectPublicFailure(error, 'provider_cancelled', []);
+          expect((error as ProviderHttpError).usage).toEqual({
+            promptTokens: 4,
+            completionTokens: 1,
+            totalTokens: 5
+          });
+        }
+      );
+  });
+});
+
+describe('protocol factory', () => {
+  it('rejects known non-language protocols instead of deleting them', () => {
+    expect(() =>
+      createProviderModelClient({
+        protocol: 'openai.embeddings',
+        baseUrl: 'http://127.0.0.1:1',
+        model: 'text-embedding',
+        apiKey: 'k'
+      })
+    ).toThrow(ProviderHttpError);
+    try {
+      createProviderModelClient({
+        protocol: 'openai.embeddings',
+        baseUrl: 'http://127.0.0.1:1',
+        model: 'text-embedding',
+        apiKey: 'k'
+      });
+    } catch (error) {
+      expectPublicFailure(error, 'provider_unsupported_protocol', ['k']);
+    }
+  });
+
+  it('rejects unknown protocol ids', () => {
+    try {
+      createProviderModelClient({
+        protocol: 'made.up',
+        baseUrl: 'http://127.0.0.1:1',
+        model: 'm',
+        apiKey: 'secret-key'
+      });
+    } catch (error) {
+      expectPublicFailure(error, 'provider_unsupported_protocol', ['secret-key']);
+    }
+  });
+});
+
+describe('service loop over a real HTTP provider adapter', () => {
+  it('runs submit → model → tool → model → succeeded through a mock provider', async () => {
+    const mock = await mockServer((_request, response) => {
+      const sawToolReply = mock.requests.length > 1;
+      respondJson(
+        response,
+        sawToolReply
+          ? { choices: [{ finish_reason: 'stop', message: { content: 'final: from-mock' } }] }
+          : {
+              choices: [
+                {
+                  finish_reason: 'tool_calls',
+                  message: {
+                    content: null,
+                    tool_calls: [
+                      {
+                        id: 'call_9',
+                        type: 'function',
+                        function: { name: 'test.echo', arguments: '{"text":"keeco"}' }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+      );
+    });
+    const store = new InMemoryRunStore();
+    const model: ModelClient = new OpenAIChatModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'mock-model',
+      apiKey: 'sk-test'
+    });
+    const service = new AgentRunService({
+      store,
+      targets: [new LocalTrustedTarget(model, builtinTestCapabilities())],
+      authority: 'adapter-test',
+      scope: { tenantId: 't', workspaceId: 'w' },
+      workerId: 'w1'
+    });
+    const submitted = await service.submit({
+      idempotencyKey: 'adapter-e2e-0001',
+      prompt: 'use the tool',
+      tools: ['test.echo']
+    });
+    expect(submitted.outcome).toBe('created');
+    await service.dispatchAll();
+    const run = await store.getRun(runOf(submitted).id);
+    expect(run?.status).toBe('succeeded');
+    expect(run?.output).toBe('final: from-mock');
+    expect(mock.requests).toHaveLength(2);
+    const secondMessages = mock.requests[1]!.body!['messages'] as {
+      role: string;
+      tool_calls?: { function: { arguments: string } }[];
+    }[];
+    expect(secondMessages.some((message) => message.role === 'tool')).toBe(true);
+    const assistant = secondMessages.find((message) => message.tool_calls?.length);
+    expect(assistant?.tool_calls?.[0]?.function.arguments).toBe('{"text":"keeco"}');
+  });
+
+  it('runs the same loop from a database-shaped resolved binding fixture', async () => {
+    const mock = await mockServer((_request, response) => {
+      const sawToolReply = mock.requests.length > 1;
+      respondJson(
+        response,
+        sawToolReply
+          ? { choices: [{ finish_reason: 'stop', message: { content: 'bound: done' } }] }
+          : {
+              choices: [
+                {
+                  finish_reason: 'tool_calls',
+                  message: {
+                    content: null,
+                    tool_calls: [
+                      {
+                        id: 'call_db',
+                        type: 'function',
+                        function: { name: 'test.echo', arguments: '{"text":"from-db"}' }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+      );
+    });
+    const model = createProviderModelClient({
+      protocol: 'openai.chat',
+      baseUrl: mock.baseUrl,
+      model: 'catalog-model',
+      apiKey: 'resolved-at-boundary',
+      modelId: 'model-1',
+      routeId: 'route-1',
+      tenantId: 't'
+    });
+    const store = new InMemoryRunStore();
+    const service = new AgentRunService({
+      store,
+      targets: [new LocalTrustedTarget(model, builtinTestCapabilities())],
+      authority: 'binding-test',
+      scope: { tenantId: 't', workspaceId: 'w' },
+      workerId: 'w1'
+    });
+    const submitted = await service.submit({
+      idempotencyKey: 'adapter-e2e-binding-0001',
+      prompt: 'use the tool',
+      tools: ['test.echo']
+    });
+    await service.dispatchAll();
+    const run = await store.getRun(runOf(submitted).id);
+    expect(run?.status).toBe('succeeded');
+    expect(run?.output).toBe('bound: done');
+    expect(JSON.stringify(mock.requests[0]!.body)).not.toContain('resolved-at-boundary');
+  });
+});
+
+function respondSse(
+  response: ServerResponse,
+  frames: (string | { event: string; data: string })[]
+): void {
+  response.writeHead(200, { 'content-type': 'text/event-stream' });
+  for (const frame of frames) {
+    if (typeof frame === 'string') response.write(`data: ${frame}\n\n`);
+    else response.write(`event: ${frame.event}\ndata: ${frame.data}\n\n`);
+  }
+  response.end();
+}
+
+describe('streaming SSE per protocol', () => {
+  it('assembles Anthropic deltas, tool_use input_json and merged usage', async () => {
+    const mock = await mockServer((_request, response) =>
+      respondSse(response, [
+        {
+          event: 'message_start',
+          data: '{"type":"message_start","message":{"usage":{"input_tokens":8,"output_tokens":1}}}'
+        },
+        {
+          event: 'content_block_start',
+          data: '{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}'
+        },
+        {
+          event: 'content_block_delta',
+          data: '{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hel"}}'
+        },
+        {
+          event: 'content_block_delta',
+          data: '{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"lo"}}'
+        },
+        {
+          event: 'content_block_start',
+          data: '{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"tu_9","name":"test.echo","input":{}}}'
+        },
+        {
+          event: 'content_block_delta',
+          data: '{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\\"text\\":\\"hi\\"}"}}'
+        },
+        {
+          event: 'message_delta',
+          data: '{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":5}}'
+        }
+      ])
+    );
+    const adapter = new AnthropicMessagesModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k'
+    });
+    const deltas: ModelStreamDelta[] = [];
+    const result = await adapter.generate({
+      transcript: [{ role: 'user', content: 'hi' }],
+      tools: [],
+      stream: true,
+      onDelta: (delta) => deltas.push(delta)
+    });
+    expect(mock.requests[0]!.body?.['stream']).toBe(true);
+    expect(deltas.map((delta) => delta.text).filter(Boolean)).toEqual(['hel', 'lo']);
+    expect(result).toMatchObject({
+      content: 'hello',
+      toolCalls: [{ id: 'tu_9', name: 'test.echo', arguments: '{"text":"hi"}' }],
+      finishReason: 'tool_calls',
+      // input_tokens from message_start must survive the message_delta frame
+      usage: { promptTokens: 8, completionTokens: 5, totalTokens: 13 }
+    });
+  });
+
+  it('assembles Gemini streamGenerateContent chunks with usage', async () => {
+    const mock = await mockServer((_request, response) =>
+      respondSse(response, [
+        '{"candidates":[{"content":{"parts":[{"text":"hel"}],"role":"model"},"index":0}]}',
+        '{"candidates":[{"content":{"parts":[{"text":"lo"}],"role":"model"},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":4,"candidatesTokenCount":2,"totalTokenCount":6}}'
+      ])
+    );
+    const adapter = new GeminiGenerateContentModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'gemini-test',
+      apiKey: 'k'
+    });
+    const deltas: ModelStreamDelta[] = [];
+    const result = await adapter.generate({
+      transcript: [{ role: 'user', content: 'hi' }],
+      tools: [],
+      stream: true,
+      onDelta: (delta) => deltas.push(delta)
+    });
+    expect(mock.requests[0]!.url).toBe('/v1beta/models/gemini-test:streamGenerateContent?alt=sse');
+    expect(deltas.map((delta) => delta.text).filter(Boolean)).toEqual(['hel', 'lo']);
+    expect(result).toMatchObject({
+      content: 'hello',
+      toolCalls: [],
+      finishReason: 'stop',
+      usage: { promptTokens: 4, completionTokens: 2, totalTokens: 6 }
+    });
+  });
+
+  it('assembles OpenAI Responses deltas and the completed payload', async () => {
+    const mock = await mockServer((_request, response) =>
+      respondSse(response, [
+        {
+          event: 'response.output_text.delta',
+          data: '{"type":"response.output_text.delta","delta":"hel"}'
+        },
+        {
+          event: 'response.output_text.delta',
+          data: '{"type":"response.output_text.delta","delta":"lo"}'
+        },
+        {
+          event: 'response.completed',
+          data: '{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"hello"}]},{"type":"function_call","call_id":"call_7","name":"test.echo","arguments":"{\\"text\\":\\"x\\"}"}],"usage":{"input_tokens":2,"output_tokens":3,"total_tokens":5}}}'
+        }
+      ])
+    );
+    const adapter = new OpenAIResponsesModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k'
+    });
+    const deltas: ModelStreamDelta[] = [];
+    const result = await adapter.generate({
+      transcript: [{ role: 'user', content: 'hi' }],
+      tools: [],
+      stream: true,
+      onDelta: (delta) => deltas.push(delta)
+    });
+    expect(mock.requests[0]!.body?.['stream']).toBe(true);
+    expect(deltas.map((delta) => delta.text).filter(Boolean)).toEqual(['hel', 'lo']);
+    expect(result).toMatchObject({
+      content: 'hello',
+      toolCalls: [{ id: 'call_7', name: 'test.echo', arguments: '{"text":"x"}' }],
+      finishReason: 'tool_calls',
+      usage: { promptTokens: 2, completionTokens: 3, totalTokens: 5 }
+    });
+  });
+});
+
+describe('truncation and refusal per protocol', () => {
+  it('rejects Anthropic stop_reason=max_tokens as truncated with usage', async () => {
+    const mock = await mockServer((_request, response) =>
+      respondJson(response, {
+        stop_reason: 'max_tokens',
+        content: [{ type: 'text', text: 'partial anthropic answer' }],
+        usage: { input_tokens: 5, output_tokens: 8192 }
+      })
+    );
+    const adapter = new AnthropicMessagesModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k'
+    });
+    await adapter.generate({ transcript: [{ role: 'user', content: 'x' }], tools: [] }).then(
+      () => {
+        throw new Error('expected truncated failure');
+      },
+      (error: unknown) => {
+        expectPublicFailure(error, 'provider_truncated', ['partial anthropic answer']);
+        expect((error as ProviderHttpError).usage).toEqual({
+          promptTokens: 5,
+          completionTokens: 8192,
+          totalTokens: 8197
+        });
+      }
+    );
+  });
+
+  it('rejects Gemini finishReason=MAX_TOKENS as truncated with usage', async () => {
+    const mock = await mockServer((_request, response) =>
+      respondJson(response, {
+        candidates: [
+          { finishReason: 'MAX_TOKENS', content: { parts: [{ text: 'gemini chunk' }] } }
+        ],
+        usageMetadata: { promptTokenCount: 3, candidatesTokenCount: 100, totalTokenCount: 103 }
+      })
+    );
+    const adapter = new GeminiGenerateContentModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k'
+    });
+    await adapter.generate({ transcript: [{ role: 'user', content: 'x' }], tools: [] }).then(
+      () => {
+        throw new Error('expected truncated failure');
+      },
+      (error: unknown) => {
+        expectPublicFailure(error, 'provider_truncated', ['gemini chunk']);
+        expect((error as ProviderHttpError).usage).toEqual({
+          promptTokens: 3,
+          completionTokens: 100,
+          totalTokens: 103
+        });
+      }
+    );
+  });
+
+  it('rejects Responses incomplete max_output_tokens as truncated', async () => {
+    const mock = await mockServer((_request, response) =>
+      respondJson(response, {
+        status: 'incomplete',
+        incomplete_details: { reason: 'max_output_tokens' },
+        output: [{ type: 'message', content: [{ type: 'output_text', text: 'cut off text' }] }],
+        usage: { input_tokens: 2, output_tokens: 50, total_tokens: 52 }
+      })
+    );
+    const adapter = new OpenAIResponsesModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k'
+    });
+    await adapter.generate({ transcript: [{ role: 'user', content: 'x' }], tools: [] }).then(
+      () => {
+        throw new Error('expected truncated failure');
+      },
+      (error: unknown) => {
+        expectPublicFailure(error, 'provider_truncated', ['cut off text']);
+        expect((error as ProviderHttpError).usage).toEqual({
+          promptTokens: 2,
+          completionTokens: 50,
+          totalTokens: 52
+        });
+      }
+    );
+  });
+
+  it('rejects OpenAI finish_reason=content_filter as refused with usage', async () => {
+    const mock = await mockServer((_request, response) =>
+      respondJson(response, {
+        choices: [{ finish_reason: 'content_filter', message: { content: 'filtered body' } }],
+        usage: { prompt_tokens: 4, completion_tokens: 6, total_tokens: 10 }
+      })
+    );
+    const adapter = new OpenAIChatModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k'
+    });
+    await adapter.generate({ transcript: [{ role: 'user', content: 'x' }], tools: [] }).then(
+      () => {
+        throw new Error('expected refused failure');
+      },
+      (error: unknown) => {
+        expectPublicFailure(error, 'provider_refused', ['filtered body']);
+        expect((error as ProviderHttpError).usage).toEqual({
+          promptTokens: 4,
+          completionTokens: 6,
+          totalTokens: 10
+        });
+      }
+    );
+  });
+
+  it('rejects Gemini finishReason=SAFETY as refused', async () => {
+    const mock = await mockServer((_request, response) =>
+      respondJson(response, {
+        candidates: [{ finishReason: 'SAFETY', content: { parts: [{ text: 'unsafe body' }] } }],
+        usageMetadata: { promptTokenCount: 2, candidatesTokenCount: 1, totalTokenCount: 3 }
+      })
+    );
+    const adapter = new GeminiGenerateContentModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k'
+    });
+    await adapter.generate({ transcript: [{ role: 'user', content: 'x' }], tools: [] }).then(
+      () => {
+        throw new Error('expected refused failure');
+      },
+      (error: unknown) => {
+        expectPublicFailure(error, 'provider_refused', ['unsafe body']);
+      }
+    );
+  });
+});

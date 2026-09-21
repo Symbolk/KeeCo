@@ -1,0 +1,54 @@
+.agent-pending-interaction-bar {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 4px;
+  color: var(--app-text-secondary, var(--app-muted));
+  font-size: 13px;
+  line-height: 1.5;
+}
+.agent-pending-interaction-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: var(--app-primary);
+  border-radius: 50%;
+}
+.agent-pending-interaction-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-pending-interaction-bar > button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  min-height: 28px;
+  padding: 0 10px;
+  color: var(--app-text);
+  font: inherit;
+  font-size: 12px;
+  background: transparent;
+  border: 1px solid var(--app-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.agent-pending-interaction-bar > button:hover {
+  background: var(--app-surface-soft);
+}
+.agent-pending-interaction-bar > button:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: 2px;
+}
+.agent-pending-interaction-bar > .agent-pending-interaction-stop {
+  margin-left: 0;
+}
+.agent-pending-interaction-bar > button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

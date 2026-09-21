@@ -1,0 +1,452 @@
+// Architecture & dependency boundary guard.
+//
+// Two layers, both executable directly with plain node (no build step):
+//   1. Textual guards kept from the original script (stack purity, YAML-only
+//      configuration, Go exclusion).
+//   2. AST guards (TypeScript compiler API — see lib/ast-imports.mjs) over a
+//      file-level import graph. Import forms covered: static import (value and
+//      `import type`), side-effect import, export-from (incl. `export * as ns`),
+//      dynamic import('lit'), require('lit'), import-equals. Expression
+//      specifiers (import(var)) are extracted but unresolvable — no rule fires
+//      on them and that limitation is reported, not hidden.
+//
+// Boundary rules:
+//   go-stack              no Go sources anywhere in the tree
+//   yaml-config           apps/ and packages/ never read process.env / import.meta.env
+//   pkg-imports-app       packages/** never references apps/** in any import form
+//   contracts-browser     packages/contracts stays browser-safe as a CLOSURE:
+//                         relative/alias imports may not escape the package and
+//                         nothing transitively reachable may import Node
+//                         builtins, Cordis, the database or other workspaces
+//   core-vendor-sdk       packages/** must not bind a desktop shell / cloud
+//                         vendor SDK. Applies to every package today because no
+//                         package tier metadata exists yet — see TIER NOTE below
+//                         before weakening it for future protocol/storage adapters.
+//   client-browser        src/client browser production code (app/admin/shared)
+//                         must only reach browser-safe code: the closure
+//                         reachable from production files may not import Node
+//                         builtins, Cordis, the database, or backend workspace
+//                         packages, and relative/alias imports may not escape
+//                         src/client. Test/tooling files are not roots, but
+//                         once production code reaches a helper, that helper's
+//                         imports are checked like any other member — directory
+//                         placement alone exempts nothing. @keeco/contracts
+//                         is allowed (it is the browser-safe public contract
+//                         package; its own closure is verified above), as are
+//                         the vendored frontend plugin packages.
+//   legacy-backend-dep    no old Go backend / old RPC client dependencies
+//                         (@tlaic/* outside the client's @tlaic/shared alias,
+//                         tlaic-*, grpc, connectrpc, cordis-runtime)
+//   manifest-closure      workspace package.json dependency graphs respect the
+//                         above (contracts → zod only; core never reaches apps;
+//                         client may depend on contracts + vendored plugin
+//                         packages only)
+//
+// TIER NOTE: architecture distinguishes core packages from platform adapters,
+// but the repository carries no machine-readable tier metadata today. This
+// guard deliberately applies the conservative rule set to every package rather
+// than guessing exemptions. When a legitimate protocol or storage adapter
+// needs a vendor SDK, add explicit per-package tier metadata (proposal:
+// `keeco.tier: "adapter"` in its package.json, mapped in
+// docs/architecture.md) and scope the allowance to that package — do not
+// weaken the global rule.
+//
+// Existing violations in files this task does not own are recorded in
+// KNOWN_VIOLATIONS with an owner and reason: they are still reported on every
+// run but do not fail the gate — a precise per-file baseline, never a
+// rule-level exemption. A KNOWN_VIOLATIONS entry that no longer matches a live
+// violation is itself an error (stale-known). Any NEW violation fails the run.
+import { readFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  extractModuleReferences,
+  isSourceFileName,
+  parseSource,
+  readTsconfigAliases,
+  readWorkspaceMap,
+  relPath,
+  resolveSpecifier,
+  walkFiles
+} from './lib/ast-imports.mjs';
+
+const invokedAsCli = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+const args = process.argv.slice(2);
+
+/**
+ * Precise baseline for violations that predate this task in files owned by
+ * other domains. Each entry must match exactly one live violation string.
+ * Add entries only with an owner and a concrete reason.
+ */
+export const KNOWN_VIOLATIONS = [];
+
+const CLOUD_OR_SHELL_SDK =
+  /^(?:aws-sdk|@aws-sdk\/|@azure\/|@google-cloud\/|ali-oss|electron|@electron\/)/;
+// The old system lives under the @tlaic npm scope and spoke its own RPC.
+// Exception: @tlaic/shared(/…) is the migrated frontend's self-referencing
+// alias (src/client/tsconfig.json paths + vite alias → src/client/shared) —
+// resolved through tsconfig paths here, allowed only inside the client tree.
+const LEGACY_BACKEND = /^(?:@tlaic\/|tlaic[-/]|@grpc\/|grpc[-/]|@connectrpc\/|connectrpc[-/])/;
+const LEGACY_FRONTEND_ALIAS = /^@tlaic\/shared(?:\/|$)/;
+const REMOVED_RUNTIME_PACKAGE = '@keeco/cordis-runtime';
+const CLIENT_ALLOWED_EXTERNAL = new Set(['@linkeedeck/plugin-contracts', '@linkeedeck/plugin-ui']);
+// Browser-safe public contracts: legal for the frontend to consume; the
+// contracts-browser closure check is what makes this allowance safe.
+const CLIENT_ALLOWED_WORKSPACE = new Set(['@keeco/contracts']);
+const CLIENT_BROWSER_PREFIXES = ['src/client/app/', 'src/client/admin/', 'src/client/shared/'];
+const CLIENT_TEST_NOISE =
+  /(?:\/|^)(?:test|tests|testdata|__tests__)(?:\/|$)|\.test\.[cm]?[jt]sx?$|\.spec\.[cm]?[jt]sx?$/;
+const GRAPH_TREES = ['apps', 'packages', 'scripts', 'src/client'];
+
+const inClientBrowserTree = (rel) =>
+  CLIENT_BROWSER_PREFIXES.some((prefix) => rel.startsWith(prefix));
+const isClientProductionRoot = (rel) => inClientBrowserTree(rel) && !CLIENT_TEST_NOISE.test(rel);
+
+export async function runBoundaryCheck(rootDir) {
+  const violations = [];
+  const push = (file, line, rule, message) => violations.push({ file, line, rule, message });
+  const workspaceByPackage = await readWorkspaceMap(rootDir);
+  const aliasConfigs = await readTsconfigAliases(rootDir);
+  const allFiles = await walkFiles(rootDir);
+
+  for (const file of allFiles) {
+    const rel = relPath(rootDir, file);
+    if (file.endsWith('.go') || /^(?:go\.mod|go\.sum|go\.work)$/.test(file.split('/').pop() ?? ''))
+      push(rel, 0, 'go-stack', 'Go is outside the stack');
+    if (!isSourceFileName(file)) continue;
+    if (/^(?:apps|packages)\//.test(rel)) {
+      const source = await readFile(file, 'utf8');
+      if (/process\.env\b|import\.meta\.env\b/.test(source))
+        push(rel, 0, 'yaml-config', 'services read YAML configuration, not environment variables');
+    }
+  }
+
+  // ---- file-level import graph ------------------------------------------------
+  const graphFiles = [];
+  for (const file of allFiles) {
+    if (!isSourceFileName(file)) continue;
+    const rel = relPath(rootDir, file);
+    if (GRAPH_TREES.some((tree) => rel === tree || rel.startsWith(tree + '/')))
+      graphFiles.push(file);
+  }
+  const edgesByFile = new Map(); // abs file → [{ ref, resolved }]
+  const relOf = new Map(); // abs file → repo-relative
+  for (const file of graphFiles) {
+    relOf.set(file, relPath(rootDir, file));
+    const sf = parseSource(file, await readFile(file, 'utf8'));
+    const edges = [];
+    for (const ref of extractModuleReferences(sf)) {
+      const resolved = ref.specifier
+        ? resolveSpecifier(ref.specifier, file, rootDir, workspaceByPackage, aliasConfigs)
+        : null;
+      edges.push({ ref, resolved });
+    }
+    edgesByFile.set(file, edges);
+  }
+
+  // ---- closures ----------------------------------------------------------------
+  // BFS over runtime file edges (type-only imports are erased and do not count
+  // as runtime reachability, though direct rules still flag them).
+  function closure(roots) {
+    const predecessor = new Map();
+    const visited = new Set(roots);
+    const queue = [...roots];
+    while (queue.length) {
+      const file = queue.shift();
+      for (const { ref, resolved } of edgesByFile.get(file) ?? []) {
+        if (!resolved || resolved.type !== 'file' || ref.typeOnly) continue;
+        const target = resolved.target;
+        if (visited.has(target)) continue;
+        visited.add(target);
+        predecessor.set(target, { from: file, ref });
+        queue.push(target);
+      }
+    }
+    return { visited, predecessor };
+  }
+  const chainTo = (predecessor, file) => {
+    const links = [];
+    let current = file;
+    while (predecessor.has(current)) {
+      const { from, ref } = predecessor.get(current);
+      links.unshift(`${relOf.get(from) ?? from}:${ref.line}`);
+      current = from;
+    }
+    return links.join(' ⇒ ');
+  };
+
+  const contractsRoots = graphFiles.filter((file) =>
+    (relOf.get(file) ?? '').startsWith('packages/contracts/')
+  );
+  const contractsClosure = closure(contractsRoots);
+  const clientRoots = graphFiles.filter((file) => isClientProductionRoot(relOf.get(file) ?? ''));
+  const clientClosure = closure(clientRoots);
+
+  // ---- direct rules -------------------------------------------------------------
+  for (const file of graphFiles) {
+    const rel = relOf.get(file);
+    const isPackage = rel.startsWith('packages/');
+    const isContracts = rel.startsWith('packages/contracts/');
+    const inContractsClosure = contractsClosure.visited.has(file);
+    const inClientClosure = clientClosure.visited.has(file);
+
+    for (const { ref, resolved } of edgesByFile.get(file) ?? []) {
+      const spec = ref.specifier;
+
+      if (spec && (LEGACY_BACKEND.test(spec) || spec === REMOVED_RUNTIME_PACKAGE)) {
+        const clientTree = inClientBrowserTree(rel);
+        const legacy =
+          spec === REMOVED_RUNTIME_PACKAGE ||
+          (!clientTree && LEGACY_BACKEND.test(spec)) ||
+          (clientTree && LEGACY_BACKEND.test(spec) && !LEGACY_FRONTEND_ALIAS.test(spec)) ||
+          (!clientTree && LEGACY_FRONTEND_ALIAS.test(spec));
+        if (
+          legacy &&
+          (isPackage ||
+            rel.startsWith('apps/') ||
+            rel.startsWith('scripts/') ||
+            (inClientBrowserTree(rel) && !CLIENT_TEST_NOISE.test(rel)) ||
+            inClientClosure)
+        )
+          push(
+            rel,
+            ref.line,
+            'legacy-backend-dep',
+            `legacy Go backend / RPC client dependency "${spec}" (${ref.kind})`
+          );
+      }
+
+      if (spec && isPackage && !isContracts) {
+        // packages → apps, in any import form, including unresolved relatives
+        // and template heads pointing into apps/.
+        const candidates = [
+          resolved?.type === 'file' || resolved?.type === 'unresolved-relative'
+            ? resolved.target
+            : null,
+          ref.templateHead ? resolve(dirname(file), ref.templateHead) : null
+        ].filter(Boolean);
+        const escapesApps = candidates.some(
+          (target) =>
+            relPath(rootDir, target).startsWith('apps/') ||
+            (resolved?.type === 'workspace' && /^apps\//.test(resolved.directory))
+        );
+        const workspaceApp = resolved?.type === 'workspace' && /^apps\//.test(resolved.directory);
+        if (escapesApps || workspaceApp)
+          push(
+            rel,
+            ref.line,
+            'pkg-imports-app',
+            `package references app via ${ref.kind} "${spec}"`
+          );
+      }
+
+      if (isContracts || inContractsClosure) {
+        // Every member of the contracts closure must stay inside the package
+        // and browser-safe; the escape itself and any Node-flavoured import
+        // are violations with the chain that reached them.
+        if (resolved?.type === 'file' || resolved?.type === 'unresolved-relative') {
+          const targetRel = relPath(rootDir, resolved.target);
+          if (!targetRel.startsWith('packages/contracts/')) {
+            push(
+              rel,
+              ref.line,
+              'contracts-browser',
+              `contracts closure escapes to ${targetRel} via ${ref.kind} "${spec}"${
+                inContractsClosure && !isContracts
+                  ? ` (reached from ${chainTo(contractsClosure.predecessor, file)})`
+                  : ''
+              }`
+            );
+            continue;
+          }
+        }
+        const forbiddenExternal =
+          resolved?.type === 'builtin' ||
+          resolved?.name === 'cordis' ||
+          resolved?.name === 'pg' ||
+          (resolved?.type === 'workspace' && resolved.name !== '@keeco/contracts') ||
+          (resolved?.type === 'external' && resolved.name !== 'zod');
+        if (spec && forbiddenExternal)
+          push(
+            rel,
+            ref.line,
+            'contracts-browser',
+            `contracts must be browser-safe: ${ref.kind} "${spec}"${
+              inContractsClosure && !isContracts
+                ? ` (via ${chainTo(contractsClosure.predecessor, file)})`
+                : ''
+            }`
+          );
+      }
+
+      if (!isContracts && isPackage && resolved?.type === 'external') {
+        if (CLOUD_OR_SHELL_SDK.test(spec) || CLOUD_OR_SHELL_SDK.test(resolved.name))
+          push(
+            rel,
+            ref.line,
+            'core-vendor-sdk',
+            `core packages must not bind a desktop shell or cloud vendor SDK ("${spec}")`
+          );
+      }
+
+      const clientChecked =
+        inClientClosure || (inClientBrowserTree(rel) && !CLIENT_TEST_NOISE.test(rel));
+      if (spec && clientChecked) {
+        // Relative/alias escapes out of src/client land the browser in
+        // backend code; apply the backend rule to the resolved target.
+        if (resolved?.type === 'file' || resolved?.type === 'unresolved-relative') {
+          const targetRel = relPath(rootDir, resolved.target);
+          const escaped =
+            !targetRel.startsWith('src/client/') && !targetRel.startsWith('packages/contracts/');
+          if (escaped)
+            push(
+              rel,
+              ref.line,
+              'client-browser',
+              `browser code imports backend file ${targetRel} via ${ref.kind} "${spec}"`
+            );
+        }
+        const backendWorkspace =
+          resolved?.type === 'workspace' &&
+          !CLIENT_ALLOWED_WORKSPACE.has(resolved.name) &&
+          (resolved.directory.startsWith('packages/') || resolved.directory.startsWith('apps/'));
+        const forbiddenVendor =
+          resolved?.type === 'workspace' &&
+          resolved.directory === 'src/client' &&
+          !CLIENT_ALLOWED_WORKSPACE.has(resolved.name);
+        const forbiddenExternalKeeCo =
+          resolved?.type === 'external' &&
+          resolved.name.startsWith('@keeco/') &&
+          !CLIENT_ALLOWED_EXTERNAL.has(resolved.name);
+        if (
+          resolved?.type === 'builtin' ||
+          resolved?.name === 'cordis' ||
+          resolved?.name === 'pg' ||
+          resolved?.name === 'typescript' ||
+          backendWorkspace ||
+          forbiddenVendor ||
+          forbiddenExternalKeeCo
+        )
+          push(
+            rel,
+            ref.line,
+            'client-browser',
+            `browser runtime closure must stay browser-safe: ${ref.kind} "${spec}"${
+              inClientClosure && !isClientProductionRoot(rel)
+                ? ` (reached from production via ${chainTo(clientClosure.predecessor, file)})`
+                : ''
+            }`
+          );
+      }
+    }
+  }
+
+  // ---- workspace manifest dependency closure -----------------------------------
+  function reachable(name, edge, seen = new Set()) {
+    if (seen.has(name)) return [];
+    seen.add(name);
+    const direct = (workspaceByPackage.get(name)?.deps ?? []).filter(edge);
+    return [...new Set([...direct, ...direct.flatMap((dep) => reachable(dep, edge, seen))])];
+  }
+  for (const dep of reachable('@keeco/contracts', (dep) => dep !== '@keeco/contracts'))
+    if (dep !== 'zod')
+      push(
+        'packages/contracts/package.json',
+        0,
+        'manifest-closure',
+        `public contracts must stay browser-safe (transitive dependency ${dep})`
+      );
+  for (const [name, meta] of workspaceByPackage) {
+    if (!meta.directory.startsWith('packages/')) continue;
+    for (const dep of reachable(name, () => true))
+      if (/^@keeco\/(?:api|cli|os-|device-|cloud-)/.test(dep))
+        push(
+          `${meta.directory}/package.json`,
+          0,
+          'manifest-closure',
+          `core package reaches forbidden dependency ${dep}`
+        );
+  }
+  const client = workspaceByPackage.get('@keeco/client');
+  if (client)
+    for (const dep of client.deps) {
+      if (
+        /^@keeco\//.test(dep) &&
+        !CLIENT_ALLOWED_EXTERNAL.has(dep) &&
+        !CLIENT_ALLOWED_WORKSPACE.has(dep)
+      )
+        push(
+          'src/client/package.json',
+          0,
+          'manifest-closure',
+          `frontend must not depend on backend workspace package ${dep}`
+        );
+    }
+
+  // ---- known-violation baseline matching ---------------------------------------
+  const rendered = violations.map((v) => renderViolation(v));
+  const matchedKnown = new Set();
+  for (const known of KNOWN_VIOLATIONS) {
+    const matches = rendered.filter((line) => line === known.match);
+    if (matches.length === 0)
+      violations.push({
+        file: '<baseline>',
+        line: 0,
+        rule: 'stale-known',
+        message: `KNOWN_VIOLATIONS entry no longer matches anything: ${known.match} (${known.reason})`
+      });
+    else matches.forEach((line) => matchedKnown.add(line));
+  }
+  return {
+    violations,
+    matchedKnown: [...matchedKnown],
+    stats: {
+      graphFiles: graphFiles.length,
+      contractsClosure: contractsClosure.visited.size,
+      clientClosure: clientClosure.visited.size
+    },
+    isNew: (v) => !matchedKnown.has(renderViolation(v))
+  };
+}
+
+export function renderViolation(v) {
+  return `${v.file}:${v.line}: ${v.rule}: ${v.message}`;
+}
+
+if (invokedAsCli) {
+  const rootIndex = args.indexOf('--root');
+  const root =
+    rootIndex >= 0 && args[rootIndex + 1]
+      ? resolve(args[rootIndex + 1])
+      : dirname(dirname(fileURLToPath(import.meta.url)));
+  const jsonOutput = args.includes('--json');
+  const result = await runBoundaryCheck(root);
+  const fresh = result.violations.filter(result.isNew);
+  if (jsonOutput) {
+    console.log(
+      JSON.stringify(
+        {
+          root,
+          stats: result.stats,
+          newViolations: fresh.map(renderViolation),
+          knownViolations: result.matchedKnown,
+          allViolations: result.violations.map(renderViolation)
+        },
+        null,
+        2
+      )
+    );
+  } else {
+    for (const line of result.matchedKnown) console.warn(`known violation (baseline): ${line}`);
+    for (const v of fresh) console.error(renderViolation(v));
+  }
+  if (fresh.length > 0) {
+    console.error(
+      `${fresh.length} boundary violation(s). Fix them or, for pre-existing issues in files you do not own, add a precise KNOWN_VIOLATIONS entry with owner and reason.`
+    );
+    process.exitCode = 1;
+  } else
+    console.log(
+      `Architecture guards passed (graph ${result.stats.graphFiles} files; contracts closure ${result.stats.contractsClosure}; browser closure ${result.stats.clientClosure}): Node-only stack, YAML configuration, import-form boundary rules, browser-safe closure verification, workspace dependency closure.`
+    );
+}

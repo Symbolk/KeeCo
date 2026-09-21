@@ -1,0 +1,11 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "inline-mcp-fixture",
+  "version": "0.1.0",
+  "mcpServers": {
+    "inline-server": {
+      "type": "stdio",
+      "command": "./bin/server"
+    }
+  }
+}

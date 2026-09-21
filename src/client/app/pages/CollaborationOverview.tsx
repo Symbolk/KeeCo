@@ -1,0 +1,277 @@
+import {
+  ArrowUpRight,
+  BriefcaseBusiness,
+  Check,
+  ChevronRight,
+  CircleHelp,
+  ShieldAlert,
+  FileText,
+  UserPlus
+} from 'lucide-react';
+import type { CollaborationRunView, MatterView } from '@tlaic/shared/api';
+import type { VisibleCollaborator } from './collaborationSideRail';
+import type { CollaborationReferenceItem } from './collaborationSideItems';
+import {
+  collaborationOverviewProgress,
+  collaborationWorkspaceReferences
+} from './collaborationOverviewModel';
+
+export interface CollaborationFocusItem {
+  id: string;
+  kind?: string;
+  title: string;
+  onSelect: () => void;
+}
+
+export function CollaborationOverview({
+  collaborators,
+  run,
+  runScopeLabel,
+  references,
+  focusItems,
+  matters = [],
+  mattersLoading = false,
+  mattersError = false,
+  onCollaborators,
+  onInvite,
+  canInvite = true,
+  onMatters,
+  onOpenMatter,
+  onArtifacts,
+  onSources,
+  onPreview
+}: {
+  collaborators: VisibleCollaborator[];
+  run?: CollaborationRunView;
+  runScopeLabel?: string;
+  references: CollaborationReferenceItem[];
+  focusItems: CollaborationFocusItem[];
+  matters?: Array<Pick<MatterView, 'matterId' | 'title' | 'state'>>;
+  mattersLoading?: boolean;
+  mattersError?: boolean;
+  onCollaborators: () => void;
+  onInvite: () => void;
+  canInvite?: boolean;
+  onMatters: () => void;
+  onOpenMatter?: (matterId: string) => void;
+  onArtifacts: () => void;
+  onSources: () => void;
+  onPreview: (item: CollaborationReferenceItem) => void;
+}) {
+  const progress = collaborationOverviewProgress(run);
+  const delivered = run?.status === 'succeeded';
+  const { artifacts, sources } = collaborationWorkspaceReferences(references);
+  return (
+    <div className="collaboration-overview" aria-label="协作概览">
+      {focusItems.some((item) => item.kind === 'approval') ? (
+        <section className="collaboration-overview-card is-authorization">
+          <header>
+            <strong>
+              <ShieldAlert size={16} aria-hidden />
+              待授权
+            </strong>
+          </header>
+          <p>以下操作已暂停，等待你的明确授权。</p>
+          <ul className="collaboration-overview-files">
+            {focusItems
+              .filter((item) => item.kind === 'approval')
+              .map((item) => (
+                <li key={item.id}>
+                  <button type="button" onClick={item.onSelect}>
+                    <ShieldAlert size={15} aria-hidden />
+                    <span>{item.title}</span>
+                    <ChevronRight size={12} aria-hidden />
+                  </button>
+                </li>
+              ))}
+          </ul>
+        </section>
+      ) : null}
+      <section className="collaboration-overview-card">
+        <header>
+          <button type="button" onClick={onCollaborators}>
+            协作者 <small>（{collaborators.length}）</small>
+          </button>
+          <button type="button" onClick={onInvite} aria-label="邀请协作者" disabled={!canInvite}>
+            <UserPlus size={13} aria-hidden />
+            邀请
+          </button>
+        </header>
+        <ul className="collaboration-overview-people">
+          {collaborators.slice(0, 4).map((person) => (
+            <li key={person.id}>
+              <span className={`collaboration-person-avatar is-${person.type}`} aria-hidden>
+                {person.type === 'agent' ? (
+                  <img src="/collaboration/keeco-ai-avatar.svg" alt="" />
+                ) : (
+                  person.name.slice(0, 1)
+                )}
+              </span>
+              <span>
+                <strong>{person.name}</strong>
+                <small>
+                  {person.pending
+                    ? '待加入'
+                    : person.role === 'owner'
+                      ? '发起人'
+                      : person.type === 'agent'
+                        ? '智能体协作者'
+                        : '协作成员'}
+                </small>
+              </span>
+            </li>
+          ))}
+        </ul>
+        {collaborators.length > 4 ? (
+          <button className="collaboration-overview-link" type="button" onClick={onCollaborators}>
+            查看全部协作者 <ChevronRight size={12} aria-hidden />
+          </button>
+        ) : null}
+      </section>
+      <section className="collaboration-overview-card" data-progress-run-id={run?.runId}>
+        <header>
+          <strong>工作进展</strong>
+        </header>
+        {runScopeLabel && run ? (
+          <p className="collaboration-overview-task" title={run.goal.title}>
+            <span>{runScopeLabel}</span>
+            {run.goal.title}
+          </p>
+        ) : null}
+        <div className="collaboration-overview-progress">
+          <div
+            className="collaboration-progress-ring"
+            role={!delivered && progress.total ? 'progressbar' : 'status'}
+            aria-label={delivered ? '任务已交付' : '已完成执行步骤'}
+            aria-valuemin={!delivered && progress.total ? 0 : undefined}
+            aria-valuemax={!delivered ? progress.total || undefined : undefined}
+            aria-valuenow={!delivered && progress.total ? progress.completed : undefined}
+            style={{
+              background: `conic-gradient(#a58bdd ${delivered ? 360 : (progress.percent ?? 0) * 3.6}deg, #eeebf4 0deg)`
+            }}
+          >
+            <span>
+              {delivered ? (
+                <Check size={19} aria-hidden />
+              ) : progress.total ? (
+                `${progress.completed}/${progress.total}`
+              ) : (
+                '—'
+              )}
+            </span>
+          </div>
+          <div>
+            <strong>{progress.currentStep?.agentName || progress.label}</strong>
+            <small>{progress.detail}</small>
+            {progress.currentStep?.agentName ? <em>{progress.label}</em> : null}
+          </div>
+        </div>
+      </section>
+      {focusItems.some((item) => item.kind !== 'approval') ? (
+        <section className="collaboration-overview-card is-attention">
+          <header>
+            <strong>
+              待补充信息{' '}
+              <small>{focusItems.filter((item) => item.kind !== 'approval').length}</small>
+            </strong>
+          </header>
+          <ul className="collaboration-overview-files">
+            {focusItems
+              .filter((item) => item.kind !== 'approval')
+              .map((item) => (
+                <li key={item.id}>
+                  <button type="button" onClick={item.onSelect}>
+                    <CircleHelp size={15} aria-hidden />
+                    <span>{item.title}</span>
+                    <ChevronRight size={12} aria-hidden />
+                  </button>
+                </li>
+              ))}
+          </ul>
+        </section>
+      ) : null}
+      <section className="collaboration-overview-card">
+        <header>
+          <strong>
+            关联事项 <small>{matters.length || ''}</small>
+          </strong>
+          <button type="button" onClick={onMatters}>
+            查看事项 <ChevronRight size={12} aria-hidden />
+          </button>
+        </header>
+        {mattersLoading || mattersError ? (
+          <p className="collaboration-overview-empty">
+            {mattersError ? '事项暂时无法读取' : '正在读取关联事项…'}
+          </p>
+        ) : matters.length ? (
+          <ul className="collaboration-overview-files">
+            {matters.slice(0, 2).map((matter) => (
+              <li key={matter.matterId}>
+                <button
+                  type="button"
+                  onClick={() => (onOpenMatter ? onOpenMatter(matter.matterId) : onMatters())}
+                >
+                  <BriefcaseBusiness size={17} aria-hidden />
+                  <span>
+                    <strong>{matter.title}</strong>
+                    <small>
+                      {
+                        {
+                          draft: '草稿',
+                          active: '进行中',
+                          blocked: '受阻',
+                          completed: '已验收',
+                          cancelled: '已取消'
+                        }[matter.state]
+                      }{' '}
+                      · 目标与持续记忆
+                    </small>
+                  </span>
+                  <ChevronRight size={12} aria-hidden />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="collaboration-overview-empty">需要持续跟进时，将成果整理为事项。</p>
+        )}
+      </section>
+      <section className="collaboration-overview-card">
+        <header>
+          <strong>
+            {runScopeLabel ? '本任务产物' : '最新产物'} <small>{artifacts.length || ''}</small>
+          </strong>
+          <button type="button" onClick={onArtifacts}>
+            查看全部 <ChevronRight size={12} aria-hidden />
+          </button>
+        </header>
+        {artifacts.length ? (
+          <ul className="collaboration-overview-files">
+            {artifacts
+              .slice(-3)
+              .reverse()
+              .map((item) => (
+                <li key={item.id}>
+                  <button type="button" onClick={() => onPreview(item)}>
+                    <FileText size={17} aria-hidden />
+                    <span>
+                      <strong>{item.title}</strong>
+                      <small>{item.detail || item.summary || '协作产物'}</small>
+                    </span>
+                    <ArrowUpRight size={12} aria-hidden />
+                  </button>
+                </li>
+              ))}
+          </ul>
+        ) : (
+          <p className="collaboration-overview-empty">产物生成后会显示在这里</p>
+        )}
+        {sources.length ? (
+          <button className="collaboration-overview-link" type="button" onClick={onSources}>
+            查看本次资料（{sources.length}）<ChevronRight size={12} aria-hidden />
+          </button>
+        ) : null}
+      </section>
+    </div>
+  );
+}

@@ -1,0 +1,223 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  selfMaasCatalogApi,
+  selfMaasProvidersApi,
+  selfMaasModelAssetsApi,
+  selfModelsApi
+} from '../api';
+import type { AuthorizedModel, SelfMaasCatalogView, SelfMaasProviderView } from '../api';
+import { useSelfExecutionModels } from './index';
+
+const providers = ['personal-a', 'personal-b'].map((id) => ({
+  id,
+  name: id,
+  providerKey: 'openai',
+  status: 'active',
+  credentialStatus: 'ok'
+})) as SelfMaasProviderView[];
+const personalModel = (providerId: string, id = providerId + '-model') =>
+  ({
+    id,
+    providerId,
+    modelId: 'same-upstream-id',
+    displayName: id,
+    status: 'enabled'
+  }) as SelfMaasCatalogView;
+
+function setup() {
+  const directory = vi.spyOn(selfModelsApi, 'listExecution').mockResolvedValue({
+    data: [
+      {
+        modelCatalogId: 'tenant-model',
+        modelId: 'same-upstream-id',
+        providerId: 'tenant',
+        displayName: 'Platform model'
+      } as AuthorizedModel
+    ]
+  });
+  const listProviders = vi
+    .spyOn(selfMaasProvidersApi, 'list')
+    .mockResolvedValue({ data: providers });
+  const catalog = vi.spyOn(selfMaasCatalogApi, 'list').mockResolvedValue({
+    data: providers.map((provider) => personalModel(provider.id))
+  });
+  const discovery = vi
+    .spyOn(selfMaasProvidersApi, 'discoverModels')
+    .mockResolvedValue({ data: [] });
+  vi.spyOn(selfMaasModelAssetsApi, 'listModels').mockResolvedValue({ data: [] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  return { directory, listProviders, catalog, discovery, wrapper };
+}
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('personal providers in the collaboration model picker', () => {
+  it('discovers models for direct execution without loading standard assets or writing catalog entries', async () => {
+    const { catalog, discovery, wrapper } = setup();
+    // Discovery also works when the optional saved catalog cannot be loaded.
+    catalog.mockRejectedValue(new Error('catalog unavailable'));
+    discovery.mockResolvedValue({ data: [{ id: 'GLM-5' }, { id: 'vendor/unknown-model' }] });
+    const create = vi.spyOn(selfMaasCatalogApi, 'create');
+    const { result } = renderHook(
+      () => useSelfExecutionModels({ includePersonalProviders: true }),
+      { wrapper }
+    );
+    await waitFor(() => expect(result.current.providers).toHaveLength(2));
+    expect(discovery).not.toHaveBeenCalled();
+    act(() => result.current.loadProviderModels('personal-a'));
+    await waitFor(() => expect(result.current.providers[0].modelsLoaded).toBe(true));
+    expect(discovery).toHaveBeenCalledWith('personal-a');
+    const discovered = result.current.data!.filter((model) => model.personalDirect);
+    expect(discovered.map((model) => model.modelId)).toEqual([
+      'personal/personal-a/GLM-5',
+      'personal/personal-a/vendor/unknown-model'
+    ]);
+    for (const model of discovered) {
+      expect(model.modelCatalogId).toBeUndefined();
+      expect(model.modelSpecId).toBeUndefined();
+      expect(model.unavailableReason).toBeUndefined();
+    }
+    expect(selfMaasModelAssetsApi.listModels).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('keeps saved models available when upstream discovery fails', async () => {
+    const { discovery, wrapper } = setup();
+    discovery.mockRejectedValue(new Error('upstream offline'));
+    const { result } = renderHook(
+      () => useSelfExecutionModels({ includePersonalProviders: true }),
+      { wrapper }
+    );
+    await waitFor(() => expect(result.current.providers).toHaveLength(2));
+    act(() => result.current.loadProviderModels('personal-a'));
+    await waitFor(() => expect(result.current.providers[0].warning).toBeTruthy());
+    expect(result.current.data?.some((model) => model.modelCatalogId === 'personal-a-model')).toBe(
+      true
+    );
+  });
+
+  it('keeps overlapping provider responses separate when requests finish out of order', async () => {
+    const { catalog, wrapper } = setup();
+    let resolveFirst!: (value: { data: SelfMaasCatalogView[] }) => void;
+    let resolveSecond!: (value: { data: SelfMaasCatalogView[] }) => void;
+    catalog
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecond = resolve;
+          })
+      );
+    const { result } = renderHook(
+      () => useSelfExecutionModels({ includePersonalProviders: true }),
+      { wrapper }
+    );
+    await waitFor(() => expect(result.current.providers).toHaveLength(2));
+    act(() => result.current.loadProviderModels('personal-a'));
+    await waitFor(() => expect(catalog).toHaveBeenCalledTimes(1));
+    act(() => result.current.loadProviderModels('personal-b'));
+    await waitFor(() => expect(catalog).toHaveBeenCalledTimes(2));
+    const response = { data: providers.map((provider) => personalModel(provider.id)) };
+    await act(async () => resolveSecond(response));
+    await waitFor(() => expect(result.current.providers[1].modelsLoaded).toBe(true));
+    expect(result.current.providers[0].modelsLoaded).toBe(false);
+    expect(result.current.data?.map((model) => model.modelCatalogId)).toEqual([
+      'tenant-model',
+      'personal-b-model'
+    ]);
+    await act(async () => resolveFirst(response));
+    await waitFor(() => expect(result.current.providers[0].modelsLoaded).toBe(true));
+    expect(result.current.data?.map((model) => model.modelCatalogId)).toEqual([
+      'tenant-model',
+      'personal-a-model',
+      'personal-b-model'
+    ]);
+  });
+
+  it('lists providers independently and loads only selected provider models, preserving catalog IDs', async () => {
+    const { catalog, wrapper } = setup();
+    const { result } = renderHook(
+      () => useSelfExecutionModels({ includePersonalProviders: true }),
+      { wrapper }
+    );
+    await waitFor(() => expect(result.current.providers).toHaveLength(2));
+    expect(catalog).not.toHaveBeenCalled();
+    expect(result.current.providers[0].modelsLoaded).toBe(false);
+    act(() => result.current.loadProviderModels('personal-a'));
+    await waitFor(() => expect(result.current.providers[0].modelsLoaded).toBe(true));
+    expect(result.current.data?.map((model) => model.modelCatalogId)).toEqual([
+      'tenant-model',
+      'personal-a-model'
+    ]);
+    act(() => result.current.loadProviderModels('personal-b'));
+    await waitFor(() => expect(result.current.providers[1].modelsLoaded).toBe(true));
+    expect(result.current.data?.map((model) => model.modelCatalogId)).toEqual([
+      'tenant-model',
+      'personal-a-model',
+      'personal-b-model'
+    ]);
+    expect(catalog).toHaveBeenCalledTimes(2);
+    act(() => result.current.loadProviderModels('tenant'));
+    expect(catalog).toHaveBeenCalledTimes(2);
+  });
+
+  it('can retry failures and refresh a provider without retaining deleted models', async () => {
+    const { catalog, directory, discovery, wrapper } = setup();
+    directory.mockResolvedValue({
+      data: [
+        {
+          ...personalModel('personal-a'),
+          modelCatalogId: 'personal-a-model'
+        } as unknown as AuthorizedModel
+      ]
+    });
+    catalog.mockRejectedValueOnce(new Error('temporarily unavailable'));
+    discovery.mockRejectedValueOnce(new Error('temporarily unavailable'));
+    const { result } = renderHook(
+      () => useSelfExecutionModels({ includePersonalProviders: true }),
+      { wrapper }
+    );
+    await waitFor(() => expect(result.current.providers).toHaveLength(2));
+    act(() => result.current.loadProviderModels('personal-a'));
+    await waitFor(() => expect(result.current.providers[0].error).toBeTruthy());
+    act(() => result.current.loadProviderModels('personal-a'));
+    await waitFor(() => expect(result.current.providers[0].modelsLoaded).toBe(true));
+    catalog.mockResolvedValue({ data: [] });
+    act(() => result.current.loadProviderModels('personal-a'));
+    await waitFor(() => expect(result.current.data).toEqual([]));
+    expect(result.current.providers[0].modelsLoaded).toBe(true);
+  });
+
+  it('marks disabled models unavailable and keeps personal loading off while signed out', async () => {
+    const { catalog, listProviders, wrapper } = setup();
+    catalog.mockResolvedValue({ data: [{ ...personalModel('personal-a'), status: 'disabled' }] });
+    const { result, rerender } = renderHook(
+      ({ enabled }) => useSelfExecutionModels({ enabled, includePersonalProviders: true }),
+      { wrapper, initialProps: { enabled: false } }
+    );
+    expect(listProviders).not.toHaveBeenCalled();
+    expect(catalog).not.toHaveBeenCalled();
+    rerender({ enabled: true });
+    await waitFor(() => expect(result.current.providers).toHaveLength(2));
+    act(() => result.current.loadProviderModels('personal-a'));
+    await waitFor(() => expect(result.current.providers[0].modelsLoaded).toBe(true));
+    expect(
+      result.current.data?.find((model) => model.modelCatalogId === 'personal-a-model')
+        ?.unavailableReason
+    ).toBe('模型已停用');
+  });
+});

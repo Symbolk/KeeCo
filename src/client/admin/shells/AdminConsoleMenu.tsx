@@ -1,0 +1,243 @@
+import { Menu } from 'antd';
+import type { MenuProps } from 'antd';
+import { Bot, Boxes, Building2, ServerCog, WalletCards } from 'lucide-react';
+import { useEffect, useMemo, useState, type ComponentType } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
+import type {
+  AdminNavigationGroupKey,
+  AdminNavigationItemDefinition,
+  AdminNavigationView
+} from '../navigation';
+
+interface AdminConsoleMenuProps {
+  activeKey: string;
+  ariaLabel: string;
+  collapsed: boolean;
+  excludedGroups?: AdminNavigationGroupKey[];
+  items: AdminNavigationItemDefinition[];
+}
+
+export interface DirectMenuNode {
+  itemKey: string;
+  label?: string;
+}
+
+export interface SubMenuNode {
+  key: string;
+  label: string;
+  icon: ComponentType<{ size?: number; className?: string }>;
+  children: Array<DirectMenuNode>;
+}
+
+export type MenuNode = DirectMenuNode | SubMenuNode;
+
+const centerMenuLayout: MenuNode[] = [
+  { itemKey: 'overview', label: '总览' },
+  { itemKey: 'risks' },
+  { itemKey: 'tenants' },
+  {
+    key: 'ai-resources',
+    label: 'AI 资源供给',
+    icon: Boxes,
+    children: [{ itemKey: 'model-specs' }]
+  },
+  {
+    key: 'operations',
+    label: '运行与运维',
+    icon: ServerCog,
+    children: [
+      { itemKey: 'instances' },
+      { itemKey: 'sandboxes' },
+      { itemKey: 'capacity' },
+      { itemKey: 'observability' },
+      { itemKey: 'runtime-events' }
+    ]
+  },
+  { itemKey: 'usage' },
+  { itemKey: 'audit' },
+  { itemKey: 'login-hosts' },
+  { itemKey: 'branding' }
+];
+
+const tenantMenuLayout: MenuNode[] = [
+  { itemKey: 'overview', label: '总览' },
+  { itemKey: 'risks' },
+  {
+    key: 'models-and-providers',
+    label: '模型与供应商',
+    icon: Boxes,
+    children: [
+      { itemKey: 'endpoints', label: '供应商' },
+      { itemKey: 'models', label: '模型' },
+      { itemKey: 'speech-recognition', label: '语音识别' },
+      { itemKey: 'gateway-security', label: '安全' },
+      { itemKey: 'traces', label: '链路追踪' }
+    ]
+  },
+  { itemKey: 'tags' },
+  {
+    key: 'agent-apps',
+    label: '智能体与应用',
+    icon: Bot,
+    children: [
+      { itemKey: 'agent-center' },
+      { itemKey: 'workflows' },
+      { itemKey: 'agent-runtime-observability' },
+      { itemKey: 'plugins' },
+      { itemKey: 'skills' },
+      { itemKey: 'websearch' }
+    ]
+  },
+  {
+    key: 'organization',
+    label: '组织与访问',
+    icon: Building2,
+    children: [
+      { itemKey: 'users' },
+      { itemKey: 'login-events' },
+      { itemKey: 'teams' },
+      { itemKey: 'enterprise-integration' },
+      { itemKey: 'default-password' }
+    ]
+  },
+  {
+    key: 'operations',
+    label: '运行与运维',
+    icon: ServerCog,
+    children: [
+      { itemKey: 'instances' },
+      { itemKey: 'sandboxes' },
+      { itemKey: 'capacity' },
+      { itemKey: 'observability' },
+      { itemKey: 'runtime-events' }
+    ]
+  },
+  {
+    key: 'cost-governance',
+    label: '成本与治理',
+    icon: WalletCards,
+    children: [{ itemKey: 'usage' }, { itemKey: 'exchange-rates' }, { itemKey: 'quotas' }]
+  },
+  { itemKey: 'audit' }
+];
+
+export function AdminConsoleMenu({
+  activeKey,
+  ariaLabel,
+  collapsed,
+  excludedGroups = [],
+  items
+}: AdminConsoleMenuProps) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const view = items[0]?.view ?? 'tenant';
+  const layout = getAdminMenuLayout(view);
+  const visibleItems = useMemo(
+    () => items.filter((item) => !excludedGroups.includes(item.group)),
+    [excludedGroups, items]
+  );
+  const activeParentKey = findAdminMenuParent(layout, activeKey)?.key;
+  const [openKeys, setOpenKeys] = useState<string[]>(() =>
+    activeParentKey ? [activeParentKey] : []
+  );
+
+  useEffect(() => {
+    if (!activeParentKey) return;
+    setOpenKeys((current) =>
+      current.includes(activeParentKey) ? current : [...current, activeParentKey]
+    );
+  }, [activeParentKey]);
+
+  const menuItems = useMemo<MenuProps['items']>(
+    () =>
+      layout
+        .map((node) => buildMenuNode(node, visibleItems, t))
+        .filter((item): item is NonNullable<typeof item> => item !== null),
+    [layout, t, visibleItems]
+  );
+
+  return (
+    <Menu
+      aria-label={ariaLabel}
+      className="admin-console-menu"
+      inlineCollapsed={collapsed}
+      inlineIndent={18}
+      items={menuItems}
+      mode="inline"
+      openKeys={openKeys}
+      selectedKeys={activeKey ? [activeKey] : []}
+      onClick={({ key }) => {
+        const target = visibleItems.find((item) => item.key === key);
+        if (target) navigate(target.to);
+      }}
+      onOpenChange={(keys) => setOpenKeys(keys)}
+    />
+  );
+}
+
+function buildMenuNode(
+  node: MenuNode,
+  items: AdminNavigationItemDefinition[],
+  t: (key: string) => string
+): NonNullable<MenuProps['items']>[number] | null {
+  if ('itemKey' in node) return buildDirectItem(node, items, t);
+
+  const children = node.children
+    .map((child) => buildDirectItem(child, items, t))
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+  if (children.length === 0) return null;
+
+  const Icon = node.icon;
+  return {
+    key: node.key,
+    icon: <Icon size={18} aria-hidden="true" />,
+    label: node.label,
+    popupClassName: 'admin-console-submenu-popup',
+    children
+  };
+}
+
+function buildDirectItem(
+  node: DirectMenuNode,
+  items: AdminNavigationItemDefinition[],
+  t: (key: string) => string
+): NonNullable<MenuProps['items']>[number] | null {
+  const item = items.find((candidate) => candidate.key === node.itemKey);
+  if (!item) return null;
+  const Icon = item.icon;
+  const label = node.label ?? tFallback(t, item.i18nKey, item.fallbackLabel);
+  return {
+    key: item.key,
+    icon: <Icon size={18} aria-hidden="true" />,
+    label,
+    title: label
+  };
+}
+
+export function getAdminMenuLayout(view: AdminNavigationView) {
+  return view === 'center' ? centerMenuLayout : tenantMenuLayout;
+}
+
+export function findAdminMenuParent(layout: MenuNode[], itemKey: string) {
+  return layout.find(
+    (node): node is SubMenuNode =>
+      'children' in node && node.children.some((item) => item.itemKey === itemKey)
+  );
+}
+
+export function findAdminMenuItem(layout: MenuNode[], itemKey: string) {
+  for (const node of layout) {
+    if ('itemKey' in node && node.itemKey === itemKey) return node;
+    if ('children' in node) {
+      const child = node.children.find((item) => item.itemKey === itemKey);
+      if (child) return child;
+    }
+  }
+  return undefined;
+}
+
+function tFallback(t: (key: string) => string, key: string, fallback: string) {
+  const value = t(key);
+  return value === key ? fallback : value;
+}

@@ -1,0 +1,128 @@
+.plugin-configuration-form {
+  min-width: 0;
+  container-type: inline-size;
+}
+.plugin-configuration-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  color: var(--app-text-secondary, #667085);
+  font-size: 12px;
+  background: var(--app-surface-muted, #f7f8fa);
+  border: 1px solid var(--app-border, #e6e9ef);
+  border-radius: 12px;
+}
+.plugin-configuration-status > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.plugin-configuration-status i {
+  width: 6px;
+  height: 6px;
+  background: #b08a49;
+  border-radius: 50%;
+}
+.plugin-configuration-status[data-status='active'] i {
+  background: #3a8c71;
+}
+.plugin-configuration-status[data-status='active'] {
+  color: #397562;
+}
+.plugin-configuration-version {
+  color: var(--app-text-tertiary, #98a2b3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.plugin-configuration-form .plugin-configuration-hint {
+  margin: 8px 0 16px;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.plugin-configuration-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+.plugin-configuration-fields .is-wide {
+  grid-column: 1 / -1;
+}
+.plugin-configuration-fields .ant-form-item {
+  min-width: 0;
+  margin-bottom: 16px;
+}
+.plugin-configuration-fields .ant-form-item-label > label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--app-heading, #172033);
+}
+.plugin-configuration-field-note {
+  padding: 2px 5px;
+  color: var(--app-text-secondary, #667085);
+  font-size: 10px;
+  font-weight: 400;
+  background: var(--app-surface-muted, #f7f8fa);
+  border-radius: 4px;
+}
+.plugin-configuration-fields .ant-input,
+.plugin-configuration-fields .ant-input-affix-wrapper,
+.plugin-configuration-fields .ant-input-number,
+.plugin-configuration-fields .ant-select {
+  min-height: 40px;
+  border-radius: 8px;
+}
+.plugin-configuration-fields .ant-input-affix-wrapper .ant-input {
+  min-height: 28px;
+}
+.plugin-configuration-fields .ant-input-number-input {
+  height: 38px;
+}
+.plugin-configuration-fields .ant-form-item-extra {
+  font-size: 11px;
+  line-height: 1.6;
+  padding-top: 6px;
+  overflow-wrap: anywhere;
+}
+.plugin-configuration-actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 0 4px;
+  background: var(--app-surface, #fff);
+  border-top: 1px solid var(--app-border, #e6e9ef);
+  z-index: 1;
+}
+.plugin-configuration-actions .ant-btn {
+  border-radius: 8px;
+  font-size: 12px;
+}
+.plugin-configuration-lifecycle {
+  display: flex;
+  gap: 3px;
+}
+@container (max-width: 440px) {
+  .plugin-configuration-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .plugin-configuration-status {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .plugin-configuration-actions {
+    gap: 10px;
+  }
+}
+@media (max-width: 600px) {
+  .plugin-configuration-fields {
+    gap: 0 12px;
+  }
+  .plugin-configuration-actions > .ant-space {
+    margin-inline-start: auto;
+  }
+}

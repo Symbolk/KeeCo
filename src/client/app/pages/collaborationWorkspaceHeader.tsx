@@ -1,0 +1,388 @@
+import { Dropdown, Input, Popover } from 'antd';
+import {
+  ArrowUpRight,
+  Bot,
+  Brain,
+  Copy,
+  Download,
+  FolderOpen,
+  Gauge,
+  History,
+  MessageSquare,
+  MoreHorizontal,
+  Pencil,
+  Puzzle,
+  Search,
+  Settings,
+  Share2,
+  ShieldAlert,
+  Users
+} from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { CollaborationAvatar } from './collaborationAvatar';
+import { CollaborationTitle } from './CollaborationTitle';
+import { CollaborationSignature } from './CollaborationHomeCompanion';
+import {
+  collaborationSearchPreview,
+  groupCollaborationWorkspaceSearchItems,
+  selectCollaborationWorkspaceSearchItems,
+  type CollaborationWorkspaceSearchItem
+} from './collaborationWorkspaceSearch';
+
+export type CollaborationWorkspaceView =
+  'messages' | 'matters' | 'plugins' | 'artifacts' | 'memory' | 'materials' | 'members';
+
+export type CollaborationHeaderOverlay = 'overview' | 'citations' | 'usage' | 'share' | 'reference';
+
+export function CollaborationWorkspaceHeader({
+  title,
+  avatarSeed,
+  pendingApproval,
+  collaboratorCount,
+  collaboratorsOpen,
+  citationsOpen,
+  workspace,
+  usageOpen,
+  mattersCount = 0,
+  artifactsCount,
+  searchItems,
+  onToggleCollaborators,
+  onWorkspaceChange,
+  onToggleUsage,
+  onSearchSelect,
+  onCopy,
+  onOpenSettings,
+  overviewOpen = false,
+  onToggleOverview,
+  onShare,
+  onRename,
+  onExport
+}: {
+  title: string;
+  avatarSeed?: string | null;
+  pendingApproval?: { title: string; onOpen: () => void };
+  collaboratorCount: number;
+  collaboratorsOpen: boolean;
+  citationsOpen: boolean;
+  workspace: CollaborationWorkspaceView;
+  usageOpen: boolean;
+  mattersCount?: number;
+  artifactsCount: number;
+  citationsCount: number;
+  memoriesCount: number;
+  searchItems: CollaborationWorkspaceSearchItem[];
+  onToggleCollaborators: () => void;
+  onToggleCitations: () => void;
+  onWorkspaceChange: (view: CollaborationWorkspaceView) => void;
+  onToggleUsage: () => void;
+  onSearchSelect: (item: CollaborationWorkspaceSearchItem) => void;
+  onCopy: () => void;
+  onOpenSettings: () => void;
+  overviewOpen?: boolean;
+  onToggleOverview?: () => void;
+  onShare?: () => void;
+  onRename?: () => void;
+  onExport?: () => void;
+}) {
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const sections = useMemo(
+    () =>
+      groupCollaborationWorkspaceSearchItems(
+        selectCollaborationWorkspaceSearchItems(searchItems, searchQuery)
+      ),
+    [searchItems, searchQuery]
+  );
+  const selectedMenuKeys = [
+    collaboratorsOpen ? 'members' : null,
+    citationsOpen || workspace === 'materials' ? 'citations' : null,
+    workspace === 'plugins' ? 'capabilities' : null,
+    workspace === 'memory' ? 'memory' : null,
+    overviewOpen ? 'runs' : null,
+    usageOpen ? 'usage' : null
+  ].filter((key): key is string => Boolean(key));
+
+  return (
+    <header className="agent-home-collaboration-header" aria-label="协作页眉">
+      <div className="agent-home-collaboration-header-top">
+        <div className="agent-home-collaboration-header-identity">
+          <CollaborationAvatar
+            seed={avatarSeed}
+            size={28}
+            className="agent-home-collaboration-header-avatar"
+          />
+          <div className="agent-home-collaboration-header-title-row">
+            <strong title={title}>
+              <CollaborationTitle key={avatarSeed} title={title} />
+            </strong>
+          </div>
+        </div>
+        <div className="agent-home-collaboration-header-end">
+          {pendingApproval ? (
+            <span className="collaboration-approval-notice" role="status" aria-live="polite">
+              <button
+                type="button"
+                onClick={pendingApproval.onOpen}
+                aria-label={'查看待授权操作：' + pendingApproval.title}
+                title={pendingApproval.title}
+              >
+                <ShieldAlert size={15} aria-hidden />
+                待授权
+              </button>
+            </span>
+          ) : null}
+          <Popover
+            trigger="click"
+            placement="bottomRight"
+            arrow={false}
+            open={searchOpen}
+            onOpenChange={(open) => {
+              setSearchOpen(open);
+              if (!open) setSearchQuery('');
+            }}
+            getPopupContainer={() => document.body}
+            classNames={{ root: 'agent-home-collaboration-search-popover' }}
+            content={
+              <div
+                className="agent-home-collaboration-search"
+                role="search"
+                aria-label="搜索本协作"
+              >
+                <div className="agent-home-collaboration-search-bar">
+                  <Input
+                    allowClear
+                    autoFocus
+                    prefix={<Search size={16} aria-hidden />}
+                    placeholder="搜索本协作…"
+                    aria-label="搜索关键词"
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.target.value)}
+                  />
+                </div>
+                {sections.length ? (
+                  <div className="agent-home-collaboration-search-results">
+                    {sections.map((section) => (
+                      <section
+                        key={section.kind}
+                        className="agent-home-collaboration-search-section"
+                        aria-label={section.label}
+                      >
+                        <h2>{section.label}</h2>
+                        <ul>
+                          {section.items.map((item) => {
+                            const ItemIcon = collaborationSearchItemIcon(item.kind);
+                            return (
+                              <li key={`${item.kind}:${item.id}`}>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onSearchSelect(item);
+                                    setSearchOpen(false);
+                                    setSearchQuery('');
+                                  }}
+                                >
+                                  <ItemIcon size={15} aria-hidden />
+                                  <span>
+                                    <strong>{collaborationSearchPreview(item.title)}</strong>
+                                    <small>{item.description || section.label}</small>
+                                  </span>
+                                  <ArrowUpRight size={13} aria-hidden />
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </section>
+                    ))}
+                  </div>
+                ) : (
+                  <p>
+                    {searchQuery.trim() ? '本协作里没有匹配的内容' : '本协作里还没有可搜索的内容'}
+                  </p>
+                )}
+              </div>
+            }
+          >
+            <button
+              type="button"
+              className={`agent-home-collaboration-header-icon${searchOpen ? ' is-active' : ''}`}
+              aria-label="搜索"
+              aria-expanded={searchOpen}
+            >
+              <Search size={16} aria-hidden />
+            </button>
+          </Popover>
+          <button
+            type="button"
+            className={`agent-home-collaboration-header-members${
+              collaboratorsOpen ? ' is-active' : ''
+            }`}
+            aria-label="协作成员"
+            aria-pressed={collaboratorsOpen}
+            onClick={onToggleCollaborators}
+          >
+            <CollaborationAvatar seed={avatarSeed} size={20} />
+            <span aria-hidden>{collaboratorCount}</span>
+          </button>
+          <Dropdown
+            trigger={['click']}
+            open={menuOpen}
+            onOpenChange={setMenuOpen}
+            menu={{
+              className: 'agent-home-collaboration-header-menu',
+              selectedKeys: selectedMenuKeys,
+              items: [
+                {
+                  key: 'members',
+                  icon: <Users size={14} aria-hidden />,
+                  label: '协作成员'
+                },
+                {
+                  key: 'citations',
+                  icon: <FolderOpen size={14} aria-hidden />,
+                  label: '资料'
+                },
+                {
+                  key: 'capabilities',
+                  icon: <Puzzle size={14} aria-hidden />,
+                  label: '能力'
+                },
+                {
+                  key: 'memory',
+                  icon: <Brain size={14} aria-hidden />,
+                  label: '记忆'
+                },
+                { type: 'divider' },
+                ...(onToggleOverview
+                  ? [
+                      {
+                        key: 'runs',
+                        icon: <History size={14} aria-hidden />,
+                        label: '运行记录'
+                      }
+                    ]
+                  : []),
+                {
+                  key: 'usage',
+                  icon: <Gauge size={14} aria-hidden />,
+                  label: '用量与成本'
+                },
+                {
+                  key: 'settings',
+                  icon: <Settings size={14} aria-hidden />,
+                  label: '协作设置'
+                },
+                // 复制 is a required action, so this separator always has a
+                // following item and never needs a guard.
+                { type: 'divider' as const },
+                ...(onShare
+                  ? [{ key: 'share', icon: <Share2 size={14} aria-hidden />, label: '分享协作' }]
+                  : []),
+                { key: 'copy', icon: <Copy size={14} aria-hidden />, label: '复制' },
+                ...(onRename
+                  ? [{ key: 'rename', icon: <Pencil size={14} aria-hidden />, label: '重命名' }]
+                  : []),
+                ...(onExport
+                  ? [
+                      {
+                        key: 'export',
+                        icon: <Download size={14} aria-hidden />,
+                        label: '导出协作记录'
+                      }
+                    ]
+                  : [])
+              ],
+              onClick: ({ key }) => {
+                setMenuOpen(false);
+                if (key === 'members') onToggleCollaborators();
+                if (key === 'citations') onWorkspaceChange('materials');
+                if (key === 'capabilities') onWorkspaceChange('plugins');
+                if (key === 'memory') onWorkspaceChange('memory');
+                if (key === 'runs') onToggleOverview?.();
+                if (key === 'usage') onToggleUsage();
+                if (key === 'settings') onOpenSettings();
+                if (key === 'share') onShare?.();
+                if (key === 'copy') onCopy();
+                if (key === 'rename') onRename?.();
+                if (key === 'export') onExport?.();
+              }
+            }}
+          >
+            <button
+              type="button"
+              className="agent-home-collaboration-header-icon"
+              aria-label="更多"
+            >
+              <MoreHorizontal size={16} aria-hidden />
+            </button>
+          </Dropdown>
+        </div>
+      </div>
+      <nav className="agent-home-collaboration-header-tabs" aria-label="协作视图">
+        <WorkspaceTab
+          active={workspace === 'messages'}
+          label="聊天"
+          tone="message"
+          onClick={() => onWorkspaceChange('messages')}
+        />
+        <WorkspaceTab
+          active={workspace === 'matters'}
+          label="事项"
+          count={mattersCount}
+          tone="matter"
+          onClick={() => onWorkspaceChange('matters')}
+        />
+        <WorkspaceTab
+          active={workspace === 'artifacts'}
+          label="成果"
+          count={artifactsCount}
+          tone="artifact"
+          onClick={() => onWorkspaceChange('artifacts')}
+        />
+        {workspace === 'matters' ? null : (
+          <CollaborationSignature className="collaboration-header-signature" />
+        )}
+      </nav>
+    </header>
+  );
+}
+
+const collaborationSearchItemIcons = {
+  userMessage: MessageSquare,
+  agentMessage: Bot,
+  collaborator: Users,
+  artifact: FolderOpen,
+  memory: Brain
+} as const;
+
+function collaborationSearchItemIcon(kind: CollaborationWorkspaceSearchItem['kind']) {
+  return collaborationSearchItemIcons[kind];
+}
+
+function WorkspaceTab({
+  active,
+  count,
+  label,
+  tone,
+  onClick
+}: {
+  active: boolean;
+  count?: number;
+  label: string;
+  tone: 'message' | 'matter' | 'artifact';
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`agent-home-collaboration-header-tab is-${tone}${active ? ' is-active' : ''}`}
+      aria-label={label}
+      aria-current={active ? 'page' : undefined}
+      onClick={onClick}
+    >
+      <span>{label}</span>
+      {count ? <small>{count}</small> : null}
+    </button>
+  );
+}

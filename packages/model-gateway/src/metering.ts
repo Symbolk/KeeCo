@@ -1,0 +1,95 @@
+import { randomUUID } from 'node:crypto';
+import { isProviderHttpError } from '@keeco/agent-runtime';
+import type { ModelClient, ModelGenerateRequest } from '@keeco/agent-runtime';
+import type { UsageMeter, UsageStatus } from '@keeco/usage';
+
+/**
+ * Metering wrapper (P09): every settled model call — success, provider
+ * failure, truncation, refusal, cancellation — lands exactly one usage event
+ * keyed by the caller-supplied requestId. A cancelled/truncated call keeps
+ * the usage it already burned (P04 attaches it to the error), so partial
+ * consumption is billed, never zeroed. The original result or error is
+ * always propagated unchanged; metering never alters model semantics.
+ */
+
+export interface MeteredModelContext {
+  readonly tenantId: string;
+  readonly subjectUserId?: string | null;
+  /** Stable identity of this model request (e.g. `<runId>:<callId>`). */
+  readonly requestId: string;
+  readonly modelCatalogId?: string | null;
+  readonly modelId: string;
+  readonly routeId?: string | null;
+  readonly providerId?: string | null;
+  readonly protocol: string;
+}
+
+export interface MeteredModelOptions {
+  /** Metering write failures are reported here, never swallowed silently. */
+  readonly onError?: ((message: string) => void) | undefined;
+}
+
+const ZERO_USAGE = { promptTokens: 0, completionTokens: 0, totalTokens: 0 } as const;
+
+function statusOfError(error: unknown): { status: UsageStatus; errorCode: string } {
+  if (isProviderHttpError(error)) {
+    switch (error.code) {
+      case 'provider_cancelled':
+        return { status: 'cancelled', errorCode: error.code };
+      case 'provider_truncated':
+        return { status: 'truncated', errorCode: error.code };
+      case 'provider_refused':
+        return { status: 'refused', errorCode: error.code };
+      default:
+        return { status: 'failed', errorCode: error.code };
+    }
+  }
+  return { status: 'failed', errorCode: 'model_error' };
+}
+
+export function createMeteredModelClient(
+  inner: ModelClient,
+  meter: UsageMeter,
+  context: MeteredModelContext,
+  options: MeteredModelOptions = {}
+): ModelClient {
+  const record = async (
+    status: UsageStatus,
+    errorCode: string | null,
+    usage: { promptTokens: number; completionTokens: number; totalTokens: number }
+  ): Promise<void> => {
+    try {
+      await meter.record({
+        id: `use_${randomUUID()}`,
+        tenantId: context.tenantId,
+        requestId: context.requestId,
+        subjectUserId: context.subjectUserId ?? null,
+        modelCatalogId: context.modelCatalogId ?? null,
+        modelId: context.modelId,
+        routeId: context.routeId ?? null,
+        providerId: context.providerId ?? null,
+        protocol: context.protocol,
+        status,
+        errorCode,
+        usage
+      });
+    } catch {
+      options.onError?.('usage metering write failed; the event was not recorded');
+    }
+  };
+  return {
+    id: `metered:${inner.id}`,
+    async generate(request: ModelGenerateRequest) {
+      try {
+        const response = await inner.generate(request);
+        await record('succeeded', null, response.usage ?? ZERO_USAGE);
+        return response;
+      } catch (error) {
+        const { status, errorCode } = statusOfError(error);
+        const usage = isProviderHttpError(error) ? (error.usage ?? ZERO_USAGE) : ZERO_USAGE;
+        await record(status, errorCode, usage);
+        throw error;
+      }
+    }
+  };
+}

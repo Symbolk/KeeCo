@@ -1,0 +1,101 @@
+import type { ExecutionPluginCatalogItemView } from '@tlaic/shared/api';
+import {
+  PluginAvatar,
+  PluginContractTag,
+  PluginIdentity,
+  PluginStatus,
+  pluginCategoryName
+} from '@tlaic/shared/pluginMarket';
+import {
+  pluginAvailabilityLabel,
+  pluginConfigurationLabel,
+  pluginConfigurationNeedsAttention
+} from './pluginConfigurationPresentation';
+
+export function pluginCategoryLabel(plugin: ExecutionPluginCatalogItemView) {
+  return pluginCategoryName(plugin.category, plugin.contract);
+}
+
+export function pluginClassificationLabel(plugin: ExecutionPluginCatalogItemView) {
+  const contract = plugin.contract.trim();
+  const category = pluginCategoryLabel(plugin);
+  return contract ? `${category} · ${contract}` : category;
+}
+
+export function PluginGlyph({
+  plugin,
+  size = 19
+}: {
+  plugin: ExecutionPluginCatalogItemView;
+  size?: number;
+}) {
+  return <PluginAvatar plugin={plugin} size={size} className="plugin-icon" />;
+}
+
+export function ExecutionPluginFacts({
+  plugin,
+  state
+}: {
+  plugin: ExecutionPluginCatalogItemView;
+  state?: string;
+}) {
+  const configuration = pluginConfigurationLabel(plugin);
+  const availability = pluginAvailabilityLabel(plugin);
+  const needsAttention = pluginConfigurationNeedsAttention(plugin);
+  const platformManaged =
+    plugin.availability === 'ready' &&
+    !plugin.selectable &&
+    plugin.statusDetail === 'plugin_managed_by_platform';
+  return (
+    <div className="plugin-identity__badges">
+      <PluginContractTag contract={plugin.contract} />
+      {state && state !== '已添加' ? <PluginStatus tone="selected">{state}</PluginStatus> : null}
+      {configuration && needsAttention ? (
+        <PluginStatus tone="warning">{configuration}</PluginStatus>
+      ) : null}
+      {availability ? <PluginStatus tone="warning">{availability}</PluginStatus> : null}
+      {platformManaged ? <PluginStatus tone="success">平台管理</PluginStatus> : null}
+      {configuration && !needsAttention ? (
+        <span className="plugin-identity__category">{configuration}</span>
+      ) : null}
+    </div>
+  );
+}
+
+export function ExecutionPluginIdentity({
+  plugin,
+  state
+}: {
+  plugin: ExecutionPluginCatalogItemView;
+  state?: string;
+}) {
+  const configuration = pluginConfigurationLabel(plugin);
+  const availability = pluginAvailabilityLabel(plugin);
+  const needsAttention = pluginConfigurationNeedsAttention(plugin);
+  const platformManaged =
+    plugin.availability === 'ready' &&
+    !plugin.selectable &&
+    plugin.statusDetail === 'plugin_managed_by_platform';
+  return (
+    <PluginIdentity
+      plugin={plugin}
+      summary={plugin.summary || '为协作提供工具与能力。'}
+      badges={
+        <>
+          <PluginContractTag contract={plugin.contract} />
+          {state && state !== '已添加' ? (
+            <PluginStatus tone="selected">{state}</PluginStatus>
+          ) : null}
+          {configuration && needsAttention ? (
+            <PluginStatus tone="warning">{configuration}</PluginStatus>
+          ) : null}
+          {availability ? <PluginStatus tone="warning">{availability}</PluginStatus> : null}
+          {platformManaged ? <PluginStatus tone="success">平台管理</PluginStatus> : null}
+          {configuration && !needsAttention ? (
+            <span className="plugin-identity__category">{configuration}</span>
+          ) : null}
+        </>
+      }
+    />
+  );
+}

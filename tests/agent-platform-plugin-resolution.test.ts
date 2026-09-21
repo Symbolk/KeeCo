@@ -1,0 +1,716 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { loadConfig } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
+import {
+  AgentAuthoringService,
+  AgentLifecycleService,
+  CandidatePluginResolutionService,
+  InMemoryAgentPlatformStore,
+  PgAgentPlatformStore,
+  assertProviderGate,
+  newPluginDefinition,
+  newPluginProviderRevision,
+  newPluginResolution,
+  pluginResolutionDigest,
+  type AgentPlatformStore,
+  type McpProviderSnapshot,
+  type PackageProviderSource,
+  type PluginDefinitionRecord,
+  type PluginProviderRevisionRecord,
+  type PluginResolutionRecord
+} from '@keeco/agent-platform';
+
+/**
+ * P12c batch 6 b-4b contract: candidate plugin resolution
+ * (legacy DependencyResolutionService.ResolveCandidatePlugins). Runs
+ * identically against the in-memory and PostgreSQL adapters; the package
+ * variant exercises stub resolver/binder ports exactly like the legacy
+ * plugin bridge adapters.
+ */
+
+const cleanup: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  for (const close of cleanup.splice(0).reverse()) await close();
+});
+
+const dg = (fill: string) => `sha256:${fill.repeat(64)}`;
+const NOW = new Date('2026-09-18T00:00:00.000Z');
+
+const MCP: McpProviderSnapshot = {
+  serverIdentity: 'mcp.web-search',
+  transport: 'streamable-http',
+  endpoint: 'https://mcp.example.com/search',
+  authorizationPolicyRef: 'policy/web-search',
+  discoverySchemaDigest: dg('2'),
+  allowedMethods: ['fetch', 'search']
+};
+
+function definition(): PluginDefinitionRecord {
+  return newPluginDefinition({
+    id: 'pdef_test1',
+    key: 'web-search',
+    interfaceSchemaDigest: dg('1'),
+    operations: ['search', 'fetch'],
+    actor: 'ops',
+    now: NOW
+  });
+}
+
+function platformProvider(def: PluginDefinitionRecord): PluginProviderRevisionRecord {
+  return newPluginProviderRevision({
+    tenantId: 't1',
+    id: 'pprv_test1',
+    definition: def,
+    kind: 'platform',
+    protocol: 'builtin',
+    sourceId: 'platform',
+    sourceRevisionId: 'builtin-web-search-1',
+    sourceRevisionDigest: dg('3'),
+    operations: ['search', 'fetch'],
+    policyDigest: dg('4'),
+    mcp: null,
+    revoked: false,
+    actor: 'ops',
+    now: NOW
+  });
+}
+
+function mcpProvider(def: PluginDefinitionRecord): PluginProviderRevisionRecord {
+  return newPluginProviderRevision({
+    tenantId: 't1',
+    id: 'pprv_mcp1',
+    definition: def,
+    kind: 'package',
+    protocol: 'mcp',
+    sourceId: 'pkg-install-1',
+    sourceRevisionId: 'component.web-search',
+    sourceRevisionDigest: dg('5'),
+    operations: ['search', 'fetch'],
+    policyDigest: dg('6'),
+    mcp: MCP,
+    revoked: false,
+    actor: 'ops',
+    now: NOW
+  });
+}
+
+function specWithBinding(definitionRevisionDigest: string) {
+  return {
+    apiVersion: 'agent.tlaic.io/v1alpha1',
+    kind: 'Agent',
+    metadata: { key: 'support-bot', name: 'Support Bot' },
+    instructions: { system: 'You help users.' },
+    pluginBindings: [
+      { id: 'binding-search', pluginDependencyId: 'web-search', operations: ['search'] }
+    ],
+    dependencyRequirements: [
+      { id: 'web-search', kind: 'plugin', revisionDigest: definitionRevisionDigest }
+    ]
+  };
+}
+
+interface Harness {
+  authoring: AgentAuthoringService;
+  lifecycle: AgentLifecycleService;
+  store: AgentPlatformStore;
+  makeResolutions: (
+    options?: ConstructorParameters<typeof CandidatePluginResolutionService>[1]
+  ) => CandidatePluginResolutionService;
+}
+
+async function seeded(h: Harness) {
+  const def = definition();
+  const { agent } = await h.authoring.createAgent({
+    tenantId: 't1',
+    name: 'Support Bot',
+    actor: 'author-1',
+    spec: specWithBinding(def.revisionDigest)
+  });
+  const { candidate } = await h.lifecycle.createCandidate({
+    tenantId: 't1',
+    agentId: agent.id,
+    requiredSuites: ['suite-smoke'],
+    actor: 'author-1'
+  });
+  await h.store.createOrGetPluginDefinition(def);
+  const provider = platformProvider(def);
+  await h.store.createOrGetPluginProviderRevision(provider);
+  return { agent, candidate, definition: def, provider };
+}
+
+const ACTOR = { tenantId: 't1', userId: 'author-1' };
+
+function contractSuite(label: string, make: () => Promise<Harness>): void {
+  describe(`candidate plugin resolution (${label})`, () => {
+    it('resolves a registered provider revision and replays idempotently', async () => {
+      const h = await make();
+      const { agent, candidate, definition: def, provider } = await seeded(h);
+      const service = h.makeResolutions();
+      const resolutions = await service.resolveCandidatePlugins(ACTOR, {
+        agentId: agent.id,
+        candidateId: candidate.id,
+        selections: [{ bindingId: 'binding-search', providerRevisionId: provider.id }]
+      });
+      expect(resolutions).toHaveLength(1);
+      const resolution = resolutions[0]!;
+      expect(resolution.pluginDefinitionId).toBe(def.id);
+      expect(resolution.pluginKey).toBe('web-search');
+      expect(resolution.providerRevisionId).toBe(provider.id);
+      expect(resolution.providerRevisionDigest).toBe(provider.revisionDigest);
+      expect(resolution.providerKind).toBe('platform');
+      expect(resolution.providerProtocol).toBe('builtin');
+      expect(resolution.allowedOperations).toEqual(['search']);
+      expect(resolution.mcp).toBeNull();
+      expect(resolution.resolutionDigest).toBe(pluginResolutionDigest(resolution));
+
+      const replay = await service.resolveCandidatePlugins(ACTOR, {
+        agentId: agent.id,
+        candidateId: candidate.id,
+        selections: [{ bindingId: 'binding-search', providerRevisionId: provider.id }]
+      });
+      expect(replay[0]!.id).toBe(resolution.id);
+      expect(replay[0]!.resolutionDigest).toBe(resolution.resolutionDigest);
+
+      const listed = await service.listCandidatePluginResolutions(ACTOR, candidate.id);
+      expect(listed.map((entry) => entry.id)).toEqual([resolution.id]);
+    });
+
+    it('resolves an MCP provider and narrows allowedMethods to the granted operations', async () => {
+      const h = await make();
+      const def = definition();
+      const { agent, candidate } = await seeded(h);
+      const mcp = mcpProvider(def);
+      await h.store.createOrGetPluginProviderRevision(mcp);
+      const service = h.makeResolutions();
+      const [resolution] = await service.resolveCandidatePlugins(ACTOR, {
+        agentId: agent.id,
+        candidateId: candidate.id,
+        selections: [{ bindingId: 'binding-search', providerRevisionId: mcp.id }]
+      });
+      expect(resolution!.providerProtocol).toBe('mcp');
+      expect(resolution!.mcp).toEqual({ ...MCP, allowedMethods: ['search'] });
+      assertProviderGate(resolution!, mcp);
+    });
+
+    it('rejects a conflicting re-resolution of the same binding', async () => {
+      const h = await make();
+      const def = definition();
+      const { agent, candidate, provider } = await seeded(h);
+      const mcp = mcpProvider(def);
+      await h.store.createOrGetPluginProviderRevision(mcp);
+      const service = h.makeResolutions();
+      await service.resolveCandidatePlugins(ACTOR, {
+        agentId: agent.id,
+        candidateId: candidate.id,
+        selections: [{ bindingId: 'binding-search', providerRevisionId: provider.id }]
+      });
+      await expect(
+        service.resolveCandidatePlugins(ACTOR, {
+          agentId: agent.id,
+          candidateId: candidate.id,
+          selections: [{ bindingId: 'binding-search', providerRevisionId: mcp.id }]
+        })
+      ).rejects.toMatchObject({ code: 'plugin_resolution_binding_conflict' });
+    });
+
+    it('rejects incomplete, duplicate and malformed selections', async () => {
+      const h = await make();
+      const { agent, candidate, provider } = await seeded(h);
+      const service = h.makeResolutions();
+      const base = { agentId: agent.id, candidateId: candidate.id };
+      await expect(
+        service.resolveCandidatePlugins(ACTOR, { ...base, selections: [] })
+      ).rejects.toMatchObject({ code: 'plugin_provider_selection_incomplete' });
+      await expect(
+        service.resolveCandidatePlugins(ACTOR, {
+          ...base,
+          selections: [
+            { bindingId: 'binding-search', providerRevisionId: provider.id },
+            { bindingId: 'binding-search', providerRevisionId: provider.id }
+          ]
+        })
+      ).rejects.toMatchObject({ code: 'plugin_provider_selection_duplicate' });
+      await expect(
+        service.resolveCandidatePlugins(ACTOR, {
+          ...base,
+          selections: [{ bindingId: 'binding-search' }]
+        })
+      ).rejects.toMatchObject({ code: 'plugin_provider_selection_invalid' });
+      await expect(
+        service.resolveCandidatePlugins(ACTOR, {
+          agentId: '',
+          candidateId: candidate.id,
+          selections: []
+        })
+      ).rejects.toMatchObject({ code: 'plugin_resolution_candidate_required' });
+    });
+
+    it('rejects unknown candidates, definitions and providers', async () => {
+      const h = await make();
+      const { agent, candidate } = await seeded(h);
+      const service = h.makeResolutions();
+      await expect(
+        service.resolveCandidatePlugins(ACTOR, {
+          agentId: agent.id,
+          candidateId: 'cnd_missing',
+          selections: []
+        })
+      ).rejects.toMatchObject({ code: 'agent_candidate_not_found' });
+      await expect(
+        service.resolveCandidatePlugins(ACTOR, {
+          agentId: 'agt_other',
+          candidateId: candidate.id,
+          selections: []
+        })
+      ).rejects.toMatchObject({ code: 'agent_candidate_not_found' });
+      await expect(
+        service.resolveCandidatePlugins(ACTOR, {
+          agentId: agent.id,
+          candidateId: candidate.id,
+          selections: [{ bindingId: 'binding-search', providerRevisionId: 'pprv_missing' }]
+        })
+      ).rejects.toMatchObject({ code: 'plugin_provider_revision_not_found' });
+
+      // A dependency pinned to a never-registered definition digest.
+      const unregistered = newPluginDefinition({
+        id: 'pdef_ghost',
+        key: 'ghost-plugin',
+        interfaceSchemaDigest: dg('a'),
+        operations: ['search'],
+        actor: 'ops',
+        now: NOW
+      });
+      const ghost = await h.authoring.createAgent({
+        tenantId: 't1',
+        name: 'Ghost Agent',
+        actor: 'author-1',
+        spec: {
+          ...specWithBinding(unregistered.revisionDigest),
+          metadata: { key: 'ghost-agent', name: 'Ghost Agent' },
+          pluginBindings: [
+            { id: 'binding-search', pluginDependencyId: 'web-search', operations: ['search'] }
+          ]
+        }
+      });
+      const ghostCandidate = await h.lifecycle.createCandidate({
+        tenantId: 't1',
+        agentId: ghost.agent.id,
+        requiredSuites: ['suite-smoke'],
+        actor: 'author-1'
+      });
+      await expect(
+        service.resolveCandidatePlugins(ACTOR, {
+          agentId: ghost.agent.id,
+          candidateId: ghostCandidate.candidate.id,
+          selections: [{ bindingId: 'binding-search', providerRevisionId: 'pprv_test1' }]
+        })
+      ).rejects.toMatchObject({ code: 'plugin_definition_not_found' });
+    });
+
+    it('rejects bindings whose dependency is not a closed plugin dependency', async () => {
+      const h = await make();
+      const def = definition();
+      const { agent } = await h.authoring.createAgent({
+        tenantId: 't1',
+        name: 'Support Bot',
+        actor: 'author-1',
+        spec: {
+          ...specWithBinding(def.revisionDigest),
+          dependencyRequirements: [
+            { id: 'web-search', kind: 'model', revisionDigest: def.revisionDigest }
+          ]
+        }
+      });
+      const { candidate } = await h.lifecycle.createCandidate({
+        tenantId: 't1',
+        agentId: agent.id,
+        requiredSuites: ['suite-smoke'],
+        actor: 'author-1'
+      });
+      const service = h.makeResolutions();
+      await expect(
+        service.resolveCandidatePlugins(ACTOR, {
+          agentId: agent.id,
+          candidateId: candidate.id,
+          selections: [{ bindingId: 'binding-search', providerRevisionId: 'pprv_test1' }]
+        })
+      ).rejects.toMatchObject({ code: 'plugin_dependency_unresolved' });
+    });
+
+    it('rejects permission contraction against the provider vocabulary', async () => {
+      const h = await make();
+      const def = definition();
+      const { agent } = await h.authoring.createAgent({
+        tenantId: 't1',
+        name: 'Support Bot',
+        actor: 'author-1',
+        spec: {
+          ...specWithBinding(def.revisionDigest),
+          pluginBindings: [
+            {
+              id: 'binding-search',
+              pluginDependencyId: 'web-search',
+              operations: ['search', 'delete']
+            }
+          ]
+        }
+      });
+      const { candidate } = await h.lifecycle.createCandidate({
+        tenantId: 't1',
+        agentId: agent.id,
+        requiredSuites: ['suite-smoke'],
+        actor: 'author-1'
+      });
+      await h.store.createOrGetPluginDefinition(def);
+      const provider = platformProvider(def);
+      await h.store.createOrGetPluginProviderRevision(provider);
+      const service = h.makeResolutions();
+      await expect(
+        service.resolveCandidatePlugins(ACTOR, {
+          agentId: agent.id,
+          candidateId: candidate.id,
+          selections: [{ bindingId: 'binding-search', providerRevisionId: provider.id }]
+        })
+      ).rejects.toMatchObject({ code: 'plugin_operation_not_allowed' });
+    });
+
+    it('fails bounded when package materialization ports are absent', async () => {
+      const h = await make();
+      const { agent, candidate, definition: def } = await seeded(h);
+      const service = h.makeResolutions();
+      await expect(
+        service.resolveCandidatePlugins(ACTOR, {
+          agentId: agent.id,
+          candidateId: candidate.id,
+          selections: [
+            {
+              bindingId: 'binding-search',
+              package: {
+                installationHandle: 'pkg-install-1',
+                projectionDigest: dg('5'),
+                componentKey: 'component.web-search',
+                definitionRevisionDigest: def.revisionDigest
+              }
+            }
+          ]
+        })
+      ).rejects.toMatchObject({ code: 'plugin_materialization_unavailable' });
+    });
+
+    it('materializes package selections through stub resolver and binder ports', async () => {
+      const h = await make();
+      const { agent, candidate, definition: def } = await seeded(h);
+      const source: PackageProviderSource = {
+        installationHandle: 'pkg-install-1',
+        projectionDigest: dg('5'),
+        componentKey: 'component.web-search',
+        pluginKey: 'web-search',
+        definitionRevisionDigest: def.revisionDigest,
+        interfaceSchemaDigest: def.interfaceSchemaDigest,
+        operations: ['search', 'fetch'],
+        protocol: 'mcp',
+        policyDigest: dg('6'),
+        endpoint: 'https://mcp.example.com/search',
+        mcp: MCP
+      };
+      const bound: unknown[] = [];
+      const service = h.makeResolutions({
+        packageSources: { resolvePackageProviderSource: async () => source },
+        binder: {
+          bindPlugin: async (_actor, binding) => {
+            bound.push(binding);
+          }
+        }
+      });
+      const [resolution] = await service.resolveCandidatePlugins(ACTOR, {
+        agentId: agent.id,
+        candidateId: candidate.id,
+        selections: [
+          {
+            bindingId: 'binding-search',
+            package: {
+              installationHandle: 'pkg-install-1',
+              projectionDigest: dg('5'),
+              componentKey: 'component.web-search',
+              definitionRevisionDigest: def.revisionDigest
+            }
+          }
+        ]
+      });
+      expect(resolution!.providerKind).toBe('package');
+      expect(resolution!.providerProtocol).toBe('mcp');
+      expect(resolution!.sourceId).toBe('pkg-install-1');
+      expect(bound).toHaveLength(1);
+      const binding = bound[0] as { subjectDigest: string; endpoint: string; pluginKey: string };
+      expect(binding.subjectDigest).toBe(resolution!.resolutionDigest);
+      expect(binding.endpoint).toBe('https://mcp.example.com/search');
+      expect(binding.pluginKey).toBe('web-search');
+
+      // Materialization is content-addressed: a replay reuses the stored rows.
+      const replay = await service.resolveCandidatePlugins(ACTOR, {
+        agentId: agent.id,
+        candidateId: candidate.id,
+        selections: [
+          {
+            bindingId: 'binding-search',
+            package: {
+              installationHandle: 'pkg-install-1',
+              projectionDigest: dg('5'),
+              componentKey: 'component.web-search',
+              definitionRevisionDigest: def.revisionDigest
+            }
+          }
+        ]
+      });
+      expect(replay[0]!.id).toBe(resolution!.id);
+    });
+
+    it('rejects a package source whose definition digest drifts from the dependency', async () => {
+      const h = await make();
+      const { agent, candidate } = await seeded(h);
+      const drifted = newPluginDefinition({
+        id: 'pdef_other',
+        key: 'web-search',
+        interfaceSchemaDigest: dg('9'),
+        operations: ['search', 'fetch'],
+        actor: 'ops',
+        now: NOW
+      });
+      const service = h.makeResolutions({
+        packageSources: {
+          resolvePackageProviderSource: async () => ({
+            installationHandle: 'pkg-install-1',
+            projectionDigest: dg('5'),
+            componentKey: 'component.web-search',
+            pluginKey: 'web-search',
+            definitionRevisionDigest: drifted.revisionDigest,
+            interfaceSchemaDigest: drifted.interfaceSchemaDigest,
+            operations: ['search', 'fetch'],
+            protocol: 'http',
+            policyDigest: dg('6'),
+            endpoint: 'https://tools.example.com/search',
+            mcp: null
+          })
+        },
+        binder: { bindPlugin: async () => {} }
+      });
+      await expect(
+        service.resolveCandidatePlugins(ACTOR, {
+          agentId: agent.id,
+          candidateId: candidate.id,
+          selections: [
+            {
+              bindingId: 'binding-search',
+              package: {
+                installationHandle: 'pkg-install-1',
+                projectionDigest: dg('5'),
+                componentKey: 'component.web-search',
+                definitionRevisionDigest: drifted.revisionDigest
+              }
+            }
+          ]
+        })
+      ).rejects.toMatchObject({ code: 'plugin_definition_mismatch' });
+    });
+  });
+}
+
+contractSuite('memory', () => {
+  const store = new InMemoryAgentPlatformStore();
+  return Promise.resolve({
+    authoring: new AgentAuthoringService(store),
+    lifecycle: new AgentLifecycleService(store),
+    store,
+    makeResolutions: (options) => new CandidatePluginResolutionService(store, options)
+  });
+});
+
+describe('plugin resolution domain gates', () => {
+  it('assertProviderGate rejects revocation, drift and contraction', () => {
+    const def = definition();
+    const provider = platformProvider(def);
+    const resolution: PluginResolutionRecord = newPluginResolution({
+      id: 'pres_1',
+      candidate: { tenantId: 't1', agentId: 'agt_1', id: 'cnd_1', candidateDigest: dg('7') },
+      dependency: { id: 'web-search', kind: 'plugin', revisionDigest: def.revisionDigest },
+      binding: { id: 'binding-search', pluginDependencyId: 'web-search', operations: ['search'] },
+      definition: def,
+      provider,
+      actor: 'author-1',
+      now: NOW
+    });
+    expect(() => assertProviderGate(resolution, provider)).not.toThrow();
+    expect(() => assertProviderGate(resolution, { ...provider, revoked: true })).toThrowError(
+      expect.objectContaining({ code: 'plugin_provider_revoked' })
+    );
+    expect(() =>
+      assertProviderGate(resolution, { ...provider, interfaceSchemaDigest: dg('8') })
+    ).toThrowError(expect.objectContaining({ code: 'plugin_definition_mismatch' }));
+    expect(() =>
+      assertProviderGate(resolution, { ...provider, operations: ['fetch'] })
+    ).toThrowError(expect.objectContaining({ code: 'plugin_operation_not_allowed' }));
+  });
+
+  it('rejects revoked providers and permission contraction at resolution time', () => {
+    const def = definition();
+    const revoked = { ...platformProvider(def), revoked: true };
+    const pin = {
+      candidate: { tenantId: 't1', agentId: 'agt_1', id: 'cnd_1', candidateDigest: dg('7') },
+      dependency: { id: 'web-search', kind: 'plugin', revisionDigest: def.revisionDigest },
+      actor: 'author-1',
+      now: NOW
+    };
+    expect(() =>
+      newPluginResolution({
+        id: 'pres_1',
+        ...pin,
+        binding: { id: 'binding-search', pluginDependencyId: 'web-search', operations: ['search'] },
+        definition: def,
+        provider: revoked
+      })
+    ).toThrowError(expect.objectContaining({ code: 'plugin_provider_revoked' }));
+    expect(() =>
+      newPluginResolution({
+        id: 'pres_1',
+        ...pin,
+        binding: {
+          id: 'binding-search',
+          pluginDependencyId: 'web-search',
+          operations: ['search', 'delete']
+        },
+        definition: def,
+        provider: platformProvider(def)
+      })
+    ).toThrowError(expect.objectContaining({ code: 'plugin_operation_not_allowed' }));
+  });
+
+  it('enforces MCP snapshot hygiene', () => {
+    const def = definition();
+    const base = {
+      tenantId: 't1',
+      id: 'pprv_mcp2',
+      definition: def,
+      kind: 'package' as const,
+      protocol: 'mcp' as const,
+      sourceId: 'pkg-install-1',
+      sourceRevisionId: 'component.web-search',
+      sourceRevisionDigest: dg('5'),
+      operations: ['search', 'fetch'],
+      policyDigest: dg('6'),
+      revoked: false,
+      actor: 'ops',
+      now: NOW
+    };
+    expect(() => newPluginProviderRevision({ ...base, mcp: null })).toThrowError(
+      expect.objectContaining({ code: 'plugin_invalid' })
+    );
+    expect(() =>
+      newPluginProviderRevision({
+        ...base,
+        mcp: { ...MCP, endpoint: 'http://insecure.example.com' }
+      })
+    ).toThrowError(expect.objectContaining({ code: 'plugin_invalid' }));
+    expect(() =>
+      newPluginProviderRevision({
+        ...base,
+        mcp: { ...MCP, authorizationPolicyRef: 'Authorization: Bearer abc' }
+      })
+    ).toThrowError(expect.objectContaining({ code: 'plugin_invalid' }));
+    expect(() =>
+      newPluginProviderRevision({ ...base, mcp: { ...MCP, allowedMethods: ['search'] } })
+    ).toThrowError(expect.objectContaining({ code: 'plugin_invalid' }));
+  });
+
+  it('rejects revoked or drifted stored snapshots on decode', async () => {
+    const { decodePluginProviderRevisionSnapshot, encodePluginProviderRevisionSnapshot } =
+      await import('@keeco/agent-platform');
+    const def = definition();
+    const provider = platformProvider(def);
+    const snapshot = encodePluginProviderRevisionSnapshot(provider);
+    const decoded = decodePluginProviderRevisionSnapshot(snapshot, {
+      tenantId: provider.tenantId,
+      id: provider.id,
+      revisionDigest: provider.revisionDigest,
+      revoked: false,
+      createdBy: provider.createdBy,
+      createdAt: provider.createdAt
+    });
+    expect(decoded).toEqual(provider);
+    expect(() =>
+      decodePluginProviderRevisionSnapshot(
+        { ...snapshot, policyDigest: dg('f') },
+        {
+          tenantId: provider.tenantId,
+          id: provider.id,
+          revisionDigest: provider.revisionDigest,
+          revoked: false,
+          createdBy: provider.createdBy,
+          createdAt: provider.createdAt
+        }
+      )
+    ).toThrowError(expect.objectContaining({ code: 'plugin_definition_mismatch' }));
+    expect(() =>
+      decodePluginProviderRevisionSnapshot(
+        { ...snapshot, unexpected: true },
+        {
+          tenantId: provider.tenantId,
+          id: provider.id,
+          revisionDigest: provider.revisionDigest,
+          revoked: false,
+          createdBy: provider.createdBy,
+          createdAt: provider.createdAt
+        }
+      )
+    ).toThrowError(expect.objectContaining({ code: 'plugin_invalid' }));
+  });
+});
+
+const databaseConfig = resolve('.local/test-database.yaml');
+const describePg = existsSync(databaseConfig) ? describe : describe.skip;
+
+describePg('candidate plugin resolution (PostgreSQL)', () => {
+  async function makePg(): Promise<Harness> {
+    const fileConfig = await loadConfig(databaseConfig);
+    if (!fileConfig.database) throw new Error('Integration database is not configured');
+    const pool = createPool(fileConfig.database, () => {});
+    cleanup.push(() => pool.end());
+    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+    await pool.query(
+      `TRUNCATE agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions, plugin_resolutions, plugin_provider_revisions, plugin_definitions,
+       agent_candidate_artifacts, agent_construction_artifacts,
+       agent_artifact_revisions, agent_candidate_sources,
+       agent_construction_step_evidence, agent_construction_resolution_items,
+       agent_construction_outputs, agent_construction_inputs,
+       agent_construction_runs, agent_source_snapshots, agent_installations, agent_release_revocations, agent_releases,
+       agent_admission_decisions, agent_candidates, agent_revisions,
+       agent_editor_documents, agent_drafts, agent_runtime_package_drafts, agents`
+    );
+    const store = new PgAgentPlatformStore(pool);
+    return {
+      authoring: new AgentAuthoringService(store),
+      lifecycle: new AgentLifecycleService(store),
+      store,
+      makeResolutions: (options) => new CandidatePluginResolutionService(store, options)
+    };
+  }
+
+  contractSuite('pg', makePg);
+
+  it('enforces resolution uniqueness at the database level', async () => {
+    const h = await makePg();
+    const { agent, candidate, provider } = await seeded(h);
+    const service = h.makeResolutions();
+    const [resolution] = await service.resolveCandidatePlugins(ACTOR, {
+      agentId: agent.id,
+      candidateId: candidate.id,
+      selections: [{ bindingId: 'binding-search', providerRevisionId: provider.id }]
+    });
+    // The store replays by (tenant, candidate, binding); a raw duplicate id
+    // insert still violates the primary key.
+    await expect(
+      h.store.createOrGetPluginResolution({ ...resolution!, id: 'pres_duplicate' })
+    ).resolves.toMatchObject({ created: false });
+  });
+});

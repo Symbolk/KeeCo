@@ -1,0 +1,277 @@
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
+import { request as httpRequest, type ClientRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import {
+  parseJSONRPCMessage,
+  serializeMessage,
+  type JSONRPCMessage,
+  type Transport,
+  type FetchLike
+} from '@modelcontextprotocol/client';
+import {
+  McpBoundaryError,
+  type ApprovedMcpConnection,
+  type McpLimits,
+  type McpOwnedProcess
+} from './types.js';
+
+/** Uses a host-owned child; the SDK never spawns a disposable probe or inherits environment. */
+export class McpStdioTransport implements Transport {
+  onclose?: () => void;
+  onerror?: (error: Error) => void;
+  onmessage?: (message: JSONRPCMessage) => void;
+  private started = false;
+  private closed = false;
+  private closing: Promise<void> | undefined;
+  private reading: Promise<void> | undefined;
+  private writing: Promise<void> = Promise.resolve();
+  private readonly pendingWrites = new Set<Promise<void>>();
+  constructor(
+    private readonly child: McpOwnedProcess,
+    private readonly limit: number
+  ) {}
+  async start() {
+    if (this.started) throw new McpBoundaryError('transport_already_started');
+    this.started = true;
+    // Drain diagnostics without retaining or forwarding untrusted text/secrets.
+    this.child.stderr.resume();
+    this.reading = this.readLoop();
+    void this.child.exited.then(
+      () => {
+        if (!this.closed) this.onclose?.();
+      },
+      () => this.onerror?.(new McpBoundaryError('process_failure'))
+    );
+  }
+  private async readLoop() {
+    let pending = Buffer.alloc(0);
+    try {
+      for await (const bytes of this.child.stdout) {
+        const chunk = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
+        let offset = 0;
+        for (;;) {
+          const newline = chunk.indexOf(10, offset);
+          const end = newline < 0 ? chunk.length : newline;
+          if (pending.length + end - offset > this.limit) throw new McpBoundaryError('frame_limit');
+          pending = Buffer.concat([pending, chunk.subarray(offset, end)]);
+          if (newline < 0) break;
+          if (pending.length === 0) throw new McpBoundaryError('stdout_pollution');
+          const message = parseJSONRPCMessage(
+            JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(pending))
+          );
+          this.onmessage?.(message);
+          pending = Buffer.alloc(0);
+          offset = newline + 1;
+        }
+      }
+      if (pending.length > 0 && !this.closed) throw new McpBoundaryError('truncated_frame');
+      if (!this.closed) this.onclose?.();
+    } catch {
+      if (!this.closed) {
+        this.onerror?.(new McpBoundaryError('stdio_protocol_failure'));
+        // Do not await our own readLoop through close().
+        void this.close().catch(() => this.onerror?.(new McpBoundaryError('cleanup_failed')));
+      }
+    }
+  }
+  async send(message: JSONRPCMessage) {
+    if (this.closed) throw new McpBoundaryError('closed');
+    if (this.pendingWrites.size >= 16) throw new McpBoundaryError('write_queue_limit');
+    const bytes = serializeMessage(message);
+    if (Buffer.byteLength(bytes) > this.limit) throw new McpBoundaryError('frame_limit');
+    const writing = this.writing.then(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          if (this.closed) {
+            reject(new McpBoundaryError('closed'));
+            return;
+          }
+          this.child.stdin.write(bytes, (error) =>
+            error ? reject(new McpBoundaryError('stdio_write_failure')) : resolve()
+          );
+        })
+    );
+    this.pendingWrites.add(writing);
+    this.writing = writing.catch(() => undefined);
+    try {
+      await writing;
+    } finally {
+      this.pendingWrites.delete(writing);
+    }
+  }
+  close(): Promise<void> {
+    return (this.closing ??= (async () => {
+      this.closed = true;
+      // The trusted host must actively abort owned pipes and confirm process containment exit.
+      try {
+        await this.child.close();
+        await Promise.allSettled([...this.pendingWrites]);
+        await this.reading;
+        await this.child.exited;
+      } finally {
+        // Terminate SDK requests even when ownership cleanup fails. The close
+        // Promise still rejects; onclose is never a resource-release receipt.
+        this.onclose?.();
+      }
+    })());
+  }
+}
+
+function privateAddress(address: string): boolean {
+  if (isIP(address) === 6) {
+    const lower = address.toLowerCase();
+    return (
+      lower === '::' ||
+      lower === '::1' ||
+      lower.startsWith('fc') ||
+      lower.startsWith('fd') ||
+      /^fe[89ab]/.test(lower) ||
+      lower.startsWith('ff') ||
+      lower.startsWith('::ffff:')
+    );
+  }
+  const [a = 0, b = 0] = address.split('.').map(Number);
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    a >= 224 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127)
+  );
+}
+/** DNS checked then socket pinned to the verified address, preventing lookup/use rebinding. */
+export class McpPinnedHttp {
+  readonly fetch: FetchLike;
+  private readonly requests = new Map<ClientRequest, Promise<void>>();
+  private closed = false;
+  constructor(
+    private readonly approved: Extract<ApprovedMcpConnection['transport'], { kind: 'http' }>,
+    private readonly limits: McpLimits,
+    private readonly beforeRequest: () => Promise<Readonly<Record<string, string>>>,
+    private readonly signal: AbortSignal
+  ) {
+    const endpoint = new URL(approved.url);
+    if (
+      !['http:', 'https:'].includes(endpoint.protocol) ||
+      endpoint.username ||
+      endpoint.password ||
+      endpoint.hash ||
+      approved.addresses.length === 0 ||
+      approved.addresses.some((a) => !isIP(a))
+    )
+      throw new McpBoundaryError('invalid_endpoint');
+    this.fetch = async (input, init) => {
+      if (this.closed || signal.aborted) throw new McpBoundaryError('closed');
+      const req = new Request(input, init);
+      const url = new URL(req.url);
+      if (
+        url.origin !== endpoint.origin ||
+        url.pathname !== endpoint.pathname ||
+        url.username ||
+        url.password
+      )
+        throw new McpBoundaryError('egress_denied');
+      const leaseHeaders = await this.beforeRequest();
+      const hostname = url.hostname.replace(/^\[|\]$/g, '');
+      const addresses = isIP(hostname)
+        ? [hostname]
+        : (await lookup(hostname, { all: true })).map((item) => item.address);
+      if (
+        addresses.length === 0 ||
+        addresses.some(
+          (a) =>
+            !approved.addresses.includes(a) || (!approved.allowPrivateNetwork && privateAddress(a))
+        )
+      )
+        throw new McpBoundaryError('network_not_approved');
+      const address = addresses[0]!;
+      const headers = new Headers(req.headers);
+      for (const [name, value] of Object.entries(leaseHeaders)) headers.set(name, value);
+      headers.set('host', url.host);
+      const body = req.body ? new Uint8Array(await req.arrayBuffer()) : undefined;
+      if (body && body.length > limits.maxFrameBytes) throw new McpBoundaryError('frame_limit');
+      if (this.closed || signal.aborted) throw new McpBoundaryError('closed');
+      return new Promise<Response>((resolve, reject) => {
+        const combined = AbortSignal.any([signal, req.signal]);
+        const request = (url.protocol === 'https:' ? httpsRequest : httpRequest)(
+          {
+            hostname: address,
+            port: url.port || (url.protocol === 'https:' ? 443 : 80),
+            path: url.pathname + url.search,
+            method: req.method,
+            headers: Object.fromEntries(headers),
+            signal: combined,
+            ...(url.protocol === 'https:' ? { servername: hostname } : {}),
+            agent: false
+          },
+          (response) => {
+            const status = response.statusCode ?? 500;
+            if (status >= 300 && status < 400) {
+              response.destroy();
+              reject(new McpBoundaryError('redirect_denied'));
+              return;
+            }
+            const responseHeaders = new Headers();
+            for (const [name, value] of Object.entries(response.headers))
+              if (value !== undefined)
+                responseHeaders.set(name, Array.isArray(value) ? value.join(', ') : value);
+            let bytes = 0;
+            let lineBytes = 0;
+            const iterator = response[Symbol.asyncIterator]();
+            const bounded = new ReadableStream<Uint8Array>({
+              async pull(controller) {
+                try {
+                  const next = await iterator.next();
+                  if (next.done) {
+                    controller.close();
+                    return;
+                  }
+                  const chunk = Buffer.isBuffer(next.value) ? next.value : Buffer.from(next.value);
+                  bytes += chunk.length;
+                  for (const byte of chunk) {
+                    if (byte === 10) lineBytes = 0;
+                    else if (++lineBytes > limits.maxFrameBytes)
+                      throw new McpBoundaryError('frame_limit');
+                  }
+                  if (bytes > limits.maxResultBytes * 4)
+                    throw new McpBoundaryError('http_response_limit');
+                  controller.enqueue(chunk);
+                } catch {
+                  response.destroy();
+                  controller.error(new McpBoundaryError('http_stream_failure'));
+                }
+              },
+              async cancel() {
+                response.destroy();
+                await iterator.return?.();
+              }
+            });
+            if ([204, 205, 304].includes(status)) response.resume();
+            resolve(
+              new Response([204, 205, 304].includes(status) ? null : bounded, {
+                status,
+                headers: responseHeaders
+              })
+            );
+          }
+        );
+        const settled = new Promise<void>((done) => request.once('close', done));
+        this.requests.set(request, settled);
+        void settled.then(() => this.requests.delete(request));
+        request.on('error', () => reject(new McpBoundaryError('http_transport_failure')));
+        if (body) request.write(body);
+        request.end();
+      });
+    };
+  }
+  async close() {
+    this.closed = true;
+    const pending = [...this.requests];
+    for (const [request] of pending) request.destroy();
+    await Promise.all(pending.map(([, settled]) => settled));
+  }
+}

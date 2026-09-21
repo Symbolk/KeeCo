@@ -1,0 +1,401 @@
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  assertEditorDocument,
+  assertVersion,
+  editorViewDigest,
+  emptyEditorDocument,
+  requireValues,
+  validateCreateIdempotency
+} from './authoring.js';
+import {
+  canonicalizeWorkflowSpec,
+  defaultWorkflowSpec,
+  fingerprintWorkflowSpec,
+  isWorkflowSpecIdentity,
+  parseWorkflowSpec,
+  validateWorkflowSpec,
+  type WorkflowSpec
+} from './workflow-spec.js';
+import type { ValidationIssue } from './spec.js';
+import type { AgentPlatformStore } from './store.js';
+import {
+  parseWorkflowImportSource,
+  validateExternalWorkflowDerivedSpec,
+  type WorkflowImportResolutionItem
+} from './workflow-import.js';
+import { convertCozeCanvas } from './workflow-import-coze.js';
+import { convertBishengFlow } from './workflow-import-bisheng.js';
+import {
+  AgentPlatformError,
+  type AgentRecord,
+  type EditorDocument,
+  type WorkflowDraftRecord,
+  type WorkflowEditorDocumentRecord,
+  type WorkflowRecord,
+  type WorkflowRevisionRecord
+} from './types.js';
+
+const newWorkflowId = () => `wf_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+const newWorkflowDraftId = () => `wdr_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+const newWorkflowEditorId = () => `wed_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+const newWorkflowRevisionId = () => `wrev_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+
+// Legacy Rename hygiene: ≤256 runes, no control characters.
+// eslint-disable-next-line no-control-regex -- intentional: workflow name hygiene rejects control chars
+const CONTROL_CHARS = /[\0-\x1f\x7f]/;
+const runeCount = (value: string): number => [...value].length;
+
+/**
+ * Workflow authoring service (P12c batch 1). Same invariants as the agent
+ * side: idempotent create with fingerprint pairs, one draft per workflow,
+ * CAS on every mutation, append-only revisions. Plus the legacy Rename path
+ * (metadata CAS distinct from the draft CAS).
+ */
+export class WorkflowAuthoringService {
+  constructor(
+    private readonly store: AgentPlatformStore,
+    private readonly now: () => Date = () => new Date()
+  ) {}
+
+  async createWorkflow(input: {
+    tenantId: string;
+    name: string;
+    actor: string;
+    spec?: unknown;
+    idempotencyKey?: string;
+  }): Promise<{ workflow: WorkflowRecord; replayed: boolean }> {
+    requireValues(input.tenantId, input.actor);
+    const name = input.name.trim();
+    if (name === '') throw new AgentPlatformError('agent_invalid', 'name is required');
+    const spec =
+      input.spec !== undefined ? parseWorkflowSpec(input.spec) : defaultWorkflowSpec(name);
+    if (!isWorkflowSpecIdentity(spec))
+      throw new AgentPlatformError(
+        'agent_invalid',
+        'spec identity must be workflow.tlaic.io/v1alpha1 / Workflow'
+      );
+    const fingerprint = fingerprintWorkflowSpec(spec).digest;
+    const key = input.idempotencyKey?.trim() || null;
+    validateCreateIdempotency(key, key === null ? null : fingerprint);
+    if (key !== null) {
+      const existing = await this.store.findWorkflowByIdempotencyKey(input.tenantId, key);
+      if (existing) {
+        if (existing.createFingerprint !== fingerprint)
+          throw new AgentPlatformError(
+            'agent_idempotency_conflict',
+            'idempotency key was used with a different specification'
+          );
+        return { workflow: existing, replayed: true };
+      }
+    }
+    const now = this.now();
+    const workflow: WorkflowRecord = {
+      id: newWorkflowId(),
+      tenantId: input.tenantId,
+      name,
+      description: spec.metadata.description,
+      tags: spec.metadata.tags,
+      version: 1,
+      idempotencyKey: key,
+      createFingerprint: key === null ? null : fingerprint,
+      createdBy: input.actor,
+      updatedBy: input.actor,
+      createdAt: now,
+      updatedAt: now
+    };
+    const draft: WorkflowDraftRecord = {
+      id: newWorkflowDraftId(),
+      tenantId: input.tenantId,
+      workflowId: workflow.id,
+      spec,
+      digest: fingerprint,
+      version: 1,
+      createdBy: input.actor,
+      updatedBy: input.actor,
+      createdAt: now,
+      updatedAt: now
+    };
+    const document = emptyEditorDocument();
+    const editor: WorkflowEditorDocumentRecord = {
+      id: newWorkflowEditorId(),
+      tenantId: input.tenantId,
+      workflowId: workflow.id,
+      draftId: draft.id,
+      document,
+      viewDigest: editorViewDigest(document),
+      viewVersion: 1,
+      createdBy: input.actor,
+      updatedBy: input.actor,
+      createdAt: now,
+      updatedAt: now
+    };
+    await this.store.createWorkflow(workflow, draft, editor);
+    return { workflow, replayed: false };
+  }
+
+  async getWorkflow(tenantId: string, id: string): Promise<WorkflowRecord> {
+    const workflow = await this.store.getWorkflow(tenantId, id);
+    if (!workflow) throw new AgentPlatformError('workflow_not_found', 'workflow not found');
+    return workflow;
+  }
+
+  /**
+   * External workflow import (P12c batch 5b, legacy `POST /api/v1/workflows/imports`).
+   * The adapter converts the pinned export against the platform-owned scaffold;
+   * a conversion with resolution items returns `needs_resolution` and persists
+   * NOTHING. When the graph converts directly, the derived spec is revalidated
+   * independently (the persistence side never trusts the adapter's in-memory
+   * proof) and then persisted through the normal create path.
+   */
+  async importWorkflow(input: {
+    tenantId: string;
+    name: string;
+    actor: string;
+    source: unknown;
+  }): Promise<{
+    status: 'imported' | 'needs_resolution';
+    workflow?: WorkflowRecord;
+    diagnosticCodes: string[];
+    resolutionItems: WorkflowImportResolutionItem[];
+  }> {
+    requireValues(input.tenantId, input.actor);
+    const source = parseWorkflowImportSource(input.source);
+    const conversion =
+      source.kind === 'coze' ? convertCozeCanvas(source) : convertBishengFlow(source);
+    if (conversion.resolutionItems.length > 0 || conversion.spec === null) {
+      return {
+        status: 'needs_resolution',
+        diagnosticCodes: conversion.diagnosticCodes,
+        resolutionItems: conversion.resolutionItems
+      };
+    }
+    const scaffold = source.kind === 'coze' ? source.coze.scaffold : source.bisheng.scaffold;
+    validateExternalWorkflowDerivedSpec(scaffold, conversion.spec);
+    const { workflow } = await this.createWorkflow({
+      tenantId: input.tenantId,
+      name: input.name,
+      actor: input.actor,
+      spec: conversion.spec
+    });
+    return {
+      status: 'imported',
+      workflow,
+      diagnosticCodes: conversion.diagnosticCodes,
+      resolutionItems: []
+    };
+  }
+
+  listWorkflows(tenantId: string, options: { limit?: number } = {}): Promise<WorkflowRecord[]> {
+    return this.store.listWorkflows(tenantId, options);
+  }
+
+  /** Legacy Rename: metadata CAS, independent of the draft CAS. */
+  async renameWorkflow(input: {
+    tenantId: string;
+    workflowId: string;
+    expectedVersion: number;
+    name: string;
+    actor: string;
+  }): Promise<WorkflowRecord> {
+    requireValues(input.actor);
+    const current = await this.getWorkflow(input.tenantId, input.workflowId);
+    assertVersion(input.expectedVersion, current.version);
+    const name = input.name.trim();
+    if (name === '' || runeCount(name) > 256 || CONTROL_CHARS.test(name))
+      throw new AgentPlatformError('agent_invalid', 'workflow name malformed');
+    const next: WorkflowRecord = {
+      ...current,
+      name,
+      version: current.version + 1,
+      updatedBy: input.actor.trim(),
+      updatedAt: this.now()
+    };
+    await this.store.saveWorkflow(next, current.version);
+    return next;
+  }
+
+  async getDraft(tenantId: string, workflowId: string): Promise<WorkflowDraftRecord> {
+    await this.getWorkflow(tenantId, workflowId);
+    const draft = await this.store.getWorkflowDraft(tenantId, workflowId);
+    if (!draft) throw new AgentPlatformError('workflow_draft_not_found', 'draft not found');
+    return draft;
+  }
+
+  async saveDraft(input: {
+    tenantId: string;
+    workflowId: string;
+    expectedVersion: number;
+    spec: unknown;
+    actor: string;
+  }): Promise<WorkflowDraftRecord> {
+    requireValues(input.actor);
+    const current = await this.getDraft(input.tenantId, input.workflowId);
+    assertVersion(input.expectedVersion, current.version);
+    const spec = parseWorkflowSpec(input.spec);
+    if (!isWorkflowSpecIdentity(spec))
+      throw new AgentPlatformError(
+        'agent_invalid',
+        'spec identity must be workflow.tlaic.io/v1alpha1 / Workflow'
+      );
+    const next: WorkflowDraftRecord = {
+      ...current,
+      spec,
+      digest: fingerprintWorkflowSpec(spec).digest,
+      version: current.version + 1,
+      updatedBy: input.actor.trim(),
+      updatedAt: this.now()
+    };
+    await this.store.saveWorkflowDraft(next, current.version);
+    return next;
+  }
+
+  async getEditorDocument(
+    tenantId: string,
+    workflowId: string
+  ): Promise<WorkflowEditorDocumentRecord> {
+    await this.getWorkflow(tenantId, workflowId);
+    const editor = await this.store.getWorkflowEditorDocument(tenantId, workflowId);
+    if (!editor)
+      throw new AgentPlatformError(
+        'workflow_editor_document_not_found',
+        'editor document not found'
+      );
+    return editor;
+  }
+
+  async saveEditorDocument(input: {
+    tenantId: string;
+    workflowId: string;
+    expectedViewVersion: number;
+    document: EditorDocument;
+    actor: string;
+  }): Promise<WorkflowEditorDocumentRecord> {
+    requireValues(input.actor);
+    const current = await this.getEditorDocument(input.tenantId, input.workflowId);
+    assertVersion(input.expectedViewVersion, current.viewVersion);
+    assertEditorDocument(input.document);
+    const document = structuredClone(input.document);
+    const next: WorkflowEditorDocumentRecord = {
+      ...current,
+      document,
+      viewDigest: editorViewDigest(document),
+      viewVersion: current.viewVersion + 1,
+      updatedBy: input.actor.trim(),
+      updatedAt: this.now()
+    };
+    await this.store.saveWorkflowEditorDocument(next, current.viewVersion);
+    return next;
+  }
+
+  async validateDraft(tenantId: string, workflowId: string): Promise<ValidationIssue[]> {
+    const draft = await this.getDraft(tenantId, workflowId);
+    return validateWorkflowSpec(draft.spec);
+  }
+
+  /** Pin an immutable revision from the current draft (zero-error specs). */
+  async pinRevision(input: {
+    tenantId: string;
+    workflowId: string;
+    actor: string;
+  }): Promise<WorkflowRevisionRecord> {
+    requireValues(input.actor);
+    const draft = await this.getDraft(input.tenantId, input.workflowId);
+    let canonical;
+    try {
+      canonical = canonicalizeWorkflowSpec(draft.spec);
+    } catch {
+      throw new AgentPlatformError(
+        'agent_spec_not_valid',
+        'draft spec has validation errors; resolve them before pinning a revision'
+      );
+    }
+    const revisionDigest = `sha256:${createHash('sha256')
+      .update(`${draft.workflowId}:${canonical.digest}`, 'utf8')
+      .digest('hex')}`;
+    const existing = await this.store.listWorkflowRevisions(input.tenantId, input.workflowId, {
+      limit: 200
+    });
+    const duplicate = existing.find((revision) => revision.revisionDigest === revisionDigest);
+    if (duplicate) return duplicate;
+    const revision: WorkflowRevisionRecord = {
+      id: newWorkflowRevisionId(),
+      tenantId: input.tenantId,
+      workflowId: input.workflowId,
+      canonicalSpec: structuredClone(draft.spec),
+      behaviorDigest: canonical.digest,
+      revisionDigest,
+      candidateId: null,
+      decisionId: null,
+      createdBy: input.actor.trim(),
+      createdAt: this.now()
+    };
+    await this.store.insertWorkflowRevision(revision);
+    return revision;
+  }
+
+  async getRevision(tenantId: string, id: string): Promise<WorkflowRevisionRecord> {
+    const revision = await this.store.getWorkflowRevision(tenantId, id);
+    if (!revision)
+      throw new AgentPlatformError('workflow_revision_not_found', 'revision not found');
+    return revision;
+  }
+
+  listRevisions(
+    tenantId: string,
+    workflowId: string,
+    options: { limit?: number } = {}
+  ): Promise<WorkflowRevisionRecord[]> {
+    return this.store.listWorkflowRevisions(tenantId, workflowId, options);
+  }
+
+  /**
+   * Legacy agent → workflow binding (`/bound-workflow/upsert`). The agent row
+   * carries the pointer; CAS on the agent version keeps concurrent binds and
+   * renames from clobbering each other. Binding to a workflow outside the
+   * tenant (or a missing one) is refused.
+   */
+  async bindWorkflow(input: {
+    tenantId: string;
+    agentId: string;
+    workflowId: string;
+    actor: string;
+  }): Promise<AgentRecord> {
+    requireValues(input.tenantId, input.agentId, input.workflowId, input.actor);
+    const agent = await this.store.getAgent(input.tenantId, input.agentId);
+    if (!agent) throw new AgentPlatformError('agent_not_found', 'agent not found');
+    await this.getWorkflow(input.tenantId, input.workflowId);
+    if (agent.boundWorkflowId === input.workflowId) return agent;
+    const next: AgentRecord = {
+      ...agent,
+      boundWorkflowId: input.workflowId,
+      version: agent.version + 1,
+      updatedBy: input.actor.trim(),
+      updatedAt: this.now()
+    };
+    await this.store.saveAgent(next, agent.version);
+    return next;
+  }
+
+  /** Legacy `/bound-workflow/delete`: clear the pointer, CAS on the agent. */
+  async unbindWorkflow(input: {
+    tenantId: string;
+    agentId: string;
+    actor: string;
+  }): Promise<AgentRecord> {
+    requireValues(input.tenantId, input.agentId, input.actor);
+    const agent = await this.store.getAgent(input.tenantId, input.agentId);
+    if (!agent) throw new AgentPlatformError('agent_not_found', 'agent not found');
+    if (agent.boundWorkflowId === null) return agent;
+    const next: AgentRecord = {
+      ...agent,
+      boundWorkflowId: null,
+      version: agent.version + 1,
+      updatedBy: input.actor.trim(),
+      updatedAt: this.now()
+    };
+    await this.store.saveAgent(next, agent.version);
+    return next;
+  }
+}
+
+export type { WorkflowSpec };

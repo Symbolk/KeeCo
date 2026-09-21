@@ -1,0 +1,102 @@
+import type { RunSubmit } from '@keeco/contracts';
+import type { DispatchClaim, RunScope } from '../store/port.js';
+import type {
+  DispatchRevalidation,
+  ExecutionBinding,
+  ExecutionPrincipal,
+  SubmissionRefusal,
+  SubmissionResolution
+} from './binding.js';
+
+/**
+ * E01 admission ports. agent-runtime owns the shapes; the production
+ * implementation is composed in the app from the identity / agent-platform /
+ * skills / plugin-platform / model-gateway read services and injected here —
+ * the runtime never depends on those packages directly.
+ *
+ * Both ports fail closed: any 'ok: false' answer must prevent external calls,
+ * and an implementation that cannot reach its dependencies answers
+ * 'missing_service' instead of defaulting to allow.
+ */
+export interface SubmissionResolver {
+  resolveForSubmission(input: {
+    readonly submission: RunSubmit;
+    readonly principal: ExecutionPrincipal | null;
+    readonly scope: RunScope;
+    /**
+     * Agent context when the submission executes an installed agent branch
+     * (collaboration multi-agent runs); null for free runs. The resolver
+     * proves the installation pin → release → revision → candidate/decision
+     * chain for exactly this agent.
+     */
+    readonly agent: { agentId: string; installationId: string } | null;
+    /**
+     * A previously sealed binding to REVALIDATE instead of re-resolving
+     * (retry / waiting_input resume / recovery / branch rebuild). The
+     * original revisions are inherited — a new publication or a moved
+     * default must never silently change an accepted request; only
+     * revocation/deprovisioning may refuse it.
+     */
+    readonly existing: ExecutionBinding | null;
+  }): Promise<SubmissionResolution>;
+}
+
+export interface DispatchRevalidator {
+  /**
+   * Re-runs every authorization fact behind a persisted binding immediately
+   * before a claimed call executes — covering model calls the same as tool
+   * calls: binding integrity (closure digest), account status, release /
+   * installation pins, model grants and route semantics, plugin operations,
+   * skills. Route/model SEMANTIC drift (same id, changed protocol/upstream/
+   * baseUrl) is refused as model_route_drift; a pure credential rotation is
+   * not drift and stays allowed.
+   */
+  revalidateForDispatch(claim: DispatchClaim): Promise<DispatchRevalidation>;
+}
+
+/**
+ * Verified skill-instruction assembly (E01 round-5): the run service asks the
+ * binding authority for the pinned skills' verified entry documents right
+ * before it creates a model call. A refusal means the call is never created —
+ * missing bytes, corrupt bytes and revoked revisions all cost zero model
+ * requests. Implemented by the ExecutionBindingAuthority (the same object
+ * that sealed the pins); the service never reads skill content itself.
+ */
+export interface ExecutionInstructionProvider {
+  /**
+   * E01 round-7: dispatch-time advancement passes its cancellation signal —
+   * canceling the run ends an in-progress instruction read at the byte-IO
+   * owner instead of leaving the assembly hanging.
+   */
+  instructionsFor(
+    binding: ExecutionBinding,
+    context?: { signal?: AbortSignal }
+  ): Promise<
+    | {
+        readonly ok: true;
+        readonly instructions: readonly {
+          readonly revisionId: string;
+          readonly text: string;
+        }[];
+      }
+    | { readonly ok: false; readonly reason: SubmissionRefusal; readonly message: string }
+  >;
+}
+
+/** Submission-time context handed to AgentRunService.submit alongside the wire payload. */
+export interface SubmissionContext {
+  readonly principal: ExecutionPrincipal | null;
+  /** Installed-agent execution context; null for free runs. */
+  readonly agent?: { agentId: string; installationId: string } | null;
+  /** Stored binding to inherit (retry/resume/rebuild); revalidated, never re-resolved. */
+  readonly existingBinding?: ExecutionBinding | null;
+  /**
+   * E01 H1 — prior-run history the SERVER wants this submission to carry
+   * (ordered reference pins from its own session/turn facts). Server-private
+   * like the principal: the public RunSubmit wire accepts neither history nor
+   * principal from a client body. The run service validates every reference
+   * through the history reader before accepting; the sealed history joins the
+   * idempotency digest.
+   */
+  readonly history?: { readonly references: readonly unknown[] } | null;
+}

@@ -1,0 +1,580 @@
+import {
+  Check,
+  ChevronRight,
+  CircleAlert,
+  Clock3,
+  Eye,
+  GitFork,
+  LoaderCircle,
+  Play,
+  Puzzle,
+  RefreshCw,
+  Search,
+  Sparkles
+} from 'lucide-react';
+import { useMemo, type ReactNode } from 'react';
+import type { CollaborationRunActivityView, CollaborationRunView } from '@tlaic/shared/api';
+import { useOfficePreview } from '@tlaic/shared/agent';
+import {
+  buildCollaborationProcessStream,
+  collectKnownArtifacts,
+  invocationAction,
+  type InvocationActionView,
+  type InvocationFamily
+} from './collaborationInvocationGroups';
+import {
+  activityDurationText,
+  collectCollaborationRunInvocationItems,
+  type CollaborationRunInvocationItem
+} from './collaborationRunActivityItems';
+import { CollaborationActivityProgress } from './CollaborationActivityProgress';
+import './CollaborationRunInvocationTrace.css';
+import { OfficeGenerationActivity } from './OfficeGenerationActivity';
+import {
+  officeGenerationReceipt,
+  officeGenerationReference
+} from '@tlaic/shared/agent/officeGeneration';
+
+type GenerationActivity = {
+  documentId: string;
+  output: unknown;
+  call: CollaborationRunInvocationItem;
+  nextPage: boolean;
+};
+export function officeGenerationActivities(items: CollaborationRunInvocationItem[]) {
+  const latest = new Map<string, GenerationActivity>();
+  for (const call of items) {
+    const receipt =
+      officeGenerationReference(call.activity.output) ??
+      officeGenerationReceipt(call.activity.output);
+    if (receipt)
+      latest.set(receipt.documentId, {
+        documentId: receipt.documentId,
+        output: call.activity.output,
+        call,
+        nextPage: false
+      });
+    else if (latest.size === 1 && /(?:^|[_.])generatepage$/.test(call.activity.operation ?? '')) {
+      const activity = [...latest.values()][0];
+      if (
+        activity.call.activity.subject === call.activity.subject &&
+        ['running', 'failed'].includes(call.status)
+      )
+        latest.set(activity.documentId, { ...activity, call, nextPage: true });
+    }
+  }
+  // A run may span many model turns and plugin cards. Keep its current outline
+  // at the latest relevant call, instead of repeating it in every old card.
+  return new Map([...latest.values()].map((activity) => [activity.call.id, activity]));
+}
+
+export function CollaborationRunInvocationTrace({
+  run,
+  stepId,
+  turn,
+  running,
+  items
+}: {
+  run?: CollaborationRunView;
+  stepId?: string;
+  turn?: number;
+  running: boolean;
+  items?: CollaborationRunInvocationItem[];
+}) {
+  const collected = useMemo(
+    () => items ?? collectCollaborationRunInvocationItems(run, stepId, turn),
+    [items, run, stepId, turn]
+  );
+  const known = useMemo(
+    () =>
+      collectKnownArtifacts(run ? collectCollaborationRunInvocationItems(run, stepId) : collected),
+    [run, stepId, collected]
+  );
+  const entries = useMemo(() => buildCollaborationProcessStream(undefined, collected), [collected]);
+  const generationActivities = officeGenerationActivities(
+    run ? collectCollaborationRunInvocationItems(run) : collected
+  );
+  if (!collected.length) return null;
+  return (
+    <div className="agent-invocation-trace" role="group" aria-label="调用过程" data-surface="trace">
+      <ol className="collaboration-call-sequence">
+        {entries.map((entry) => {
+          if (entry.kind === 'reasoning' || entry.kind === 'message') return null;
+          if (entry.kind === 'workflow') {
+            return <WorkflowRow key={entry.item.id} item={entry.item} run={run} />;
+          }
+          if (entry.kind === 'plugin') {
+            return (
+              <PluginSpan
+                key={entry.id}
+                name={entry.name}
+                calls={entry.calls}
+                known={known}
+                running={running}
+                generationActivities={generationActivities}
+              />
+            );
+          }
+          return (
+            <CallRow
+              key={entry.item.id}
+              item={entry.item}
+              known={known}
+              running={running}
+              showGeneration={generationActivities.has(entry.item.id)}
+              generationOutput={generationActivities.get(entry.item.id)?.output}
+            />
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
+export function CallRow({
+  item,
+  known,
+  running,
+  generationOutput,
+  showGeneration = true,
+  as: Wrapper = 'li'
+}: {
+  item: CollaborationRunInvocationItem;
+  generationOutput?: unknown;
+  showGeneration?: boolean;
+  known: Map<string, string>;
+  running: boolean;
+  as?: 'li' | 'div';
+}) {
+  const live = running && item.status === 'running';
+  const action = invocationAction(item, known);
+  return (
+    <Wrapper
+      className={`collaboration-process-line is-${item.status === 'running' && !live ? 'waiting' : item.status}`}
+      data-activity-id={item.id}
+      data-family={action.family}
+    >
+      <ActionLine item={item} action={action} running={live} />
+      {showGeneration ? (
+        <OfficeGenerationActivity
+          output={
+            officeGenerationReference(item.activity.output) ||
+            officeGenerationReceipt(item.activity.output)
+              ? item.activity.output
+              : generationOutput
+          }
+          failed={item.status === 'failed'}
+          running={live}
+          nextPage={generationOutput !== undefined && (live || item.status === 'failed')}
+        />
+      ) : null}
+      {live ? (
+        <CollaborationActivityProgress
+          label={`${action.label}执行进度`}
+          completed={item.activity.process?.progress?.completed}
+          total={item.activity.process?.progress?.total}
+        />
+      ) : null}
+    </Wrapper>
+  );
+}
+
+/**
+ * A plugin card groups its recorded calls. Opening it preserves each call's
+ * identity, outcome and evidence, including failures before a later retry.
+ */
+export function PluginSpan({
+  name,
+  calls,
+  known,
+  running,
+  generationActivities,
+  as: Wrapper = 'li'
+}: {
+  name: string;
+  calls: CollaborationRunInvocationItem[];
+  known: Map<string, string>;
+  running: boolean;
+  generationActivities?: Map<string, GenerationActivity>;
+  as?: 'li' | 'div';
+}) {
+  const live = running && calls.some((call) => call.status === 'running');
+  const lastStatus = calls.at(-1)?.status ?? 'pending';
+  const status = live ? 'running' : lastStatus === 'running' ? 'waiting' : lastStatus;
+  const hasFailure = calls.some((call) => call.status === 'failed');
+  const generationOutputs = [
+    ...(generationActivities ?? officeGenerationActivities(calls)).values()
+  ].filter((activity) => calls.some((call) => call.id === activity.call.id));
+  const callList = (
+    <ol className="collaboration-plugin-calls" aria-label={`${name} 内的调用`}>
+      {calls.map((call) => (
+        <CallRow key={call.id} item={call} known={known} running={running} showGeneration={false} />
+      ))}
+    </ol>
+  );
+  const actions = [
+    ...new Set(calls.map((call) => invocationAction(call, known).label).filter(Boolean))
+  ]
+    .slice(0, 3)
+    .join(' · ');
+  const summary = calls.length > 1 ? `${actions} · ${calls.length} 次调用` : actions;
+  return (
+    <Wrapper
+      className={`collaboration-process-line collaboration-plugin-span${live ? ' is-running' : ''}`}
+      data-plugin={name}
+      data-family="plugin"
+    >
+      <details
+        className="collaboration-plugin-disclosure"
+        open={live || generationOutputs.length > 0 || undefined}
+      >
+        <summary className="collaboration-process-text collaboration-plugin-head collaboration-event-row">
+          <span className="collaboration-event-icon" data-family="plugin" aria-hidden>
+            <Puzzle size={17} strokeWidth={1.7} />
+          </span>
+          <span className="collaboration-event-copy">
+            <span className="collaboration-event-title">
+              <span className="collaboration-event-kind">插件调用</span>
+              <span className="collaboration-plugin-verb">使用</span>
+              <span className="collaboration-plugin-name">{name}</span>
+            </span>
+            {summary ? <span className="collaboration-event-summary">{summary}</span> : null}
+          </span>
+          <CollaborationProcessStatus
+            status={status}
+            label={
+              status === 'pending' && calls.at(-1)?.executionEnded
+                ? '未执行'
+                : status === 'succeeded' && hasFailure
+                  ? '含异常记录'
+                  : undefined
+            }
+          />
+          <ChevronRight className="collaboration-event-chevron" size={17} aria-hidden />
+        </summary>
+        {generationOutputs.map(({ documentId, output, call, nextPage }) => (
+          <OfficeGenerationActivity
+            key={documentId}
+            output={output}
+            running={nextPage && running && call.status === 'running'}
+            failed={nextPage && call.status === 'failed'}
+            nextPage={nextPage}
+          />
+        ))}
+        {generationOutputs.length ? (
+          <details className="collaboration-operation-records">
+            <summary>
+              <span>操作记录</span>
+              <ChevronRight size={16} aria-hidden />
+            </summary>
+            {callList}
+          </details>
+        ) : (
+          callList
+        )}
+      </details>
+    </Wrapper>
+  );
+}
+
+function WorkflowRow({
+  item,
+  run
+}: {
+  item: CollaborationRunInvocationItem;
+  run?: CollaborationRunView;
+}) {
+  const activity = item.activity;
+  const executionId = activity.workflowExecutionId?.trim();
+  const title = activity.subject?.trim() || activity.operation?.trim() || activity.kind;
+  const state = activity.workflowExecutionStatus || activity.status;
+  const live = state === 'running' && run?.status === 'running';
+  return (
+    <li
+      className={`collaboration-process-line collaboration-workflow-span is-${state}${live ? ' is-running' : ''}`}
+      data-activity-id={item.id}
+      data-workflow-execution-id={executionId}
+      data-status={state}
+      data-family="workflow"
+    >
+      <p className="collaboration-process-text collaboration-plugin-head collaboration-event-row">
+        <span className="collaboration-event-icon" data-family="workflow" aria-hidden>
+          <GitFork size={17} strokeWidth={1.7} />
+        </span>
+        <span className="collaboration-event-copy">
+          <span className="collaboration-event-title">
+            <span className="collaboration-plugin-verb collaboration-event-kind">工作流调用</span>
+            <span className="collaboration-workflow-name" title={title}>
+              {title}
+            </span>
+          </span>
+          {activity.operation && activity.operation.trim() !== title ? (
+            <span className="collaboration-event-summary">{activity.operation}</span>
+          ) : null}
+        </span>
+        <CollaborationProcessStatus status={state} />
+      </p>
+      {live ? <CollaborationActivityProgress label={`${title}执行进度`} /> : null}
+    </li>
+  );
+}
+
+export function ActionLine({
+  item,
+  action,
+  running
+}: {
+  item: CollaborationRunInvocationItem;
+  action: InvocationActionView;
+  running: boolean;
+}) {
+  const { openOfficePreview } = useOfficePreview();
+  const evidence = invocationEvidence(item.activity);
+  const details = item.activity.details ?? [];
+  const preview = details[0]?.items[0]?.map((field) => `${field.label}：${field.text}`).join(' · ');
+  const duration = activityDurationText(item.activity.startedAt, item.activity.completedAt);
+  const file =
+    action.documentId && action.artifact
+      ? { documentId: action.documentId, name: action.artifact }
+      : undefined;
+  const process = item.activity.process;
+  const line = (
+    <p
+      className={`collaboration-process-text collaboration-event-row is-call${running ? ' is-running' : ''}`}
+    >
+      <CallGlyph family={action.family} />
+      <span className="collaboration-event-copy">
+        <span className="collaboration-event-title">
+          <span className="collaboration-event-kind">
+            {process?.copyKey.contractId === 'harness.model.v1'
+              ? '模型调用'
+              : action.family === 'skill'
+                ? '技能调用'
+                : '工具调用'}
+          </span>
+          <span className="collaboration-call-verb">{action.verb}</span>
+          {file ? (
+            <button
+              type="button"
+              className="collaboration-call-file"
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                openOfficePreview(file);
+              }}
+            >
+              {file.name}
+            </button>
+          ) : action.sourceUrl && action.artifact ? (
+            <a
+              className="collaboration-call-file"
+              href={action.sourceUrl}
+              target="_blank"
+              rel="noreferrer"
+              onClick={(event) => event.stopPropagation()}
+            >
+              {action.artifact}
+            </a>
+          ) : action.artifact ? (
+            <span className="collaboration-call-file is-static">{action.artifact}</span>
+          ) : null}
+        </span>
+        {preview || action.outcome ? (
+          <span className="collaboration-event-summary">
+            {preview ? <span className="collaboration-call-preview">{preview}</span> : null}
+            {action.outcome ? (
+              <span className="collaboration-call-outcome">{action.outcome}</span>
+            ) : null}
+          </span>
+        ) : null}
+      </span>
+      {item.activity.process?.progress ? (
+        <span className="collaboration-call-work">
+          {item.activity.process.progress.total > 0
+            ? `${item.activity.process.progress.completed} / ${item.activity.process.progress.total}`
+            : `已处理 ${item.activity.process.progress.completed}`}
+        </span>
+      ) : null}
+      <span className="collaboration-call-meta">
+        {duration ? <span className="collaboration-call-duration">{duration}</span> : null}
+        <CollaborationProcessStatus
+          status={item.status === 'running' && !running ? 'waiting' : item.status}
+          label={item.status === 'pending' && item.executionEnded ? '未执行' : undefined}
+        />
+      </span>
+      {evidence || details.length ? (
+        <ChevronRight className="collaboration-event-chevron" size={15} aria-hidden />
+      ) : null}
+    </p>
+  );
+  if (!evidence && !details.length) {
+    return (
+      <div className={`is-${item.status}`} data-activity-id={item.id}>
+        {line}
+      </div>
+    );
+  }
+  return (
+    <details className={`is-${item.status} is-expandable`} data-activity-id={item.id}>
+      <summary>{line}</summary>
+      {details.length ? (
+        <div className="collaboration-call-details" aria-label={action.label + ' 执行详情'}>
+          {details.map((section, index) => (
+            <section key={index}>
+              <h4>{section.label}</h4>
+              <ol>
+                {section.items.map((fields, row) => (
+                  <li key={row}>
+                    <dl>
+                      {fields.map((field, column) => (
+                        <div key={column}>
+                          <dt>{field.label}</dt>
+                          <dd>
+                            {field.url ? (
+                              <a href={field.url} target="_blank" rel="noreferrer">
+                                {field.text}
+                              </a>
+                            ) : (
+                              field.text
+                            )}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ))}
+        </div>
+      ) : evidence ? (
+        <InvocationEvidence evidence={evidence} title={action.label} />
+      ) : null}
+    </details>
+  );
+}
+
+export function CollaborationProcessStatus({ status, label }: { status: string; label?: string }) {
+  const states: Record<string, { text: string; tone: string }> = {
+    pending: { text: '待执行', tone: 'idle' },
+    queued: { text: '排队中', tone: 'idle' },
+    running: { text: '执行中', tone: 'running' },
+    succeeded: { text: '已完成', tone: 'success' },
+    completed: { text: '已完成', tone: 'success' },
+    returned: { text: '调用已返回', tone: 'success' },
+    partial: { text: '部分完成', tone: 'attention' },
+    failed: { text: '执行异常', tone: 'error' },
+    cancelled: { text: '已取消', tone: 'idle' },
+    skipped: { text: '已跳过', tone: 'idle' },
+    interrupted: { text: '已中断', tone: 'attention' },
+    paused: { text: '已暂停', tone: 'attention' },
+    waiting: { text: '等待中', tone: 'attention' },
+    waiting_input: { text: '待补充信息', tone: 'attention' },
+    waiting_approval: { text: '待批准', tone: 'attention' }
+  };
+  const state = states[status];
+  if (!state) return null;
+  const tone = label ? 'attention' : state.tone;
+  const Icon =
+    tone === 'success'
+      ? Check
+      : tone === 'running'
+        ? LoaderCircle
+        : tone === 'error'
+          ? CircleAlert
+          : Clock3;
+  return (
+    <span className={`collaboration-event-status is-${tone}`}>
+      <Icon size={12} className={tone === 'running' ? 'agent-home-spin' : undefined} aria-hidden />
+      {label ?? state.text}
+    </span>
+  );
+}
+
+type InvocationEvidenceValue =
+  | { kind: 'text'; text: string }
+  | { kind: 'sources'; sources: Array<{ title: string; url: string }> };
+
+function CallGlyph({ family }: { family: InvocationFamily }) {
+  const icons: Record<InvocationFamily, ReactNode> = {
+    read: <Eye size={14} strokeWidth={1.75} />,
+    write: <RefreshCw size={14} strokeWidth={1.75} />,
+    search: <Search size={14} strokeWidth={1.75} />,
+    skill: <Sparkles size={14} strokeWidth={1.75} />,
+    run: <Play size={14} strokeWidth={1.75} />
+  };
+  return (
+    <span
+      className="collaboration-call-icon collaboration-event-icon"
+      data-family={family}
+      aria-hidden
+    >
+      {icons[family]}
+    </span>
+  );
+}
+
+function InvocationEvidence({
+  evidence,
+  title
+}: {
+  evidence: InvocationEvidenceValue;
+  title: string;
+}) {
+  if (evidence.kind === 'sources') {
+    return (
+      <ul className="collaboration-call-evidence" aria-label={`${title} 返回来源`}>
+        {evidence.sources.map((source) => (
+          <li key={source.url}>
+            <a href={source.url} target="_blank" rel="noreferrer">
+              {source.title || source.url}
+            </a>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  return (
+    <pre className="collaboration-call-evidence" tabIndex={0} aria-label={`${title} 返回内容`}>
+      {evidence.text}
+    </pre>
+  );
+}
+
+function invocationEvidence(
+  activity: CollaborationRunActivityView
+): InvocationEvidenceValue | undefined {
+  const sources = invocationSources(activity.output);
+  if (sources.length) return { kind: 'sources', sources };
+  if (typeof activity.output !== 'string') return undefined;
+  const text = activity.output.trim();
+  if (!text || isStructuredText(text)) return undefined;
+  return { kind: 'text', text: activity.output };
+}
+
+function invocationSources(output: unknown): Array<{ title: string; url: string }> {
+  if (!output || typeof output !== 'object' || Array.isArray(output)) return [];
+  const candidate = output as Record<string, unknown>;
+  const values = Array.isArray(candidate.sources)
+    ? candidate.sources
+    : Array.isArray(candidate.results)
+      ? candidate.results
+      : [];
+  return values.flatMap((source) => {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) return [];
+    const record = source as Record<string, unknown>;
+    const url = typeof record.url === 'string' ? record.url.trim() : '';
+    if (!/^https?:\/\//iu.test(url)) return [];
+    return [{ title: typeof record.title === 'string' ? record.title.trim() : '', url }];
+  });
+}
+
+function isStructuredText(value: string): boolean {
+  if (!value.startsWith('{') && !value.startsWith('[')) return false;
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return typeof parsed === 'object' && parsed !== null;
+  } catch {
+    return false;
+  }
+}

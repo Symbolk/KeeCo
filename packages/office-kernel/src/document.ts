@@ -1,0 +1,1552 @@
+import { bytesEqual, utf8Decode, utf8Encode } from './bytes.js';
+import { validateCommands } from './validate-command.js';
+import type { KernelHost } from './host.js';
+import {
+  assertGraphemeBoundary,
+  findElement,
+  g0Capabilities,
+  projectSlide,
+  scalarCount,
+  scalarSlice,
+  textOccupancy,
+  type DocumentModel,
+  type ElementModel
+} from './model.js';
+import {
+  KERNEL_VERSION,
+  OfficeError,
+  PROTOCOL_VERSION,
+  fidelityStatus,
+  type CommandBatch,
+  type DocumentCommand,
+  type FidelityCertificate,
+  type ImpactReport,
+  type ReplaceAllTextCommand,
+  type ReplaceTextCommand,
+  type ReplaceTextRangeCommand,
+  type SetTextBodyCommand
+} from './protocol.js';
+import {
+  attr,
+  applyBytePatches,
+  directChildren,
+  drawingPrefix,
+  elementsByNs,
+  parseXml,
+  serializeParagraph,
+  NS,
+  type XmlElement
+} from './xml.js';
+import {
+  applyDeleteSlide,
+  applyDuplicateSlide,
+  applyInsertChart,
+  applyInsertImage,
+  applyInsertSlide,
+  applyInsertTable,
+  applyMoveSlide,
+  applySetNotes,
+  applySetChartData,
+  applySetTableCell,
+  applySetTransform,
+  tableCell,
+  nativeText,
+  notesPart,
+  notesBody,
+  nativeElement,
+  chartData
+} from './package-ops.js';
+import {
+  parseZip,
+  rawCompressedEqual,
+  readPartBytes,
+  replaceZipParts,
+  writeZip,
+  type ParsedZip
+} from './zip.js';
+import {
+  applyDeleteElement,
+  applyInsertTextBox,
+  applyMasterBackground,
+  applySetElementStyle,
+  applySetParagraphProps,
+  applyTheme,
+  applyThemeColors,
+  applyThemeFonts,
+  inspectThemeOfParts
+} from './style-ops.js';
+import { themeSchemeForParts } from './render.js';
+
+const CONTENT_TYPES = '[Content_Types].xml';
+const PACKAGE_RELS = '_rels/.rels';
+const OFFICE_DOCUMENT =
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument';
+const SLIDE_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide';
+
+export interface OpenedDocument {
+  sourceBlob: Uint8Array;
+  sourceDigest: string;
+  zip: ParsedZip;
+  model: DocumentModel;
+  parts: Map<string, Uint8Array>;
+}
+
+export interface InspectView {
+  protocolVersion: typeof PROTOCOL_VERSION;
+  kernelVersion: string;
+  sourceDigest: string;
+  pageWidthEmu: number;
+  pageHeightEmu: number;
+  theme: ReturnType<typeof inspectThemeOfParts>;
+  masterBackground?: string | undefined;
+  slides: Array<{
+    slideId: string;
+    partName: string;
+    orderKey: number;
+    notes?: string | undefined;
+    elements: Array<{
+      elementId: string;
+      kind: ElementModel['kind'] | 'table' | 'chart';
+      name: string;
+      capability: ElementModel['capability'];
+      xEmu: number;
+      yEmu: number;
+      cxEmu: number;
+      cyEmu: number;
+      parentId?: string | undefined;
+      transformEditable: boolean;
+      fillColor?: string | undefined;
+      textColor?: string | undefined;
+      fontSizePt?: number | undefined;
+      estimatedMaxLines?: number | undefined;
+      approximateCJKPerLine?: number | undefined;
+      bold?: boolean | undefined;
+      italic?: boolean | undefined;
+      underline?: boolean | undefined;
+      align?: ElementModel['align'] | undefined;
+      fontLatin?: string | undefined;
+      fontEa?: string | undefined;
+      text: string;
+      paragraphs: Array<{ paragraphId: string; text: string }>;
+      rowCount?: number | undefined;
+      columnCount?: number | undefined;
+      cells?:
+        | Array<{
+            row: number;
+            column: number;
+            text: string;
+            editable: boolean;
+          }>
+        | undefined;
+      chart?:
+        | {
+            kind: string;
+            title?: string | undefined;
+            categories: string[];
+            series: Array<{ name: string; values: number[]; color: string }>;
+          }
+        | undefined;
+    }>;
+  }>;
+  capabilities: ReturnType<typeof g0Capabilities>;
+  unsupportedFeatures: string[];
+}
+
+export interface EditCandidate {
+  output: Uint8Array;
+  outputDigest: string;
+  model: DocumentModel;
+  inverse: DocumentCommand[];
+  impact: ImpactReport;
+  allocatedIds: Record<string, string>;
+  certificate: FidelityCertificate;
+  shortcutReceipts: Array<{
+    type: 'replaceAllText';
+    matches: number;
+    slideIds: string[];
+    elementIds: string[];
+  }>;
+}
+
+function joinPart(base: string, target: string): string {
+  if (target.startsWith('/')) {
+    return target.replace(/^\/+/, '');
+  }
+  const dir = base.includes('/') ? base.slice(0, base.lastIndexOf('/') + 1) : '';
+  const parts = `${dir}${target}`.split('/');
+  const out: string[] = [];
+  for (const part of parts) {
+    if (!part || part === '.') {
+      continue;
+    }
+    if (part === '..') {
+      out.pop();
+      continue;
+    }
+    out.push(part);
+  }
+  return out.join('/');
+}
+
+function relsPath(partName: string): string {
+  const slash = partName.lastIndexOf('/');
+  if (slash === -1) {
+    return `_rels/${partName}.rels`;
+  }
+  return `${partName.slice(0, slash)}/_rels/${partName.slice(slash + 1)}.rels`;
+}
+
+function readRelationships(bytes: Uint8Array): Array<{ id: string; type: string; target: string }> {
+  const root = parseXml(bytes);
+  return elementsByNs(root, NS.packageRelationships, 'Relationship').map((item) => ({
+    id: attr(item, 'Id') ?? '',
+    type: attr(item, 'Type') ?? '',
+    target: attr(item, 'Target') ?? ''
+  }));
+}
+
+function loadParts(opened: { zip: ParsedZip; host: KernelHost }): Map<string, Uint8Array> {
+  const parts = new Map<string, Uint8Array>();
+  for (const entry of opened.zip.entries) {
+    parts.set(entry.name, readPartBytes(entry, opened.host));
+  }
+  return parts;
+}
+
+export function openDocument(sourceBlob: Uint8Array, host: KernelHost): OpenedDocument {
+  const zip = parseZip(sourceBlob);
+  const parts = loadParts({ zip, host });
+  const sourceDigest = host.sha256(sourceBlob);
+  return {
+    sourceBlob,
+    sourceDigest,
+    zip,
+    parts,
+    model: projectDocument(parts, host, sourceDigest)
+  };
+}
+
+function projectDocument(
+  parts: Map<string, Uint8Array>,
+  host: KernelHost,
+  sourceDigest: string
+): DocumentModel {
+  const packageRels = parts.get(PACKAGE_RELS);
+  if (!packageRels) {
+    throw new OfficeError('packageInvalid', 'Package relationships are missing.');
+  }
+  const office = readRelationships(packageRels).find((item) => item.type === OFFICE_DOCUMENT);
+  if (!office) {
+    throw new OfficeError('packageInvalid', 'Package has no officeDocument relationship.');
+  }
+  const presentationName = joinPart('', office.target);
+  const presentationBytes = parts.get(presentationName);
+  if (!presentationBytes) {
+    throw new OfficeError('packageInvalid', `Missing presentation part ${presentationName}.`);
+  }
+  const presentation = parseXml(presentationBytes);
+  const presentationRels = parts.get(relsPath(presentationName));
+  if (!presentationRels) {
+    throw new OfficeError('packageInvalid', 'Presentation relationships are missing.');
+  }
+  const rels = readRelationships(presentationRels);
+  const sldSz = elementsByNs(presentation, NS.presentation, 'sldSz')[0];
+  const themeScheme = themeSchemeForParts(parts);
+  const inheritedBackground = inheritedMasterBackground(parts, themeScheme);
+  const slides: DocumentModel['slides'] = [];
+  elementsByNs(presentation, NS.presentation, 'sldId').forEach((item, index) => {
+    const rId = attr(item, 'id', NS.relationships) ?? attr(item, 'id') ?? '';
+    const rel = rels.find((candidate) => candidate.id === rId && candidate.type === SLIDE_REL);
+    if (!rel) {
+      throw new OfficeError('packageInvalid', `Slide relationship ${rId} is missing.`);
+    }
+    const partName = joinPart(presentationName, rel.target);
+    const slideBytes = parts.get(partName);
+    if (!slideBytes) {
+      throw new OfficeError('packageInvalid', `Missing slide part ${partName}.`);
+    }
+    slides.push(
+      projectSlide(
+        host,
+        partName,
+        parseXml(slideBytes),
+        sourceDigest,
+        index,
+        attr(item, 'id') ?? String(256 + index),
+        themeScheme,
+        inheritedBackground
+      )
+    );
+  });
+  const known = new Set([
+    CONTENT_TYPES,
+    PACKAGE_RELS,
+    presentationName,
+    relsPath(presentationName),
+    ...slides.map((item) => item.partName)
+  ]);
+  const unknownParts = [...parts.keys()].filter(
+    (name) => !known.has(name) && !name.endsWith('.rels')
+  );
+  return {
+    pageWidthEmu: Number.parseInt(attr(sldSz ?? presentation, 'cx') ?? '9144000', 10),
+    pageHeightEmu: Number.parseInt(attr(sldSz ?? presentation, 'cy') ?? '5143500', 10),
+    slides,
+    unknownParts
+  };
+}
+
+export function inspectDocument(opened: OpenedDocument): InspectView {
+  return {
+    protocolVersion: PROTOCOL_VERSION,
+    kernelVersion: KERNEL_VERSION,
+    sourceDigest: opened.sourceDigest,
+    pageWidthEmu: opened.model.pageWidthEmu,
+    pageHeightEmu: opened.model.pageHeightEmu,
+    theme: inspectThemeOfParts(opened.parts),
+    masterBackground: inheritedMasterBackground(opened.parts, themeSchemeForParts(opened.parts)),
+    slides: opened.model.slides.map((slide) => ({
+      slideId: slide.slideId,
+      partName: slide.partName,
+      orderKey: slide.orderKey,
+      notes: inspectNotes(opened.parts, slide.partName),
+      elements: slide.elements.map((element) => {
+        const cells = inspectCells(opened.parts, element);
+        const chart = chartData(opened.parts, element);
+        const capacity = element.text.trim() ? textOccupancy(element, []) : undefined;
+        return {
+          elementId: element.elementId,
+          kind: chart ? ('chart' as const) : cells ? ('table' as const) : element.kind,
+          name: element.name,
+          capability: chart ? ('editableVerified' as const) : element.capability,
+          xEmu: element.xEmu,
+          yEmu: element.yEmu,
+          cxEmu: element.cxEmu,
+          cyEmu: element.cyEmu,
+          parentId: element.parentId,
+          transformEditable: element.transformEditable,
+          fillColor: element.fillColor,
+          textColor: element.textColor,
+          fontSizePt: element.fontSize ? (element.fontSize * 3) / 4 : undefined,
+          estimatedMaxLines: capacity?.estimatedMaxLines,
+          approximateCJKPerLine: capacity?.approximateCJKPerLine,
+          bold: element.bold,
+          italic: element.italic,
+          underline: element.underline,
+          align: element.align,
+          fontLatin: element.fontLatin,
+          fontEa: element.fontEa,
+          text: element.text,
+          paragraphs: element.paragraphs.map((paragraph) => ({
+            paragraphId: paragraph.paragraphId,
+            text: paragraph.text
+          })),
+          cells,
+          rowCount: cells ? Math.max(0, ...cells.map((cell) => cell.row + 1)) : undefined,
+          columnCount: cells ? Math.max(0, ...cells.map((cell) => cell.column + 1)) : undefined,
+          chart
+        };
+      })
+    })),
+    capabilities: g0Capabilities(),
+    unsupportedFeatures: ['master.structure.edit']
+  };
+}
+
+function inspectNotes(parts: Map<string, Uint8Array>, slidePart: string): string | undefined {
+  const name = notesPart(parts, slidePart),
+    bytes = name && parts.get(name);
+  if (!bytes) return undefined;
+  const shape = elementsByNs(parseXml(bytes), NS.presentation, 'sp').find((item) =>
+    elementsByNs(item, NS.presentation, 'ph').some((ph) => attr(ph, 'type') === 'body')
+  );
+  const body = shape && directChildren(shape, NS.presentation, 'txBody')[0];
+  return body ? directChildren(body, NS.drawing, 'p').map(nativeText).join('\n') : undefined;
+}
+
+function inspectCells(
+  parts: Map<string, Uint8Array>,
+  element: ElementModel
+): InspectView['slides'][number]['elements'][number]['cells'] {
+  if (element.kind !== 'graphicFrame') return undefined;
+  const table = elementsByNs(nativeElement(parts, element), NS.drawing, 'tbl')[0];
+  if (!table) return undefined;
+  return directChildren(table, NS.drawing, 'tr').flatMap((line, row) =>
+    directChildren(line, NS.drawing, 'tc').map((cell, column) => ({
+      row,
+      column,
+      text: elementsByNs(cell, NS.drawing, 'p').map(nativeText).join('\n'),
+      editable:
+        !['hMerge', 'vMerge'].some((name) => ['1', 'true'].includes(attr(cell, name) ?? '')) &&
+        ['gridSpan', 'rowSpan'].every((name) => Number(attr(cell, name) ?? '1') === 1)
+    }))
+  );
+}
+
+export function exportUnmodified(opened: OpenedDocument): Uint8Array {
+  return opened.sourceBlob;
+}
+
+function emptySet(): ImpactReport {
+  return {
+    readSet: { objects: [], parts: [] },
+    writeSet: { objects: [], parts: [] },
+    impactSet: { objects: [], parts: [] }
+  };
+}
+
+function add(set: ImpactReport['readSet'], objectId: string, partName: string): void {
+  if (!set.objects.includes(objectId)) {
+    set.objects.push(objectId);
+  }
+  if (!set.parts.includes(partName)) {
+    set.parts.push(partName);
+  }
+}
+
+function mergeList(left: string[], right: string[]): string[] {
+  return [...new Set([...left, ...right])];
+}
+
+function mergeImpact(left: ImpactReport, right: ImpactReport): ImpactReport {
+  return {
+    readSet: {
+      objects: mergeList(left.readSet.objects, right.readSet.objects),
+      parts: mergeList(left.readSet.parts, right.readSet.parts)
+    },
+    writeSet: {
+      objects: mergeList(left.writeSet.objects, right.writeSet.objects),
+      parts: mergeList(left.writeSet.parts, right.writeSet.parts)
+    },
+    impactSet: {
+      objects: mergeList(left.impactSet.objects, right.impactSet.objects),
+      parts: mergeList(left.impactSet.parts, right.impactSet.parts)
+    }
+  };
+}
+
+function requireShape(element: ElementModel): void {
+  if (element.kind !== 'shape' || element.capability !== 'editableVerified') {
+    throw new OfficeError(
+      'unsupportedFeature',
+      `Element ${element.elementId} is not editable rich text.`,
+      {
+        kind: element.kind,
+        capability: element.capability
+      }
+    );
+  }
+}
+
+function findTxBody(root: XmlElement, element: ElementModel): XmlElement {
+  const shapes = elementsByNs(root, NS.presentation, 'sp');
+  const match = shapes.find((shape) => {
+    const cNvPr = elementsByNs(shape, NS.presentation, 'cNvPr')[0];
+    return (
+      (attr(cNvPr ?? shape, 'id') ?? '') === element.sourceId &&
+      (attr(cNvPr ?? shape, 'name') ?? '') === element.name
+    );
+  });
+  const txBody = match
+    ? (directChildren(match, NS.presentation, 'txBody')[0] ??
+      directChildren(match, NS.drawing, 'txBody')[0])
+    : undefined;
+  if (!txBody) {
+    throw new OfficeError('targetMissing', `Text body for ${element.elementId} was not found.`);
+  }
+  return txBody;
+}
+
+function applySetTextBody(
+  partBytes: Uint8Array,
+  root: XmlElement,
+  element: ElementModel,
+  command: SetTextBodyCommand
+): { bytes: Uint8Array; inverse: SetTextBodyCommand; impact: ImpactReport } {
+  requireShape(element);
+  const txBody = findTxBody(root, element);
+  const paragraphs = directChildren(txBody, NS.drawing, 'p');
+  const prefix = drawingPrefix(root);
+  const inheritStyle =
+    command.stylePolicy === 'inheritFirstRun' ||
+    (command.stylePolicy === undefined &&
+      command.paragraphs.every((paragraph) =>
+        paragraph.runs.every(
+          (run) => run.lang === undefined && run.fontSizeHundredths === undefined
+        )
+      ));
+  const replacement =
+    inheritStyle && paragraphs.length
+      ? command.paragraphs
+          .map((item, index) => {
+            const template = paragraphs[Math.min(index, paragraphs.length - 1)] ?? paragraphs[0]!;
+            const pPr =
+              directChildren(template, NS.drawing, 'pPr')[0] ??
+              directChildren(paragraphs[0]!, NS.drawing, 'pPr')[0];
+            const firstRun =
+              elementsByNs(template, NS.drawing, 'r')[0] ??
+              elementsByNs(paragraphs[0]!, NS.drawing, 'r')[0];
+            const rPr = firstRun && directChildren(firstRun, NS.drawing, 'rPr')[0];
+            const q = (name: string) => (prefix ? `${prefix}:${name}` : name);
+            const pPrXml = pPr ? utf8Decode(partBytes.slice(pPr.start, pPr.end)) : '';
+            const rPrXml = rPr ? utf8Decode(partBytes.slice(rPr.start, rPr.end)) : '';
+            const runs = item.runs
+              .map(
+                (run) =>
+                  `<${q('r')}>${rPrXml}<${q('t')} xml:space="preserve">${escapeKeep(run.text)}</${q('t')}></${q('r')}>`
+              )
+              .join('');
+            return `<${q('p')}>${pPrXml}${runs}</${q('p')}>`;
+          })
+          .join('')
+      : command.paragraphs.map((item) => serializeParagraph(prefix, item.runs)).join('');
+  const start = paragraphs[0]?.start ?? txBody.closeStart;
+  const end = paragraphs[paragraphs.length - 1]?.end ?? txBody.closeStart;
+  const impact = emptySet();
+  add(impact.readSet, element.elementId, element.partName);
+  add(impact.writeSet, element.elementId, element.partName);
+  add(impact.impactSet, element.elementId, element.partName);
+  return {
+    bytes: applyBytePatches(partBytes, [{ start, end, bytes: utf8Encode(replacement) }]),
+    inverse: {
+      type: 'setTextBody',
+      elementId: element.elementId,
+      stylePolicy: command.stylePolicy,
+      paragraphs: element.paragraphs.map((paragraph) => ({
+        runs: paragraph.runs.map((run) => ({ text: run.text }))
+      }))
+    },
+    impact
+  };
+}
+
+function resolveTextCommand(
+  command: DocumentCommand,
+  model: DocumentModel
+): Exclude<DocumentCommand, ReplaceTextCommand> {
+  if (command.type !== 'replaceText') return command;
+  const { element } = findElement(model, command.elementId);
+  requireShape(element);
+  const paragraphs = command.paragraphId
+    ? element.paragraphs.filter((item) => item.paragraphId === command.paragraphId)
+    : element.paragraphs;
+  if (!paragraphs.length)
+    throw new OfficeError('targetMissing', 'The specified paragraph was not found.');
+  let match: ReplaceTextRangeCommand | undefined;
+  for (const paragraph of paragraphs) {
+    let offset = 0;
+    while (offset <= paragraph.text.length) {
+      const index = paragraph.text.indexOf(command.expectedText, offset);
+      if (index < 0) break;
+      if (match)
+        throw new OfficeError(
+          'textPreconditionFailed',
+          'Original text is ambiguous inside the selected object. Specify paragraphId or a longer unique expectedText. Nothing was saved.',
+          { elementId: element.elementId, reason: 'ambiguousText' }
+        );
+      const startScalar = scalarCount(paragraph.text.slice(0, index));
+      match = {
+        type: 'replaceTextRange',
+        elementId: element.elementId,
+        paragraphId: paragraph.paragraphId,
+        range: { startScalar, endScalar: startScalar + scalarCount(command.expectedText) },
+        expectedText: command.expectedText,
+        text: command.text,
+        stylePolicy: 'inheritRangeStart'
+      };
+      // Include overlapping matches (e.g. aa inside aaa) in ambiguity checks.
+      offset = index + 1;
+    }
+  }
+  if (!match)
+    throw new OfficeError(
+      'textPreconditionFailed',
+      'Original text is absent from the selected object or paragraph. Nothing was saved.',
+      { elementId: element.elementId, reason: 'textAbsent' }
+    );
+  return match;
+}
+
+function planDeckReplaceAll(
+  command: ReplaceAllTextCommand,
+  model: DocumentModel
+): {
+  commands: ReplaceTextRangeCommand[];
+  receipt: EditCandidate['shortcutReceipts'][number];
+} {
+  const search = searchDeckText(model, command.find, command.slideId, command.elementId);
+  if (search.matchCount > 100) {
+    throw new OfficeError(
+      'textPreconditionFailed',
+      'Found more than 100 matches; narrow the slide or object scope before replacing.',
+      { matches: search.matchCount }
+    );
+  }
+  if (search.matchCount !== command.expectedMatches) {
+    throw new OfficeError(
+      'textPreconditionFailed',
+      'The current deck does not have the expected number of exact matches. Nothing was saved.',
+      {
+        expectedMatches: command.expectedMatches,
+        actualMatches: search.matchCount
+      }
+    );
+  }
+  const planned: ReplaceTextRangeCommand[] = [];
+  const slideIds = new Set<string>();
+  const elementIds = new Set<string>();
+  // Reverse document order, including within each paragraph, so scalar offsets
+  // computed against the original text stay valid as replacements are applied.
+  for (const match of [...search.locations].reverse()) {
+    if (!match.replaceable) {
+      throw new OfficeError(
+        'unsupportedFeature',
+        'A match is not safely editable rich text. Nothing was saved.',
+        { slideId: match.slideId, elementId: match.elementId, paragraphId: match.paragraphId }
+      );
+    }
+    planned.push({
+      type: 'replaceTextRange',
+      elementId: match.elementId,
+      paragraphId: match.paragraphId,
+      range: { startScalar: match.startScalar, endScalar: match.endScalar },
+      expectedText: command.find,
+      text: command.replacement,
+      stylePolicy: 'inheritRangeStart'
+    });
+    slideIds.add(match.slideId);
+    elementIds.add(match.elementId);
+  }
+  return {
+    commands: planned,
+    receipt: {
+      type: 'replaceAllText',
+      matches: search.matchCount,
+      slideIds: [...slideIds],
+      elementIds: [...elementIds]
+    }
+  };
+}
+
+export interface DeckTextSearch {
+  matchCount: number;
+  locationsTruncated: boolean;
+  locations: Array<{
+    slideId: string;
+    elementId: string;
+    paragraphId: string;
+    startScalar: number;
+    endScalar: number;
+    replaceable: boolean;
+  }>;
+}
+
+export function searchDeckText(
+  model: DocumentModel,
+  find: string,
+  slideId?: string,
+  elementId?: string
+): DeckTextSearch {
+  if (!find || [...find].length > 256 || /[\r\n]/u.test(find)) {
+    throw new OfficeError(
+      'operationInvalid',
+      'Search text must be one non-empty paragraph fragment of at most 256 Unicode scalars.'
+    );
+  }
+  const slides = slideId ? model.slides.filter((slide) => slide.slideId === slideId) : model.slides;
+  if (!slides.length) throw new OfficeError('targetMissing', 'The selected slide was not found.');
+  if (elementId) {
+    const located = findElement(model, elementId);
+    if (slideId && located.slide.slideId !== slideId)
+      throw new OfficeError('targetMissing', 'The selected element is outside the selected slide.');
+  }
+  const result: DeckTextSearch = { matchCount: 0, locationsTruncated: false, locations: [] };
+  const matchScalars = scalarCount(find);
+  for (const slide of slides) {
+    for (const element of slide.elements) {
+      if (elementId && element.elementId !== elementId) continue;
+      for (const paragraph of element.paragraphs) {
+        let cursor = 0;
+        while (cursor <= paragraph.text.length - find.length) {
+          const index = paragraph.text.indexOf(find, cursor);
+          if (index < 0) break;
+          result.matchCount++;
+          if (result.locations.length < 100) {
+            const startScalar = scalarCount(paragraph.text.slice(0, index));
+            const endScalar = startScalar + matchScalars;
+            let replaceable = element.kind === 'shape' && element.capability === 'editableVerified';
+            if (replaceable) {
+              try {
+                assertGraphemeBoundary(paragraph.text, startScalar);
+                assertGraphemeBoundary(paragraph.text, endScalar);
+              } catch {
+                replaceable = false;
+              }
+            }
+            result.locations.push({
+              slideId: slide.slideId,
+              elementId: element.elementId,
+              paragraphId: paragraph.paragraphId,
+              startScalar,
+              endScalar,
+              replaceable
+            });
+          } else {
+            result.locationsTruncated = true;
+          }
+          cursor = index + find.length;
+        }
+      }
+    }
+  }
+  return result;
+}
+
+function applyReplaceTextRange(
+  partBytes: Uint8Array,
+  root: XmlElement,
+  element: ElementModel,
+  command: ReplaceTextRangeCommand
+): {
+  bytes: Uint8Array;
+  inverse: ReplaceTextRangeCommand;
+  impact: ImpactReport;
+} {
+  requireShape(element);
+  if (command.stylePolicy !== 'inheritRangeStart') {
+    throw new OfficeError('operationUnsupported', 'Only inheritRangeStart is implemented in G0.');
+  }
+  const paragraphIndex = command.paragraphId
+    ? element.paragraphs.findIndex((item) => item.paragraphId === command.paragraphId)
+    : 0;
+  if (paragraphIndex < 0) {
+    throw new OfficeError('targetMissing', 'The specified paragraphId was not found.');
+  }
+  const text = element.paragraphs[paragraphIndex]?.text ?? '';
+  assertGraphemeBoundary(text, command.range.startScalar);
+  assertGraphemeBoundary(text, command.range.endScalar);
+  const actual = scalarSlice(text, command.range.startScalar, command.range.endScalar);
+  if (actual !== command.expectedText) {
+    throw new OfficeError(
+      'textPreconditionFailed',
+      'Text range does not match expectedText. Nothing was saved.',
+      {
+        elementId: element.elementId,
+        paragraphId: element.paragraphs[paragraphIndex]?.paragraphId,
+        expectedText: command.expectedText,
+        actual
+      }
+    );
+  }
+  const txBody = findTxBody(root, element);
+  const paragraph = directChildren(txBody, NS.drawing, 'p')[paragraphIndex];
+  if (!paragraph) throw new OfficeError('targetMissing', 'Paragraph is missing.');
+  const textNodes = elementsByNs(paragraph, NS.drawing, 't');
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  let cursor = 0;
+  let remaining = command.text;
+  let started = false;
+  if (
+    !textNodes.length &&
+    text === '' &&
+    command.range.startScalar === 0 &&
+    command.range.endScalar === 0
+  ) {
+    const prefix = paragraph.prefix;
+    const q = (name: string) => (prefix ? `${prefix}:${name}` : name);
+    const run = `<${q('r')}><${q('t')} xml:space="preserve">${escapeKeep(command.text)}</${q('t')}></${q('r')}>`;
+    const opening = utf8Decode(partBytes.subarray(paragraph.start, paragraph.openEnd));
+    if (opening.endsWith('/>')) {
+      patches.push({
+        start: paragraph.start,
+        end: paragraph.end,
+        bytes: utf8Encode(opening.slice(0, -2) + '>' + run + `</${paragraph.rawName}>`)
+      });
+    } else {
+      // Keep paragraph properties and endParaRPr in their original order.
+      const offset =
+        directChildren(paragraph, NS.drawing, 'endParaRPr')[0]?.start ?? paragraph.closeStart;
+      patches.push({ start: offset, end: offset, bytes: utf8Encode(run) });
+    }
+    started = true;
+  }
+  for (const node of textNodes) {
+    const nodeText = node.children
+      .filter((child) => child.kind === 'text')
+      .map((child) => (child.kind === 'text' ? child.text : ''))
+      .join('');
+    const nodeStart = cursor;
+    const nodeEnd = cursor + scalarCount(nodeText);
+    cursor = nodeEnd;
+    const insertion = command.range.startScalar === command.range.endScalar;
+    if (
+      insertion
+        ? started || command.range.startScalar < nodeStart || command.range.startScalar > nodeEnd
+        : nodeEnd <= command.range.startScalar || nodeStart >= command.range.endScalar
+    ) {
+      continue;
+    }
+    const innerStart = node.openEnd;
+    const innerEnd = node.closeStart;
+    const keepPrefix =
+      nodeStart < command.range.startScalar
+        ? scalarSlice(nodeText, 0, command.range.startScalar - nodeStart)
+        : '';
+    const keepSuffix =
+      nodeEnd > command.range.endScalar
+        ? scalarSlice(nodeText, command.range.endScalar - nodeStart, scalarCount(nodeText))
+        : '';
+    if (!started) {
+      const opening = utf8Decode(partBytes.subarray(node.start, node.openEnd));
+      const replacement = escapeKeep(`${keepPrefix}${remaining}${keepSuffix}`);
+      patches.push({
+        start: opening.endsWith('/>') ? node.start : innerStart,
+        end: opening.endsWith('/>') ? node.end : innerEnd,
+        bytes: utf8Encode(
+          opening.endsWith('/>')
+            ? opening.slice(0, -2) + '>' + replacement + `</${node.rawName}>`
+            : replacement
+        )
+      });
+      remaining = '';
+      started = true;
+      continue;
+    }
+    patches.push({
+      start: innerStart,
+      end: innerEnd,
+      bytes: utf8Encode(escapeKeep(keepSuffix))
+    });
+  }
+  if (!started) {
+    throw new OfficeError('textPreconditionFailed', 'Text range did not map onto any run.');
+  }
+  const impact = emptySet();
+  add(impact.readSet, element.elementId, element.partName);
+  add(impact.writeSet, element.elementId, element.partName);
+  add(impact.impactSet, element.elementId, element.partName);
+  return {
+    bytes: applyBytePatches(partBytes, patches),
+    inverse: {
+      type: 'replaceTextRange',
+      elementId: element.elementId,
+      paragraphId: command.paragraphId,
+      range: {
+        startScalar: command.range.startScalar,
+        endScalar: command.range.startScalar + scalarCount(command.text)
+      },
+      expectedText: command.text,
+      text: command.expectedText,
+      stylePolicy: command.stylePolicy
+    },
+    impact
+  };
+}
+
+function escapeKeep(text: string): string {
+  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
+function assertTextFits(
+  element: ElementModel,
+  command: SetTextBodyCommand | ReplaceTextRangeCommand
+): void {
+  const current = element.paragraphs.map((paragraph) => ({
+    text: paragraph.text
+  }));
+  let proposed: Array<{ text: string; fontSizePt?: number | undefined }>;
+  if (command.type === 'setTextBody') {
+    proposed = command.paragraphs.map((paragraph) => ({
+      text: paragraph.runs.map((run) => run.text).join(''),
+      fontSizePt: paragraph.runs.reduce<number | undefined>((largest, run) => {
+        const size =
+          run.fontSizeHundredths === undefined ? undefined : run.fontSizeHundredths / 100;
+        return size === undefined ? largest : Math.max(largest ?? 0, size);
+      }, undefined)
+    }));
+  } else {
+    proposed = element.paragraphs.map((paragraph) => ({
+      text: paragraph.text
+    }));
+    const index = command.paragraphId
+      ? element.paragraphs.findIndex((paragraph) => paragraph.paragraphId === command.paragraphId)
+      : 0;
+    const original = element.paragraphs[index]?.text ?? '';
+    if (index >= 0)
+      proposed[index] = {
+        text:
+          scalarSlice(original, 0, command.range.startScalar) +
+          command.text +
+          scalarSlice(original, command.range.endScalar, scalarCount(original))
+      };
+  }
+  const before = textOccupancy(element, current);
+  const after = textOccupancy(element, proposed);
+  // Existing imported decks may already contain deliberately cropped text.
+  // Permit edits that improve that state; reject only a newly introduced or
+  // materially worsened overflow before any package bytes are changed.
+  if (after.ratio > 1.02 && after.ratio > before.ratio + 0.04) {
+    throw new OfficeError(
+      'operationInvalid',
+      `文字内容超出当前文本框：对象 ${element.elementId} 的新文字约 ${after.estimatedLines} 行，原字号下约容纳 ${after.estimatedMaxLines} 行，每行约 ${after.approximateCJKPerLine} 个汉字。保持版式时须缩短这个对象的文字、减少换行；不要修改其他对象来重试。只有用户允许改变版面时才可放大文本框或拆页。本次修改未写入文档。`,
+      {
+        elementId: element.elementId,
+        estimatedHeightPt: Math.round(after.estimatedHeightPt),
+        availableHeightPt: Math.round(after.availableHeightPt),
+        estimatedLines: after.estimatedLines,
+        estimatedMaxLines: after.estimatedMaxLines,
+        approximateCJKPerLine: after.approximateCJKPerLine,
+        recommendation: 'shortenTextWithinExistingBounds'
+      }
+    );
+  }
+}
+
+export function applyCommands(
+  opened: OpenedDocument,
+  commands: DocumentCommand[],
+  host: KernelHost
+): EditCandidate {
+  validateCommands(commands);
+  const parts = new Map(opened.parts);
+  const inverse: DocumentCommand[] = [];
+  let impact = emptySet();
+  const allocatedIds: Record<string, string> = {};
+  const shortcutReceipts: EditCandidate['shortcutReceipts'] = [];
+  let model = opened.model;
+  const pending = [...commands];
+  for (let index = 0; index < pending.length; index++) {
+    const raw = pending[index]!;
+    if (raw.type === 'replaceAllText') {
+      const planned = planDeckReplaceAll(resolveAllocated(raw, allocatedIds), model);
+      shortcutReceipts.push(planned.receipt);
+      pending.splice(index, 1, ...planned.commands);
+      index--;
+      continue;
+    }
+    const command = resolveTextCommand(resolveAllocated(raw, allocatedIds), model);
+    const beforeModel = model;
+    const beforePartMap = new Map(parts);
+    if (command.type === 'setTextBody' || command.type === 'replaceTextRange') {
+      const { element } = findElement(model, command.elementId);
+      assertTextFits(element, command);
+      const current = parts.get(element.partName);
+      if (!current) {
+        throw new OfficeError('targetMissing', `Part ${element.partName} is missing.`);
+      }
+      const root = parseXml(current);
+      const applied =
+        command.type === 'setTextBody'
+          ? applySetTextBody(current, root, element, command)
+          : applyReplaceTextRange(current, root, element, command);
+      parts.set(element.partName, applied.bytes);
+      inverse.push(applied.inverse);
+      impact = mergeImpact(impact, applied.impact);
+      model = projectDocument(parts, host, opened.sourceDigest);
+      if (assertF2(model, [command], allocatedIds, parts, beforeModel) !== 'pass')
+        throw new OfficeError('fidelityViolation', 'Text postcondition failed.');
+      continue;
+    }
+    const beforeParts = new Set(model.slides.map((slide) => slide.partName));
+    if (command.type === 'insertSlide') {
+      applyInsertSlide(parts, model, command);
+    } else if (command.type === 'duplicateSlide') {
+      const source = model.slides.find((slide) => slide.slideId === command.sourceSlideId);
+      if (!source)
+        throw new OfficeError('targetMissing', `Slide ${command.sourceSlideId} is missing.`);
+      for (const elementId of [command.titleElementId, command.bodyElementId]) {
+        if (elementId && !source.elements.some((element) => element.elementId === elementId)) {
+          throw new OfficeError(
+            'targetMissing',
+            `Template element ${elementId} is not on source slide ${command.sourceSlideId}.`
+          );
+        }
+      }
+      applyDuplicateSlide(parts, model, command);
+    } else if (command.type === 'moveSlide') {
+      applyMoveSlide(parts, model, command);
+    } else if (command.type === 'deleteSlide') {
+      applyDeleteSlide(parts, model, command);
+    } else if (command.type === 'setNotes') {
+      applySetNotes(parts, model, command);
+    } else if (command.type === 'insertImage') {
+      applyInsertImage(parts, model, command, host);
+    } else if (command.type === 'insertChart') {
+      applyInsertChart(parts, model, command);
+    } else if (command.type === 'setChartData') {
+      applySetChartData(parts, model, command);
+    } else if (command.type === 'setTransform') {
+      applySetTransform(parts, model, command);
+    } else if (command.type === 'setTableCell') {
+      applySetTableCell(parts, model, command);
+    } else if (command.type === 'setElementStyle') {
+      applySetElementStyle(parts, model, command);
+    } else if (command.type === 'setParagraphProps') {
+      applySetParagraphProps(parts, model, command);
+    } else if (command.type === 'insertTable') {
+      applyInsertTable(parts, model, command);
+    } else if (command.type === 'applyTheme') {
+      applyTheme(parts, command);
+    } else if (command.type === 'setThemeColors') {
+      applyThemeColors(parts, command);
+    } else if (command.type === 'setThemeFonts') {
+      applyThemeFonts(parts, command);
+    } else if (command.type === 'setMasterBackground') {
+      applyMasterBackground(parts, command);
+    } else if (command.type === 'insertTextBox') {
+      applyInsertTextBox(parts, model, command);
+    } else if (command.type === 'deleteElement') {
+      applyDeleteElement(parts, model, command);
+    }
+    model = projectDocument(parts, host, opened.sourceDigest);
+    if (command.type === 'insertSlide' || command.type === 'duplicateSlide') {
+      const created = model.slides.find((slide) => !beforeParts.has(slide.partName));
+      if (created) {
+        allocatedIds[command.clientRef] = created.slideId;
+        const editable = created.elements.filter(
+          (item) =>
+            item.kind === 'shape' &&
+            item.capability === 'editableVerified' &&
+            item.paragraphs.length > 0
+        );
+        const source =
+          command.type === 'duplicateSlide'
+            ? beforeModel.slides.find((slide) => slide.slideId === command.sourceSlideId)
+            : undefined;
+        const clonedElement = (sourceElementId?: string) => {
+          if (!source || !sourceElementId) return undefined;
+          const sourceIndex = source.elements.findIndex(
+            (element) => element.elementId === sourceElementId
+          );
+          return sourceIndex >= 0 ? created.elements[sourceIndex] : undefined;
+        };
+        const title =
+          clonedElement(command.type === 'duplicateSlide' ? command.titleElementId : undefined) ??
+          editable.find((item) => /title/i.test(item.name)) ??
+          editable[0];
+        const body =
+          clonedElement(command.type === 'duplicateSlide' ? command.bodyElementId : undefined) ??
+          editable.find((item) => item !== title && /(body|content|text)/i.test(item.name)) ??
+          editable.find((item) => item !== title);
+        if (title) allocatedIds[command.clientRef + ':title'] = title.elementId;
+        if (body) allocatedIds[command.clientRef + ':body'] = body.elementId;
+      }
+    }
+    if (
+      command.type === 'insertImage' ||
+      command.type === 'insertTextBox' ||
+      command.type === 'insertTable' ||
+      command.type === 'insertChart'
+    ) {
+      const beforeIds = new Set(
+        beforeModel.slides.flatMap((slide) => slide.elements.map((element) => element.elementId))
+      );
+      const created = model.slides
+        .flatMap((slide) => slide.elements)
+        .find(
+          (element) =>
+            !beforeIds.has(element.elementId) &&
+            element.kind ===
+              (command.type === 'insertImage'
+                ? 'picture'
+                : command.type === 'insertTable' || command.type === 'insertChart'
+                  ? 'graphicFrame'
+                  : 'shape')
+        );
+      if (created) allocatedIds[command.clientRef] = created.elementId;
+    }
+    if (assertF2(model, [command], allocatedIds, parts, beforeModel) !== 'pass')
+      throw new OfficeError('fidelityViolation', 'Native command postcondition failed.');
+    inverse.push(inverseFor(command, allocatedIds));
+    const touched = emptySet();
+    const objectId =
+      'elementId' in command && typeof command.elementId === 'string'
+        ? command.elementId
+        : 'slideId' in command && typeof command.slideId === 'string'
+          ? command.slideId
+          : 'clientRef' in command
+            ? (allocatedIds[command.clientRef] ?? command.clientRef)
+            : 'presentation';
+    for (const name of new Set([...parts.keys(), ...beforePartMap.keys()])) {
+      if (parts.get(name) !== beforePartMap.get(name)) {
+        add(touched.readSet, objectId, name);
+        add(touched.writeSet, objectId, name);
+        add(touched.impactSet, objectId, name);
+      }
+    }
+    impact = mergeImpact(impact, touched);
+  }
+  const replacements: Record<string, Uint8Array> = {};
+  for (const [name, bytes] of parts) {
+    if (opened.parts.get(name) !== bytes) {
+      replacements[name] = bytes;
+    }
+  }
+  const rewritten = replaceZipParts(opened.zip, replacements);
+  rewritten.zip.entries = rewritten.zip.entries.filter((entry) => parts.has(entry.name));
+  const output = writeZip(rewritten.zip);
+  const outputDigest = host.sha256(output);
+  const reopened = openDocument(output, host);
+  const f1 = assertF1(
+    opened,
+    rewritten.preservedParts.filter((name) => parts.has(name)),
+    reopened
+  );
+  // Every command was checked against its own resulting model, so repeated
+  // writes in a batch remain legal. Verify serialization preserves that final
+  // validated state byte-for-byte (including notes, tables and relationships).
+  const f2 =
+    [...parts].every(([name, bytes]) => {
+      const actual = reopened.parts.get(name);
+      return actual !== undefined && bytesEqual(bytes, actual);
+    }) && reopened.parts.size === parts.size
+      ? 'pass'
+      : 'fail';
+  const certificate: FidelityCertificate = {
+    protocolVersion: 'office.fidelity.v1',
+    status: fidelityStatus('notApplicable', f1, f2, 'notRun'),
+    documentId: '',
+    branchId: '',
+    version: '',
+    sourceDigest: opened.sourceDigest,
+    outputDigest,
+    kernelVersion: KERNEL_VERSION,
+    f0: 'notApplicable',
+    f1,
+    f2,
+    f3: 'notRun',
+    unsupportedFeatures: inspectDocument(opened).unsupportedFeatures,
+    notes: [
+      'F0/F1/F2 verified. Render coverage is reported by the render operation with the high-fidelity-vector profile; F3 here is not an external pixel certificate.'
+    ]
+  };
+  if (certificate.status === 'blocked') {
+    throw new OfficeError('fidelityViolation', 'Authorized edit failed F1/F2 validation.', {
+      f1,
+      f2
+    });
+  }
+  return {
+    output,
+    outputDigest,
+    model: reopened.model,
+    inverse,
+    impact,
+    allocatedIds,
+    certificate,
+    shortcutReceipts
+  };
+}
+
+function resolveAllocated<T extends DocumentCommand>(
+  command: T,
+  allocated: Record<string, string>
+): T {
+  const next = { ...command };
+  if ('elementId' in next && typeof next.elementId === 'string' && allocated[next.elementId])
+    next.elementId = allocated[next.elementId]!;
+  if ('slideId' in next && typeof next.slideId === 'string') {
+    const mapped = allocated[next.slideId];
+    if (mapped) {
+      next.slideId = mapped;
+    }
+  }
+  if ('afterSlideId' in next && typeof next.afterSlideId === 'string') {
+    const mapped = allocated[next.afterSlideId];
+    if (mapped) {
+      next.afterSlideId = mapped;
+    }
+  }
+  return next;
+}
+
+function inverseFor(command: DocumentCommand, allocated: Record<string, string>): DocumentCommand {
+  if (command.type === 'insertSlide' || command.type === 'duplicateSlide') {
+    return {
+      type: 'deleteSlide',
+      slideId: allocated[command.clientRef] ?? command.clientRef
+    };
+  }
+  if (command.type === 'deleteSlide') {
+    return {
+      type: 'insertSlide',
+      clientRef: `restore-${command.slideId}`,
+      afterSlideId: undefined
+    };
+  }
+  return command;
+}
+
+function assertF1(
+  opened: OpenedDocument,
+  preservedParts: string[],
+  reopened: OpenedDocument
+): FidelityCertificate['f1'] {
+  const after = parseZip(reopened.sourceBlob);
+  for (const name of preservedParts) {
+    const before = opened.zip.entries.find((item) => item.name === name);
+    const next = after.entries.find((item) => item.name === name);
+    if (!before || !next || !rawCompressedEqual(before, next)) {
+      return 'fail';
+    }
+  }
+  return 'pass';
+}
+
+function assertF2(
+  model: DocumentModel,
+  commands: DocumentCommand[],
+  allocated: Record<string, string> = {},
+  parts: Map<string, Uint8Array>,
+  before: DocumentModel
+): FidelityCertificate['f2'] {
+  for (const raw of commands) {
+    const command = resolveAllocated(raw, allocated);
+    if (command.type === 'setTextBody' || command.type === 'replaceTextRange') {
+      const { element } = findElement(model, command.elementId);
+      if (command.type === 'setTextBody') {
+        const expected = command.paragraphs
+          .map((item) => item.runs.map((run) => run.text).join(''))
+          .join('\n');
+        if (element.text !== expected || element.paragraphs.length !== command.paragraphs.length) {
+          return 'fail';
+        }
+        continue;
+      }
+      const text =
+        (command.paragraphId
+          ? element.paragraphs.find((item) => item.paragraphId === command.paragraphId)
+          : element.paragraphs[0]
+        )?.text ?? '';
+      const previousElement = findElement(before, command.elementId).element;
+      const previous =
+        (command.paragraphId
+          ? previousElement.paragraphs.find((item) => item.paragraphId === command.paragraphId)
+          : previousElement.paragraphs[0]
+        )?.text ?? '';
+      const expected =
+        scalarSlice(previous, 0, command.range.startScalar) +
+        command.text +
+        scalarSlice(previous, command.range.endScalar, scalarCount(previous));
+      if (
+        text !== expected ||
+        element.paragraphs.some(
+          (paragraph, index) =>
+            paragraph.paragraphId !== (command.paragraphId ?? element.paragraphs[0]?.paragraphId) &&
+            paragraph.text !== previousElement.paragraphs[index]?.text
+        )
+      ) {
+        return 'fail';
+      }
+      continue;
+    }
+    if (
+      command.type === 'insertSlide' &&
+      (model.slides.length !== before.slides.length + 1 ||
+        !model.slides.some(
+          (slide) =>
+            slide.slideId === allocated[command.clientRef] &&
+            slide.elements.some((element) => element.text === (command.title ?? 'Untitled'))
+        ))
+    ) {
+      return 'fail';
+    }
+    if (command.type === 'duplicateSlide') {
+      const source = before.slides.find((slide) => slide.slideId === command.sourceSlideId);
+      const created = model.slides.find((slide) => slide.slideId === allocated[command.clientRef]);
+      const fingerprint = (slide: typeof source) =>
+        JSON.stringify(
+          slide?.elements.map((element) => [
+            element.kind,
+            element.name,
+            element.text,
+            element.xEmu,
+            element.yEmu,
+            element.cxEmu,
+            element.cyEmu
+          ])
+        );
+      if (
+        !source ||
+        !created ||
+        model.slides.length !== before.slides.length + 1 ||
+        fingerprint(source) !== fingerprint(created)
+      )
+        return 'fail';
+    }
+    if (
+      command.type === 'deleteSlide' &&
+      (model.slides.length !== before.slides.length - 1 ||
+        model.slides.some((slide) => slide.slideId === command.slideId))
+    ) {
+      return 'fail';
+    }
+    if (command.type === 'setNotes') {
+      const slide = model.slides.find((item) => item.slideId === command.slideId);
+      const part = slide && notesPart(parts, slide.partName);
+      if (!part || nativeText(notesBody(parts, part)) !== command.text) return 'fail';
+    }
+    if (
+      command.type === 'setTableCell' &&
+      nativeText(
+        tableCell(parts, findElement(model, command.elementId).element, command.row, command.column)
+      ) !== command.text
+    )
+      return 'fail';
+    if (command.type === 'setTransform') {
+      const { element } = findElement(model, command.elementId);
+      if (
+        ['xEmu', 'yEmu', 'cxEmu', 'cyEmu'].some(
+          (key) => element[key as 'xEmu'] !== command[key as 'xEmu']
+        )
+      )
+        return 'fail';
+    }
+    if (command.type === 'setElementStyle') {
+      const element = findElement(model, command.elementId).element;
+      if (
+        command.fillColor !== undefined &&
+        element.fillColor?.toUpperCase() !== command.fillColor.toUpperCase()
+      )
+        return 'fail';
+      if (element.paragraphs.some((paragraph) => paragraph.runs.length)) {
+        if (
+          command.textColor !== undefined &&
+          element.textColor?.toUpperCase() !== command.textColor.toUpperCase()
+        )
+          return 'fail';
+        if (
+          command.fontSizePt !== undefined &&
+          Math.abs(((element.fontSize ?? 0) * 3) / 4 - command.fontSizePt) > 0.011
+        )
+          return 'fail';
+        if (command.bold !== undefined && element.bold !== command.bold) return 'fail';
+        if (command.italic !== undefined && element.italic !== command.italic) return 'fail';
+      }
+      if (command.align !== undefined && element.align !== command.align) return 'fail';
+      if (element.text !== findElement(before, command.elementId).element.text) return 'fail';
+    }
+    // Theme- and master-level restyling must not touch content or geometry.
+    const shapeFingerprint = (view: typeof model) =>
+      JSON.stringify(
+        view.slides.map((slide) => [
+          slide.slideId,
+          slide.elements.map((el) => [el.elementId, el.text, el.xEmu, el.yEmu, el.cxEmu, el.cyEmu])
+        ])
+      );
+    if (
+      ['applyTheme', 'setThemeColors', 'setThemeFonts', 'setMasterBackground'].includes(
+        command.type
+      ) &&
+      shapeFingerprint(model) !== shapeFingerprint(before)
+    )
+      return 'fail';
+    if (
+      command.type === 'deleteElement' &&
+      model.slides.some((slide) => slide.elements.some((el) => el.elementId === command.elementId))
+    )
+      return 'fail';
+    if (command.type === 'setParagraphProps') {
+      const { element } = findElement(model, command.elementId);
+      if (element.text !== findElement(before, command.elementId).element.text) return 'fail';
+      const index = command.paragraphId
+        ? element.paragraphs.findIndex((item) => item.paragraphId === command.paragraphId)
+        : 0;
+      const body = directChildren(nativeElement(parts, element), NS.presentation, 'txBody')[0];
+      const paragraph = body && directChildren(body, NS.drawing, 'p')[index];
+      const pPr = paragraph && directChildren(paragraph, NS.drawing, 'pPr')[0];
+      if (!pPr) return 'fail';
+      const aligns = {
+        left: 'l',
+        center: 'ctr',
+        right: 'r',
+        justify: 'just'
+      } as const;
+      if (command.align !== undefined && attr(pPr, 'algn') !== aligns[command.align]) return 'fail';
+      if (command.indentLevel !== undefined && attr(pPr, 'lvl') !== String(command.indentLevel))
+        return 'fail';
+      const spacingValue = (holder: 'lnSpc' | 'spcBef' | 'spcAft'): string | undefined => {
+        const node = directChildren(pPr, NS.drawing, holder)[0];
+        const pts = node && directChildren(node, NS.drawing, 'spcPts')[0];
+        return pts ? attr(pts, 'val') : undefined;
+      };
+      if (
+        command.lineSpacingPercent !== undefined &&
+        spacingValue('lnSpc') !== String(Math.round(command.lineSpacingPercent * 1000))
+      )
+        return 'fail';
+      if (
+        command.spaceBeforePt !== undefined &&
+        spacingValue('spcBef') !== String(Math.round(command.spaceBeforePt * 100))
+      )
+        return 'fail';
+      if (
+        command.spaceAfterPt !== undefined &&
+        spacingValue('spcAft') !== String(Math.round(command.spaceAfterPt * 100))
+      )
+        return 'fail';
+      if (command.bullet === 'none' && !directChildren(pPr, NS.drawing, 'buNone').length)
+        return 'fail';
+      if (
+        command.bullet === 'char' &&
+        attr(directChildren(pPr, NS.drawing, 'buChar')[0]!, 'char') !== command.bulletChar
+      )
+        return 'fail';
+      if (command.bullet === 'number' && !directChildren(pPr, NS.drawing, 'buAutoNum').length)
+        return 'fail';
+    }
+    if (command.type === 'insertTable') {
+      const slide = model.slides.find((item) => item.slideId === command.slideId);
+      const prior = before.slides.find((item) => item.slideId === command.slideId);
+      if (
+        !slide ||
+        !prior ||
+        slide.elements.length !== prior.elements.length + 1 ||
+        !allocated[command.clientRef]
+      )
+        return 'fail';
+      const created = slide.elements.find(
+        (item) => item.elementId === allocated[command.clientRef]
+      );
+      if (!created || created.kind !== 'graphicFrame') return 'fail';
+      const cells = inspectCells(parts, created);
+      if (cells?.length !== command.rows * command.columns || cells?.some((cell) => !cell.editable))
+        return 'fail';
+    }
+    if (command.type === 'insertChart') {
+      const slide = model.slides.find((item) => item.slideId === command.slideId);
+      const prior = before.slides.find((item) => item.slideId === command.slideId);
+      const created = slide?.elements.find(
+        (item) => item.elementId === allocated[command.clientRef]
+      );
+      const chart = created && chartData(parts, created);
+      if (
+        !slide ||
+        !prior ||
+        slide.elements.length !== prior.elements.length + 1 ||
+        !created ||
+        !chart ||
+        chart.kind !== command.chartType ||
+        chart.categories.length !== command.categories.length ||
+        chart.series.length !== command.series.length
+      )
+        return 'fail';
+    }
+    if (command.type === 'setChartData') {
+      const chart = chartData(parts, findElement(model, command.elementId).element);
+      if (
+        !chart ||
+        chart.kind !== command.chartType ||
+        chart.categories.join('\u0000') !== command.categories.join('\u0000') ||
+        chart.series.length !== command.series.length ||
+        chart.series.some(
+          (series, index) =>
+            series.name !== command.series[index]?.name ||
+            series.values.some((value, point) => value !== command.series[index]?.values[point])
+        )
+      )
+        return 'fail';
+    }
+    if (command.type === 'insertTextBox') {
+      const created = findElement(model, allocated[command.clientRef] ?? '').element;
+      if (
+        created.text !== command.text ||
+        ['xEmu', 'yEmu', 'cxEmu', 'cyEmu'].some(
+          (key) => created[key as 'xEmu'] !== command[key as 'xEmu']
+        )
+      )
+        return 'fail';
+    }
+    if (command.type === 'moveSlide') {
+      const index = model.slides.findIndex((item) => item.slideId === command.slideId);
+      if (
+        command.afterSlideId
+          ? model.slides[index - 1]?.slideId !== command.afterSlideId
+          : index !== 0
+      )
+        return 'fail';
+    }
+    if (command.type === 'insertImage') {
+      const slide = model.slides.find((item) => item.slideId === command.slideId);
+      const prior = before.slides.find((item) => item.slideId === command.slideId);
+      if (
+        !slide ||
+        !prior ||
+        slide.elements.length !== prior.elements.length + 1 ||
+        !allocated[command.clientRef]
+      )
+        return 'fail';
+    }
+  }
+  return 'pass';
+}
+
+export function verifyUnmodifiedExport(
+  opened: OpenedDocument,
+  exported: Uint8Array
+): FidelityCertificate {
+  const same = bytesEqual(opened.sourceBlob, exported);
+  return {
+    protocolVersion: 'office.fidelity.v1',
+    status: same ? 'preserved' : 'blocked',
+    documentId: '',
+    branchId: '',
+    version: '',
+    sourceDigest: opened.sourceDigest,
+    outputDigest: opened.sourceDigest,
+    kernelVersion: KERNEL_VERSION,
+    f0: same ? 'pass' : 'fail',
+    f1: 'notApplicable',
+    f2: 'notApplicable',
+    f3: 'notRun',
+    unsupportedFeatures: [],
+    notes: ['F0 returns the immutable source blob. Identity mapping is sidecar-only.']
+  };
+}
+
+export function requestDigest(host: KernelHost, batch: CommandBatch): string {
+  return host.sha256(utf8Encode(stableSerialize(batch)));
+}
+
+function stableSerialize(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableSerialize(item)).join(',')}]`;
+  }
+  const record = value as Record<string, unknown>;
+  return `{${Object.keys(record)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}:${stableSerialize(record[key])}`)
+    .join(',')}}`;
+}
+
+// Master background resolved against the theme scheme; slides that define no
+// background of their own report this as their effective color.
+function inheritedMasterBackground(
+  parts: Map<string, Uint8Array>,
+  scheme?: Record<string, string>
+): string | undefined {
+  for (const [name, bytes] of parts) {
+    if (!/^ppt\/slideMasters\/[^/]+\.xml$/.test(name)) continue;
+    const alias: Record<string, string> = {
+      tx1: 'dk1',
+      bg1: 'lt1',
+      tx2: 'dk2',
+      bg2: 'lt2'
+    };
+    const bg = elementsByNs(parseXml(bytes), NS.presentation, 'bg')[0];
+    const properties = bg && directChildren(bg, NS.presentation, 'bgPr')[0];
+    const fill = properties && directChildren(properties, NS.drawing, 'solidFill')[0];
+    if (!fill) return undefined;
+    const srgb = directChildren(fill, NS.drawing, 'srgbClr')[0];
+    const hex = srgb && attr(srgb, 'val');
+    if (hex && /^[a-f0-9]{6}$/i.test(hex)) return `#${hex.toUpperCase()}`;
+    const ref = directChildren(fill, NS.drawing, 'schemeClr')[0];
+    const slotRaw = ref && attr(ref, 'val');
+    const slot = slotRaw && (scheme?.[alias[slotRaw] ?? slotRaw] ?? undefined);
+    return slot ? `#${slot.toUpperCase()}` : undefined;
+  }
+  return undefined;
+}

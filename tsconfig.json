@@ -1,0 +1,110 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "./packages/agent-context"
+    },
+    {
+      "path": "./packages/agent-platform"
+    },
+    {
+      "path": "apps/api"
+    },
+    {
+      "path": "apps/cli"
+    },
+    {
+      "path": "packages/agent-runtime"
+    },
+    {
+      "path": "packages/artifacts"
+    },
+    {
+      "path": "packages/asr"
+    },
+    {
+      "path": "packages/channels"
+    },
+    {
+      "path": "packages/collaboration"
+    },
+    {
+      "path": "packages/config"
+    },
+    {
+      "path": "packages/contracts"
+    },
+    {
+      "path": "packages/document"
+    },
+    {
+      "path": "packages/identity"
+    },
+    {
+      "path": "packages/imports"
+    },
+    {
+      "path": "packages/knowledge"
+    },
+    {
+      "path": "packages/matter"
+    },
+    {
+      "path": "packages/memory"
+    },
+    {
+      "path": "packages/memory-workbench"
+    },
+    {
+      "path": "packages/model-gateway"
+    },
+    {
+      "path": "packages/monitor"
+    },
+    {
+      "path": "packages/notifications"
+    },
+    {
+      "path": "packages/plugin-platform"
+    },
+    {
+      "path": "packages/quota"
+    },
+    {
+      "path": "packages/redis"
+    },
+    {
+      "path": "packages/secrets"
+    },
+    {
+      "path": "packages/skills"
+    },
+    {
+      "path": "packages/storage"
+    },
+    {
+      "path": "packages/usage"
+    },
+    {
+      "path": "packages/office-kernel"
+    },
+    {
+      "path": "packages/branding"
+    },
+    {
+      "path": "packages/tags"
+    },
+    {
+      "path": "packages/protocol-a2a"
+    },
+    {
+      "path": "packages/protocol-mcp"
+    },
+    {
+      "path": "packages/office"
+    },
+    {
+      "path": "packages/websearch"
+    }
+  ]
+}

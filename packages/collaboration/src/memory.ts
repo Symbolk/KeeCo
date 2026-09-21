@@ -1,0 +1,440 @@
+import type {
+  CollaborationEventRow,
+  CollaborationRecord,
+  MessageRecord,
+  OuterBranch,
+  OuterRunPrincipal,
+  OuterRunRecord,
+  ParticipantRecord
+} from './domain.js';
+import { MAIN_THREAD_ID, participantStatusOnAdd } from './domain.js';
+import type {
+  AddParticipantResult,
+  CollaborationStore,
+  CollabScope,
+  CreateCollaborationInput,
+  EventsPage,
+  OuterPatch,
+  PostMessageResult
+} from './store.js';
+import { assertMutableOuter, assertOuterTransition } from './store.js';
+
+/**
+ * Single-process collaboration store. Fine for one local node without a
+ * database; never a multi-replica source of truth (same contract as
+ * InMemoryRunStore). All mutations clone in and out so callers can never
+ * alias internal state.
+ */
+export class InMemoryCollaborationStore implements CollaborationStore {
+  private collaborations = new Map<string, CollaborationRecord>();
+  private participants = new Map<string, ParticipantRecord>();
+  private messages = new Map<string, MessageRecord>();
+  private events = new Map<string, CollaborationEventRow[]>();
+  private listeners = new Map<
+    string,
+    Set<{ cursor: number; listener: (events: CollaborationEventRow[]) => void }>
+  >();
+  private runs = new Map<string, OuterRunRecord>();
+  private eventSeq = new Map<string, number>();
+  private threadSeq = new Map<string, number>();
+
+  private emit(
+    collaborationId: string,
+    type: string,
+    payload: Record<string, unknown>,
+    now: Date
+  ): CollaborationEventRow {
+    const seq = (this.eventSeq.get(collaborationId) ?? 0) + 1;
+    this.eventSeq.set(collaborationId, seq);
+    const row: CollaborationEventRow = {
+      collaborationId,
+      seq,
+      type,
+      occurredAt: now,
+      payload: structuredClone(payload)
+    };
+    const log = this.events.get(collaborationId) ?? [];
+    log.push(row);
+    this.events.set(collaborationId, log);
+    this.notify(collaborationId, row);
+    return structuredClone(row);
+  }
+
+  /** Delivers an appended event to subscribers after the current mutation completes. */
+  private notify(collaborationId: string, row: CollaborationEventRow): void {
+    const subscribers = this.listeners.get(collaborationId);
+    if (!subscribers?.size) return;
+    queueMicrotask(() => {
+      for (const subscription of [...subscribers]) {
+        if (row.seq <= subscription.cursor) continue;
+        subscription.cursor = row.seq;
+        try {
+          subscription.listener([structuredClone(row)]);
+        } catch {
+          subscribers.delete(subscription);
+        }
+      }
+    });
+  }
+
+  private nextThreadId(collaborationId: string, threadId: string): number {
+    const key = `${collaborationId}:${threadId}`;
+    const seq = (this.threadSeq.get(key) ?? 0) + 1;
+    this.threadSeq.set(key, seq);
+    return seq;
+  }
+
+  async createCollaboration(input: CreateCollaborationInput): Promise<CollaborationRecord> {
+    if (this.collaborations.has(input.collaborationId))
+      throw new Error(`Collaboration already exists: ${input.collaborationId}`);
+    const record: CollaborationRecord = {
+      id: input.collaborationId,
+      tenantId: input.tenantId,
+      workspaceId: input.workspaceId,
+      kind: input.kind,
+      purpose: input.purpose,
+      title: input.title,
+      createdAt: input.now,
+      updatedAt: input.now
+    };
+    this.collaborations.set(record.id, record);
+    const owner: ParticipantRecord = {
+      id: `prt_${record.id.slice(4)}_owner`,
+      collaborationId: record.id,
+      principalType: 'human',
+      principalId: input.ownerId,
+      role: 'owner',
+      participantScope: 'collaboration',
+      status: 'active',
+      addedBy: input.ownerId,
+      reason: null,
+      createdAt: input.now,
+      updatedAt: input.now
+    };
+    this.participants.set(owner.id, owner);
+    this.emit(
+      record.id,
+      'collaboration.created',
+      { collaborationId: record.id, kind: record.kind, ownerId: input.ownerId },
+      input.now
+    );
+    this.emit(
+      record.id,
+      'participant.added',
+      { participantId: owner.id, principalId: input.ownerId, role: 'owner', status: 'active' },
+      input.now
+    );
+    return structuredClone(record);
+  }
+
+  async getCollaboration(collaborationId: string): Promise<CollaborationRecord | null> {
+    const record = this.collaborations.get(collaborationId);
+    return record ? structuredClone(record) : null;
+  }
+
+  async listCollaborations(
+    scope: CollabScope,
+    options: { limit: number; afterCreatedAt?: Date; afterId?: string }
+  ): Promise<CollaborationRecord[]> {
+    return [...this.collaborations.values()]
+      .filter(
+        (record) => record.tenantId === scope.tenantId && record.workspaceId === scope.workspaceId
+      )
+      .filter((record) => {
+        if (!options.afterCreatedAt) return true;
+        const compared = record.createdAt.getTime() - options.afterCreatedAt.getTime();
+        if (compared > 0) return true;
+        if (compared === 0 && options.afterId) return record.id > options.afterId;
+        return false;
+      })
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
+      .slice(0, options.limit)
+      .map((record) => structuredClone(record));
+  }
+
+  async addParticipant(input: {
+    collaborationId: string;
+    principalType: 'human' | 'agent' | 'service';
+    principalId: string;
+    role: ParticipantRecord['role'];
+    participantScope: ParticipantRecord['participantScope'];
+    actorType: 'human' | 'agent' | 'service';
+    actorId: string;
+    reason?: string;
+    participantId: string;
+    now: Date;
+  }): Promise<AddParticipantResult> {
+    const collaboration = this.collaborations.get(input.collaborationId);
+    if (!collaboration) return { outcome: 'rejected', reason: 'collaboration-missing' };
+    for (const existing of this.participants.values()) {
+      if (
+        existing.collaborationId === input.collaborationId &&
+        existing.principalType === input.principalType &&
+        existing.principalId === input.principalId
+      ) {
+        if (existing.status === 'removed') {
+          existing.status = participantStatusOnAdd(input.actorType);
+          existing.role = input.role;
+          existing.participantScope = input.participantScope;
+          existing.updatedAt = input.now;
+          this.emit(
+            input.collaborationId,
+            'participant.readded',
+            {
+              participantId: existing.id,
+              principalId: existing.principalId,
+              status: existing.status
+            },
+            input.now
+          );
+          return { outcome: 'added', participant: structuredClone(existing) };
+        }
+        return { outcome: 'duplicate', participant: structuredClone(existing) };
+      }
+    }
+    const participant: ParticipantRecord = {
+      id: input.participantId,
+      collaborationId: input.collaborationId,
+      principalType: input.principalType,
+      principalId: input.principalId,
+      role: input.role,
+      participantScope: input.participantScope,
+      status: participantStatusOnAdd(input.actorType),
+      addedBy: input.actorId,
+      reason: input.reason ?? null,
+      createdAt: input.now,
+      updatedAt: input.now
+    };
+    this.participants.set(participant.id, participant);
+    this.emit(
+      input.collaborationId,
+      'participant.added',
+      {
+        participantId: participant.id,
+        principalType: participant.principalType,
+        principalId: participant.principalId,
+        role: participant.role,
+        status: participant.status
+      },
+      input.now
+    );
+    if (participant.status === 'invited') {
+      await this.postMessage({
+        messageId: `msg_${participant.id}_invite`,
+        collaborationId: input.collaborationId,
+        threadId: MAIN_THREAD_ID,
+        type: 'system_notice',
+        authorType: 'human',
+        authorId: input.actorId,
+        replyTo: null,
+        content: `Invitation sent to ${participant.principalId} as ${participant.role}.`,
+        now: input.now
+      });
+    }
+    return { outcome: 'added', participant: structuredClone(participant) };
+  }
+
+  async listParticipants(collaborationId: string): Promise<ParticipantRecord[]> {
+    return [...this.participants.values()]
+      .filter((participant) => participant.collaborationId === collaborationId)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
+      .map((participant) => structuredClone(participant));
+  }
+
+  async postMessage(input: {
+    messageId: string;
+    collaborationId: string;
+    threadId: string;
+    type: MessageRecord['type'];
+    authorType: 'human' | 'agent' | 'service';
+    authorId: string;
+    replyTo: string | null;
+    content: string;
+    now: Date;
+  }): Promise<PostMessageResult> {
+    if (!this.collaborations.has(input.collaborationId))
+      return { outcome: 'rejected', reason: 'collaboration-missing' };
+    const seq = this.nextThreadId(input.collaborationId, input.threadId);
+    const message: MessageRecord = {
+      id: input.messageId,
+      collaborationId: input.collaborationId,
+      threadId: input.threadId,
+      seq,
+      type: input.type,
+      authorType: input.authorType,
+      authorId: input.authorId,
+      replyTo: input.replyTo,
+      content: input.content,
+      withdrawnAt: null,
+      createdAt: input.now
+    };
+    this.messages.set(message.id, message);
+    this.emit(
+      input.collaborationId,
+      'message.posted',
+      { messageId: message.id, threadId: message.threadId, seq, type: message.type },
+      input.now
+    );
+    return { outcome: 'posted', message: structuredClone(message) };
+  }
+
+  async withdrawMessage(
+    collaborationId: string,
+    messageId: string,
+    now: Date
+  ): Promise<MessageRecord | null> {
+    const message = this.messages.get(messageId);
+    if (!message || message.collaborationId !== collaborationId) return null;
+    if (message.withdrawnAt) return structuredClone(message);
+    message.withdrawnAt = now;
+    this.emit(
+      collaborationId,
+      'message.withdrawn',
+      { messageId, threadId: message.threadId, seq: message.seq },
+      now
+    );
+    return structuredClone(message);
+  }
+
+  async listMessages(
+    collaborationId: string,
+    options: { limit: number; afterSeq?: number }
+  ): Promise<MessageRecord[]> {
+    return [...this.messages.values()]
+      .filter((message) => message.collaborationId === collaborationId)
+      .filter((message) => (options.afterSeq ? message.seq > options.afterSeq : true))
+      .sort((a, b) => a.seq - b.seq)
+      .slice(0, options.limit)
+      .map((message) => structuredClone(message));
+  }
+
+  async createOuterRun(input: {
+    runId: string;
+    collaborationId: string;
+    scope: CollabScope;
+    requestKey: string;
+    requestDigest: string;
+    maxAttempts: number;
+    prompt: string;
+    principal?: OuterRunPrincipal | null;
+    branches?: OuterBranch[] | null;
+    now: Date;
+  }): Promise<
+    | { outcome: 'created'; run: OuterRunRecord }
+    | { outcome: 'duplicate'; run: OuterRunRecord }
+    | { outcome: 'conflict'; run: OuterRunRecord }
+  > {
+    if (!this.collaborations.has(input.collaborationId))
+      throw new Error(`Collaboration missing: ${input.collaborationId}`);
+    for (const existing of this.runs.values()) {
+      if (
+        existing.tenantId === input.scope.tenantId &&
+        existing.workspaceId === input.scope.workspaceId &&
+        existing.collaborationId === input.collaborationId &&
+        existing.requestKey === input.requestKey
+      ) {
+        return {
+          outcome: existing.requestDigest === input.requestDigest ? 'duplicate' : 'conflict',
+          run: structuredClone(existing)
+        };
+      }
+    }
+    const run: OuterRunRecord = {
+      id: input.runId,
+      collaborationId: input.collaborationId,
+      tenantId: input.scope.tenantId,
+      workspaceId: input.scope.workspaceId,
+      requestKey: input.requestKey,
+      requestDigest: input.requestDigest,
+      principal: input.principal ?? null,
+      status: 'received',
+      attemptCount: 0,
+      maxAttempts: input.maxAttempts,
+      prompt: input.prompt,
+      innerRunId: null,
+      continuationRunId: null,
+      branches: input.branches ? structuredClone(input.branches) : null,
+      failure: null,
+      waiting: null,
+      version: 0,
+      createdAt: input.now,
+      updatedAt: input.now
+    };
+    this.runs.set(run.id, run);
+    this.emit(
+      run.collaborationId,
+      'run.received',
+      { runId: run.id, requestKey: run.requestKey },
+      input.now
+    );
+    return { outcome: 'created', run: structuredClone(run) };
+  }
+
+  async getOuterRun(runId: string): Promise<OuterRunRecord | null> {
+    const run = this.runs.get(runId);
+    return run ? structuredClone(run) : null;
+  }
+
+  async listOuterRuns(options: {
+    statuses?: OuterRunRecord['status'][];
+    limit: number;
+  }): Promise<OuterRunRecord[]> {
+    return [...this.runs.values()]
+      .filter((run) => !options.statuses || options.statuses.includes(run.status))
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
+      .slice(0, options.limit)
+      .map((run) => structuredClone(run));
+  }
+
+  async updateOuterRun(
+    runId: string,
+    expectedVersion: number,
+    patch: OuterPatch,
+    now: Date
+  ): Promise<OuterRunRecord | null> {
+    const run = this.runs.get(runId);
+    if (!run || run.version !== expectedVersion) return null;
+    if (patch.status) {
+      // The transition table alone decides: it encodes the retry rebirth edges
+      // (partial/failed/cancelled → received) that reopen a terminal run.
+      assertOuterTransition(run.status, patch.status);
+    } else {
+      // Terminal runs reject status-less mutations (settled facts).
+      assertMutableOuter(run.status);
+    }
+    if (patch.innerRunId !== undefined) run.innerRunId = patch.innerRunId;
+    if (patch.continuationRunId !== undefined) run.continuationRunId = patch.continuationRunId;
+    if (patch.branches !== undefined) run.branches = structuredClone(patch.branches);
+    if (patch.failure !== undefined) run.failure = patch.failure;
+    if (patch.waiting !== undefined) run.waiting = patch.waiting;
+    if (patch.attemptCount !== undefined) run.attemptCount = patch.attemptCount;
+    if (patch.prompt !== undefined) run.prompt = patch.prompt;
+    if (patch.status) run.status = patch.status;
+    run.version += 1;
+    run.updatedAt = now;
+    if (patch.event) this.emit(run.collaborationId, patch.event.type, patch.event.payload, now);
+    return structuredClone(run);
+  }
+
+  async listEvents(collaborationId: string, afterSeq: number, limit: number): Promise<EventsPage> {
+    const log = (this.events.get(collaborationId) ?? []).filter((row) => row.seq > afterSeq);
+    const page = log.slice(0, limit).map((row) => structuredClone(row));
+    return {
+      events: page,
+      cursor: page.length ? page[page.length - 1]!.seq : afterSeq,
+      head: this.eventSeq.get(collaborationId) ?? 0
+    };
+  }
+
+  subscribeEvents(
+    collaborationId: string,
+    afterSeq: number,
+    listener: (events: CollaborationEventRow[]) => void
+  ): () => void {
+    const subscription = { cursor: afterSeq, listener };
+    const subscribers = this.listeners.get(collaborationId) ?? new Set<typeof subscription>();
+    subscribers.add(subscription);
+    this.listeners.set(collaborationId, subscribers);
+    return () => subscribers.delete(subscription);
+  }
+}

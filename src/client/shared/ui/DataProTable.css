@@ -1,0 +1,88 @@
+/* Query form — keep label/control baselines aligned across the filter row */
+.data-pro-table .ant-pro-table-search {
+  margin-block-end: 12px;
+}
+
+.data-pro-table .ant-pro-table-search .ant-form-item {
+  margin-block-end: 16px;
+}
+
+.data-pro-table .ant-pro-table-search .ant-form-item-row {
+  align-items: center;
+}
+
+.data-pro-table .ant-pro-table-search .ant-form-item-label {
+  display: flex;
+  align-items: center;
+  padding-block: 0;
+}
+
+.data-pro-table .ant-pro-table-search .ant-form-item-label > label {
+  height: auto;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5715;
+}
+
+.data-pro-table .ant-pro-table-search .ant-form-item-control-input {
+  align-items: center;
+  min-height: 0;
+}
+
+.data-pro-table .ant-pro-table-search .ant-input-affix-wrapper,
+.data-pro-table
+  .ant-pro-table-search
+  .ant-select-single:not(.ant-select-customize-input)
+  .ant-select-selector {
+  display: flex;
+  align-items: center;
+}
+
+.data-pro-table .ant-pro-table-search .ant-input,
+.data-pro-table .ant-pro-table-search .ant-input-affix-wrapper,
+.data-pro-table .ant-pro-table-search .ant-input-number,
+.data-pro-table
+  .ant-pro-table-search
+  .ant-select-single:not(.ant-select-customize-input)
+  .ant-select-selector,
+.data-pro-table .ant-pro-table-search .ant-picker {
+  border-radius: 6px !important;
+}
+
+.data-pro-table .ant-pro-table-search .ant-input:placeholder-shown,
+.data-pro-table .ant-pro-table-search .ant-input-affix-wrapper input:placeholder-shown {
+  text-overflow: clip !important;
+}
+
+.data-pro-table .ant-pro-table-search .ant-input,
+.data-pro-table .ant-pro-table-search .ant-input-affix-wrapper input,
+.data-pro-table .ant-pro-table-search .ant-input-number-input {
+  caret-color: var(--ant-color-text, var(--admin-color-text-body, #334155));
+}
+
+.data-pro-table
+  .ant-pro-table-search
+  .ant-select-single
+  .ant-select-selector
+  .ant-select-selection-item,
+.data-pro-table
+  .ant-pro-table-search
+  .ant-select-single
+  .ant-select-selector
+  .ant-select-selection-placeholder {
+  display: flex;
+  align-items: center;
+  line-height: 1.5715;
+}
+
+.data-pro-table .ant-pro-table-search .ant-btn-lg {
+  min-width: 72px;
+  height: 32px;
+  padding-inline: 15px;
+  font-size: 14px;
+}
+
+/* Keep cells elastic so horizontal scroll stays inside the table */
+.data-pro-table .ant-table-cell {
+  min-width: 0;
+}

@@ -1,0 +1,12 @@
+{
+  "id": 4,
+  "method": "session/prompt",
+  "params": {
+    "prompt": [
+      {
+        "type": "text",
+        "text": "Sent before any session existed; PromptRequest requires sessionId."
+      }
+    ]
+  }
+}

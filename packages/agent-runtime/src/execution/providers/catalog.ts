@@ -1,0 +1,285 @@
+/**
+ * Single registry for wire protocols, content modalities, and the clients
+ * already calling production MaaS (Codex, Claude Code, Cursor, …).
+ *
+ * Role is not the same as modality: openai.chat is a language protocol that
+ * can still carry image parts. Media protocols (images/audio/rerank) are
+ * first-class catalog rows, not deleted surfaces; they just cannot back the
+ * agent-runtime ModelClient loop.
+ */
+
+export type ProtocolRole = 'language' | 'embeddings' | 'rerank' | 'image' | 'audio';
+export type ContentModality = 'text' | 'image' | 'audio' | 'document';
+export type RequestEncoding = 'json' | 'multipart';
+export type ResponseEncoding = 'json' | 'sse' | 'binary';
+
+export interface ProtocolOperation {
+  readonly name: string;
+  readonly path: string;
+  /** false = token estimate / probe; must not be billed as a completion. */
+  readonly billable: boolean;
+}
+
+export interface ProtocolIngress {
+  readonly name: string;
+  readonly pathPrefix: string;
+  readonly path: string;
+}
+
+export interface ProtocolDescriptor {
+  readonly id: string;
+  readonly role: ProtocolRole;
+  /** Path relative to the versioned provider base. Gemini uses a model verb. */
+  readonly path: string;
+  readonly encoding: RequestEncoding;
+  readonly response: ResponseEncoding;
+  readonly streaming: boolean;
+  readonly nonStreaming: boolean;
+  readonly tools: boolean;
+  readonly modalities: readonly ContentModality[];
+  readonly modelClient: boolean;
+  readonly ingress: readonly ProtocolIngress[];
+  readonly operations: readonly ProtocolOperation[];
+  /** Production clients that must stay on native passthrough for this id. */
+  readonly nativeClients: readonly string[];
+}
+
+const GATEWAY_V1 = '/api/gateway/v1';
+const GATEWAY_ANTHROPIC = '/api/gateway/anthropic';
+const SELF_GATEWAY = '/api/self/v1/gateway';
+
+function languageIngress(path: string): ProtocolIngress[] {
+  return [
+    { name: 'gateway', pathPrefix: GATEWAY_V1, path },
+    { name: 'self', pathPrefix: SELF_GATEWAY, path }
+  ];
+}
+
+export const PROTOCOL_CATALOG: readonly ProtocolDescriptor[] = [
+  {
+    id: 'openai.chat',
+    role: 'language',
+    path: '/chat/completions',
+    encoding: 'json',
+    response: 'sse',
+    streaming: true,
+    nonStreaming: true,
+    tools: true,
+    modalities: ['text', 'image', 'audio'],
+    modelClient: true,
+    ingress: languageIngress('/chat/completions'),
+    operations: [{ name: 'inference', path: '/chat/completions', billable: true }],
+    nativeClients: ['cursor', 'cline', 'opencode', 'qoder', 'trae', 'codebuddy', 'other']
+  },
+  {
+    id: 'ark.chat',
+    role: 'language',
+    path: '/chat/completions',
+    encoding: 'json',
+    response: 'sse',
+    streaming: true,
+    nonStreaming: true,
+    tools: true,
+    modalities: ['text', 'image'],
+    modelClient: true,
+    ingress: languageIngress('/chat/completions'),
+    operations: [{ name: 'inference', path: '/chat/completions', billable: true }],
+    nativeClients: []
+  },
+  {
+    id: 'openai.responses',
+    role: 'language',
+    path: '/responses',
+    encoding: 'json',
+    response: 'sse',
+    streaming: true,
+    nonStreaming: true,
+    tools: true,
+    modalities: ['text', 'image'],
+    modelClient: true,
+    ingress: languageIngress('/responses'),
+    operations: [{ name: 'inference', path: '/responses', billable: true }],
+    nativeClients: ['codex']
+  },
+  {
+    id: 'anthropic.messages',
+    role: 'language',
+    path: '/messages',
+    encoding: 'json',
+    response: 'sse',
+    streaming: true,
+    nonStreaming: true,
+    tools: true,
+    modalities: ['text', 'image', 'document'],
+    modelClient: true,
+    ingress: [
+      { name: 'gateway', pathPrefix: GATEWAY_ANTHROPIC, path: '/v1/messages' },
+      { name: 'self', pathPrefix: `${SELF_GATEWAY}/anthropic`, path: '/messages' }
+    ],
+    operations: [
+      { name: 'inference', path: '/v1/messages', billable: true },
+      { name: 'count_tokens', path: '/v1/messages/count_tokens', billable: false }
+    ],
+    nativeClients: ['claude-code']
+  },
+  {
+    id: 'gemini.generate_content',
+    role: 'language',
+    path: '/models/{model}:generateContent',
+    encoding: 'json',
+    response: 'sse',
+    streaming: true,
+    nonStreaming: true,
+    tools: true,
+    modalities: ['text', 'image', 'audio'],
+    modelClient: true,
+    ingress: [
+      { name: 'gateway', pathPrefix: GATEWAY_V1, path: '/models/{model}:generateContent' },
+      { name: 'self', pathPrefix: SELF_GATEWAY, path: '/models/{model}:generateContent' }
+    ],
+    operations: [
+      { name: 'inference', path: '/models/{model}:generateContent', billable: true },
+      {
+        name: 'stream',
+        path: '/models/{model}:streamGenerateContent',
+        billable: true
+      }
+    ],
+    nativeClients: []
+  },
+  {
+    id: 'openai.embeddings',
+    role: 'embeddings',
+    path: '/embeddings',
+    encoding: 'json',
+    response: 'json',
+    streaming: false,
+    nonStreaming: true,
+    tools: false,
+    modalities: ['text'],
+    modelClient: false,
+    ingress: languageIngress('/embeddings'),
+    operations: [{ name: 'inference', path: '/embeddings', billable: true }],
+    nativeClients: []
+  },
+  {
+    id: 'cohere.rerank',
+    role: 'rerank',
+    path: '/rerank',
+    encoding: 'json',
+    response: 'json',
+    streaming: false,
+    nonStreaming: true,
+    tools: false,
+    modalities: ['text'],
+    modelClient: false,
+    ingress: languageIngress('/rerank'),
+    operations: [{ name: 'inference', path: '/rerank', billable: true }],
+    nativeClients: []
+  },
+  {
+    id: 'openai.images.generations',
+    role: 'image',
+    path: '/images/generations',
+    encoding: 'json',
+    response: 'json',
+    streaming: false,
+    nonStreaming: true,
+    tools: false,
+    modalities: ['image'],
+    modelClient: false,
+    ingress: languageIngress('/images/generations'),
+    operations: [{ name: 'inference', path: '/images/generations', billable: true }],
+    nativeClients: []
+  },
+  {
+    id: 'openai.images.edits',
+    role: 'image',
+    path: '/images/edits',
+    encoding: 'multipart',
+    response: 'json',
+    streaming: false,
+    nonStreaming: true,
+    tools: false,
+    modalities: ['image'],
+    modelClient: false,
+    ingress: languageIngress('/images/edits'),
+    operations: [{ name: 'inference', path: '/images/edits', billable: true }],
+    nativeClients: []
+  },
+  {
+    id: 'openai.images.variations',
+    role: 'image',
+    path: '/images/variations',
+    encoding: 'multipart',
+    response: 'json',
+    streaming: false,
+    nonStreaming: true,
+    tools: false,
+    modalities: ['image'],
+    modelClient: false,
+    ingress: languageIngress('/images/variations'),
+    operations: [{ name: 'inference', path: '/images/variations', billable: true }],
+    nativeClients: []
+  },
+  {
+    id: 'openai.audio.speech',
+    role: 'audio',
+    path: '/audio/speech',
+    encoding: 'json',
+    response: 'binary',
+    streaming: false,
+    nonStreaming: true,
+    tools: false,
+    modalities: ['audio', 'text'],
+    modelClient: false,
+    ingress: languageIngress('/audio/speech'),
+    operations: [{ name: 'inference', path: '/audio/speech', billable: true }],
+    nativeClients: []
+  },
+  {
+    id: 'openai.audio.transcriptions',
+    role: 'audio',
+    path: '/audio/transcriptions',
+    encoding: 'multipart',
+    response: 'json',
+    streaming: false,
+    nonStreaming: true,
+    tools: false,
+    modalities: ['audio'],
+    modelClient: false,
+    ingress: languageIngress('/audio/transcriptions'),
+    operations: [{ name: 'inference', path: '/audio/transcriptions', billable: true }],
+    nativeClients: []
+  },
+  {
+    id: 'openai.audio.translations',
+    role: 'audio',
+    path: '/audio/translations',
+    encoding: 'multipart',
+    response: 'json',
+    streaming: false,
+    nonStreaming: true,
+    tools: false,
+    modalities: ['audio'],
+    modelClient: false,
+    ingress: languageIngress('/audio/translations'),
+    operations: [{ name: 'inference', path: '/audio/translations', billable: true }],
+    nativeClients: []
+  }
+];
+
+const BY_ID = new Map(PROTOCOL_CATALOG.map((item) => [item.id, item]));
+
+export function lookupProtocol(protocol: string): ProtocolDescriptor | undefined {
+  return BY_ID.get(protocol.trim().toLowerCase());
+}
+
+export function protocolIds(): string[] {
+  return PROTOCOL_CATALOG.map((item) => item.id);
+}
+
+export function codingAgentNativeProtocol(client: string): ProtocolDescriptor | undefined {
+  const wanted = client.trim().toLowerCase();
+  return PROTOCOL_CATALOG.find((item) => item.nativeClients.includes(wanted));
+}

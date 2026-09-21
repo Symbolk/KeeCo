@@ -1,0 +1,87 @@
+import { useEffect, useRef, useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
+import { pluginMarketApi } from '../api/pluginMarket';
+import { createClientIdempotencyKey } from '../api/idempotency';
+
+const maximumBundleBytes = 8 * 1024 * 1024 * 1024;
+
+export function BundleImportForm({ onImported }: { onImported: () => void }) {
+  const [selection, setSelection] = useState<{ file: File; key: string } | null>(null);
+  const [admit, setAdmit] = useState(true);
+  const [validationError, setValidationError] = useState('');
+  const uploadController = useRef<AbortController | null>(null);
+  useEffect(() => () => uploadController.current?.abort(), []);
+  const upload = useMutation({
+    mutationFn: ({ file, key, approve }: { file: File; key: string; approve: boolean }) => {
+      uploadController.current = new AbortController();
+      return pluginMarketApi.importBundle(file, approve, key, uploadController.current.signal);
+    },
+    onSuccess: onImported
+  });
+  return (
+    <section className="lk-community-search" aria-label="上传企业插件">
+      <h2>上传企业插件</h2>
+      <p>选择开发者提供的完整签名发行包。上传后校验发布者和包内容，安装需要另行发起。</p>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (selection && !validationError) upload.mutate({ ...selection, approve: admit });
+        }}
+      >
+        <label>
+          插件发行包
+          <input
+            type="file"
+            accept=".zip,application/zip,application/vnd.tlaic.plugin-bundle+zip"
+            disabled={upload.isPending}
+            onChange={(event) => {
+              upload.reset();
+              const file = event.target.files?.[0];
+              const invalid = file && (file.size === 0 || file.size > maximumBundleBytes);
+              setValidationError(invalid ? '请选择非空且不超过 8 GiB 的发行包。' : '');
+              setSelection(
+                file && !invalid ? { file, key: createClientIdempotencyKey('plugin-bundle') } : null
+              );
+            }}
+          />
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={admit}
+            disabled={upload.isPending}
+            onChange={(event) => {
+              setAdmit(event.target.checked);
+              upload.reset();
+              setSelection((current) =>
+                current ? { ...current, key: createClientIdempotencyKey('plugin-bundle') } : null
+              );
+            }}
+          />{' '}
+          同时批准并上架到企业目录
+        </label>
+        <button type="submit" disabled={!selection || upload.isPending || upload.isSuccess}>
+          {upload.isPending ? '正在上传并校验…' : admit ? '上传并上架' : '上传待审核'}
+        </button>
+        {upload.isPending && (
+          <button type="button" onClick={() => uploadController.current?.abort()}>
+            取消上传
+          </button>
+        )}
+      </form>
+      {validationError && <p role="alert">{validationError}</p>}
+      {upload.isError && (
+        <p role="alert">
+          {upload.error instanceof Error ? upload.error.message : '上传失败，请重试。'}
+        </p>
+      )}
+      {upload.isSuccess && (
+        <p role="status">
+          {upload.data.decision === 'approved'
+            ? '发行包已验证并加入企业目录，可以选择版本安装。'
+            : '发行包已验证，等待企业准入审核。'}
+        </p>
+      )}
+    </section>
+  );
+}

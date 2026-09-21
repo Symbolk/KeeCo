@@ -1,0 +1,28 @@
+.collaboration-history-loading {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  color: var(--app-muted, var(--agent-home-muted));
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.collaboration-history-loading-spin {
+  flex: none;
+  animation: collaboration-history-loading-spin 1s linear infinite;
+}
+
+@keyframes collaboration-history-loading-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .collaboration-history-loading-spin {
+    animation: none;
+  }
+}

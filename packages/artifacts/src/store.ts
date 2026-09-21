@@ -1,0 +1,41 @@
+import type { ArtifactRecord } from './types.js';
+
+/**
+ * Metadata port. Rows are tenant-scoped everywhere; deletion is a tombstone
+ * (status='deleted' + deleted_at), never a row removal — the audit trail of
+ * what bytes existed outlives the bytes.
+ */
+export interface ArtifactMetaStore {
+  /** Insert; (tenant_id, idempotency_key) unique — conflict returns null. */
+  insert(record: ArtifactRecord, idempotencyKey: string | null): Promise<ArtifactRecord | null>;
+  get(tenantId: string, id: string): Promise<ArtifactRecord | null>;
+  /** GC-only lookup by raw id (staging reconciliation spans tenants). */
+  findById(id: string): Promise<ArtifactRecord | null>;
+  findByIdempotencyKey(tenantId: string, key: string): Promise<ArtifactRecord | null>;
+  /**
+   * The tenant's OWN live (available) record for a content digest — the
+   * resource proof narrow read ports (E01 round-6 skills) resolve references
+   * through. Content-addressed blobs dedupe physically ACROSS tenants; this
+   * lookup stays tenant-scoped so each logical reference is authorized by its
+   * own tenant's row, never by somebody else's bytes.
+   */
+  findLiveByDigest(tenantId: string, digest: string): Promise<ArtifactRecord | null>;
+  list(tenantId: string, options: { limit: number; status?: string }): Promise<ArtifactRecord[]>;
+  updateStatus(
+    tenantId: string,
+    id: string,
+    patch: {
+      status: ArtifactRecord['status'];
+      digest?: string | null;
+      sizeBytes?: number;
+      blobKey?: string | null;
+      failureReason?: string | null;
+      deletedAt?: Date | null;
+    },
+    now: Date
+  ): Promise<boolean>;
+  /** Count non-deleted rows referencing a blob key (refcount for GC). */
+  countLiveByBlobKey(blobKey: string): Promise<number>;
+  /** Failed/tombstoned rows still holding a blob key, for cleanup sweeps. */
+  listCollectable(limit: number): Promise<ArtifactRecord[]>;
+}

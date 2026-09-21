@@ -1,0 +1,146 @@
+.runtime-mode-menu {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  max-height: min(440px, calc(100dvh - 80px));
+  color: var(--app-text, #334155);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.runtime-mode-heading,
+.runtime-mode-option-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.runtime-mode-heading {
+  flex-shrink: 0;
+  padding: 4px 8px;
+  color: var(--app-heading, #0f172a);
+}
+
+.runtime-mode-heading button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-muted, #64748b);
+  cursor: pointer;
+}
+
+.runtime-mode-heading button:hover {
+  background: var(--app-surface-soft, #f8fafc);
+}
+
+.runtime-mode-hint {
+  flex-shrink: 0;
+  margin: 0 8px 8px;
+  color: var(--app-muted, #64748b);
+  font-size: 11px;
+}
+
+.runtime-mode-options {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.runtime-mode-option {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  margin: 2px 0;
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+}
+
+.runtime-mode-option-top {
+  width: 100%;
+  min-width: 0;
+  color: var(--app-heading, #0f172a);
+}
+
+.runtime-mode-option-top b {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.runtime-mode-option-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.runtime-mode-option-label small {
+  color: var(--app-muted, #64748b);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.runtime-mode-option-top > svg {
+  flex-shrink: 0;
+  color: var(--app-primary, #7c3aed);
+}
+
+.runtime-mode-option:hover {
+  background: var(--app-surface-soft, #f8fafc);
+}
+
+.runtime-mode-option:focus-visible {
+  outline: 2px solid var(--app-primary, #7c3aed);
+  outline-offset: -2px;
+}
+
+.runtime-mode-option[aria-checked='true'] {
+  background: var(--app-primary-soft, #f3e8ff);
+}
+
+.runtime-mode-idea {
+  color: var(--app-muted, #64748b);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.runtime-mode-option[aria-disabled='true'] {
+  cursor: default;
+}
+
+.runtime-mode-option[aria-disabled='true'] .runtime-mode-option-top {
+  color: var(--app-muted, #64748b);
+}
+
+.runtime-mode-unavailable {
+  color: var(--ant-color-warning-text, #8c650b);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+@media (max-width: 640px) {
+  .runtime-mode-menu {
+    max-height: clamp(180px, calc(100dvh - 340px), 380px);
+  }
+}

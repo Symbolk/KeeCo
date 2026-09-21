@@ -1,0 +1,38 @@
+{
+  "agentApiVersion": "agent.tlaic.io/v1alpha1",
+  "agentKind": "Agent",
+  "agentGraphVersion": "agent-graph.tlaic.io/v1alpha1",
+  "canonicalCompilerVersion": "agent-spec-canonicalizer/v1",
+  "nodeKindVersion": "v1",
+  "nodeKinds": ["Start", "AgentStep", "ArtifactExecution", "Output", "End"],
+  "expressionKinds": [
+    "literal",
+    "ref",
+    "object",
+    "array",
+    "select",
+    "coalesce",
+    "compare",
+    "boolean",
+    "map"
+  ],
+  "schemaTypes": ["null", "boolean", "integer", "number", "string", "object", "array"],
+  "schemaFormats": ["", "date-time", "duration", "uri"],
+  "scalarKinds": ["null", "boolean", "integer", "number", "string"],
+  "loopAggregationModes": ["collect", "join", "sum", "last", "concat"],
+  "joinMergeStrategies": ["select", "object"],
+  "failureModes": ["fail", "errorPort", "defaultValue"],
+  "predicateSelectionModes": ["firstMatch"],
+  "triggerKinds": [
+    "conversation",
+    "http",
+    "schedule",
+    "event",
+    "queue",
+    "webhook",
+    "manual",
+    "agentCall"
+  ],
+  "experienceSurfaceKinds": ["chat", "workspace", "api", "files", "terminal", "logs", "metrics"],
+  "dependencyKinds": ["plugin", "model", "skill", "agent", "artifact", "workflow"]
+}

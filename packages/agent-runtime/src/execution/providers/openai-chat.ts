@@ -1,0 +1,142 @@
+import type { ModelClient } from '../model.js';
+import { completeProviderTurn } from './complete.js';
+import { ProviderHttpError } from './errors.js';
+import { versionedBase } from './http.js';
+import { asArray, asRecord, classifyFinishReason, settleTurn, usageFromUnknown } from './parse.js';
+import { parseJsonData } from './sse.js';
+import { joinedInstructions, openAiTools, toOpenAiMessages } from './transcript.js';
+import type {
+  AdapterGenerateRequest,
+  ProviderModelOptions,
+  ProviderTurn,
+  ResolvedProviderOptions
+} from './types.js';
+import { resolveProviderOptions } from './types.js';
+
+function parseOpenAiResponse(body: Record<string, unknown>): ProviderTurn {
+  const choices = asArray(body['choices']);
+  const choice = asRecord(choices?.[0]);
+  const message = asRecord(choice?.['message']);
+  if (!message)
+    throw new ProviderHttpError(
+      'provider_invalid_response',
+      200,
+      'model provider response carried no message'
+    );
+  const content = message['content'];
+  const rawCalls = asArray(message['tool_calls']) ?? [];
+  const toolCalls = rawCalls.flatMap((raw) => {
+    const call = asRecord(raw);
+    const fn = asRecord(call?.['function']);
+    if (!call || typeof call['id'] !== 'string' || typeof fn?.['name'] !== 'string') return [];
+    return [
+      {
+        id: call['id'] as string,
+        name: fn['name'] as string,
+        arguments: typeof fn['arguments'] === 'string' ? fn['arguments'] : '{}'
+      }
+    ];
+  });
+  const finish = classifyFinishReason(
+    typeof choice?.['finish_reason'] === 'string' ? (choice['finish_reason'] as string) : undefined,
+    toolCalls.length > 0
+  );
+  const usage = usageFromUnknown(body['usage'], 'openai');
+  return settleTurn({
+    content: typeof content === 'string' ? content : null,
+    toolCalls,
+    finishReason: finish,
+    ...(usage ? { usage } : {})
+  });
+}
+
+async function consumeOpenAiSse(
+  frames: AsyncIterable<{ event: string; data: string }>,
+  onDelta?: AdapterGenerateRequest['onDelta']
+): Promise<ProviderTurn> {
+  let content = '';
+  const calls = new Map<number, { id: string; name: string; arguments: string }>();
+  let finishRaw: string | undefined;
+  let usage = usageFromUnknown(undefined, 'openai');
+  for await (const frame of frames) {
+    if (frame.data === '[DONE]') break;
+    const payload = parseJsonData(frame.data);
+    if (!payload) continue;
+    usage = usageFromUnknown(payload['usage'], 'openai') ?? usage;
+    const choices = asArray(payload['choices']) ?? [];
+    for (const rawChoice of choices) {
+      const choice = asRecord(rawChoice);
+      if (!choice) continue;
+      if (typeof choice['finish_reason'] === 'string' && choice['finish_reason'])
+        finishRaw = choice['finish_reason'] as string;
+      const delta = asRecord(choice['delta']);
+      if (!delta) continue;
+      if (typeof delta['content'] === 'string' && delta['content']) {
+        content += delta['content'];
+        onDelta?.({ text: delta['content'] });
+      }
+      for (const rawCall of asArray(delta['tool_calls']) ?? []) {
+        const call = asRecord(rawCall);
+        const fn = asRecord(call?.['function']);
+        const index = typeof call?.['index'] === 'number' ? (call['index'] as number) : 0;
+        const current = calls.get(index) ?? { id: '', name: '', arguments: '' };
+        if (typeof call?.['id'] === 'string') current.id = call['id'] as string;
+        if (typeof fn?.['name'] === 'string') current.name = fn['name'] as string;
+        if (typeof fn?.['arguments'] === 'string') current.arguments += fn['arguments'];
+        calls.set(index, current);
+        onDelta?.({
+          toolCall: {
+            index,
+            ...(current.id ? { id: current.id } : {}),
+            ...(current.name ? { name: current.name } : {}),
+            ...(fn && typeof fn['arguments'] === 'string' ? { arguments: fn['arguments'] } : {})
+          }
+        });
+      }
+    }
+  }
+  const toolCalls = [...calls.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([, call]) => call)
+    .filter((call) => call.id && call.name);
+  return settleTurn({
+    content: content || null,
+    toolCalls,
+    finishReason: classifyFinishReason(finishRaw, toolCalls.length > 0),
+    ...(usage ? { usage } : {})
+  });
+}
+
+/** OpenAI Chat Completions adapter: Bearer auth, {base}/v1/chat/completions. */
+export class OpenAIChatModelAdapter implements ModelClient {
+  readonly id: string;
+  private readonly options: ResolvedProviderOptions;
+
+  constructor(options: ProviderModelOptions) {
+    this.id = options.id ?? `openai-chat:${options.model}`;
+    this.options = resolveProviderOptions(options);
+  }
+
+  async generate(request: AdapterGenerateRequest): Promise<ProviderTurn> {
+    const system = joinedInstructions(request.instructions);
+    const messages = toOpenAiMessages(request.transcript);
+    if (system) messages.unshift({ role: 'system', content: system });
+    const body: Record<string, unknown> = {
+      model: this.options.model,
+      messages,
+      stream: request.stream === true,
+      max_tokens: this.options.maxTokens
+    };
+    if (request.stream === true) body['stream_options'] = { include_usage: true };
+    if (request.tools.length) body['tools'] = openAiTools(request.tools);
+    return completeProviderTurn({
+      url: `${versionedBase(this.options.baseUrl)}/chat/completions`,
+      headers: { authorization: `Bearer ${this.options.apiKey}` },
+      body,
+      options: this.options,
+      request,
+      parseJson: parseOpenAiResponse,
+      consumeSse: consumeOpenAiSse
+    });
+  }
+}

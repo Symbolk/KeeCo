@@ -1,0 +1,77 @@
+import { cleanup, render, screen } from '@testing-library/react';
+import { App as AntdApp } from 'antd';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import LoginEventsPage from './LoginEventsPage';
+
+const { loginEventsHook, usersHook } = vi.hoisted(() => ({
+  loginEventsHook: vi.fn(),
+  usersHook: vi.fn()
+}));
+
+vi.mock('@tlaic/shared/hooks', () => ({
+  useLoginEventsTable: (...args: unknown[]) => {
+    loginEventsHook(...args);
+    return {
+      data: { data: [], pagination: { current: 1, pageSize: 20, total: 0 } },
+      isLoading: false,
+      error: null,
+      refetch: vi.fn()
+    };
+  },
+  useUsersTable: (...args: unknown[]) => {
+    usersHook(...args);
+    return {
+      data: { data: [], pagination: { current: 1, pageSize: 20, total: 0 } },
+      isLoading: false,
+      error: null,
+      refetch: vi.fn()
+    };
+  }
+}));
+
+describe('LoginEventsPage', () => {
+  afterEach(cleanup);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn()
+      }))
+    );
+    vi.stubGlobal(
+      'ResizeObserver',
+      class ResizeObserverMock {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+  });
+
+  it('owns the login record workflow without loading the user list', () => {
+    render(
+      <AntdApp>
+        <MemoryRouter initialEntries={['/tenant/login-events?tid=Tenant123456']}>
+          <LoginEventsPage />
+        </MemoryRouter>
+      </AntdApp>
+    );
+
+    expect(document.querySelector('[role="tab"]')).toBeNull();
+    expect(screen.getByPlaceholderText('搜索登录账号')).toBeTruthy();
+    expect(screen.getByText('查 询').closest('button')).toBeTruthy();
+    expect(screen.getByText('暂无登录记录')).toBeTruthy();
+    expect(loginEventsHook).toHaveBeenCalledTimes(1);
+    expect(usersHook).not.toHaveBeenCalled();
+  });
+});

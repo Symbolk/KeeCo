@@ -1,0 +1,61 @@
+name: keeco
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      # Official image initialization only; platform configuration remains YAML.
+      POSTGRES_DB: keeco
+      POSTGRES_USER: keeco
+      POSTGRES_PASSWORD: keeco_dev_only
+    ports:
+      - '127.0.0.1:55432:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U keeco -d keeco']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  migrate:
+    profiles: ['platform']
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command:
+      ['node', 'apps/cli/dist/index.js', 'db', 'migrate', '--config', 'deploy/container.yaml']
+    depends_on:
+      postgres:
+        condition: service_healthy
+  api:
+    profiles: ['platform']
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command: ['node', 'apps/api/dist/index.js', '--config', 'deploy/container.yaml']
+    ports:
+      - '127.0.0.1:4310:4310'
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 15s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:4310/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+volumes:
+  postgres-data:

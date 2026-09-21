@@ -1,0 +1,23 @@
+{
+  "name": "Future Wire Agent",
+  "description": "Interface advertises wire version 2.0, which the pinned 1.0.0 profile must refuse to call.",
+  "supportedInterfaces": [
+    {
+      "url": "https://agents.example.com/a2a",
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "2.0"
+    }
+  ],
+  "version": "0.9.0",
+  "capabilities": {},
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["text/plain"],
+  "skills": [
+    {
+      "id": "future-skill",
+      "name": "Future skill",
+      "description": "Placeholder skill so required fields are otherwise satisfied.",
+      "tags": ["future"]
+    }
+  ]
+}

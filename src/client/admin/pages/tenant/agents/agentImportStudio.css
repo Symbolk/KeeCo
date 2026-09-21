@@ -1,0 +1,1950 @@
+.agent-import-studio-page {
+  min-width: 0;
+}
+
+/* OCI Studio is a viewport workspace: journey + scrollable step + pinned footer. */
+.admin-pro-layout-root .ant-layout-content.ant-pro-layout-content:has(.oci-studio-page) {
+  display: flex !important;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden !important;
+}
+
+.admin-pro-layout-content:has(.oci-studio-page),
+.oci-studio-page.admin-page-container.ant-pro-page-container {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  max-height: 100%;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.oci-studio-page .ant-pro-grid-content,
+.oci-studio-page .ant-pro-grid-content > .ant-pro-grid-content-children,
+.oci-studio-page .ant-pro-page-container-children-container,
+.oci-studio-page .ant-pro-page-container-children-content {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  max-height: 100%;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.oci-studio-page .agent-import-studio-workspace.ant-pro-card,
+.oci-studio-page .agent-import-studio-workspace {
+  display: flex;
+  min-height: 0;
+  height: 100%;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.oci-studio-page .agent-import-studio-workspace > .ant-pro-card-body {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+.agent-import-studio-shell {
+  display: flex;
+  min-height: 0;
+  height: 100%;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.agent-import-studio-step-slot {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.agent-import-studio-step {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.agent-import-studio-step-body {
+  min-height: 0;
+  flex: 1 1 auto;
+  padding: 8px 24px 16px;
+  overflow: auto;
+}
+
+.agent-import-studio-step-body:has(.oci-config-injection) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.agent-import-studio-parse > .agent-import-studio-step-body {
+  padding-inline: 0;
+  padding-block-start: 0;
+}
+
+.agent-import-studio-step > .agent-import-studio-actions {
+  z-index: 6;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 12px 24px;
+  background: var(--ant-color-bg-container);
+  border-block-start: 1px solid var(--ant-color-border-secondary);
+  box-shadow: 0 -8px 20px rgba(15, 23, 42, 0.06);
+}
+
+.agent-import-studio-workspace,
+.agent-import-studio-workspace-expanded {
+  width: 100%;
+  min-width: 0;
+}
+
+.agent-import-studio-workspace > .ant-pro-card-body {
+  padding: 0 0 8px;
+}
+
+.agent-import-studio-section,
+.agent-import-studio-parse {
+  width: 100%;
+}
+
+.agent-import-studio-journey {
+  flex: 0 0 auto;
+  padding-inline: 8px;
+  border-block-end: 1px solid var(--ant-color-border-secondary);
+}
+
+.agent-import-studio-stage {
+  padding-inline: 24px;
+  padding-block-start: 4px;
+}
+
+.agent-import-studio-stage .agent-import-studio-actions {
+  margin-inline: 0;
+}
+
+.agent-import-studio-journey .ant-steps-item,
+.agent-import-studio-journey .ant-steps-item-container,
+.agent-import-studio-journey .ant-steps-item-content {
+  min-width: 0;
+}
+
+.agent-import-studio-stage-card,
+.agent-import-studio-metadata-card,
+.agent-import-studio-detail-card {
+  border-color: var(--ant-color-border-secondary);
+}
+
+.agent-import-studio-form {
+  width: 100%;
+}
+
+.agent-import-studio-form .ant-input,
+.agent-import-studio-form .ant-input-affix-wrapper,
+.agent-import-studio-form .ant-input-number,
+.agent-import-studio-form .ant-select .ant-select-selector {
+  background: var(--ant-color-bg-container);
+}
+
+.agent-import-studio-source-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.agent-import-studio-source-card {
+  display: flex;
+  align-items: flex-start;
+  width: 100%;
+  min-height: 78px;
+  padding: 14px;
+  color: var(--ant-color-text);
+  text-align: start;
+  background: var(--ant-color-bg-container);
+  border: 1px solid var(--ant-color-border);
+  border-radius: var(--ant-border-radius-lg);
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    background 160ms ease;
+}
+
+.agent-import-studio-source-card:hover,
+.agent-import-studio-source-card:focus-visible,
+.agent-import-studio-source-card-selected {
+  border-color: var(--ant-color-primary);
+}
+
+.agent-import-studio-source-card-selected {
+  background: var(--ant-color-primary-bg);
+  box-shadow: 0 0 0 2px var(--ant-color-primary-border);
+}
+
+.agent-import-studio-source-card:focus-visible {
+  outline: 2px solid var(--ant-color-primary-border);
+  outline-offset: 2px;
+}
+
+.agent-import-studio-source-card-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-inline-end: 10px;
+  color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
+  border-radius: var(--ant-border-radius);
+}
+
+.agent-import-studio-source-card-main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.agent-import-studio-source-card-main .ant-typography {
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.agent-import-studio-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-block-start: 24px;
+  margin-inline: 24px;
+  padding-block: 20px 4px;
+}
+
+.agent-import-studio-parse-actions,
+.agent-import-studio-section-actions {
+  border-block-start: 1px solid var(--ant-color-border-secondary);
+}
+
+.agent-import-studio-action-cluster {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-inline-end: auto;
+}
+
+.oci-studio-plugin-board {
+  display: grid;
+  grid-template-columns: minmax(0, 320px) auto;
+  gap: 12px;
+  justify-content: start;
+  align-items: stretch;
+}
+
+.oci-studio-plugin-model,
+.agent-plugin-tile {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  background: var(--ant-color-bg-container);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
+}
+
+.oci-studio-plugin-heading,
+.agent-plugin-tile-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.oci-studio-plugin-heading .ant-typography,
+.agent-plugin-tile-header .ant-typography {
+  margin: 0;
+}
+
+.oci-studio-plugin-heading > div,
+.agent-plugin-tile-header .agent-plugin-row-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.oci-studio-plugin-model .ant-form-item {
+  margin: 0;
+}
+
+.agent-plugin-config.is-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 320px));
+  gap: 12px;
+  margin: 0;
+  border: none;
+  background: transparent;
+}
+
+.agent-plugin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block-start: auto;
+}
+
+.agent-plugin-tile .agent-plugin-empty {
+  display: block;
+  padding: 10px 12px;
+  color: var(--ant-color-text-tertiary);
+  background: var(--ant-color-fill-quaternary);
+  border: 1px dashed var(--ant-color-border);
+  border-radius: var(--ant-border-radius);
+  font-size: 12px;
+}
+
+.agent-plugin-tile .agent-plugin-selected {
+  margin-top: 0;
+}
+
+.agent-plugin-row-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
+  border-radius: var(--ant-border-radius);
+}
+
+.agent-plugin-empty {
+  font-size: 12px;
+}
+
+.agent-import-studio-parse-actions > .ant-btn:first-child,
+.agent-import-studio-section-actions > .ant-btn:first-child {
+  margin-inline-end: auto;
+}
+
+.agent-import-studio-status-alert,
+.agent-import-studio-metadata,
+.agent-import-studio-pending,
+.oci-runtime-definition-summary,
+.oci-trial-status-grid {
+  margin-block-start: 16px;
+}
+
+.agent-import-studio-pending {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ant-color-text-secondary);
+}
+
+.agent-import-studio-reveal {
+  animation: agent-import-studio-reveal 180ms ease-out;
+}
+
+.agent-import-studio-metadata {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.oci-image-inspection-drawer .agent-import-studio-metadata {
+  margin-block-start: 0;
+}
+
+.oci-image-inspection-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.oci-image-inspection-grid > .ant-pro-card {
+  height: 100%;
+}
+
+.agent-import-studio-metric-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 84px;
+  padding: 14px 16px;
+  background: var(--ant-color-fill-quaternary);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
+}
+
+.agent-import-studio-metric-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
+  border-radius: var(--ant-border-radius);
+}
+
+.agent-import-studio-metric-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.agent-import-studio-metric-label {
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.agent-import-studio-metric-value {
+  color: var(--ant-color-text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.agent-import-studio-metric-detail {
+  color: var(--ant-color-text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.agent-import-studio-stack,
+.oci-runtime-definition-list {
+  width: 100%;
+}
+
+.agent-import-studio-identity-card .ant-typography {
+  overflow-wrap: anywhere;
+}
+
+.oci-runtime-definition-number,
+.oci-runtime-definition-select {
+  width: 100%;
+  max-width: 280px;
+}
+
+.oci-runtime-variable-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+}
+
+.oci-runtime-variable-block {
+  padding: 16px 18px;
+  background: var(--ant-color-bg-container);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
+}
+
+.oci-runtime-variable-table .ant-input,
+.oci-runtime-variable-table .ant-input-number,
+.oci-runtime-variable-table .ant-select {
+  width: 100%;
+  max-width: 360px;
+}
+
+.oci-runtime-variable-table textarea.ant-input {
+  max-width: 480px;
+}
+
+.oci-runtime-variable-table thead th:first-child,
+.oci-runtime-variable-table th.oci-runtime-variable-group {
+  width: 38px;
+  min-width: 38px;
+  max-width: 38px;
+  padding: 10px 4px;
+}
+
+.oci-runtime-variable-table th.oci-runtime-variable-group {
+  text-align: center;
+  vertical-align: middle;
+  font-weight: 600;
+  color: var(--ant-color-text);
+  background: var(--ant-color-fill-quaternary);
+  border-right: 1px solid var(--ant-color-border-secondary);
+  writing-mode: vertical-rl;
+  letter-spacing: 0.08em;
+}
+
+.oci-runtime-variable-table {
+  table-layout: fixed;
+}
+
+.oci-runtime-variable-category-column {
+  width: 38px;
+}
+
+.oci-runtime-variable-definition-column {
+  width: 22%;
+}
+
+.oci-runtime-variable-table.is-compact .oci-runtime-variable-definition-column {
+  width: 52%;
+}
+
+.oci-runtime-variable-table tbody tr.oci-runtime-variable-stripe td,
+.oci-runtime-variable-table tbody tr.oci-runtime-variable-stripe th {
+  background: var(--ant-color-fill-quaternary);
+}
+
+.oci-runtime-variable-table tbody tr.oci-runtime-variable-stripe th.oci-runtime-variable-group {
+  background: var(--ant-color-fill-tertiary);
+}
+
+.oci-runtime-variable-table td.oci-runtime-variable-footer {
+  padding-block: 10px;
+}
+
+.oci-runtime-variable-table td:last-child {
+  color: inherit;
+}
+
+.oci-runtime-variable-label {
+  display: grid;
+  gap: 2px;
+  min-width: 140px;
+  line-height: 1.35;
+}
+
+.oci-runtime-variable-name {
+  color: var(--ant-color-text);
+  font-weight: 500;
+}
+
+.oci-runtime-variable-hint {
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.oci-runtime-variable-pair {
+  width: 100%;
+  max-width: 360px;
+}
+
+.oci-runtime-variable-cluster {
+  width: 100%;
+}
+
+.oci-runtime-definition-list {
+  display: grid;
+  gap: 12px;
+}
+
+.agent-import-studio-page .agent-plugin-config {
+  display: grid;
+  gap: 0;
+  margin: 0 0 12px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius);
+  background: var(--ant-color-bg-container);
+}
+
+.agent-import-studio-page .agent-plugin-config-header {
+  display: flex;
+  align-items: center;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+  background: var(--ant-color-fill-quaternary);
+}
+
+.agent-import-studio-page .agent-plugin-row {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 12px;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+}
+
+.agent-import-studio-page .agent-plugin-row:last-of-type {
+  border-bottom: none;
+}
+
+.agent-import-studio-page .agent-plugin-row-copy {
+  display: grid;
+  min-width: 0;
+  flex: 1 1 auto;
+  gap: 4px;
+}
+
+.agent-import-studio-page .agent-plugin-selected {
+  margin-top: 6px;
+}
+
+.agent-import-studio-page .agent-plugin-config.is-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 320px));
+  gap: 12px;
+  margin: 0;
+  border: none;
+  background: transparent;
+}
+
+.agent-plugin-picker-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-plugin-picker-list button {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius);
+  background: var(--ant-color-bg-container);
+  text-align: left;
+  cursor: pointer;
+}
+
+.agent-plugin-picker-list button.is-selected {
+  border-color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
+}
+
+.oci-injection-contract {
+  overflow: hidden;
+}
+
+.oci-contract-icon-tile {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
+  border-radius: var(--ant-border-radius);
+}
+
+.oci-injection-contract .ant-pro-card-body {
+  padding: 0;
+}
+
+.oci-injection-contract-grid {
+  display: grid;
+  grid-template-columns: minmax(240px, 0.8fr) minmax(440px, 1.55fr) minmax(320px, 1fr);
+  min-height: 430px;
+}
+
+.oci-contract-receivers,
+.oci-contract-mappings,
+.oci-contract-preview {
+  min-width: 0;
+  border-inline-end: 1px solid var(--ant-color-border-secondary);
+}
+
+.oci-contract-preview {
+  border-inline-end: none;
+}
+
+.oci-contract-column-title {
+  display: flex;
+  min-height: 52px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  color: var(--ant-color-text-heading);
+  font-weight: 600;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+}
+
+.oci-contract-receiver-list {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+}
+
+.oci-contract-receiver {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  width: 100%;
+  padding: 12px;
+  color: var(--ant-color-text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--ant-border-radius-lg);
+  text-align: left;
+  cursor: pointer;
+}
+
+.oci-contract-receiver:hover {
+  background: var(--ant-color-fill-quaternary);
+}
+
+.oci-contract-receiver.is-active {
+  background: var(--ant-color-primary-bg);
+  border-color: var(--ant-color-primary-border);
+}
+
+.oci-contract-receiver-copy {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.oci-contract-receiver-copy > span {
+  overflow: hidden;
+  color: var(--ant-color-text-secondary);
+  font-family: var(--ant-font-family-code);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.oci-contract-receiver-copy .oci-contract-receiver-types {
+  color: var(--ant-color-primary);
+  font-family: var(--ant-font-family);
+}
+
+.oci-contract-receiver-copy small {
+  color: var(--ant-color-text-tertiary);
+}
+
+.oci-contract-receiver-check,
+.oci-contract-mapped-status,
+.oci-contract-schema-status {
+  color: var(--ant-color-success);
+}
+
+.oci-contract-owned-hint {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 12px 12px;
+  padding: 10px 12px;
+  color: var(--ant-color-text-secondary);
+  background: var(--ant-color-fill-quaternary);
+  border-radius: var(--ant-border-radius);
+  font-size: 12px;
+}
+
+.oci-contract-add-target {
+  width: calc(100% - 24px);
+  margin: 0 12px 10px;
+  color: var(--ant-color-primary);
+  border: 1px solid var(--ant-color-border-secondary);
+}
+
+.oci-contract-file-form {
+  display: grid;
+  gap: 2px;
+}
+
+.oci-contract-file-preview-path {
+  margin-block: -8px 14px;
+  font-family: var(--ant-font-family-code);
+}
+
+.oci-contract-file-basics,
+.oci-contract-file-pointers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.oci-contract-file-pointers {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 767px) {
+  .oci-contract-file-basics,
+  .oci-contract-file-pointers {
+    grid-template-columns: 1fr;
+  }
+}
+
+.oci-contract-mapping-table {
+  min-width: 0;
+}
+
+.oci-contract-mapping-head,
+.oci-contract-mapping-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.05fr) minmax(170px, 1.2fr) minmax(92px, 0.7fr) 86px;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+}
+
+.oci-contract-mapping-head {
+  color: var(--ant-color-text-secondary);
+  background: var(--ant-color-fill-quaternary);
+  font-size: 12px;
+}
+
+.oci-contract-mapping-row {
+  min-height: 70px;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+}
+
+.oci-contract-mapping-row > span:first-child {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.oci-contract-mapping-row small {
+  overflow: hidden;
+  color: var(--ant-color-text-tertiary);
+  font-family: var(--ant-font-family-code);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.oci-contract-mapping-row code {
+  overflow: hidden;
+  padding: 4px 7px;
+  color: var(--ant-color-text-secondary);
+  background: var(--ant-color-fill-quaternary);
+  border-radius: var(--ant-border-radius-sm);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.oci-contract-mapped-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.oci-contract-code-preview {
+  position: relative;
+  min-height: 310px;
+  margin: 12px;
+  overflow: auto;
+  background: var(--ant-color-fill-quaternary);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius);
+}
+
+.oci-contract-code-preview .ant-btn {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+}
+
+.oci-contract-code-preview pre {
+  margin: 0;
+  padding: 14px 38px 14px 14px;
+  color: var(--ant-color-text);
+  font-family: var(--ant-font-family-code);
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.oci-contract-schema-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px 14px;
+  font-size: 12px;
+}
+
+.oci-contract-runtime-alert {
+  margin: 12px;
+}
+
+.oci-contract-issues {
+  margin: -4px 12px 12px;
+}
+
+.oci-contract-empty {
+  margin: 70px 16px;
+}
+
+@media (max-width: 1200px) {
+  .oci-injection-contract-grid {
+    grid-template-columns: minmax(220px, 0.75fr) minmax(420px, 1.4fr);
+  }
+
+  .oci-contract-mappings {
+    border-inline-end: none;
+  }
+
+  .oci-contract-preview {
+    grid-column: 1 / -1;
+    border-top: 1px solid var(--ant-color-border-secondary);
+  }
+}
+
+@media (max-width: 767px) {
+  .oci-injection-contract-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .oci-contract-receivers,
+  .oci-contract-mappings {
+    border-inline-end: none;
+    border-bottom: 1px solid var(--ant-color-border-secondary);
+  }
+
+  .oci-contract-preview {
+    grid-column: auto;
+  }
+
+  .oci-contract-mapping-head {
+    display: none;
+  }
+
+  .oci-contract-mapping-row {
+    grid-template-columns: 1fr auto;
+  }
+
+  .oci-contract-mapping-row code,
+  .oci-contract-mapping-row > span:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+}
+
+.agent-plugin-picker-list button span {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.oci-studio-mobile-pending {
+  position: fixed;
+  inset-inline-end: 16px;
+  inset-block-end: 16px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  background: var(--ant-color-bg-elevated);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 50%;
+  box-shadow: var(--ant-box-shadow-secondary);
+}
+
+@keyframes agent-import-studio-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 960px) {
+  .oci-studio-plugin-board,
+  .agent-plugin-config.is-tiles,
+  .agent-import-studio-page .agent-plugin-config.is-tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1199px) {
+  .agent-import-studio-source-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 575px) {
+  .agent-import-studio-source-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .oci-image-inspection-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .agent-import-studio-actions {
+    margin-inline: 16px;
+  }
+
+  .agent-import-studio-step > .agent-import-studio-actions {
+    margin-inline: 0;
+    padding-inline: 16px;
+  }
+
+  .agent-import-studio-actions > .ant-btn {
+    flex: 1 1 auto;
+  }
+
+  .agent-import-studio-parse-actions > .ant-btn:first-child,
+  .agent-import-studio-section-actions > .ant-btn:first-child {
+    flex-basis: 100%;
+    margin-inline-end: 0;
+  }
+
+  .oci-runtime-variable-block {
+    padding: 14px 16px;
+  }
+
+  .agent-import-studio-stage {
+    padding-inline: 16px;
+  }
+
+  .agent-import-studio-page .agent-plugin-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-import-studio-reveal {
+    animation: none;
+  }
+}
+
+.oci-config-injection {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.oci-config-injection-grid {
+  display: grid;
+  min-height: 0;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
+  grid-template-areas: 'editor shelf';
+  gap: 16px;
+  align-items: stretch;
+  overflow: hidden;
+}
+
+.oci-config-editor-column {
+  grid-area: editor;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.oci-config-injection-shelf {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  gap: 12px;
+  align-content: start;
+  overflow: auto;
+}
+
+.oci-config-editor-column,
+.oci-config-injection-shelf {
+  min-width: 0;
+  min-height: 0;
+  gap: 12px;
+}
+
+.oci-config-source-panel,
+.oci-config-editor-panel,
+.oci-config-linked-files,
+.oci-config-injection-shelf {
+  background: var(--ant-color-bg-container);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
+}
+
+.oci-config-source-panel {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+}
+
+.oci-config-section-heading {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.oci-config-section-heading > div {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.oci-config-source-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.oci-config-source-cards.is-stacked {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.oci-config-source-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  min-height: 112px;
+  padding: 14px;
+  color: var(--ant-color-text);
+  background: var(--ant-color-bg-container);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.2s,
+    background-color 0.2s,
+    box-shadow 0.2s;
+}
+
+.oci-config-source-card:hover,
+.oci-config-source-card.is-active {
+  background: var(--ant-color-primary-bg);
+  border-color: var(--ant-color-primary-border);
+  box-shadow: 0 0 0 1px var(--ant-color-primary-border);
+}
+
+.oci-config-source-card:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.oci-config-source-card > span:last-child {
+  display: grid;
+  gap: 5px;
+}
+
+.oci-config-source-card small {
+  color: var(--ant-color-text-secondary);
+  line-height: 1.5;
+}
+
+.oci-config-source-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
+  border-radius: var(--ant-border-radius);
+}
+
+.oci-config-source-flow {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  background: var(--ant-color-fill-quaternary);
+  border-radius: var(--ant-border-radius);
+}
+
+.oci-config-source-flow-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.oci-config-source-flow-heading > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.oci-config-source-flow .ant-upload-wrapper .ant-upload-drag {
+  padding: 0;
+  background: var(--ant-color-bg-container);
+}
+
+.oci-config-source-flow .ant-upload-wrapper .ant-upload-btn {
+  padding: 14px 16px;
+}
+
+.oci-config-source-flow .ant-upload-wrapper .ant-upload-drag-container {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.oci-config-source-flow .ant-tree {
+  padding: 8px;
+  background: var(--ant-color-bg-container);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius);
+}
+
+.oci-config-source-flow .ant-tree-node-content-wrapper {
+  min-width: 0;
+}
+
+.oci-config-image-tree-label,
+.oci-config-image-tree-file,
+.oci-config-image-tree-file > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.oci-config-image-tree-label > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.oci-config-image-tree-file {
+  justify-content: space-between;
+  width: 100%;
+  padding-inline-end: 4px;
+}
+
+.oci-config-image-tree-file > span:last-child {
+  flex: none;
+}
+
+.oci-config-image-tree-state {
+  display: grid;
+  min-height: 160px;
+  place-items: center;
+  color: var(--ant-color-text-tertiary);
+  background: var(--ant-color-bg-container);
+  border: 1px dashed var(--ant-color-border);
+  border-radius: var(--ant-border-radius);
+}
+
+.oci-config-editor-panel {
+  display: flex;
+  min-height: 180px;
+  flex: 1 1 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.oci-config-editor-toolbar {
+  display: grid;
+  flex: 0 0 auto;
+  gap: 0;
+  padding: 4px 8px 2px;
+}
+
+.oci-config-editor-path,
+.oci-config-editor-actions {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
+
+.oci-config-editor-path {
+  gap: 2px;
+}
+
+.oci-config-editor-actions {
+  gap: 0;
+}
+
+.oci-config-editor-toolbar .ant-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-inline: 8px 4px;
+  font-family: var(--ant-font-family-code);
+  font-size: 12px;
+  line-height: 22px;
+  border-radius: 0;
+  box-shadow: none;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+}
+
+.oci-config-editor-toolbar .ant-input:hover,
+.oci-config-editor-toolbar .ant-input:focus,
+.oci-config-editor-toolbar .ant-input:focus-within {
+  box-shadow: none;
+  border-bottom-color: var(--ant-color-primary);
+}
+
+.oci-config-editor-toolbar .ant-input-status-error,
+.oci-config-editor-toolbar .ant-input-status-error:hover,
+.oci-config-editor-toolbar .ant-input-status-error:focus {
+  border-bottom-color: var(--ant-color-error);
+}
+
+.oci-icon-action.ant-btn-text {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--ant-color-text-secondary);
+}
+
+.oci-icon-action.ant-btn-text .ant-btn-icon {
+  display: none;
+}
+
+.oci-icon-action.ant-btn-text:not(:disabled):hover,
+.oci-icon-action.ant-btn-text:not(:disabled):focus-visible {
+  color: var(--ant-color-text);
+  background: transparent;
+}
+
+.oci-icon-action.is-active.ant-btn-text,
+.oci-icon-action.is-active.ant-btn-text:not(:disabled):hover {
+  color: var(--ant-color-primary);
+  background: transparent;
+}
+
+.oci-config-monaco-shell {
+  position: relative;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  background: #fff;
+}
+
+.oci-config-editor-panel .monaco-editor .current-line,
+.oci-config-editor-panel .monaco-editor .current-line-margin,
+.oci-config-editor-panel .monaco-editor .current-line-margin-both {
+  border: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+
+.oci-config-monaco-host {
+  position: absolute;
+  inset: 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.oci-config-monaco-hidden {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.oci-config-data-preview {
+  margin: 0;
+  min-height: 0;
+  max-height: 100%;
+  padding: 14px 16px;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--ant-color-text);
+}
+
+.oci-config-linked-files {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  overflow: hidden;
+}
+
+.oci-config-linked-list {
+  display: grid;
+  min-height: 0;
+  flex: 1 1 auto;
+  grid-auto-rows: max-content;
+  align-content: start;
+  gap: 8px;
+  overflow: auto;
+}
+
+.oci-config-linked-file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 4px;
+  background: var(--ant-color-bg-container);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
+  transition:
+    border-color 0.18s ease,
+    background-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.oci-config-linked-file:hover,
+.oci-config-linked-file:focus-within,
+.oci-config-linked-file.is-editing {
+  background: var(--ant-color-primary-bg);
+  border-color: var(--ant-color-primary-border);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ant-color-primary) 8%, transparent);
+}
+
+.oci-config-linked-file-open {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px;
+  color: var(--ant-color-text);
+  background: transparent;
+  border: 0;
+  border-radius: calc(var(--ant-border-radius-lg) - 2px);
+  text-align: left;
+  cursor: pointer;
+}
+
+.oci-config-linked-file-open:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.oci-config-linked-file-open > svg {
+  color: var(--ant-color-primary);
+}
+
+.oci-config-linked-file-open > span {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+
+.oci-config-linked-file-actions {
+  padding-inline-end: 4px;
+}
+
+.oci-config-linked-empty {
+  display: grid;
+  min-height: 160px;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 24px;
+  color: var(--ant-color-text-tertiary);
+  background: var(--ant-color-fill-quaternary);
+  border: 1px dashed var(--ant-color-border);
+  border-radius: var(--ant-border-radius);
+  text-align: center;
+}
+
+.oci-config-create-modal .oci-config-source-flow {
+  padding: 0;
+  background: transparent;
+}
+
+.oci-config-injection-shelf {
+  grid-area: shelf;
+  padding: 16px;
+}
+
+.oci-config-runtime-variables {
+  overflow-x: auto;
+}
+
+.oci-config-variable-group {
+  display: grid;
+  gap: 8px;
+}
+
+.oci-config-variable-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.oci-config-variable-table th,
+.oci-config-variable-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.oci-config-variable-table th {
+  color: var(--ant-color-text-secondary);
+  font-weight: 500;
+  background: var(--ant-color-fill-quaternary);
+}
+
+.oci-config-variable-table code {
+  font-size: 12px;
+}
+
+.oci-config-variable-insert {
+  display: inline-flex;
+  max-width: 100%;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  cursor: default;
+}
+
+.oci-config-variable-insert code {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.oci-config-variable-insert.is-actionable {
+  cursor: pointer;
+}
+
+.oci-config-variable-insert.is-actionable:hover code {
+  color: var(--ant-color-primary);
+}
+
+.oci-config-variable-insert:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.oci-config-variable-control .ant-select {
+  width: 100%;
+}
+
+.oci-config-model-select .ant-select-selector {
+  min-height: 36px;
+  padding-inline: 11px !important;
+  border-radius: 10px !important;
+}
+
+.oci-config-model-select .ant-select-selection-item {
+  font-weight: 600;
+}
+
+.oci-config-model-option {
+  display: grid;
+  gap: 2px;
+  padding-block: 2px;
+  line-height: 1.3;
+}
+
+.oci-config-model-option-name {
+  font-weight: 600;
+  color: var(--ant-color-text);
+}
+
+.oci-config-model-option-meta {
+  font-size: 12px;
+  color: var(--ant-color-text-secondary);
+}
+
+.oci-config-variable-table td.oci-config-variable-actions {
+  text-align: right;
+  color: inherit;
+}
+
+.oci-config-variable-actions .agent-plugin-actions {
+  justify-content: flex-end;
+  margin: 0;
+}
+
+.oci-config-variable-block {
+  display: grid;
+  gap: 8px;
+}
+
+.oci-config-variable-heading {
+  display: grid;
+  gap: 2px;
+}
+
+.oci-config-variable-heading .ant-typography {
+  margin: 0;
+}
+
+.oci-config-variable-block + .oci-config-variable-block {
+  padding-top: 12px;
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.agent-plugin-config.is-compact,
+.agent-import-studio-page .agent-plugin-config.is-compact {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.agent-plugin-compact-row {
+  display: grid;
+  gap: 8px;
+}
+
+.agent-plugin-compact-copy {
+  display: grid;
+  gap: 6px;
+}
+
+.agent-plugin-compact-copy strong {
+  font-size: 12px;
+  color: var(--ant-color-text-secondary);
+}
+
+.oci-config-immersive {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  background: var(--ant-color-bg-layout);
+}
+
+.oci-config-immersive-bar {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: minmax(180px, auto) minmax(220px, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 8px 10px;
+  background: var(--ant-color-bg-container);
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+  box-shadow: 0 1px 0 rgba(15, 23, 42, 0.02);
+}
+
+.oci-config-immersive-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.oci-config-immersive-title > div {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.oci-config-immersive-file-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
+  border-radius: var(--ant-border-radius);
+}
+
+.oci-config-immersive-path {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 5px 6px 5px 10px;
+  background: var(--ant-color-fill-quaternary);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius);
+}
+
+.oci-config-immersive-path .ant-typography {
+  white-space: nowrap;
+}
+
+.oci-config-immersive-path .ant-input {
+  min-width: 0;
+  font-family: var(--ant-font-family-code);
+  font-size: 12px;
+  background: var(--ant-color-bg-container);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.oci-config-immersive-path .ant-input:focus,
+.oci-config-immersive-path .ant-input-focused {
+  border-color: var(--ant-color-primary-border);
+  box-shadow: 0 0 0 2px var(--ant-color-primary-bg);
+}
+
+.oci-config-immersive-actions {
+  justify-self: end;
+  padding-inline-start: 4px;
+}
+
+.oci-config-immersive-grid {
+  display: grid;
+  min-height: 0;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
+  gap: 12px;
+  width: 100%;
+  padding: 12px;
+  overflow: hidden;
+}
+
+.oci-config-immersive-main {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  flex-direction: column;
+  background: var(--ant-color-bg-container);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
+  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
+}
+
+.oci-config-immersive-editor.oci-config-editor-panel {
+  min-height: 0;
+  width: 100%;
+  flex: 1 1 auto;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+}
+
+.oci-config-immersive-panel-heading {
+  display: flex;
+  min-height: 42px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  background: var(--ant-color-bg-container);
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+}
+
+.oci-config-immersive-panel-heading > div {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.oci-config-immersive-panel-heading .ant-tag {
+  margin: 0;
+  color: var(--ant-color-text-secondary);
+  background: var(--ant-color-fill-tertiary);
+}
+
+.oci-config-immersive-shelf {
+  display: flex;
+  grid-area: auto;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  flex-direction: column;
+  padding: 0;
+  background: var(--ant-color-bg-container);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
+  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.04);
+  overflow: auto;
+}
+
+.oci-config-immersive-shelf-heading {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--ant-color-bg-container);
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+}
+
+.oci-config-immersive-shelf-heading > div {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.oci-config-variable-form {
+  display: grid;
+  gap: 8px;
+  padding-block: 4px 8px;
+}
+
+.oci-config-variable-form label {
+  margin-top: 8px;
+  color: var(--ant-color-text);
+  font-weight: 600;
+}
+
+.oci-config-immersive-shelf > .oci-config-variable-block {
+  margin: 0;
+  padding: 16px;
+}
+
+.oci-config-immersive-shelf > .oci-config-variable-block:first-of-type {
+  margin-block-start: 0;
+}
+
+.oci-config-immersive-shelf > .oci-config-variable-block:last-child {
+  margin-block-end: 0;
+}
+
+.oci-config-immersive-shelf > .oci-config-variable-block + .oci-config-variable-block {
+  padding-top: 16px;
+}
+
+.oci-config-immersive-shelf .oci-config-variable-table th {
+  background: var(--ant-color-fill-quaternary);
+}
+
+.oci-config-immersive-shelf .oci-config-variable-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.oci-config-immersive-preview {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  padding: 18px 20px;
+  background: var(--ant-color-fill-quaternary);
+}
+
+@media (max-width: 1200px) {
+  .oci-config-immersive-bar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px 16px;
+  }
+
+  .oci-config-immersive-path {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .oci-config-immersive-actions {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+
+@media (max-width: 980px) {
+  .oci-config-immersive-grid {
+    grid-template-columns: minmax(0, 7fr) minmax(260px, 3fr);
+  }
+}
+
+@media (max-width: 840px) {
+  .oci-config-immersive {
+    overflow: auto;
+  }
+
+  .oci-config-immersive-bar {
+    padding-inline: 12px;
+  }
+
+  .oci-config-immersive-title .ant-typography-secondary {
+    display: none;
+  }
+
+  .oci-config-immersive-path {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .oci-config-immersive-grid {
+    flex: 0 0 auto;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 980px;
+    padding: 12px;
+    overflow: visible;
+  }
+
+  .oci-config-immersive-main {
+    min-height: 700px;
+  }
+
+  .oci-config-immersive-shelf {
+    max-height: 420px;
+  }
+
+  .oci-config-immersive-panel-heading > .ant-typography-secondary {
+    display: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .oci-config-injection-grid {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      'editor'
+      'shelf';
+  }
+}
+
+@media (max-width: 1360px) and (min-width: 1101px) {
+  .oci-config-source-cards {
+    grid-template-columns: 1fr;
+  }
+
+  .oci-config-source-card {
+    min-height: auto;
+  }
+}
+
+@media (max-width: 720px) {
+  .oci-config-source-cards {
+    grid-template-columns: 1fr;
+  }
+
+  .oci-config-source-card {
+    min-height: auto;
+  }
+
+  .oci-config-source-flow .ant-upload-wrapper .ant-upload-drag-container {
+    flex-direction: column;
+  }
+
+  .oci-config-linked-file {
+    grid-template-columns: 1fr;
+  }
+}

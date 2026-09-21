@@ -1,0 +1,187 @@
+import type { ModelClient } from '../model.js';
+import { completeProviderTurn } from './complete.js';
+import { ProviderHttpError } from './errors.js';
+import { versionedBase } from './http.js';
+import { asArray, asRecord, classifyFinishReason, settleTurn, usageFromUnknown } from './parse.js';
+import { parseJsonData } from './sse.js';
+import { anthropicTools, joinedInstructions, toAnthropicMessages } from './transcript.js';
+import type {
+  AdapterGenerateRequest,
+  ProviderModelOptions,
+  ProviderTurn,
+  ResolvedProviderOptions
+} from './types.js';
+import { resolveProviderOptions } from './types.js';
+
+function parseAnthropicBody(body: Record<string, unknown>): ProviderTurn {
+  const content = asArray(body['content']);
+  if (!content)
+    throw new ProviderHttpError(
+      'provider_invalid_response',
+      200,
+      'model provider response carried no content blocks'
+    );
+  const text = content
+    .map((raw) => asRecord(raw))
+    .filter((block) => block?.['type'] === 'text' && typeof block['text'] === 'string')
+    .map((block) => block!['text'] as string)
+    .join('');
+  const toolCalls = content.flatMap((raw) => {
+    const block = asRecord(raw);
+    if (
+      !block ||
+      block['type'] !== 'tool_use' ||
+      typeof block['id'] !== 'string' ||
+      typeof block['name'] !== 'string'
+    )
+      return [];
+    return [
+      {
+        id: block['id'] as string,
+        name: block['name'] as string,
+        arguments: JSON.stringify(block['input'] ?? {})
+      }
+    ];
+  });
+  const stop =
+    typeof body['stop_reason'] === 'string' ? (body['stop_reason'] as string) : undefined;
+  const usage = usageFromUnknown(body['usage'], 'anthropic');
+  return settleTurn({
+    content: text || null,
+    toolCalls,
+    finishReason: classifyFinishReason(stop, toolCalls.length > 0),
+    ...(usage ? { usage } : {})
+  });
+}
+
+async function consumeAnthropicSse(
+  frames: AsyncIterable<{ event: string; data: string }>,
+  onDelta?: AdapterGenerateRequest['onDelta']
+): Promise<ProviderTurn> {
+  let text = '';
+  const blocks = new Map<
+    number,
+    { type: string; id: string; name: string; arguments: string; text: string }
+  >();
+  let stop: string | undefined;
+  let usage = usageFromUnknown(undefined, 'anthropic');
+  // Anthropic splits usage across frames: message_start carries input_tokens,
+  // message_delta carries only cumulative output_tokens. Merge field-wise so
+  // prompt tokens are not lost when the later frame replaces the usage object.
+  const mergeAnthropicUsage = (raw: unknown): void => {
+    const next = usageFromUnknown(raw, 'anthropic');
+    if (!next) return;
+    const promptTokens = next.promptTokens || usage?.promptTokens || 0;
+    const completionTokens = next.completionTokens || usage?.completionTokens || 0;
+    usage = { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens };
+  };
+  for await (const frame of frames) {
+    const payload = parseJsonData(frame.data);
+    if (!payload) continue;
+    const type =
+      frame.event || (typeof payload['type'] === 'string' ? (payload['type'] as string) : '');
+    if (type === 'message_start') {
+      const message = asRecord(payload['message']);
+      mergeAnthropicUsage(message?.['usage']);
+      continue;
+    }
+    if (type === 'content_block_start') {
+      const index = typeof payload['index'] === 'number' ? (payload['index'] as number) : 0;
+      const block = asRecord(payload['content_block']);
+      blocks.set(index, {
+        type: typeof block?.['type'] === 'string' ? (block['type'] as string) : 'text',
+        id: typeof block?.['id'] === 'string' ? (block['id'] as string) : '',
+        name: typeof block?.['name'] === 'string' ? (block['name'] as string) : '',
+        arguments: JSON.stringify(block?.['input'] ?? {}),
+        text: typeof block?.['text'] === 'string' ? (block['text'] as string) : ''
+      });
+      continue;
+    }
+    if (type === 'content_block_delta') {
+      const index = typeof payload['index'] === 'number' ? (payload['index'] as number) : 0;
+      const delta = asRecord(payload['delta']);
+      const current = blocks.get(index) ?? {
+        type: 'text',
+        id: '',
+        name: '',
+        arguments: '',
+        text: ''
+      };
+      if (delta?.['type'] === 'text_delta' && typeof delta['text'] === 'string') {
+        current.text += delta['text'];
+        text += delta['text'];
+        onDelta?.({ text: delta['text'] as string });
+      }
+      if (delta?.['type'] === 'input_json_delta' && typeof delta['partial_json'] === 'string') {
+        current.arguments =
+          current.arguments === '{}'
+            ? (delta['partial_json'] as string)
+            : current.arguments + (delta['partial_json'] as string);
+        onDelta?.({
+          toolCall: {
+            index,
+            ...(current.id ? { id: current.id } : {}),
+            arguments: delta['partial_json'] as string
+          }
+        });
+      }
+      blocks.set(index, current);
+      continue;
+    }
+    if (type === 'message_delta') {
+      const delta = asRecord(payload['delta']);
+      if (typeof delta?.['stop_reason'] === 'string') stop = delta['stop_reason'] as string;
+      mergeAnthropicUsage(payload['usage']);
+    }
+  }
+  const toolCalls = [...blocks.values()]
+    .filter((block) => block.type === 'tool_use' && block.id && block.name)
+    .map((block) => ({
+      id: block.id,
+      name: block.name,
+      arguments: block.arguments || '{}'
+    }));
+  const joinedText = text || [...blocks.values()].map((block) => block.text).join('');
+  return settleTurn({
+    content: joinedText || null,
+    toolCalls,
+    finishReason: classifyFinishReason(stop, toolCalls.length > 0),
+    ...(usage ? { usage } : {})
+  });
+}
+
+/** Anthropic Messages adapter: X-Api-Key + version header, {base}/v1/messages. */
+export class AnthropicMessagesModelAdapter implements ModelClient {
+  readonly id: string;
+  private readonly options: ResolvedProviderOptions;
+
+  constructor(options: ProviderModelOptions) {
+    this.id = options.id ?? `anthropic-messages:${options.model}`;
+    this.options = resolveProviderOptions(options);
+  }
+
+  async generate(request: AdapterGenerateRequest): Promise<ProviderTurn> {
+    const system = joinedInstructions(request.instructions);
+    const body: Record<string, unknown> = {
+      model: this.options.model,
+      messages: toAnthropicMessages(request.transcript),
+      max_tokens: this.options.maxTokens,
+      stream: request.stream === true
+    };
+    // Skill instructions ride Anthropic's top-level system channel (E01 round-5).
+    if (system) body['system'] = system;
+    if (request.tools.length) body['tools'] = anthropicTools(request.tools);
+    return completeProviderTurn({
+      url: `${versionedBase(this.options.baseUrl)}/messages`,
+      headers: {
+        'x-api-key': this.options.apiKey,
+        'anthropic-version': '2023-06-01'
+      },
+      body,
+      options: this.options,
+      request,
+      parseJson: parseAnthropicBody,
+      consumeSse: consumeAnthropicSse
+    });
+  }
+}

@@ -1,0 +1,141 @@
+.message-file-group {
+  display: grid;
+  gap: 0;
+  width: min(100%, 42rem);
+  margin: 10px 0;
+  overflow: hidden;
+  color: var(--app-text, #334155);
+  background: var(--app-surface, #fff);
+  border: 1px solid var(--app-border-soft, #e3e7ee);
+  border-radius: 10px;
+}
+
+.message-file-group-head {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  color: var(--app-text-secondary, #667085);
+  font-size: 12px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--app-primary, #7c3aed) 3%, var(--app-surface, #fff));
+  border-bottom: 1px solid var(--app-border-soft, #e3e7ee);
+}
+
+.message-file-group-head svg {
+  color: var(--app-primary, #7c3aed);
+}
+
+.message-file-group-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.message-file-group-list li {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 48px;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 12px;
+}
+
+.message-file-group-list li + li {
+  border-top: 1px solid var(--app-border-soft, #e8ebf0);
+}
+
+.message-file-group-list strong {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--app-heading, #273142);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-file-group-icon {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  color: #64748b;
+  background: #f1f5f9;
+  border-radius: 7px;
+}
+
+.message-file-group-icon.is-pptx {
+  color: #e96c2d;
+  background: #fff1e9;
+}
+
+.message-file-group-icon.is-docx {
+  color: #3b73c5;
+  background: #edf5ff;
+}
+
+.message-file-group-icon.is-xlsx {
+  color: #2f8a52;
+  background: #edf8f1;
+}
+
+.message-file-group-icon.is-pdf {
+  color: #cf4e42;
+  background: #fff0ee;
+}
+
+.message-file-group-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.message-file-group-actions button {
+  min-height: 28px;
+  padding: 0 8px;
+  color: var(--app-text-secondary, #667085);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+}
+
+.message-file-group-actions button:hover:not(:disabled) {
+  color: var(--app-primary, #7c3aed);
+  background: var(--app-primary-soft, #f3efff);
+}
+
+.message-file-group-actions button:focus-visible {
+  outline: 2px solid var(--app-primary, #7c3aed);
+  outline-offset: 1px;
+}
+
+.message-file-group-actions button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.message-file-group-error {
+  margin: 0;
+  padding: 7px 12px;
+  color: var(--app-error, #dc2626);
+  font-size: 12px;
+  border-top: 1px solid var(--app-border-soft, #e8ebf0);
+}
+
+@media (max-width: 600px) {
+  .message-file-group-list li {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    padding-inline: 9px;
+  }
+
+  .message-file-group-actions button {
+    min-height: 36px;
+  }
+}

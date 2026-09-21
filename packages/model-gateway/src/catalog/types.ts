@@ -1,0 +1,143 @@
+/**
+ * Model catalog records — database-owned model assets. Field names mirror the
+ * legacy modelhub contract (P22 maps old rows 1:1). `credentialRef` holds the
+ * SEALED api key in the legacy AES-256-GCM format; it never leaves this layer
+ * as-is: public views expose only hasCredential/credentialStatus/apiKeyPreview.
+ */
+
+export type ProviderStatus = 'active' | 'disabled';
+export type ModelStatus = 'enabled' | 'disabled';
+export type RouteKind = 'catalog_default' | 'manual';
+export type RouteStatus = 'enabled' | 'disabled';
+export type GrantScope = 'tenant' | 'team' | 'user';
+export type ModelProtocol =
+  | 'openai.chat'
+  | 'ark.chat'
+  | 'anthropic.messages'
+  | 'openai.responses'
+  | 'gemini.generate_content';
+
+export interface ProviderRecord {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly providerKey: string;
+  readonly name: string;
+  readonly baseUrl: string;
+  /** Sealed api key: base64(nonce||ct||tag) in the legacy format. */
+  readonly credentialRef: string;
+  readonly rpmLimit: number | null;
+  readonly tpmLimit: number | null;
+  readonly status: ProviderStatus;
+  /** null = platform/tenant provider; set = user-private (MaaS) provider. */
+  readonly ownerUserId: string | null;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface ModelRecord {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly providerId: string;
+  readonly ownerUserId: string | null;
+  readonly modelId: string;
+  readonly legacyModelIds: readonly string[];
+  readonly upstreamModelId: string;
+  readonly upstreamModelName: string | null;
+  readonly baseModelName: string | null;
+  readonly displayName: string;
+  readonly modelVendor: string | null;
+  readonly modelTypes: readonly string[];
+  readonly modelFeatures: readonly string[];
+  readonly protocolCapabilities: unknown;
+  readonly webSearchEnabled: boolean;
+  readonly contextLength: number | null;
+  readonly maxOutputTokens: number | null;
+  readonly modelSource: string | null;
+  /** Legacy per-field pricing collapsed into one object; the view mapper spreads it. */
+  readonly pricing: Record<string, unknown> | null;
+  readonly status: ModelStatus;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface RouteRecord {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly modelCatalogId: string;
+  readonly providerId: string;
+  readonly upstreamModelId: string;
+  readonly priority: number;
+  readonly weight: number;
+  readonly complianceTags: readonly string[];
+  readonly protocolCapabilities: unknown;
+  readonly protocol: ModelProtocol;
+  readonly status: RouteStatus;
+  readonly routeKind: RouteKind;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface GrantRecord {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly modelCatalogId: string;
+  readonly scope: GrantScope;
+  readonly subjectId: string;
+  readonly status: string;
+  readonly createdAt: Date;
+}
+
+export interface ProtocolCheckRecord {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly providerId: string;
+  readonly actorUserId: string | null;
+  readonly protocol: string;
+  readonly status: 'passed' | 'failed';
+  readonly endpointPath: string;
+  readonly endpointExists: boolean | null;
+  readonly statusCode: number | null;
+  readonly latencyMs: number | null;
+  readonly upstreamRequestId: string | null;
+  readonly failureKind: string | null;
+  readonly createdAt: Date;
+}
+
+export interface ModelPreferenceRecord {
+  readonly tenantId: string;
+  readonly userId: string;
+  readonly modelScope: 'tenant' | 'personal';
+  readonly defaultModelId: string;
+  readonly defaultModelName: string | null;
+  readonly updatedAt: Date;
+}
+
+/** Who is acting: tenant admin scope manages platform rows, self scope owns rows. */
+export interface CatalogActor {
+  readonly tenantId: string;
+  readonly userId: string | null;
+  /** Tenant-admin capabilities (api.manage/model.manage); false for self/MaaS. */
+  readonly admin: boolean;
+}
+
+export type CatalogErrorCode =
+  | 'modelhub_invalid_request'
+  | 'modelhub_conflict'
+  | 'modelhub_not_found'
+  | 'modelhub_unauthorized'
+  | 'modelhub_credential_unavailable'
+  | 'modelhub_protocol_unsupported'
+  | 'modelhub_unavailable'
+  | 'model_not_authorized'
+  | 'model_route_unavailable';
+
+export class CatalogError extends Error {
+  readonly code: CatalogErrorCode;
+  readonly httpStatus: number;
+  constructor(code: CatalogErrorCode, httpStatus: number, message: string) {
+    super(message);
+    this.name = 'CatalogError';
+    this.code = code;
+    this.httpStatus = httpStatus;
+  }
+}

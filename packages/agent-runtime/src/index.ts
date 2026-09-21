@@ -1,0 +1,27 @@
+export * from './domain/state.js';
+export * from './domain/driver.js';
+export * from './domain/toolInput.js';
+export * from './store/port.js';
+export * from './store/memory.js';
+export * from './store/pg.js';
+export * from './execution/model.js';
+export * from './execution/binding.js';
+export * from './execution/authority.js';
+export * from './execution/resolver.js';
+export * from './execution/history.js';
+export * from './execution/target.js';
+// E01 round-6: the plugin execution接点 lives in the execution domain so an
+// independent worker imports the SAME trusted-context target; the API edge
+// only assembles (registers) executors.
+export * from './execution/plugin-target.js';
+export * from './execution/providers.js';
+export * from './execution/isolated.js';
+// P07-L (root export, per docs/verification/P07-L.md §3): long-lived OS-isolated
+// stdio host and per-turn workspace file/terminal capabilities consumed by the
+// ACP/MCP writers. sandbox-policy / process-lifecycle stay internal helpers.
+export * from './execution/process-host.js';
+export * from './execution/workspace-access.js';
+export * from './execution/workspace-files.js';
+export * from './execution/workspace-terminals.js';
+export * from './context.js';
+export * from './service.js';

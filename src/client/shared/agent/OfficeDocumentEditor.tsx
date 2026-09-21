@@ -1,0 +1,1507 @@
+import { Space } from 'antd';
+import { Alert, Button, Dropdown, Input, Modal, Popover, Spin } from 'antd';
+import {
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  History,
+  MessageSquarePlus,
+  PanelLeft,
+  PanelTop,
+  Presentation,
+  Play,
+  RefreshCw,
+  Sparkles,
+  X
+} from 'lucide-react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import {
+  downloadOfficeAttachment,
+  isSourceDocumentFormat,
+  resolveOfficeDocumentFormat,
+  sameOfficeSelection,
+  type DocumentFormat,
+  type OfficeElement,
+  type OfficeInspectResult,
+  type OfficeModificationAnnotation,
+  type OfficeProposalSummary,
+  type OfficeReviewScope,
+  type OfficeSelection
+} from '../api/office';
+import { createClientRandomId } from '../api/idempotency';
+import { OfficePptEditor } from './OfficePptEditor';
+import { createOfficeSlideRenderer, OfficeSlideThumbnails } from './OfficeSlideThumbnails';
+import { useOfficeSession, type OfficeSource } from './useOfficeSession';
+import { OfficeTextEditor, OfficeSheetEditor } from './OfficeStructuredEditors';
+import type { OfficeInlineProposal } from './OfficeInlineProposalReview';
+import { OfficeSourceEditor } from './OfficeSourceEditor';
+import {
+  OfficeProposalChanges,
+  officeProposalChangeTarget,
+  officeProposalChanges,
+  sourceProposalPatches
+} from './OfficeProposalChanges';
+import { OfficeDocumentHistory } from './OfficeDocumentHistory';
+import './OfficeEditor.css';
+import { OfficeGenerationProgress } from './OfficeGenerationProgress';
+import { OfficeOutlineEditor } from './OfficeOutlineEditor';
+import { officeLatestGenerationPage, officeVisibleSlides } from './officeGeneration';
+import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
+import { OfficeSlideShow } from './OfficeSlideShow';
+import './OfficeSuite.css';
+
+const OfficePdfEditor = lazy(() => import('./OfficePdfEditor'));
+
+function officeElementLabel(element: OfficeElement): string {
+  if (/title/i.test(element.name)) return '标题';
+  if (/(body|content|text)/i.test(element.name)) return '正文';
+  if (element.kind === 'picture') return '图片';
+  if (element.kind === 'table') return '表格';
+  if (element.kind === 'chart') return '图表';
+  return element.name;
+}
+
+export function officeProposalSummary(proposal: OfficeProposalSummary): string {
+  if (proposal.candidate?.summary?.trim()) return proposal.candidate.summary.trim();
+  const sourceCount = sourceProposalPatches(proposal.candidate).length;
+  if (sourceCount) return `${sourceCount} 处原文修改`;
+  const slideCount = proposal.candidate?.slides?.length ?? 0;
+  return slideCount ? `${slideCount} 页候选内容` : '修改内容待核对';
+}
+
+function OfficePptProposalReview({
+  proposal,
+  before,
+  currentVersion,
+  index,
+  total,
+  dirty,
+  locked,
+  busy,
+  changeCount,
+  expanded,
+  onExpandedChange,
+  onPrevious,
+  onNext,
+  onNavigateChange,
+  onConfirm,
+  onReject
+}: {
+  proposal: OfficeProposalSummary;
+  before?: OfficeInspectResult;
+  currentVersion: number;
+  index: number;
+  total: number;
+  dirty: boolean;
+  locked: boolean;
+  busy: string;
+  changeCount: number;
+  expanded: boolean;
+  onExpandedChange: (expanded: boolean) => void;
+  onPrevious: () => void;
+  onNext: () => void;
+  onNavigateChange: (key: string) => void;
+  onConfirm: () => void;
+  onReject: () => void;
+}) {
+  const stale = proposal.baseVersion !== currentVersion;
+  return (
+    <section
+      className={`office-ppt-proposal-review${expanded ? ' is-expanded' : ''}${stale ? ' is-stale' : ''}`}
+      aria-label="待确认提案"
+      aria-live="polite"
+    >
+      {!expanded ? (
+        <button
+          type="button"
+          className="office-ppt-proposal-peek"
+          aria-label="核对 AI 修改"
+          onClick={() => onExpandedChange(true)}
+        >
+          <span className="office-ppt-proposal-icon" aria-hidden>
+            <Sparkles size={15} />
+          </span>
+          <span className="office-ppt-proposal-copy">
+            <strong>{stale ? 'AI 修改已过期' : 'AI 修改待确认'}</strong>
+            <small>
+              {dirty
+                ? '先保存或撤销当前修改'
+                : stale
+                  ? '查看候选内容'
+                  : changeCount
+                    ? `${changeCount} 处变化`
+                    : '点击核对修改'}
+            </small>
+          </span>
+          <ChevronUp size={14} aria-hidden />
+        </button>
+      ) : (
+        <>
+          <button
+            type="button"
+            className="office-ppt-proposal-collapse"
+            aria-label="收起 AI 修改核对"
+            onClick={() => onExpandedChange(false)}
+          >
+            <span className="office-ppt-proposal-icon" aria-hidden>
+              <Sparkles size={15} />
+            </span>
+            <ChevronDown size={13} aria-hidden />
+          </button>
+          <span className="office-ppt-proposal-copy">
+            <strong>{stale ? '提案已过期' : 'AI 修改待确认'}</strong>
+            <small title={dirty ? '先保存或撤销当前修改' : officeProposalSummary(proposal)}>
+              {dirty ? '先保存或撤销当前修改' : officeProposalSummary(proposal)}
+            </small>
+          </span>
+        </>
+      )}
+      {expanded && total > 1 ? (
+        <span
+          className="office-ppt-proposal-pagination"
+          aria-label={`第 ${index + 1} 个，共 ${total} 个提案`}
+        >
+          <Button
+            type="text"
+            size="small"
+            aria-label="上一个待确认提案"
+            disabled={index === 0 || Boolean(busy)}
+            onClick={onPrevious}
+            icon={<ChevronLeft size={14} />}
+          />
+          <small>
+            {index + 1}/{total}
+          </small>
+          <Button
+            type="text"
+            size="small"
+            aria-label="下一个待确认提案"
+            disabled={index === total - 1 || Boolean(busy)}
+            onClick={onNext}
+            icon={<ChevronRight size={14} />}
+          />
+        </span>
+      ) : null}
+      {expanded ? (
+        <Popover
+          trigger="click"
+          placement="top"
+          destroyOnHidden
+          classNames={{ root: 'office-float-overlay office-ppt-proposal-popover' }}
+          title="修改详情"
+          content={
+            <section aria-label="提案修改详情">
+              <OfficeProposalChanges
+                before={before}
+                after={proposal.candidate}
+                stale={stale}
+                onNavigate={onNavigateChange}
+              />
+            </section>
+          }
+        >
+          <Button type="text" size="small" className="office-ppt-proposal-detail">
+            {stale ? '查看候选内容' : changeCount ? `查看 ${changeCount} 处修改` : '查看修改'}
+          </Button>
+        </Popover>
+      ) : null}
+      {expanded ? (
+        <span className="office-ppt-proposal-actions">
+          <Button
+            size="small"
+            disabled={locked || dirty}
+            loading={busy === 'reject'}
+            onClick={onReject}
+          >
+            {stale ? '移除' : '不采用'}
+          </Button>
+          {!stale ? (
+            <Button
+              size="small"
+              type="primary"
+              disabled={locked || dirty}
+              loading={busy === 'confirm'}
+              onClick={onConfirm}
+              icon={<Check size={14} />}
+            >
+              采纳
+            </Button>
+          ) : null}
+        </span>
+      ) : null}
+    </section>
+  );
+}
+
+function OfficePptProposalDecisionNotice({
+  message,
+  elevated
+}: {
+  message: string;
+  elevated?: boolean;
+}) {
+  return (
+    <div
+      className={`office-ppt-proposal-decision${elevated ? ' is-elevated' : ''}`}
+      role="status"
+      aria-label="提案处理结果"
+      aria-live="polite"
+    >
+      <Check size={14} aria-hidden />
+      <span>{message}</span>
+    </div>
+  );
+}
+
+interface Props extends OfficeSource {
+  onClose: () => void;
+  docked?: boolean;
+  onSelection?: (selection?: OfficeSelection) => void;
+  onRequestAgentEdit?: (
+    selection: OfficeSelection,
+    annotations?: OfficeModificationAnnotation[]
+  ) => void;
+  onRequestAgentEdits?: (selections: OfficeSelection[]) => void;
+  focusRequest?: { id: string; selection: OfficeSelection };
+  collaborationId?: string;
+  annotations?: OfficeModificationAnnotation[];
+  submittedAnnotationIds?: string[];
+  onAddModificationAnnotation?: (
+    selection: OfficeSelection,
+    text: string
+  ) => OfficeModificationAnnotation | undefined;
+  onUpdateModificationAnnotation?: (
+    id: string,
+    text: string
+  ) => OfficeModificationAnnotation | undefined;
+  onRebindModificationAnnotation?: (
+    id: string,
+    selection: OfficeSelection
+  ) => OfficeModificationAnnotation | undefined;
+  onDeleteModificationAnnotation?: (id: string) => void;
+  onConfirmModificationAnnotations?: (scope: {
+    documentId: string;
+    baseVersion: number;
+    reviewScopes?: OfficeReviewScope[];
+  }) => { resolved: number; retained: number };
+  onRejectModificationAnnotations?: (scope: {
+    documentId: string;
+    baseVersion: number;
+    reviewScopes?: OfficeReviewScope[];
+  }) => { resolved: number; retained: number };
+  externalProposalReview?: boolean;
+  onProposalReviewStateChange?: (state?: OfficeProposalReviewState) => void;
+  registerProposalReviewActions?: (actions?: OfficeProposalReviewActions) => void;
+  registerCloseGuard?: (guard: (() => boolean) | undefined) => void;
+}
+
+export interface OfficeProposalReviewState {
+  documentId: string;
+  version: number;
+  digest: string;
+  format: DocumentFormat;
+  before?: OfficeInspectResult;
+  proposals: OfficeProposalSummary[];
+  dirty: boolean;
+  locked: boolean;
+  busy: string;
+  decision: string;
+}
+
+export interface OfficeProposalReviewActions {
+  confirm: (proposalId: string) => Promise<boolean>;
+  reject: (proposalId: string) => Promise<boolean>;
+  focus: (proposalId: string) => void;
+  navigate: (proposalId: string, changeKey: string) => void;
+}
+
+export function OfficeDocumentEditor({
+  onClose,
+  docked,
+  onSelection,
+  onRequestAgentEdit,
+  onRequestAgentEdits,
+  focusRequest,
+  collaborationId,
+  annotations = [],
+  submittedAnnotationIds = [],
+  onAddModificationAnnotation,
+  onUpdateModificationAnnotation,
+  onRebindModificationAnnotation,
+  onDeleteModificationAnnotation,
+  onConfirmModificationAnnotations,
+  onRejectModificationAnnotations,
+  externalProposalReview = false,
+  onProposalReviewStateChange,
+  registerProposalReviewActions,
+  registerCloseGuard,
+  ...source
+}: Props) {
+  const session = useOfficeSession(source);
+  const { document, loading, busy, error, dirty, conflict, uncertain, awaitingRefresh } = session;
+  const [slideCursor, setSlideCursor] = useState({ index: 0, id: '' });
+  const [zoom, setZoom] = useState(100);
+  const [thumbnailsVisible, setThumbnailsVisible] = useState(true);
+  const [toolsVisible, setToolsVisible] = useState(true);
+  const [manualWordZoomDocumentId, setManualWordZoomDocumentId] = useState<string>();
+  const [presenting, setPresenting] = useState(false);
+  const [editingOutline, setEditingOutline] = useState(false);
+  const generationProgress = useRef('');
+  const [preview, setPreview] = useState<{ slideId: string; svg: string }>();
+  const [renderError, setRenderError] = useState('');
+  const [renderRetry, setRenderRetry] = useState(0);
+  const [proposalIndex, setProposalIndex] = useState(0);
+  const [proposalReviewExpanded, setProposalReviewExpanded] = useState(false);
+  const [proposalDecision, setProposalDecision] = useState('');
+  const [historyDocumentId, setHistoryDocumentId] = useState<string>();
+  const historyButton = useRef<HTMLButtonElement>(null);
+  const historyVisible = Boolean(document && historyDocumentId === document.documentId);
+  const [annotationEditor, setAnnotationEditor] = useState<{
+    id?: string;
+    selection: OfficeSelection;
+    text: string;
+  }>();
+  const [selectedTarget, setSelectedTarget] = useState<{
+    version?: number;
+    value: Partial<OfficeSelection>;
+  }>({ value: {} });
+  // Stable object IDs survive other edits in the document.
+  const selection = selectedTarget.value;
+  const setSelection = (value: Partial<OfficeSelection>) =>
+    setSelectedTarget({ version: document?.version, value });
+  const requestedSelection = focusRequest?.selection;
+  const staleFocusedSelection =
+    document &&
+    requestedSelection?.documentId === document.documentId &&
+    (requestedSelection.version !== document.version ||
+      requestedSelection.digest !== document.digest)
+      ? requestedSelection
+      : undefined;
+  const inspect = document?.result?.inspect;
+  const format: DocumentFormat =
+    resolveOfficeDocumentFormat(document?.format, inspect?.kind, source.name) ?? 'pptx';
+  const sourceFormat = isSourceDocumentFormat(format);
+  const fitWordWidth = format === 'docx' && manualWordZoomDocumentId !== document?.documentId;
+  const slides = officeVisibleSlides(document);
+  const selectedIndex = slides.findIndex((item) => item.slideId === slideCursor.id);
+  const index =
+    selectedIndex >= 0
+      ? selectedIndex
+      : Math.min(slideCursor.index, Math.max(0, slides.length - 1));
+  const slide = slides[index];
+  const setSlideIndex = (next: number) => {
+    const id = slides[next]?.slideId ?? '';
+    setSlideCursor((current) =>
+      current.index === next && current.id === id ? current : { index: next, id }
+    );
+  };
+  const svg = preview?.slideId === slide?.slideId ? (preview?.svg ?? '') : '';
+  const renderSlide = useMemo(() => createOfficeSlideRenderer(document), [document]);
+  useEffect(() => {
+    if (slide && (slideCursor.id !== slide.slideId || slideCursor.index !== index)) {
+      setSlideCursor({ id: slide.slideId, index });
+    }
+  }, [slide?.slideId, index]);
+  useEffect(() => {
+    const generation = document?.generation;
+    if (!generation?.completedPages) return;
+    const latest = officeLatestGenerationPage(generation)?.page;
+    if (!latest) return;
+    const key = `${generation.id}:${generation.completedPages}:${latest.version ?? ''}`;
+    if (generationProgress.current === key) return;
+    if (dirty || busy) return;
+    generationProgress.current = key;
+    const page = latest;
+    if (page.slideId) {
+      const next = slides.findIndex((slide) => slide.slideId === page.slideId);
+      if (next >= 0) setSlideIndex(next);
+    }
+    setSelection({
+      slideId: page.slideId,
+      blockId: page.blockId,
+      sheetId: page.sheetId,
+      label: page.title
+    });
+  }, [document?.generation, dirty, busy]);
+  const locked = Boolean(busy || conflict || uncertain || awaitingRefresh);
+  const label = `第 ${index + 1} 页：${slide?.elements.find((item) => item.text)?.text || '幻灯片'}`;
+  const completeTarget = (
+    value: Partial<OfficeSelection>,
+    fallbackLabel = label
+  ): OfficeSelection | undefined =>
+    document
+      ? {
+          ...value,
+          documentId: document.documentId,
+          version: document.version,
+          digest: document.digest,
+          format,
+          name: source.name,
+          attachmentId: source.attachmentId,
+          label: value.label || (format === 'pptx' ? fallbackLabel : source.name),
+          ...(format === 'pptx' && !value.slideId ? { slideId: slide?.slideId } : {})
+        }
+      : undefined;
+  const sourceSelectionReady =
+    !sourceFormat ||
+    (selectedTarget.version === document?.version &&
+      typeof selection.startCharacter === 'number' &&
+      typeof selection.endCharacter === 'number' &&
+      selection.endCharacter > selection.startCharacter);
+  const target = sourceSelectionReady ? completeTarget(selection) : undefined;
+  const pdfSourceReference =
+    format === 'pdf' && (Boolean(selection.region) || inspect?.editable === false);
+  const documentAnnotations = document
+    ? annotations.filter((item) => item.selection.documentId === document.documentId)
+    : [];
+  const targetAnnotations = target
+    ? documentAnnotations.filter(
+        (item) => item.status === 'open' && sameOfficeSelection(item.selection, target)
+      )
+    : [];
+  const pendingProposals = useMemo(
+    () => session.proposals.filter((item) => item.status === 'pending'),
+    [session.proposals]
+  );
+  const activeProposalIndex = Math.min(proposalIndex, Math.max(0, pendingProposals.length - 1));
+  const activeProposal = pendingProposals[activeProposalIndex];
+  const activeProposalChanges = useMemo(
+    () =>
+      activeProposal?.candidate && activeProposal.baseVersion === document?.version
+        ? officeProposalChanges(inspect, activeProposal.candidate)
+        : [],
+    [
+      activeProposal?.proposalId,
+      activeProposal?.candidate,
+      activeProposal?.baseVersion,
+      document?.version,
+      inspect
+    ]
+  );
+  const pendingProposalReviewScopes = useMemo(
+    () =>
+      pendingProposals.flatMap((proposal) =>
+        proposal.baseVersion === document?.version ? (proposal.reviewScopes ?? []) : []
+      ),
+    [pendingProposals, document?.version]
+  );
+  const activeProposalElementIds = useMemo(
+    () =>
+      activeProposal && document && activeProposal.baseVersion === document.version
+        ? [
+            ...new Set([
+              ...(activeProposal.reviewScopes?.flatMap((scope) =>
+                scope.elementId ? [scope.elementId] : []
+              ) ?? []),
+              ...activeProposalChanges.flatMap((change) =>
+                change.key.startsWith('element:') ? [change.key.slice('element:'.length)] : []
+              )
+            ])
+          ]
+        : [],
+    [
+      activeProposal?.baseVersion,
+      activeProposal?.reviewScopes,
+      activeProposalChanges,
+      document?.version
+    ]
+  );
+  const activeProposalKeys = useMemo(() => {
+    if (!activeProposal || !document || activeProposal.baseVersion !== document.version) return [];
+    return [
+      ...new Set([
+        ...(activeProposal.reviewScopes ?? []).flatMap((scope) => [
+          ...(scope.blockId ? [`word:${scope.blockId}`] : []),
+          ...(scope.sheetId && scope.cell ? [`cell:${scope.sheetId}:${scope.cell}`] : []),
+          ...(scope.sheetId && scope.range ? [`range:${scope.sheetId}:${scope.range}`] : []),
+          ...(scope.sheetId && !scope.cell ? [`sheet:${scope.sheetId}`] : []),
+          ...(scope.page ? [`pdf-page:${scope.page}`] : [])
+        ]),
+        ...activeProposalChanges.map((change) => change.key)
+      ])
+    ];
+  }, [
+    activeProposal?.baseVersion,
+    activeProposal?.reviewScopes,
+    activeProposalChanges,
+    document?.version
+  ]);
+  const collaboration = {
+    annotations: documentAnnotations,
+    submittedAnnotationIds,
+    proposalReviewScopes: pendingProposalReviewScopes,
+    proposalKeys: activeProposalKeys,
+    selectionForTarget: (value: Partial<OfficeSelection>) => completeTarget(value),
+    onAddAnnotation: onAddModificationAnnotation,
+    onUpdateAnnotation: onUpdateModificationAnnotation,
+    onRebindAnnotation: onRebindModificationAnnotation,
+    onDeleteAnnotation: onDeleteModificationAnnotation,
+    onReferenceSelection: onRequestAgentEdit,
+    onReferenceSelections: onRequestAgentEdits,
+    focus: selection
+  };
+  const proposalNeedsFallbackRail =
+    (!sourceFormat && format !== 'pptx') ||
+    (Boolean(document) && format === 'pptx' && (!slide || Boolean(renderError)));
+
+  useEffect(() => {
+    registerCloseGuard?.(session.canLeave);
+    return () => registerCloseGuard?.(undefined);
+  }, [registerCloseGuard, session.canLeave]);
+  useEffect(() => {
+    onSelection?.(dirty || locked ? undefined : target);
+  }, [document?.version, document?.documentId, selectedTarget, dirty, locked, slide?.slideId]);
+  useEffect(() => () => onSelection?.(undefined), [onSelection]);
+  useEffect(() => {
+    const requested = focusRequest?.selection;
+    if (!requested || !document || requested.documentId !== document.documentId) return;
+    if (requested.version !== document.version || requested.digest !== document.digest) {
+      setSelectedTarget({ version: document.version, value: {} });
+      return;
+    }
+    if (requested.slideId) {
+      const requestedIndex = slides.findIndex((item) => item.slideId === requested.slideId);
+      if (requestedIndex >= 0) setSlideIndex(requestedIndex);
+    }
+    setSelectedTarget({
+      version: document.version,
+      value: {
+        slideId: requested.slideId,
+        elementId: requested.elementId,
+        blockId: requested.blockId,
+        sheetId: requested.sheetId,
+        cell: requested.cell,
+        range: requested.range,
+        startCharacter: requested.startCharacter,
+        endCharacter: requested.endCharacter,
+        page: requested.page,
+        region: requested.region,
+        annotationId: requested.annotationId,
+        label: requested.label
+      }
+    });
+  }, [focusRequest?.id, document?.documentId, document?.version, document?.digest]);
+  useEffect(() => {
+    let active = true;
+    setPreview(undefined);
+    setRenderError('');
+    if (format !== 'pptx' || !slide) return;
+    void renderSlide(slide.slideId)
+      .then((view) => {
+        if (active) setPreview({ slideId: slide.slideId, svg: view });
+      })
+      .catch(() => {
+        if (active) setRenderError('这一页暂时无法预览，请重试或载入最新版。');
+      });
+    return () => {
+      active = false;
+    };
+  }, [renderSlide, slide?.slideId, format, renderRetry]);
+  useEffect(() => {
+    setProposalIndex((value) => Math.min(value, Math.max(0, pendingProposals.length - 1)));
+  }, [pendingProposals.length]);
+  useEffect(() => {
+    if (!activeProposal) setProposalReviewExpanded(false);
+  }, [activeProposal]);
+  useEffect(() => {
+    if (
+      !proposalReviewExpanded ||
+      !activeProposal ||
+      !document ||
+      activeProposal.baseVersion !== document.version
+    )
+      return;
+    const reviewScope = activeProposal.reviewScopes?.find(
+      (scope) =>
+        (scope.format === 'pptx' && Boolean(scope.slideId)) ||
+        Boolean(scope.blockId || scope.sheetId || scope.page)
+    );
+    if (!reviewScope) return;
+    if (reviewScope.blockId) {
+      setSelectedTarget({
+        version: document.version,
+        value: {
+          blockId: reviewScope.blockId,
+          label: `段落 ${reviewScope.blockId}`
+        }
+      });
+      return;
+    }
+    if (reviewScope.sheetId) {
+      setSelectedTarget({
+        version: document.version,
+        value: {
+          sheetId: reviewScope.sheetId,
+          cell: reviewScope.cell,
+          label: reviewScope.cell ? `单元格 ${reviewScope.cell}` : source.name
+        }
+      });
+      return;
+    }
+    if (reviewScope.page) {
+      setSelectedTarget({
+        version: document.version,
+        value: {
+          page: reviewScope.page,
+          label: `PDF · 第 ${reviewScope.page} 页`
+        }
+      });
+      return;
+    }
+    if (!reviewScope.slideId) return;
+    const nextIndex = slides.findIndex((item) => item.slideId === reviewScope.slideId);
+    if (nextIndex < 0) return;
+    const nextSlide = slides[nextIndex];
+    const nextElement = nextSlide?.elements.find(
+      (item) => item.elementId === reviewScope.elementId
+    );
+    setSlideIndex(nextIndex);
+    setSelectedTarget((current) => {
+      if (
+        current.version === document.version &&
+        current.value.slideId === reviewScope.slideId &&
+        current.value.elementId === reviewScope.elementId
+      )
+        return current;
+      return {
+        version: document.version,
+        value: {
+          slideId: reviewScope.slideId,
+          elementId: reviewScope.elementId,
+          label: `第 ${nextIndex + 1} 页：${nextSlide?.elements.find((item) => item.text)?.text || '幻灯片'}${nextElement ? ` · ${officeElementLabel(nextElement)}` : ''}`
+        }
+      };
+    });
+  }, [
+    proposalReviewExpanded,
+    activeProposal?.proposalId,
+    activeProposal?.baseVersion,
+    activeProposal?.reviewScopes,
+    document?.version,
+    slides
+  ]);
+  useEffect(() => {
+    if (!proposalDecision) return;
+    const timer = window.setTimeout(() => setProposalDecision(''), 2600);
+    return () => window.clearTimeout(timer);
+  }, [proposalDecision]);
+
+  const confirmProposal = async (
+    proposal: OfficeProposalSummary,
+    acceptedPatchIndexes?: number[],
+    acceptedCommandIndexes?: number[]
+  ) => {
+    if (!document || proposal.baseVersion !== document.version) {
+      setProposalDecision('AI 建议基于旧版本，请重新生成后再采纳');
+      return false;
+    }
+    if (session.dirty) {
+      setProposalDecision('先保存或撤销当前修改，再处理 AI 建议');
+      return false;
+    }
+    const decisionScope = document
+      ? {
+          documentId: document.documentId,
+          baseVersion: proposal.baseVersion,
+          reviewScopes: proposal.reviewScopes
+        }
+      : undefined;
+    const confirmed = await session.run('confirm', {
+      proposalId: proposal.proposalId,
+      proposalDigest: proposal.proposalDigest,
+      ...(acceptedPatchIndexes && document
+        ? {
+            acceptedPatchIndexes,
+            baseVersion: document.version,
+            baseDigest: document.digest
+          }
+        : {}),
+      ...(acceptedCommandIndexes && document
+        ? {
+            acceptedCommandIndexes,
+            baseVersion: document.version,
+            baseDigest: document.digest
+          }
+        : {})
+    });
+    if (confirmed) {
+      const decision =
+        !acceptedPatchIndexes && !acceptedCommandIndexes && decisionScope
+          ? onConfirmModificationAnnotations?.(decisionScope)
+          : undefined;
+      setProposalDecision(
+        acceptedPatchIndexes
+          ? `已采纳第 ${acceptedPatchIndexes.map((index) => index + 1).join('、')} 处；其余建议已按新版本继续待审`
+          : acceptedCommandIndexes
+            ? `已采纳此${format === 'xlsx' ? '单元格' : '段落'}；其余建议已按新版本继续待审`
+            : decision?.retained
+              ? `已采纳 AI 修改；${decision.retained} 条已更新批注仍保留`
+              : '已采纳 AI 修改，可从顶部撤销'
+      );
+    }
+    return confirmed;
+  };
+  const rejectProposal = async (proposal: OfficeProposalSummary) => {
+    if (session.dirty) {
+      setProposalDecision('先保存或撤销当前修改，再处理 AI 建议');
+      return false;
+    }
+    const decisionScope = document
+      ? {
+          documentId: document.documentId,
+          baseVersion: proposal.baseVersion,
+          reviewScopes: proposal.reviewScopes
+        }
+      : undefined;
+    const rejected = await session.run('reject', {
+      proposalId: proposal.proposalId,
+      proposalDigest: proposal.proposalDigest
+    });
+    if (rejected) {
+      if (decisionScope) onRejectModificationAnnotations?.(decisionScope);
+      setProposalDecision('未采用，文档没有变化；批注仍然保留');
+    }
+    return rejected;
+  };
+  const focusProposal = (proposalId: string) => {
+    const nextIndex = pendingProposals.findIndex((proposal) => proposal.proposalId === proposalId);
+    if (nextIndex < 0) return;
+    setProposalIndex(nextIndex);
+    setProposalReviewExpanded(true);
+  };
+  const navigateProposalChange = (proposalId: string, changeKey: string) => {
+    const proposal = pendingProposals.find((item) => item.proposalId === proposalId);
+    if (!proposal || !document || proposal.baseVersion !== document.version) return;
+    const location = officeProposalChangeTarget(changeKey, inspect);
+    if (!location) return;
+    focusProposal(proposalId);
+    if (location.slideId) {
+      const slidePosition = slides.findIndex((item) => item.slideId === location.slideId);
+      if (slidePosition >= 0) setSlideIndex(slidePosition);
+    }
+    setSelection(location);
+  };
+  const inlineProposal: OfficeInlineProposal | undefined =
+    activeProposal?.candidate && activeProposal.baseVersion === document?.version
+      ? {
+          proposalId: activeProposal.proposalId,
+          before: inspect,
+          after: activeProposal.candidate,
+          changeCount: activeProposalChanges.length,
+          decisionDisabled: locked || dirty,
+          onConfirm: () => void confirmProposal(activeProposal),
+          onConfirmChange: (indexes) => void confirmProposal(activeProposal, undefined, indexes),
+          onReject: () => void rejectProposal(activeProposal)
+        }
+      : undefined;
+
+  useEffect(() => {
+    if (!onProposalReviewStateChange) return;
+    if (!document) {
+      onProposalReviewStateChange(undefined);
+      return;
+    }
+    onProposalReviewStateChange({
+      documentId: document.documentId,
+      version: document.version,
+      digest: document.digest,
+      format,
+      before: inspect,
+      proposals: pendingProposals,
+      dirty,
+      locked,
+      busy,
+      decision: proposalDecision
+    });
+  }, [
+    onProposalReviewStateChange,
+    document?.documentId,
+    document?.version,
+    document?.digest,
+    format,
+    inspect,
+    pendingProposals,
+    dirty,
+    locked,
+    busy,
+    proposalDecision
+  ]);
+  useEffect(() => {
+    if (!registerProposalReviewActions) return;
+    registerProposalReviewActions({
+      confirm: async (proposalId) => {
+        const proposal = pendingProposals.find((item) => item.proposalId === proposalId);
+        return proposal ? confirmProposal(proposal) : false;
+      },
+      reject: async (proposalId) => {
+        const proposal = pendingProposals.find((item) => item.proposalId === proposalId);
+        return proposal ? rejectProposal(proposal) : false;
+      },
+      focus: focusProposal,
+      navigate: navigateProposalChange
+    });
+    return () => registerProposalReviewActions(undefined);
+  });
+
+  const Icon = format === 'pptx' ? Presentation : format === 'xlsx' ? FileSpreadsheet : FileText;
+  const meta = `${format === 'markdown' ? 'Markdown' : format === 'text' ? '纯文本' : format === 'code' ? '代码' : format.toUpperCase()}${slides.length ? ` · ${slides.length} 页` : inspect?.pageCount ? ` · ${inspect.pageCount} 页` : ''}`;
+  return (
+    <section
+      className={`office-preview-surface${docked ? ' is-docked' : ' is-inline'} office-document-editor`}
+      aria-label={`文档预览：${document?.name ?? source.name}`}
+      data-format={format}
+      style={{ '--office-document-zoom': zoom / 100 } as CSSProperties}
+      onKeyDown={(event) => {
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+          event.preventDefault();
+          if (dirty && !locked) void session.save();
+        }
+        if (
+          (event.metaKey || event.ctrlKey) &&
+          ['z', 'y'].includes(event.key.toLowerCase()) &&
+          !(event.target as HTMLElement).closest(
+            'input, textarea, [contenteditable="true"], [contenteditable="plaintext-only"]'
+          )
+        ) {
+          event.preventDefault();
+          if (!locked)
+            void (event.shiftKey || event.key.toLowerCase() === 'y'
+              ? session.redo()
+              : session.undo());
+        }
+      }}
+    >
+      <header className="office-preview-head">
+        <span className={`office-preview-badge is-${format}`}>
+          <Icon size={17} aria-hidden />
+        </span>
+        <div className="office-preview-title">
+          <strong title={document?.name ?? source.name}>{document?.name ?? source.name}</strong>
+          <small>
+            {meta}
+            {dirty ? ' · 未保存' : ''}
+            {awaitingRefresh ? ' · 已保存，待刷新' : ''}
+          </small>
+        </div>
+        <div className="office-preview-actions">
+          {onRequestAgentEdit && target ? (
+            <Button
+              size="small"
+              type="text"
+              className="office-ai-edit-action"
+              icon={<Sparkles size={14} />}
+              aria-label={
+                selection.region
+                  ? '引用 PDF 区域'
+                  : pdfSourceReference
+                    ? '引用 PDF 页面'
+                    : '交给 AI 修改'
+              }
+              title={
+                selection.region
+                  ? '将框选区域作为只读来源交给 AI'
+                  : pdfSourceReference
+                    ? '将当前 PDF 页面作为只读来源交给 AI'
+                    : selection.elementId
+                      ? '将选中对象交给 AI 修改'
+                      : '将当前页面交给 AI 修改'
+              }
+              disabled={dirty || locked}
+              onClick={() => onRequestAgentEdit(target, targetAnnotations)}
+            >
+              {selection.region ? '引用区域' : pdfSourceReference ? '引用页面' : 'AI 修改'}
+            </Button>
+          ) : null}
+          {format === 'pptx' && slides.length ? (
+            <Button
+              size="small"
+              type="text"
+              icon={<Play size={14} />}
+              disabled={locked || dirty}
+              onClick={() => setPresenting(true)}
+            >
+              放映
+            </Button>
+          ) : null}
+          {dirty || uncertain ? (
+            <Button
+              size="small"
+              type="primary"
+              loading={busy === 'transact'}
+              disabled={conflict || Boolean(busy)}
+              onClick={() => void (uncertain ? session.retryPending() : session.save())}
+              icon={<Check size={14} />}
+            >
+              {uncertain ? '确认结果' : '保存'}
+            </Button>
+          ) : null}
+          {document ? (
+            <Button
+              ref={historyButton}
+              type="text"
+              size="small"
+              aria-label="查看文档版本"
+              title="查看文档版本"
+              aria-expanded={historyVisible}
+              onClick={() => setHistoryDocumentId(historyVisible ? undefined : document.documentId)}
+              icon={<History size={14} />}
+            >
+              v{document.version}
+            </Button>
+          ) : null}
+          {document ? (
+            <Button
+              type="text"
+              size="small"
+              aria-label="刷新文档"
+              title="刷新文档"
+              disabled={Boolean(busy) || uncertain}
+              onClick={() =>
+                void session.discard().then(() => setRenderRetry((value) => value + 1))
+              }
+              icon={<RefreshCw size={14} />}
+            />
+          ) : null}
+          <Button
+            type="text"
+            size="small"
+            aria-label={`下载 ${document?.name ?? source.name}`}
+            title="下载文档"
+            disabled={locked || loading}
+            loading={busy === 'export'}
+            onClick={() => {
+              if (document) void session.run('export');
+              else if (source.attachmentId)
+                void downloadOfficeAttachment(source.attachmentId, source.name);
+            }}
+            icon={<Download size={15} />}
+          />
+          <Button
+            type="text"
+            size="small"
+            aria-label="关闭文档预览"
+            onClick={() => {
+              if (session.canLeave()) onClose();
+            }}
+            icon={<X size={16} />}
+          />
+        </div>
+      </header>
+      {historyVisible && document ? (
+        <OfficeDocumentHistory
+          document={document}
+          dirty={dirty}
+          onClose={() => {
+            setHistoryDocumentId(undefined);
+            historyButton.current?.focus();
+          }}
+        />
+      ) : null}
+      {document && format !== 'pdf' && !sourceFormat ? (
+        <OfficeSuiteToolbar
+          session={session}
+          zoom={zoom}
+          presentation={format === 'pptx'}
+          fitWidth={fitWordWidth}
+          onFitWidth={format === 'docx' ? () => setManualWordZoomDocumentId(undefined) : undefined}
+          onZoom={(value) => {
+            setZoom(value);
+            if (format === 'docx') setManualWordZoomDocumentId(document.documentId);
+          }}
+        >
+          {format === 'pptx' && slides.length > 0 ? (
+            <div className="office-slide-view-controls">
+              <button
+                type="button"
+                aria-label={thumbnailsVisible ? '收起缩略图' : '展开缩略图'}
+                title={thumbnailsVisible ? '收起缩略图' : '展开缩略图'}
+                aria-pressed={thumbnailsVisible}
+                onClick={() => setThumbnailsVisible((value) => !value)}
+              >
+                <PanelLeft size={15} />
+              </button>
+              <button
+                type="button"
+                aria-label="上一页幻灯片"
+                disabled={index === 0}
+                onClick={() => {
+                  setSlideIndex(index - 1);
+                  setSelection({});
+                }}
+              >
+                <ChevronLeft size={15} />
+              </button>
+              <span className="office-slide-position" aria-live="polite">
+                {index + 1} / {slides.length}
+              </span>
+              <button
+                type="button"
+                aria-label="下一页幻灯片"
+                disabled={index === slides.length - 1}
+                onClick={() => {
+                  setSlideIndex(index + 1);
+                  setSelection({});
+                }}
+              >
+                <ChevronRight size={15} />
+              </button>
+              <button
+                type="button"
+                aria-label={toolsVisible ? '收起编辑工具' : '展开编辑工具'}
+                title={toolsVisible ? '收起编辑工具' : '展开编辑工具'}
+                aria-pressed={toolsVisible}
+                onClick={() => setToolsVisible((value) => !value)}
+              >
+                <PanelTop size={15} />
+              </button>
+            </div>
+          ) : null}
+        </OfficeSuiteToolbar>
+      ) : null}
+      {presenting ? (
+        <OfficeSlideShow
+          slides={slides}
+          initialIndex={index}
+          renderSlide={renderSlide}
+          onClose={() => setPresenting(false)}
+        />
+      ) : null}
+      {document?.generation ? (
+        <OfficeGenerationProgress
+          generation={document.generation}
+          compact
+          onEditOutline={() => setEditingOutline(true)}
+          onOpenPage={(page) => {
+            if (page.slideId) {
+              const next = slides.findIndex((slide) => slide.slideId === page.slideId);
+              if (next >= 0) setSlideIndex(next);
+            }
+            setSelection({
+              slideId: page.slideId,
+              blockId: page.blockId,
+              sheetId: page.sheetId,
+              label: page.title
+            });
+          }}
+        />
+      ) : null}
+      {editingOutline && document?.generation ? (
+        <OfficeOutlineEditor
+          session={session}
+          generation={document.generation}
+          onClose={() => setEditingOutline(false)}
+        />
+      ) : null}
+      {error ? (
+        <Alert
+          type="error"
+          title={error}
+          action={
+            uncertain ? (
+              <Button
+                size="small"
+                disabled={Boolean(busy)}
+                onClick={() => void session.retryPending()}
+              >
+                重试同一操作
+              </Button>
+            ) : conflict ? (
+              <Space>
+                <Button size="small" onClick={() => void session.keepDraft()}>
+                  保留修改并继续编辑
+                </Button>
+                <Button size="small" onClick={() => void session.discard()}>
+                  放弃我的修改
+                </Button>
+              </Space>
+            ) : awaitingRefresh ? (
+              <Button size="small" onClick={() => void session.discard()}>
+                载入最新版
+              </Button>
+            ) : !document ? (
+              <Button size="small" onClick={session.reload}>
+                重新加载
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : null}
+      {inspect?.upgraded ? (
+        <p className="office-upgrade-banner" role="status">
+          已从旧版 .{inspect.sourceFormat || 'office'} 升级为可编辑 {format.toUpperCase()}
+          ，版式可能简化。
+        </p>
+      ) : null}
+      {staleFocusedSelection && document ? (
+        <Alert
+          type="warning"
+          title={
+            staleFocusedSelection.version === document.version
+              ? `引用与当前 v${document.version} 的内容摘要不一致，未定位原位置。请重新载入并核对来源。`
+              : `引用来自 v${staleFocusedSelection.version}，当前文档为 v${document.version}；原位置可能已变化，未在当前版本定位。`
+          }
+          action={
+            staleFocusedSelection.version < document.version ? (
+              <Button size="small" onClick={() => setHistoryDocumentId(document.documentId)}>
+                查看版本对比
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : null}
+      {!externalProposalReview && proposalNeedsFallbackRail && pendingProposals.length ? (
+        <section className="office-proposals" aria-label="待确认提案">
+          <ul className="office-proposals-list">
+            {pendingProposals.map((proposal) => (
+              <li key={proposal.proposalId}>
+                <div className="office-proposals-summary">
+                  <strong>智能体修改提案</strong>
+                  <small>{officeProposalSummary(proposal)}</small>
+                  <details>
+                    <summary>查看修改内容</summary>
+                    <OfficeProposalChanges
+                      before={inspect}
+                      after={proposal.candidate}
+                      stale={proposal.baseVersion !== document?.version}
+                      onNavigate={(key) => navigateProposalChange(proposal.proposalId, key)}
+                    />
+                  </details>
+                </div>
+                <div className="office-proposals-actions">
+                  {proposal.baseVersion === document?.version ? (
+                    <Button
+                      size="small"
+                      disabled={locked || dirty}
+                      onClick={() => void confirmProposal(proposal)}
+                    >
+                      采纳
+                    </Button>
+                  ) : null}
+                  <Button
+                    size="small"
+                    disabled={locked || dirty}
+                    onClick={() => void rejectProposal(proposal)}
+                  >
+                    {proposal.baseVersion === document?.version ? '不采用' : '移除'}
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      <div className={`office-document-workspace${format === 'pptx' ? ' is-pptx' : ''}`}>
+        <Dropdown
+          trigger={['contextMenu']}
+          classNames={{ root: 'office-float-dropdown' }}
+          disabled={!onRequestAgentEdit || !target}
+          menu={{
+            items: [
+              {
+                key: 'selection',
+                label: `当前范围：${target?.label ?? ''}`,
+                disabled: true
+              },
+              { type: 'divider' },
+              {
+                key: 'add-annotation',
+                icon: <MessageSquarePlus size={14} aria-hidden />,
+                label: dirty || locked ? '保存后添加修改批注' : '添加修改批注',
+                disabled:
+                  dirty || locked || !collaborationId || !onAddModificationAnnotation || !target
+              },
+              {
+                key: 'ai-edit',
+                icon: <Sparkles size={14} aria-hidden />,
+                label:
+                  dirty || locked
+                    ? selection.region
+                      ? '保存后引用 PDF 区域'
+                      : pdfSourceReference
+                        ? '保存后引用 PDF 页面'
+                        : '保存后使用 AI 修改'
+                    : selection.region
+                      ? '引用 PDF 区域作为来源'
+                      : pdfSourceReference
+                        ? '引用 PDF 页面作为来源'
+                        : targetAnnotations.length
+                          ? `使用 AI 修改 · ${targetAnnotations.length} 条批注`
+                          : '使用 AI 修改',
+                disabled: dirty || locked
+              }
+            ],
+            onClick: ({ key }) => {
+              if (key === 'add-annotation' && target && !dirty && !locked)
+                setAnnotationEditor({ selection: target, text: '' });
+              if (key === 'ai-edit' && target && !dirty && !locked) onRequestAgentEdit?.(target);
+            }
+          }}
+        >
+          <div
+            className={`office-preview-stage${format === 'pptx' ? ' is-pptx' : ''}`}
+            aria-label="文档预览"
+            aria-busy={loading || Boolean(busy) || (format === 'pptx' && !svg && !renderError)}
+          >
+            {loading ? (
+              <div className="office-preview-state" role="status">
+                <Spin />
+                <p>正在打开文档…</p>
+              </div>
+            ) : !document ? (
+              <div className="office-preview-state">无法打开这份文档，请重试。</div>
+            ) : renderError ? (
+              <div className="office-preview-state" role="alert">
+                <p>{renderError}</p>
+                <Button onClick={() => setRenderRetry((value) => value + 1)}>重试本页</Button>
+              </div>
+            ) : format === 'pptx' && !slide && document.generation ? (
+              <div className="office-preview-state" role="status">
+                <p>大纲已就绪，生成的页面会依次显示在这里。</p>
+                <Button onClick={() => setEditingOutline(true)}>查看模板与大纲</Button>
+              </div>
+            ) : format === 'pptx' && !svg ? (
+              <div className="office-preview-state" role="status">
+                <Spin />
+                <p>正在渲染幻灯片…</p>
+              </div>
+            ) : format === 'pptx' && slide ? (
+              <OfficePptEditor
+                session={session}
+                zoom={zoom / 100}
+                toolsVisible={toolsVisible}
+                slide={slide}
+                svg={svg}
+                label={label}
+                onSelection={setSelection}
+                focusedElementId={selection.elementId}
+                annotations={documentAnnotations}
+                submittedAnnotationIds={submittedAnnotationIds}
+                proposalReviewScopes={pendingProposalReviewScopes}
+                selectionForElement={(item) =>
+                  completeTarget(
+                    {
+                      slideId: slide.slideId,
+                      elementId: item?.elementId,
+                      label: item ? `${label} · ${officeElementLabel(item)}` : label
+                    },
+                    label
+                  )
+                }
+                onReferenceSelection={(value, items) => onRequestAgentEdit?.(value, items)}
+                onReferenceSelections={onRequestAgentEdits}
+                onAddAnnotation={onAddModificationAnnotation}
+                onUpdateAnnotation={onUpdateModificationAnnotation}
+                onRebindAnnotation={onRebindModificationAnnotation}
+                onDeleteAnnotation={onDeleteModificationAnnotation}
+                proposalElementIds={activeProposalElementIds}
+                reviewOverlay={
+                  !externalProposalReview && (proposalDecision || activeProposal) ? (
+                    <>
+                      {proposalDecision ? (
+                        <OfficePptProposalDecisionNotice
+                          message={proposalDecision}
+                          elevated={Boolean(activeProposal)}
+                        />
+                      ) : null}
+                      {activeProposal ? (
+                        <OfficePptProposalReview
+                          proposal={activeProposal}
+                          before={inspect}
+                          currentVersion={document.version}
+                          index={activeProposalIndex}
+                          total={pendingProposals.length}
+                          dirty={dirty}
+                          locked={locked}
+                          busy={busy}
+                          changeCount={activeProposalChanges.length}
+                          expanded={proposalReviewExpanded}
+                          onExpandedChange={setProposalReviewExpanded}
+                          onPrevious={() => setProposalIndex((value) => Math.max(0, value - 1))}
+                          onNext={() =>
+                            setProposalIndex((value) =>
+                              Math.min(pendingProposals.length - 1, value + 1)
+                            )
+                          }
+                          onNavigateChange={(key) =>
+                            navigateProposalChange(activeProposal.proposalId, key)
+                          }
+                          onConfirm={() => void confirmProposal(activeProposal)}
+                          onReject={() => void rejectProposal(activeProposal)}
+                        />
+                      ) : null}
+                    </>
+                  ) : undefined
+                }
+              />
+            ) : format === 'docx' ? (
+              <OfficeTextEditor
+                session={session}
+                onSelection={setSelection}
+                fitWidth={fitWordWidth}
+                inlineProposal={inlineProposal}
+                {...collaboration}
+              />
+            ) : format === 'xlsx' ? (
+              <OfficeSheetEditor
+                session={session}
+                onSelection={setSelection}
+                inlineProposal={inlineProposal}
+                {...collaboration}
+              />
+            ) : sourceFormat ? (
+              <OfficeSourceEditor
+                session={session}
+                proposal={activeProposal}
+                proposalIndex={activeProposalIndex}
+                proposalTotal={pendingProposals.length}
+                onPreviousProposal={() => setProposalIndex((value) => Math.max(0, value - 1))}
+                onNextProposal={() =>
+                  setProposalIndex((value) => Math.min(pendingProposals.length - 1, value + 1))
+                }
+                onConfirmProposal={(acceptedPatchIndexes) =>
+                  activeProposal && void confirmProposal(activeProposal, acceptedPatchIndexes)
+                }
+                onRejectProposal={() => activeProposal && void rejectProposal(activeProposal)}
+                onSelection={setSelection}
+                focusRequest={focusRequest}
+                onReference={
+                  onRequestAgentEdit || onRequestAgentEdits
+                    ? (value) => {
+                        const reference = completeTarget(value);
+                        if (!reference) return;
+                        if (onRequestAgentEdit) onRequestAgentEdit(reference, []);
+                        else onRequestAgentEdits?.([reference]);
+                      }
+                    : undefined
+                }
+              />
+            ) : (
+              <Suspense fallback={<Spin />}>
+                <OfficePdfEditor session={session} onSelection={setSelection} {...collaboration} />
+              </Suspense>
+            )}
+          </div>
+        </Dropdown>
+        {format === 'pptx' && document && slides.length > 0 ? (
+          <OfficeSlideThumbnails
+            key={document.documentId}
+            hidden={!thumbnailsVisible}
+            slides={slides}
+            selected={index}
+            activeSvg={svg}
+            renderSlide={renderSlide}
+            onSelect={(value) => {
+              setSlideIndex(value);
+              setSelection({});
+            }}
+            actions={{
+              disabled: dirty || locked || format !== 'pptx',
+              onReference:
+                onRequestAgentEdit || onRequestAgentEdits
+                  ? (positions) => {
+                      if (dirty || locked) return;
+                      const references = positions.flatMap((position) => {
+                        const referencedSlide = slides[position];
+                        if (!referencedSlide) return [];
+                        const title =
+                          referencedSlide.elements.find((item) => item.text)?.text || '幻灯片';
+                        const reference = completeTarget({
+                          slideId: referencedSlide.slideId,
+                          label: `第 ${position + 1} 页：${title}`
+                        });
+                        return reference ? [reference] : [];
+                      });
+                      if (references.length === 1) onRequestAgentEdit?.(references[0]!);
+                      else if (references.length > 1) onRequestAgentEdits?.(references);
+                    }
+                  : undefined,
+              onInsertAfter: (position) => {
+                if (locked) return;
+                void session.run('transact', {
+                  commands: [
+                    {
+                      type: 'duplicateSlide',
+                      clientRef: createClientRandomId(),
+                      sourceSlideId: slides[position]?.slideId,
+                      afterSlideId: slides[position]?.slideId
+                    }
+                  ]
+                });
+              },
+              onMoveUp: (position) => {
+                if (locked || position === 0) return;
+                void session.run('transact', {
+                  commands: [
+                    {
+                      type: 'moveSlide',
+                      slideId: slides[position]!.slideId,
+                      ...(position > 1 ? { afterSlideId: slides[position - 2]!.slideId } : {})
+                    }
+                  ]
+                });
+              },
+              onMoveDown: (position) => {
+                if (locked || position >= slides.length - 1) return;
+                void session.run('transact', {
+                  commands: [
+                    {
+                      type: 'moveSlide',
+                      slideId: slides[position]!.slideId,
+                      afterSlideId: slides[position + 1]!.slideId
+                    }
+                  ]
+                });
+              },
+              onDelete: (position) => {
+                if (locked || slides.length <= 1) return;
+                if (!window.confirm(`删除第 ${position + 1} 页？可通过撤销恢复。`)) return;
+                void session.run('transact', {
+                  commands: [{ type: 'deleteSlide', slideId: slides[position]!.slideId }]
+                });
+              }
+            }}
+          />
+        ) : null}
+      </div>
+      <Modal
+        open={Boolean(annotationEditor)}
+        title={annotationEditor?.id ? '编辑修改批注' : '添加修改批注'}
+        okText="保存批注"
+        cancelText="取消"
+        rootClassName="office-float-modal"
+        destroyOnHidden
+        okButtonProps={{ disabled: !annotationEditor?.text.trim() }}
+        onCancel={() => setAnnotationEditor(undefined)}
+        onOk={() => {
+          if (!annotationEditor?.text.trim()) return;
+          if (annotationEditor.id)
+            onUpdateModificationAnnotation?.(annotationEditor.id, annotationEditor.text);
+          else onAddModificationAnnotation?.(annotationEditor.selection, annotationEditor.text);
+          setAnnotationEditor(undefined);
+        }}
+      >
+        <label className="office-modification-annotation-editor">
+          <span>修改批注内容</span>
+          <Input.TextArea
+            aria-label="修改批注内容"
+            autoFocus
+            maxLength={1000}
+            rows={4}
+            placeholder="例如：标题更简洁，保留现有配色…"
+            value={annotationEditor?.text ?? ''}
+            onChange={(event) =>
+              setAnnotationEditor((current) =>
+                current ? { ...current, text: event.target.value } : current
+              )
+            }
+          />
+        </label>
+      </Modal>
+    </section>
+  );
+}

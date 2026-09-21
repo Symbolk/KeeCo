@@ -1,0 +1,359 @@
+// AST-based module reference extraction and specifier resolution.
+//
+// Shared by scripts/check-boundaries.mjs and tests/boundaries.test.ts (via the
+// CLI). Uses the installed TypeScript compiler API instead of source regexes so
+// every import form is covered exactly once:
+//   static import ... from 'x'   (value and type-only)
+//   side-effect import 'x'
+//   export { .. } from 'x' / export * from 'x'
+//   dynamic import('x') / import(`x`)
+//   require('x')
+// Only string-literal (and constant template-literal) specifiers are treated as
+// resolvable references; expression specifiers are reported as unresolvable.
+import ts from 'typescript';
+import { builtinModules } from 'node:module';
+import { statSync } from 'node:fs';
+import { readdir, readFile } from 'node:fs/promises';
+import { dirname, join, relative, resolve } from 'node:path';
+
+const BUILTIN_SET = new Set(builtinModules);
+const SOURCE_RE = /\.[cm]?[jt]sx?$/;
+
+export const DEFAULT_SKIP_DIRS = [
+  'node_modules',
+  'dist',
+  'build',
+  '.git',
+  '.local',
+  'public',
+  'coverage',
+  'test-results',
+  'playwright-report'
+];
+
+export function isSourceFileName(name) {
+  return SOURCE_RE.test(name);
+}
+
+/** Walk a tree collecting files; skips the usual generated/vendor directories. */
+export async function walkFiles(root, { skipDirs = DEFAULT_SKIP_DIRS } = {}) {
+  const files = [];
+  async function walk(directory) {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      if (entry.name.startsWith('.') && entry.name !== '.github') continue;
+      if (skipDirs.includes(entry.name)) continue;
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) await walk(path);
+      else if (entry.isFile()) files.push(path);
+    }
+  }
+  await walk(root);
+  return files;
+}
+
+export function parseSource(path, text) {
+  const kind = path.endsWith('.tsx')
+    ? ts.ScriptKind.TSX
+    : path.endsWith('.jsx')
+      ? ts.ScriptKind.JSX
+      : path.endsWith('.js') || path.endsWith('.mjs') || path.endsWith('.cjs')
+        ? ts.ScriptKind.JS
+        : ts.ScriptKind.TS;
+  return ts.createSourceFile(path, text, ts.ScriptTarget.ES2023, /* setParentNodes */ true, kind);
+}
+
+export async function parseFile(path) {
+  return parseSource(path, await readFile(path, 'utf8'));
+}
+
+export function lineOf(sf, node) {
+  return sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+}
+
+/**
+ * Cooked text of a string/template literal. `dynamic` marks real template
+ * substitutions; each substitution is rendered as `${}` in `text`, and the
+ * source expression texts are returned in `expressions`.
+ */
+export function literalText(node) {
+  if (ts.isStringLiteral(node)) return { text: node.text, dynamic: false, expressions: [] };
+  if (ts.isNoSubstitutionTemplateLiteral(node))
+    return { text: node.text, dynamic: false, expressions: [] };
+  if (ts.isTemplateExpression(node)) {
+    const expressions = [];
+    let text = node.head.text;
+    for (const span of node.templateSpans) {
+      expressions.push(span.expression.getText());
+      text += `\${}${span.literal.text}`;
+    }
+    return { text, dynamic: true, expressions };
+  }
+  return null;
+}
+
+/** Module reference kinds emitted by extractModuleReferences. */
+export const REF_KINDS = [
+  'import',
+  'side-effect',
+  'export-from',
+  'dynamic-import',
+  'require',
+  'import-equals',
+  'import-type'
+];
+
+/**
+ * Extract every module reference in a parsed source file.
+ * Returns [{ kind, specifier | null, templateHead | null, literal, dynamic,
+ *            typeOnly, line }] — specifier is non-null only for resolvable
+ * literals (string or constant template); templateHead carries the constant
+ * prefix of a template with substitutions (for directional sniffing).
+ *
+ * Covered forms: static import (value, inline-`type`, and `import type`),
+ * side-effect import, export-from (incl. `export * as ns from`), dynamic
+ * import('lit') / import(`lit`), require('lit'), import-equals
+ * (`import x = require('lit')`), and type-position `import('lit').T`
+ * (ImportTypeNode — always type-only). Expression specifiers (import(var),
+ * require(var)) are extracted with specifier null — they are unresolvable and
+ * no rule fires on them; that limitation is reported rather than hidden.
+ */
+export function extractModuleReferences(sf) {
+  const refs = [];
+  function push(kind, node, specNode, typeOnly = false) {
+    const cooked = literalText(specNode);
+    const line = lineOf(sf, node);
+    if (!cooked) {
+      refs.push({
+        kind,
+        specifier: null,
+        templateHead: null,
+        literal: false,
+        dynamic: false,
+        typeOnly,
+        line
+      });
+      return;
+    }
+    refs.push({
+      kind,
+      specifier: cooked.text,
+      templateHead: cooked.dynamic ? cooked.text.split('${}', 1)[0] : null,
+      literal: !cooked.dynamic,
+      dynamic: cooked.dynamic,
+      typeOnly,
+      line
+    });
+  }
+  function visit(node) {
+    if (ts.isImportDeclaration(node) && node.moduleSpecifier) {
+      push(
+        node.importClause ? 'import' : 'side-effect',
+        node,
+        node.moduleSpecifier,
+        Boolean(node.importClause?.isTypeOnly)
+      );
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier) {
+      push('export-from', node, node.moduleSpecifier);
+    } else if (
+      ts.isImportEqualsDeclaration(node) &&
+      node.moduleReference &&
+      ts.isExternalModuleReference(node.moduleReference)
+    ) {
+      push('import-equals', node, node.moduleReference.expression);
+    } else if (
+      // type-position `import('mod').T` — a distinct AST shape from dynamic import
+      ts.isImportTypeNode(node) &&
+      ts.isLiteralTypeNode(node.argument) &&
+      ts.isStringLiteral(node.argument.literal)
+    ) {
+      push('import-type', node, node.argument.literal, true);
+    } else if (ts.isCallExpression(node) && node.arguments.length > 0) {
+      const callee = node.expression;
+      const isDynamicImport = callee.kind === ts.SyntaxKind.ImportKeyword;
+      const isRequire = ts.isIdentifier(callee) && callee.text === 'require';
+      if (isDynamicImport || isRequire)
+        push(isDynamicImport ? 'dynamic-import' : 'require', node, node.arguments[0]);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(sf);
+  return refs;
+}
+
+function topLevelName(specifier) {
+  if (specifier.startsWith('@')) return specifier.split('/').slice(0, 2).join('/');
+  return specifier.split('/', 1)[0];
+}
+
+const RESOLUTION_EXTENSIONS = [
+  '',
+  '.ts',
+  '.tsx',
+  '.mts',
+  '.cts',
+  '.js',
+  '.jsx',
+  '.mjs',
+  '.cjs',
+  '/index.ts',
+  '/index.tsx',
+  '/index.mts',
+  '/index.js',
+  '/index.mjs'
+];
+
+function resolveFileCandidate(base) {
+  const candidates = [base, ...RESOLUTION_EXTENSIONS.map((ext) => base + ext)];
+  // TypeScript sources are imported with .js extensions (NodeNext style).
+  if (/\.[cm]?js$/.test(base)) {
+    const stem = base.replace(/\.[cm]?js$/, '');
+    candidates.push(stem + '.ts', stem + '.tsx', stem + '.mts', stem + '.cts');
+  }
+  for (const candidate of candidates)
+    try {
+      if (statSync(candidate).isFile()) return candidate;
+    } catch {
+      // try next candidate
+    }
+  return null;
+}
+
+/**
+ * tsconfig.json paths aliases, read (not guessed) from the tree the importing
+ * file belongs to. Each config keeps its directory so baseUrl-relative
+ * substitutions resolve to real files.
+ */
+export async function readTsconfigAliases(root) {
+  const configs = [];
+  async function scan(directory, depth) {
+    if (depth > 3) return;
+    let entries;
+    try {
+      entries = await readdir(directory, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name === 'node_modules' || entry.name.startsWith('.'))
+        continue;
+      await scan(join(directory, entry.name), depth + 1);
+    }
+    const configPath = join(directory, 'tsconfig.json');
+    try {
+      const raw = JSON.parse(await readFile(configPath, 'utf8'));
+      const extendsPath = raw.extends;
+      const paths = raw.compilerOptions?.paths;
+      const baseUrl = raw.compilerOptions?.baseUrl ?? '.';
+      if (paths)
+        configs.push({
+          directory,
+          extends: extendsPath ?? null,
+          baseUrl,
+          paths: Object.entries(paths)
+        });
+    } catch {
+      // not a tsconfig with paths; skip
+    }
+  }
+  await scan(root, 0);
+  return configs;
+}
+
+/**
+ * Resolve a specifier through tsconfig paths aliases (longest-prefix match per
+ * TypeScript semantics). Returns the resolved file or null.
+ */
+export function aliasResolve(specifier, fromFile, aliasConfigs) {
+  for (const config of aliasConfigs) {
+    const rel = relative(config.directory, dirname(fromFile));
+    if (rel.startsWith('..')) continue; // file not under this tsconfig
+    let best = null;
+    for (const [key, targets] of config.paths) {
+      let captured = null;
+      if (key.endsWith('/*')) {
+        const prefix = key.slice(0, -1);
+        if (specifier.startsWith(prefix)) captured = specifier.slice(prefix.length);
+      } else if (specifier === key) captured = '';
+      if (captured === null) continue;
+      if (!best || key.length > best.key.length) best = { key, targets, captured };
+    }
+    if (!best) continue;
+    for (const target of best.targets) {
+      const substituted = target.replace(/\*$/, best.captured);
+      const base = resolve(config.directory, config.baseUrl, substituted);
+      const file = resolveFileCandidate(base);
+      if (file) return file;
+    }
+  }
+  return null;
+}
+
+/** Read workspace manifests (packages/*, apps/*, src/client) under root. */
+export async function readWorkspaceMap(root) {
+  const map = new Map();
+  for (const directory of ['packages', 'apps']) {
+    let entries;
+    try {
+      entries = await readdir(join(root, directory), { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const manifestPath = join(root, directory, entry.name, 'package.json');
+      try {
+        const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+        map.set(manifest.name, {
+          name: manifest.name,
+          directory: `${directory}/${entry.name}`,
+          deps: Object.keys({ ...manifest.dependencies })
+        });
+      } catch {
+        // non-workspace directory; ignore
+      }
+    }
+  }
+  const clientManifest = join(root, 'src/client/package.json');
+  try {
+    const manifest = JSON.parse(await readFile(clientManifest, 'utf8'));
+    map.set(manifest.name, {
+      name: manifest.name,
+      directory: 'src/client',
+      deps: Object.keys({ ...manifest.dependencies })
+    });
+  } catch {
+    // fixture roots may omit the client workspace
+  }
+  return map;
+}
+
+/**
+ * Resolve a literal specifier. Returned shapes:
+ *   { type: 'file', target }                       relative/alias import resolving in-repo
+ *   { type: 'unresolved-relative', target }        relative but no file found
+ *   { type: 'workspace', name, directory }         @keeco/* workspace package
+ *   { type: 'builtin', name }                      node:fs / fs builtin
+ *   { type: 'external', name }                     bare third-party specifier
+ */
+export function resolveSpecifier(specifier, fromFile, root, workspaceByPackage, aliasConfigs = []) {
+  if (specifier.startsWith('.') || specifier.startsWith('/')) {
+    const base = resolve(dirname(fromFile), specifier);
+    const target = resolveFileCandidate(base);
+    return target ? { type: 'file', target } : { type: 'unresolved-relative', target: base };
+  }
+  if (specifier.startsWith('node:')) return { type: 'builtin', name: specifier.slice(5) };
+  // tsconfig paths aliases apply before package resolution (e.g. the client's
+  // @tlaic/shared/* → src/client/shared/* mapping).
+  const aliased = aliasResolve(specifier, fromFile, aliasConfigs);
+  if (aliased) return { type: 'file', target: aliased, alias: true };
+  const top = topLevelName(specifier);
+  const workspace = workspaceByPackage.get(specifier) ?? workspaceByPackage.get(top);
+  if (workspace) return { type: 'workspace', name: workspace.name, directory: workspace.directory };
+  if (BUILTIN_SET.has(top) && !specifier.startsWith('@')) return { type: 'builtin', name: top };
+  return { type: 'external', name: top };
+}
+
+/** Repo-relative POSIX path for reporting. */
+export function relPath(root, path) {
+  return relative(root, path).split('\\').join('/');
+}

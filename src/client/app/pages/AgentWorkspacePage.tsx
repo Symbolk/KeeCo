@@ -1,0 +1,189 @@
+import { Button, Flex, Result, Tabs } from 'antd';
+import { useMemo, useState } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import type { AaaSAvailableGrant } from '@tlaic/shared/api';
+import {
+  tryResolveExperienceSurfaces,
+  type ExperienceResolution,
+  type ExperienceResolutionResult
+} from '@tlaic/shared/agent';
+import { useTranslation } from 'react-i18next';
+import { useSelfAgentGrants } from '@tlaic/shared/hooks';
+import { ProPageContainer } from '@tlaic/shared/ui';
+import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
+import FailedView from './states/FailedView';
+import { ArtifactWorkspaceRuntime } from './ArtifactWorkspaceRuntime';
+import { PlatformAgentRuntime } from './PlatformAgentRuntime';
+import StartingView from './states/StartingView';
+import { useManagedWorkspaceRuntime } from './useManagedWorkspaceRuntime';
+
+export default function AgentWorkspacePage() {
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const legacySegments = location.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+  const installationId = searchParams.get('installation')?.trim() || legacySegments[1] || '';
+  const surfaceId = searchParams.get('surface')?.trim() || legacySegments[2] || undefined;
+  const { t } = useTranslation();
+  const signedIn = useSignedIn();
+  const installationsQuery = useSelfAgentGrants(undefined, { enabled: signedIn });
+  const installation = useMemo(
+    () => (installationsQuery.data ?? []).find((item) => item.grant.grantId === installationId),
+    [installationId, installationsQuery.data]
+  );
+
+  if (!signedIn) {
+    return (
+      <ProPageContainer>
+        <GuestAccessEmpty description={t('auth.workspaceAfterLogin')} />
+      </ProPageContainer>
+    );
+  }
+
+  if (installationsQuery.isLoading) {
+    return (
+      <ProPageContainer>
+        <Result status="info" title="正在加载工作区…" />
+      </ProPageContainer>
+    );
+  }
+
+  if (installationsQuery.isError) {
+    return (
+      <ProPageContainer>
+        <Result
+          status="error"
+          title="无法加载智能体安装信息"
+          extra={<Button onClick={() => void installationsQuery.refetch()}>重试</Button>}
+        />
+      </ProPageContainer>
+    );
+  }
+
+  if (!installation) {
+    return (
+      <ProPageContainer>
+        <Result
+          status="404"
+          title="工作区不可用"
+          subTitle="未找到可见的安装记录，或当前账号无权访问该智能体。"
+          extra={
+            <Button type="primary">
+              <Link to="/market/agents">返回智能体目录</Link>
+            </Button>
+          }
+        />
+      </ProPageContainer>
+    );
+  }
+
+  const resolution = tryResolveExperienceSurfaces(
+    installation.grant.grantId,
+    installation.release.surfaces,
+    surfaceId
+  );
+  if (!resolution.ok) {
+    return <ExperienceSpecErrorBoundary result={resolution} />;
+  }
+
+  return (
+    <AgentWorkspaceRuntime
+      installation={installation}
+      resolution={resolution.value}
+      hasCompletedLaunchContext={Boolean(
+        searchParams.get('runtimeSessionId')?.trim() ||
+        searchParams.get('runtime_session_id')?.trim()
+      )}
+    />
+  );
+}
+
+function ExperienceSpecErrorBoundary({ result }: { result: ExperienceResolutionResult }) {
+  if (result.ok) return null;
+  const preferredMissing = result.code === 'preferred_surface_missing';
+  return (
+    <ProPageContainer>
+      <Result
+        status="warning"
+        title={preferredMissing ? '指定展示面不可用' : 'ExperienceSpec 无法呈现'}
+        subTitle={
+          preferredMissing
+            ? '请求的展示面不在闭合 ExperienceSpec 中，不会回退到其他敏感展示面。'
+            : result.message
+        }
+        extra={
+          <Button type="primary">
+            <Link to="/market/agents">返回智能体目录</Link>
+          </Button>
+        }
+      />
+    </ProPageContainer>
+  );
+}
+
+function AgentWorkspaceRuntime({
+  installation,
+  resolution,
+  hasCompletedLaunchContext
+}: {
+  installation: AaaSAvailableGrant;
+  resolution: ExperienceResolution;
+  hasCompletedLaunchContext: boolean;
+}) {
+  const [activeSurfaceId, setActiveSurfaceId] = useState(resolution.active.id);
+  const activeSurface =
+    resolution.surfaces.find((item) => item.id === activeSurfaceId) ?? resolution.active;
+  const agentID = installation.grant.grantId;
+  const { launchResult, launchPending, failed, failureCode, retry } = useManagedWorkspaceRuntime(
+    agentID,
+    undefined,
+    hasCompletedLaunchContext
+  );
+  const runtimeRevisionId = launchResult?.context.runtimeRevisionId;
+  const runtimeRevisionDigest = launchResult?.context.runtimeRevisionDigest;
+  const runtimeSessionId = launchResult?.context.runtimeSessionId;
+  const triggerId = launchResult?.context.triggerId;
+  const triggerKind = launchResult?.context.triggerKind;
+
+  if (!launchResult && !failed) {
+    return <StartingView starting={launchPending} onRetry={retry} />;
+  }
+  if (failed) {
+    return <FailedView degraded={false} failureCode={failureCode} />;
+  }
+  if (runtimeRevisionId && runtimeRevisionDigest && runtimeSessionId && triggerId && triggerKind) {
+    return (
+      <Flex vertical gap="small" style={{ minHeight: '100%', minWidth: 0, width: '100%' }}>
+        {resolution.surfaces.length > 1 ? (
+          <Tabs
+            activeKey={activeSurface.id}
+            onChange={setActiveSurfaceId}
+            items={resolution.surfaces.map((surface) => ({
+              key: surface.id,
+              label: surface.title,
+              children: null
+            }))}
+          />
+        ) : null}
+        {activeSurface.serviceName ? (
+          <ArtifactWorkspaceRuntime
+            runtimeSessionId={runtimeSessionId}
+            triggerId={triggerId}
+            triggerKind={triggerKind}
+            surface={activeSurface}
+          />
+        ) : (
+          <PlatformAgentRuntime
+            title={activeSurface.title}
+            runtimeRevisionId={runtimeRevisionId}
+            runtimeRevisionDigest={runtimeRevisionDigest}
+            runtimeSessionId={runtimeSessionId}
+            triggerId={triggerId}
+            triggerKind={triggerKind}
+            surface={activeSurface}
+          />
+        )}
+      </Flex>
+    );
+  }
+  return <FailedView degraded={false} failureCode="agent_runtime_context_incomplete" />;
+}

@@ -1,0 +1,15 @@
+node_modules
+**/dist
+package-lock.json
+*.tsbuildinfo
+config/local.yaml
+test-results
+playwright-report
+.local
+public
+vendor
+**/build
+docs/site/content
+.vitest
+# Byte-pinned protocol fixtures: sha256-locked in sources.lock.json, never reformat
+tests/fixtures/protocols

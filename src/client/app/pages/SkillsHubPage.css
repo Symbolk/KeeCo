@@ -1,0 +1,115 @@
+/* Skills hub: the real L0 catalog grid layered onto the core-module layout. */
+
+.skills-hub-catalog header {
+  flex-wrap: wrap;
+}
+
+.skills-hub-embedded-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.skills-hub-embedded-toolbar .skills-hub-search {
+  flex: 1 1 220px;
+  max-width: 320px;
+}
+
+.skills-hub-search {
+  max-width: 260px;
+}
+
+.skills-hub-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 20px;
+}
+
+@media (min-width: 576px) {
+  .skills-hub-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 992px) {
+  .skills-hub-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1200px) {
+  .skills-hub-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.skills-hub-grid > .market-plugin-card,
+.skills-hub-grid > .market-product-card {
+  min-width: 0;
+}
+
+.skills-hub-operations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.skills-hub-detail {
+  display: grid;
+  gap: 16px;
+}
+
+.skills-hub-assets {
+  display: grid;
+  gap: 8px;
+}
+
+.skills-hub-assets strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.skills-hub-assets ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.skills-hub-assets li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  background: var(--app-surface-soft, rgba(0, 0, 0, 0.02));
+  border: 1px solid var(--app-border-soft, rgba(0, 0, 0, 0.08));
+  border-radius: 8px;
+}
+
+.skills-hub-assets li span {
+  flex-shrink: 0;
+  color: var(--app-text-secondary, rgba(0, 0, 0, 0.45));
+}
+
+.skills-hub-note {
+  margin-bottom: 0;
+}
+
+@container app-content (max-width: 575px) {
+  .skills-hub-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .skills-hub-search {
+    max-width: none;
+    width: 100%;
+  }
+}

@@ -1,0 +1,231 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { OfficeWordTools } from './OfficeWordTools';
+import { OfficeSheetTools } from './OfficeSheetTools';
+import { OfficeSlideThumbnails } from './OfficeSlideThumbnails';
+import { OfficeOutlineEditor } from './OfficeOutlineEditor';
+import type { OfficeSession } from './useOfficeSession';
+
+afterEach(cleanup);
+const session = (inspect: Record<string, unknown>) =>
+  ({
+    values: {},
+    staged: {},
+    run: vi.fn(async () => true),
+    stage: vi.fn(),
+    document: { documentId: 'reference', version: 1, digest: 'test', result: { inspect } }
+  }) as unknown as OfficeSession;
+
+it('shows custom Word headings by their actual outline levels and keeps body out of the directory', () => {
+  const focus = vi.fn();
+  render(
+    <OfficeWordTools
+      session={session({
+        blocks: [
+          {
+            blockId: 'a',
+            type: 'paragraph',
+            style: 'CompanySection',
+            outlineLevel: 1,
+            text: '公司章节'
+          },
+          { blockId: 'b', type: 'paragraph', style: 'Body', text: '正文内容' },
+          { blockId: 'c', type: 'paragraph', style: 'Heading1', outlineLevel: 9, text: '降为正文' }
+        ]
+      })}
+      activeBlock="a"
+      onFocusBlock={focus}
+    >
+      <article>实际页面</article>
+    </OfficeWordTools>
+  );
+  expect(screen.queryByRole('navigation', { name: '文档大纲' })).toBeNull();
+  expect(screen.getByText('实际页面')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '大纲' }));
+  const directory = screen.getByRole('navigation', { name: '文档大纲' });
+  expect(within(directory).queryByText('正文内容')).toBeNull();
+  expect(within(directory).queryByText('降为正文')).toBeNull();
+  fireEvent.click(within(directory).getByRole('button', { name: '公司章节' }));
+  expect(focus).toHaveBeenCalledWith('a');
+});
+
+it('applies WPS normal Word margins with distinct horizontal and vertical values', () => {
+  const value = session({ blocks: [] });
+  render(<OfficeWordTools session={value} showLayout onFocusBlock={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '大纲' }));
+  expect(screen.getByText(/暂无目录/)).toBeTruthy();
+  fireEvent.change(screen.getByRole('combobox', { name: '页边距' }), { target: { value: '72' } });
+  expect(value.run).toHaveBeenCalledWith('transact', {
+    commands: [
+      {
+        type: 'setPageLayout',
+        pageLayout: { marginTopPt: 72, marginBottomPt: 72, marginLeftPt: 90, marginRightPt: 90 }
+      }
+    ]
+  });
+});
+
+it('saves Word replace-all as one version-bound native command with exact hit count', async () => {
+  const value = session({
+    blocks: [
+      { blockId: 'p1', type: 'paragraph', text: '旧词和旧词', editable: true },
+      { blockId: 'p2', type: 'cell', text: '表格旧词', editable: true }
+    ]
+  });
+  render(<OfficeWordTools session={value} onFocusBlock={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '查找替换' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '查找内容' }), {
+    target: { value: '旧词' }
+  });
+  fireEvent.change(screen.getByRole('textbox', { name: '替换内容' }), {
+    target: { value: '新词' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '全部替换 · 3' }));
+  await waitFor(() =>
+    expect(value.run).toHaveBeenCalledWith('transact', {
+      baseVersion: 1,
+      baseDigest: 'test',
+      commands: [{ type: 'replaceAllText', find: '旧词', replacement: '新词', expectedMatches: 3 }]
+    })
+  );
+  expect(value.stage).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect(screen.getByRole('status', { name: '' }).textContent).toContain('已保存替换 3 处')
+  );
+});
+
+it('does not offer replace-all when a matched Word paragraph is unsafe', () => {
+  const value = session({
+    blocks: [{ blockId: 'p1', type: 'paragraph', text: '旧词', editable: false }]
+  });
+  render(<OfficeWordTools session={value} onFocusBlock={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '查找替换' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '查找内容' }), {
+    target: { value: '旧词' }
+  });
+  expect(screen.getByRole('button', { name: '全部替换 · 1' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByText(/不可安全替换/)).toBeTruthy();
+  expect(value.run).not.toHaveBeenCalled();
+});
+
+it('reads real worksheet dimensions and keeps formula commands in the formula tab', () => {
+  const value = session({});
+  const sheet = {
+    sheetId: 's1',
+    name: '模板',
+    rowCount: 2,
+    cells: [],
+    columnWidths: { B: 28 },
+    rowHeights: { 2: 32 }
+  };
+  const formula = vi.fn();
+  const { rerender } = render(
+    <OfficeSheetTools
+      session={value}
+      sheet={sheet}
+      activeCell="B2"
+      range="B2:B4"
+      onRange={() => {}}
+      onFormula={formula}
+      ribbon="开始"
+    />
+  );
+  fireEvent.click(screen.getByText('行列尺寸'));
+  expect((screen.getByRole('spinbutton', { name: '所选列宽' }) as HTMLInputElement).value).toBe(
+    '28'
+  );
+  expect((screen.getByRole('spinbutton', { name: '所选行高' }) as HTMLInputElement).value).toBe(
+    '32'
+  );
+  expect(screen.queryByRole('button', { name: '求和' })).toBeNull();
+  rerender(
+    <OfficeSheetTools
+      session={value}
+      sheet={sheet}
+      activeCell="B2"
+      range="B2:B4"
+      onRange={() => {}}
+      onFormula={formula}
+      ribbon="公式"
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '求和' }));
+  expect(formula).toHaveBeenCalledWith('B5', '=SUM(B2:B4)');
+});
+
+it('retains the PPT outline mode across document refreshes and supports arrow-key navigation', () => {
+  const select = vi.fn();
+  const slide = {
+    slideId: 's1',
+    elements: [
+      {
+        elementId: 'e1',
+        kind: 'shape',
+        name: 'Title',
+        capability: 'editable',
+        text: '真实标题',
+        paragraphs: []
+      }
+    ]
+  };
+  const renderSlide = vi.fn(async () => '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  const { rerender } = render(
+    <OfficeSlideThumbnails
+      slides={[slide]}
+      selected={0}
+      activeSvg=""
+      renderSlide={renderSlide}
+      onSelect={select}
+    />
+  );
+  fireEvent.keyDown(screen.getByRole('tab', { name: '幻灯片' }), {
+    key: 'ArrowRight'
+  });
+  expect(screen.getByRole('tab', { name: '大纲' }).getAttribute('aria-selected')).toBe('true');
+  rerender(
+    <OfficeSlideThumbnails
+      slides={[slide, { ...slide, slideId: 's2' }]}
+      selected={0}
+      activeSvg=""
+      renderSlide={renderSlide}
+      onSelect={select}
+    />
+  );
+  expect(screen.getByRole('tab', { name: '大纲' }).getAttribute('aria-selected')).toBe('true');
+  fireEvent.keyDown(screen.getByRole('button', { name: '第 1 页：真实标题' }), {
+    key: 'ArrowDown'
+  });
+  expect(select).toHaveBeenCalledWith(1);
+});
+
+it('lets an Excel outline clear an existing format template without rewriting content', async () => {
+  const value = session({ sheets: [{ sheetId: 's1', name: '当前表', rowCount: 1, cells: [] }] });
+  render(
+    <OfficeOutlineEditor
+      session={value}
+      onClose={() => {}}
+      generation={{
+        id: 'generation',
+        title: '报告',
+        format: 'xlsx',
+        status: 'planned',
+        completedPages: 0,
+        pages: [
+          {
+            title: '第一表',
+            purpose: '说明收入',
+            status: 'pending',
+            templateSheetId: 'sheet-format-old',
+            templateSheetName: '收入模板'
+          }
+        ]
+      }}
+    />
+  );
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '大纲第 1 页工作表模板' }));
+  fireEvent.click(screen.getByText('常规表格', { exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: '保存大纲' }));
+  expect(value.run).toHaveBeenCalledWith('updateoutline', {
+    outline: { pages: [{ pageIndex: 1, templateSheetId: '' }], appendPages: [], removePages: [] }
+  });
+});

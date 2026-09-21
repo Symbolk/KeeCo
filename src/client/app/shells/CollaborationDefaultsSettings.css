@@ -1,0 +1,445 @@
+.app-app-sidebar-settings {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  min-width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  color: var(--app-muted, #64748b);
+  text-decoration: none;
+  border-radius: 8px;
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.app-app-sidebar-settings:hover,
+.app-app-sidebar-settings:focus-visible,
+.app-app-sidebar-settings.is-active {
+  color: var(--app-primary, #7c3aed);
+  background: var(--app-primary-soft, #f3e8ff);
+}
+
+.app-app-sidebar-settings-label {
+  display: none;
+}
+
+.app-settings-page {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 12px 16px 16px;
+  overflow: auto;
+  background: var(--app-surface, #ffffff);
+}
+
+.app-settings-page-body {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.app-settings-page .tlaic-advanced-settings-page {
+  height: 100%;
+  min-height: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+}
+
+.app-settings-page .tlaic-advanced-settings-hosted-nav {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.app-settings-page .tlaic-advanced-settings-panel {
+  gap: 12px;
+  padding: 14px 18px 18px;
+}
+
+@media (max-width: 720px) {
+  .app-settings-page {
+    height: auto;
+    min-height: 100%;
+    padding: 10px 12px 16px;
+  }
+
+  .app-settings-page .tlaic-advanced-settings-page {
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+}
+
+.app-settings-form {
+  display: grid;
+  gap: 10px;
+}
+
+.app-settings-form.tlaic-appearance {
+  gap: 0;
+}
+
+.app-settings-form-lead {
+  margin: 0;
+  color: var(--app-muted, #64748b);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.app-settings-plugins {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.app-settings-plugins .plugin-combination-workspace {
+  border: 1px solid var(--app-border-soft, #e2e8f0);
+  border-radius: 10px;
+  overflow: visible;
+}
+
+.app-settings-plugins .plugin-combination-main {
+  overflow: visible;
+  padding: 16px 18px;
+}
+
+.app-settings-form .tlaic-appearance-row-panel .ant-select {
+  width: 100%;
+}
+
+.app-settings-form .tlaic-appearance-choice small {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+}
+
+.app-settings-form .tlaic-appearance-choice.tlaic-appearance-choice-selected {
+  background: color-mix(in srgb, var(--app-primary, #7c3aed) 16%, var(--app-surface, #ffffff));
+  border-color: var(--app-primary, #7c3aed);
+}
+
+.app-settings-info {
+  display: grid;
+  gap: 12px;
+}
+
+.app-settings-bind-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.app-settings-bind-code {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.app-settings-bind-code-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.app-settings-bind-code code {
+  min-width: 0;
+  padding: 6px 10px;
+  color: var(--app-heading, #0f172a);
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  background: var(--app-surface-soft, #f8fafc);
+  border: 1px solid var(--app-border-soft, #e2e8f0);
+  border-radius: 8px;
+}
+
+.app-settings-bind-code small,
+.app-settings-bind-code p {
+  margin: 0;
+  color: var(--app-muted, #64748b);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.app-settings-bound-list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-settings-bound-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--app-border-soft, #e2e8f0);
+}
+
+.app-settings-bound-list li:first-child {
+  padding-top: 2px;
+  border-top: 0;
+}
+
+.app-settings-bound-list li > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.app-settings-bound-list strong {
+  color: var(--app-heading, #0f172a);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.app-settings-bound-list small {
+  color: var(--app-muted, #64748b);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.app-settings-about-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.app-settings-about-brand img {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+}
+
+.app-settings-about-brand > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.app-settings-about-brand strong {
+  font-size: 16px;
+  color: var(--app-heading, #0f172a);
+}
+
+.app-settings-about-brand span {
+  color: var(--app-muted, #64748b);
+  font-size: 13px;
+}
+
+.app-settings-about-links {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-settings-about-links a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  color: var(--app-heading, #0f172a);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.app-settings-about-links a:hover {
+  color: var(--app-primary, #7c3aed);
+}
+
+.app-settings-about-links svg {
+  flex: none;
+  color: var(--app-muted, #64748b);
+}
+
+.app-settings-account-fields {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.app-settings-account-fields > div {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: 12px;
+}
+
+.app-settings-account-fields dt {
+  margin: 0;
+  color: var(--app-muted, #64748b);
+  font-size: 12.5px;
+}
+
+.app-settings-account-fields dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--app-heading, #0f172a);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.app-settings-password {
+  display: grid;
+  gap: 0;
+  max-width: 28rem;
+}
+
+.app-settings-password .tlaic-appearance-row-heading {
+  margin-bottom: 10px;
+}
+
+.app-settings-password .ant-form-item {
+  margin-bottom: 12px;
+}
+
+.app-settings-account-avatar {
+  display: inline-flex;
+  flex: none;
+}
+
+.app-settings-account-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.app-settings-account-identity > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.app-settings-account-identity strong {
+  color: var(--app-heading, #0f172a);
+  font-size: 15px;
+}
+
+.app-settings-account-identity small {
+  color: var(--app-muted, #64748b);
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-settings-account-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.app-settings-account-footer > span {
+  color: var(--app-muted, #64748b);
+  font-size: 13px;
+}
+
+/* 流式语音识别的用户级参数配置 */
+.app-settings-voice-config {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--app-border-soft, #e2e8f0);
+}
+
+.app-settings-voice-config-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.app-settings-voice-config-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.app-settings-voice-config-field > span {
+  color: var(--app-text, #334155);
+}
+
+.app-settings-voice-config-field small {
+  margin-left: 6px;
+  color: var(--app-muted, #64748b);
+}
+
+/* Chrome 风格的行式布局：左标题、右操作，行间细分隔线 */
+.app-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+}
+
+.app-settings-row + .app-settings-row {
+  border-top: 1px solid var(--app-border-soft, #e2e8f0);
+}
+
+.app-settings-row-title {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.app-settings-row-title strong {
+  color: var(--app-heading, #0f172a);
+  font-size: 14px;
+}
+
+.app-settings-row-title small {
+  color: var(--app-muted, #64748b);
+  font-size: 12.5px;
+}
+
+.app-settings-row-value {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  color: var(--app-muted, #64748b);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 行内嵌套展开区域：去掉子表单的首行分隔线并留出缩进 */
+.app-settings-row-stack {
+  display: block;
+}
+
+.app-settings-row-stack > .app-settings-row {
+  padding-bottom: 0;
+}
+
+.app-settings-row-stack > .app-settings-row + .app-settings-password {
+  margin-top: 14px;
+}
+
+.app-settings-about-links a {
+  padding: 12px 0;
+}
+
+.app-settings-about-links li + li a {
+  border-top: 1px solid var(--app-border-soft, #e2e8f0);
+}
+
+.app-settings-about-legal {
+  margin: 0;
+  color: var(--app-muted, #64748b);
+  font-size: 12.5px;
+}

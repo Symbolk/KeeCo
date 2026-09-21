@@ -1,0 +1,142 @@
+# Local foundation profile. Application settings are YAML-only.
+server:
+  host: 127.0.0.1
+  port: 4310
+logging:
+  level: info
+monitor:
+  capacity: 300
+runtime:
+  # Invocation authority identity for the ledger; also the dispatch worker id.
+  authority: keeco-local
+  workerId: gateway-local
+  leaseTtlMs: 120000
+  # Local-trusted tenant/workspace scope until real authentication arrives (S2).
+  tenantId: local
+  workspaceId: default
+# Enable explicitly to use the isolated development PostgreSQL service.
+# Tables live inside the configured schema only — safe even when the database
+# is shared with an existing system (its public tables stay untouched).
+# database:
+#   connectionString: postgresql://keeco:keeco_dev_only@127.0.0.1:55432/keeco
+#   schema: keeco
+#   maxConnections: 5
+database: null
+# Session-cookie identity (requires database above). Users and sessions live
+# in PostgreSQL — never in YAML. Bootstrap the first account with:
+#   npm run cli -- users create --email you@example.com --name "You"
+# Defaults shown below; uncomment to tune. cookieSecure belongs behind TLS.
+# identity:
+#   cookieName: keeco_session
+#   cookieSecure: false
+#   sessionTtlMs: 28800000        # 8h
+#   rememberMeTtlMs: 2592000000   # 30d
+#   maxLoginAttempts: 5
+#   lockoutMs: 900000             # 15min
+# Provider-credential sealing for the database model catalog. With a database
+# configured, the catalog (providers/models/routes/grants in PostgreSQL) is the
+# model authority and this master key seals provider credentials at rest
+# (AES-256-GCM, compatible with the legacy platform's ciphertext format).
+# Generate a key with:  npm run cli -- secrets generate-key
+# Keep the real key in gitignored local.yaml only — never commit it.
+# secrets:
+#   masterKey: paste-base64-32-byte-key-in-local-yaml
+#   previousMasterKeys: []     # retired keys stay readable during rotation
+#   allowDevFallback: false    # legacy fixed-seed dev key; local-only, never real data
+secrets: null
+# Development-only model override for environments WITHOUT the database
+# catalog. Ignored when database + secrets are configured — the catalog is the
+# model authority. Omit (models: null) to keep the local echo adapter, which
+# answers without credentials and is NOT a model integration.
+# Protocol identifiers and URL/auth conventions match the legacy platform's
+# gateway, so its provider records (protocol/base URL) transfer as-is:
+#   openai.chat          {base}/v1/chat/completions  · Authorization: Bearer
+#   anthropic.messages   {base}/v1/messages          · x-api-key + anthropic-version
+# A base URL already ending in a version segment (/v1, /v3, /v1beta) is used
+# verbatim; otherwise /v1 is appended. Keys belong in gitignored local YAML.
+# models:
+#   default:
+#     protocol: openai.chat
+#     baseUrl: https://api.example.com
+#     model: example-model
+#     apiKey: paste-a-real-key-in-local-yaml
+#     timeoutMs: 120000
+#     maxTokens: 8192
+models: null
+# Tool execution outside the gateway process. Omit (sandbox: null) and no
+# out-of-process tool code runs anywhere. Each tool is a module exporting
+# run(input) => output; it executes in a separate Node process with a scrubbed
+# environment and answers over a dedicated channel.
+#
+# Security model: a scrubbed env does NOT make secrets unreachable — a
+# same-user child could read operator files (a 0600 local.yaml included).
+# Every tool therefore declares trust:
+#   trust: trusted    first-party code you vouch for; runs on the plain
+#                     process boundary (default isolation: process).
+#   trust: untrusted  (default) requires real OS isolation:
+#                     isolation: os sandboxes file writes, network and
+#                     subprocesses via macOS Seatbelt; other platforms refuse
+#                     untrusted execution until a verified adapter exists.
+# Under isolation: os, reads of denyReadPaths (plus container/database socket
+# defaults) are blocked; list the directory holding this YAML there.
+# sandbox:
+#   timeoutMs: 30000
+#   isolation: os
+#   denyReadPaths:
+#     - /absolute/path/to/config-directory
+#   tools:
+#     - id: calc.basic
+#       entry: /absolute/path/to/calc-basic.mjs
+#       description: Arithmetic helper registered as an untrusted tool
+#       timeoutMs: 5000
+#       version: 1.0.0
+#       trust: untrusted
+sandbox: null
+# Single-port development. Uncommenting makes `npm run dev` also start the
+# client dev server and serve it through the gateway on server.port — the
+# browser only ever talks to http://127.0.0.1:4310 (pages, modules, HMR
+# WebSocket all proxied). Do not run `npm run dev:client` separately in this
+# mode: both would fight for the same Vite port. Leave unset (dev: ui: null)
+# to develop against the built bundle in dist/client, or run the client dev
+# server standalone for two-port work.
+# dev:
+#   ui:
+#     upstream: http://127.0.0.1:5173
+# Redis infrastructure for throttles and rate limits (login security, gateway
+# quotas). Omit (redis: null) and those consumers stay on their documented
+# process-local fallbacks. Sessions, queues and business state never move to
+# Redis. All keys are namespaced `<keyPrefix>:<tenant>:…`; point this at a
+# dedicated logical database, never at an instance another system owns.
+# redis:
+#   address: 127.0.0.1:6379
+#   password: ''
+#   database: 0
+#   tls: false
+#   connectTimeoutMs: 5000
+#   keyPrefix: keeco
+redis: null
+# ACP stdio (P25c). Omit (acp: null) and `keeco acp serve` / `acp connect`
+# refuse — a local process is not a principal. Isolation is required to
+# spawn untrusted peers; memoryBytes is not a field (macOS cannot prove it).
+# Credential values belong in gitignored local.yaml only.
+# acp:
+#   serve:
+#     agentKey: keeco-local
+#     agentInfo:
+#       name: keeco
+#       version: 0.1.0
+#     subject:
+#       kind: user
+#       id: local-operator
+#   isolation:
+#     workspaceRoot: /absolute/path/to/approved-workspace
+#     network: none
+#     credentialRefs: []
+#     credentials: {}
+#     allowedEnvKeys: []
+#     limits:
+#       cpuSeconds: 30
+#       wallClockMs: 600000
+#       maxProcesses: 1
+#   peers: []
+acp: null

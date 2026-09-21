@@ -1,0 +1,1286 @@
+import { AgentPlatformError } from './types.js';
+import type {
+  AgentDraftRecord,
+  AgentRecord,
+  AgentRevisionRecord,
+  DraftEditorDocumentRecord,
+  RuntimePackageDraftRecord,
+  WorkflowDraftRecord,
+  WorkflowEditorDocumentRecord,
+  WorkflowRecord,
+  WorkflowRevisionRecord
+} from './types.js';
+import type {
+  AdmissionDecisionRecord,
+  AgentCandidateRecord,
+  AgentInstallationRecord,
+  AgentReleaseRecord,
+  AgentReleaseRevocationRecord
+} from './lifecycle.js';
+import type {
+  WorkflowAdmissionDecisionRecord,
+  WorkflowAuthoringSnapshotRecord,
+  WorkflowCandidateRecord,
+  WorkflowProductionReleaseRecord,
+  WorkflowReleaseRevocationRecord,
+  WorkflowRuntimeRevisionRecord,
+  WorkflowValidationEvidenceRecord
+} from './workflow-lifecycle.js';
+import type {
+  AdvanceConstructionCommand,
+  ArtifactRevision,
+  CandidateArtifactBinding,
+  CandidateSourceBinding,
+  CompleteConstructionCommand,
+  ConstructionArtifactBinding,
+  ConstructionConversionPersistence,
+  ConstructionInput,
+  ConstructionRun,
+  ConstructionRunSummary,
+  ConstructionStepEvidence,
+  RetryConstructionCommand,
+  SourceKind,
+  SourceSnapshot
+} from './construction.js';
+import { isTerminalConstructionStatus, validConstructionTransition } from './construction.js';
+import type {
+  PluginDefinitionRecord,
+  PluginProviderRevisionRecord,
+  PluginResolutionRecord
+} from './plugin-resolution.js';
+import type { CandidateConfigurationResolutionRecord } from './candidate-configuration.js';
+import type { ValidationEvidenceRecord } from './validation-evidence.js';
+import type { InstallationDesiredConfigurationRecord } from './installation-configuration.js';
+import type { WorkflowDebugRuntimeRevisionRecord } from './workflow-debug.js';
+import type { AgentPlatformStore } from './store.js';
+
+/**
+ * In-memory store: single-process/dev adapter honoring the same contract as
+ * the PG adapter — atomic create trio, CAS on saves, append-only revisions.
+ */
+export class InMemoryAgentPlatformStore implements AgentPlatformStore {
+  private readonly agents = new Map<string, AgentRecord>();
+  private readonly drafts = new Map<string, AgentDraftRecord>();
+  private readonly editors = new Map<string, DraftEditorDocumentRecord>();
+  private readonly revisions = new Map<string, AgentRevisionRecord>();
+
+  private key(tenantId: string, id: string): string {
+    return `${tenantId}${id}`;
+  }
+
+  createAgent(
+    agent: AgentRecord,
+    draft: AgentDraftRecord,
+    editor: DraftEditorDocumentRecord
+  ): Promise<void> {
+    const key = this.key(agent.tenantId, agent.id);
+    if (this.agents.has(key))
+      return Promise.reject(new AgentPlatformError('agent_invalid', 'agent id already exists'));
+    this.agents.set(key, structuredClone(agent));
+    this.drafts.set(this.key(draft.tenantId, draft.agentId), structuredClone(draft));
+    this.editors.set(this.key(editor.tenantId, editor.agentId), structuredClone(editor));
+    return Promise.resolve();
+  }
+
+  getAgent(tenantId: string, id: string): Promise<AgentRecord | null> {
+    return Promise.resolve(structuredClone(this.agents.get(this.key(tenantId, id)) ?? null));
+  }
+
+  findAgentByIdempotencyKey(tenantId: string, key: string): Promise<AgentRecord | null> {
+    for (const agent of this.agents.values()) {
+      if (agent.tenantId === tenantId && agent.idempotencyKey === key)
+        return Promise.resolve(structuredClone(agent));
+    }
+    return Promise.resolve(null);
+  }
+
+  listAgents(tenantId: string, options: { limit?: number } = {}): Promise<AgentRecord[]> {
+    const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
+    const rows = [...this.agents.values()]
+      .filter((agent) => agent.tenantId === tenantId)
+      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+      .slice(0, limit);
+    return Promise.resolve(structuredClone(rows));
+  }
+
+  getDraft(tenantId: string, agentId: string): Promise<AgentDraftRecord | null> {
+    return Promise.resolve(structuredClone(this.drafts.get(this.key(tenantId, agentId)) ?? null));
+  }
+
+  saveDraft(draft: AgentDraftRecord, expectedVersion: number): Promise<void> {
+    const key = this.key(draft.tenantId, draft.agentId);
+    const current = this.drafts.get(key);
+    if (!current)
+      return Promise.reject(new AgentPlatformError('agent_draft_not_found', 'draft not found'));
+    if (current.version !== expectedVersion)
+      return Promise.reject(
+        new AgentPlatformError(
+          'agent_version_conflict',
+          `expected draft version ${expectedVersion}, current is ${current.version}`
+        )
+      );
+    this.drafts.set(key, structuredClone(draft));
+    return Promise.resolve();
+  }
+
+  getEditorDocument(tenantId: string, agentId: string): Promise<DraftEditorDocumentRecord | null> {
+    return Promise.resolve(structuredClone(this.editors.get(this.key(tenantId, agentId)) ?? null));
+  }
+
+  saveEditorDocument(
+    document: DraftEditorDocumentRecord,
+    expectedViewVersion: number
+  ): Promise<void> {
+    const key = this.key(document.tenantId, document.agentId);
+    const current = this.editors.get(key);
+    if (!current)
+      return Promise.reject(
+        new AgentPlatformError('agent_editor_document_not_found', 'editor document not found')
+      );
+    if (current.viewVersion !== expectedViewVersion)
+      return Promise.reject(
+        new AgentPlatformError(
+          'agent_version_conflict',
+          `expected view version ${expectedViewVersion}, current is ${current.viewVersion}`
+        )
+      );
+    this.editors.set(key, structuredClone(document));
+    return Promise.resolve();
+  }
+
+  insertRevision(revision: AgentRevisionRecord): Promise<void> {
+    const key = this.key(revision.tenantId, revision.id);
+    if (this.revisions.has(key))
+      return Promise.reject(new AgentPlatformError('agent_invalid', 'revision id already exists'));
+    this.revisions.set(key, structuredClone(revision));
+    return Promise.resolve();
+  }
+
+  getRevision(tenantId: string, id: string): Promise<AgentRevisionRecord | null> {
+    return Promise.resolve(structuredClone(this.revisions.get(this.key(tenantId, id)) ?? null));
+  }
+
+  listRevisions(
+    tenantId: string,
+    agentId: string,
+    options: { limit?: number } = {}
+  ): Promise<AgentRevisionRecord[]> {
+    const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
+    const rows = [...this.revisions.values()]
+      .filter((revision) => revision.tenantId === tenantId && revision.agentId === agentId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, limit);
+    return Promise.resolve(structuredClone(rows));
+  }
+
+  private readonly candidates = new Map<string, AgentCandidateRecord>();
+  private readonly decisions = new Map<string, AdmissionDecisionRecord>();
+  private readonly releases = new Map<string, AgentReleaseRecord>();
+  private readonly revocations = new Map<string, AgentReleaseRevocationRecord>();
+  private readonly installations = new Map<string, AgentInstallationRecord>();
+
+  insertCandidate(candidate: AgentCandidateRecord): Promise<void> {
+    this.candidates.set(this.key(candidate.tenantId, candidate.id), structuredClone(candidate));
+    return Promise.resolve();
+  }
+
+  getCandidate(tenantId: string, id: string): Promise<AgentCandidateRecord | null> {
+    return Promise.resolve(structuredClone(this.candidates.get(this.key(tenantId, id)) ?? null));
+  }
+
+  findCandidateByDigest(
+    tenantId: string,
+    agentId: string,
+    candidateDigest: string
+  ): Promise<AgentCandidateRecord | null> {
+    for (const candidate of this.candidates.values()) {
+      if (
+        candidate.tenantId === tenantId &&
+        candidate.agentId === agentId &&
+        candidate.candidateDigest === candidateDigest
+      )
+        return Promise.resolve(structuredClone(candidate));
+    }
+    return Promise.resolve(null);
+  }
+
+  listCandidates(tenantId: string, agentId: string): Promise<AgentCandidateRecord[]> {
+    const rows = [...this.candidates.values()]
+      .filter((candidate) => candidate.tenantId === tenantId && candidate.agentId === agentId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    return Promise.resolve(structuredClone(rows));
+  }
+
+  insertDecision(decision: AdmissionDecisionRecord): Promise<void> {
+    this.decisions.set(this.key(decision.tenantId, decision.id), structuredClone(decision));
+    return Promise.resolve();
+  }
+
+  getDecision(tenantId: string, id: string): Promise<AdmissionDecisionRecord | null> {
+    return Promise.resolve(structuredClone(this.decisions.get(this.key(tenantId, id)) ?? null));
+  }
+
+  listDecisionsForCandidate(
+    tenantId: string,
+    candidateId: string
+  ): Promise<AdmissionDecisionRecord[]> {
+    const rows = [...this.decisions.values()]
+      .filter((decision) => decision.tenantId === tenantId && decision.candidateId === candidateId)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    return Promise.resolve(structuredClone(rows));
+  }
+
+  insertRelease(release: AgentReleaseRecord): Promise<AgentReleaseRecord | null> {
+    for (const existing of this.releases.values()) {
+      if (
+        existing.tenantId === release.tenantId &&
+        existing.agentId === release.agentId &&
+        existing.revisionId === release.revisionId &&
+        existing.channel === release.channel
+      )
+        return Promise.resolve(null);
+    }
+    this.releases.set(this.key(release.tenantId, release.id), structuredClone(release));
+    return Promise.resolve(structuredClone(release));
+  }
+
+  getRelease(tenantId: string, id: string): Promise<AgentReleaseRecord | null> {
+    return Promise.resolve(structuredClone(this.releases.get(this.key(tenantId, id)) ?? null));
+  }
+
+  listReleases(tenantId: string, agentId: string): Promise<AgentReleaseRecord[]> {
+    const rows = [...this.releases.values()]
+      .filter((release) => release.tenantId === tenantId && release.agentId === agentId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    return Promise.resolve(structuredClone(rows));
+  }
+
+  insertRevocation(
+    revocation: AgentReleaseRevocationRecord
+  ): Promise<AgentReleaseRevocationRecord | null> {
+    for (const existing of this.revocations.values()) {
+      if (existing.releaseId === revocation.releaseId) return Promise.resolve(null);
+    }
+    this.revocations.set(this.key(revocation.tenantId, revocation.id), structuredClone(revocation));
+    return Promise.resolve(structuredClone(revocation));
+  }
+
+  getRevocationForRelease(
+    tenantId: string,
+    releaseId: string
+  ): Promise<AgentReleaseRevocationRecord | null> {
+    for (const revocation of this.revocations.values()) {
+      if (revocation.tenantId === tenantId && revocation.releaseId === releaseId)
+        return Promise.resolve(structuredClone(revocation));
+    }
+    return Promise.resolve(null);
+  }
+
+  saveInstallation(
+    installation: AgentInstallationRecord,
+    expectedVersion: number | null
+  ): Promise<void> {
+    const key = this.key(installation.tenantId, installation.agentId);
+    const current = this.installations.get(key);
+    if (expectedVersion === null) {
+      if (current)
+        return Promise.reject(
+          new AgentPlatformError('agent_invalid', 'installation already exists')
+        );
+    } else {
+      if (!current)
+        return Promise.reject(
+          new AgentPlatformError('agent_installation_not_found', 'installation not found')
+        );
+      if (current.version !== expectedVersion)
+        return Promise.reject(
+          new AgentPlatformError(
+            'agent_version_conflict',
+            `expected installation version ${expectedVersion}, current is ${current.version}`
+          )
+        );
+    }
+    this.installations.set(key, structuredClone(installation));
+    return Promise.resolve();
+  }
+
+  getInstallation(tenantId: string, agentId: string): Promise<AgentInstallationRecord | null> {
+    return Promise.resolve(
+      structuredClone(this.installations.get(this.key(tenantId, agentId)) ?? null)
+    );
+  }
+
+  getInstallationById(
+    tenantId: string,
+    installationId: string
+  ): Promise<AgentInstallationRecord | null> {
+    // The primary map is keyed by (tenant, agent); installation ids are
+    // unique per tenant, so a scan is the honest lookup here.
+    const found = [...this.installations.values()].find(
+      (installation) => installation.tenantId === tenantId && installation.id === installationId
+    );
+    return Promise.resolve(structuredClone(found ?? null));
+  }
+
+  listInstallations(tenantId: string): Promise<AgentInstallationRecord[]> {
+    const rows = [...this.installations.values()]
+      .filter((installation) => installation.tenantId === tenantId)
+      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+    return Promise.resolve(structuredClone(rows));
+  }
+
+  saveAgent(agent: AgentRecord, expectedVersion: number): Promise<void> {
+    const key = this.key(agent.tenantId, agent.id);
+    const current = this.agents.get(key);
+    if (!current)
+      return Promise.reject(new AgentPlatformError('agent_not_found', 'agent not found'));
+    if (current.version !== expectedVersion)
+      return Promise.reject(
+        new AgentPlatformError(
+          'agent_version_conflict',
+          `expected agent version ${expectedVersion}, current is ${current.version}`
+        )
+      );
+    this.agents.set(key, structuredClone(agent));
+    return Promise.resolve();
+  }
+
+  private readonly workflows = new Map<string, WorkflowRecord>();
+  private readonly workflowDrafts = new Map<string, WorkflowDraftRecord>();
+  private readonly workflowEditors = new Map<string, WorkflowEditorDocumentRecord>();
+  private readonly workflowRevisions = new Map<string, WorkflowRevisionRecord>();
+  private readonly workflowSnapshots = new Map<string, WorkflowAuthoringSnapshotRecord>();
+  private readonly workflowCandidates = new Map<string, WorkflowCandidateRecord>();
+  private readonly workflowEvidence = new Map<string, WorkflowValidationEvidenceRecord>();
+  private readonly workflowDecisions = new Map<string, WorkflowAdmissionDecisionRecord>();
+  private readonly workflowReleases = new Map<string, WorkflowProductionReleaseRecord>();
+  private readonly workflowRevocations = new Map<string, WorkflowReleaseRevocationRecord>();
+  private readonly workflowRuntimeRevisions = new Map<string, WorkflowRuntimeRevisionRecord>();
+  private readonly workflowDebugRevisions = new Map<string, WorkflowDebugRuntimeRevisionRecord>();
+
+  createWorkflow(
+    workflow: WorkflowRecord,
+    draft: WorkflowDraftRecord,
+    editor: WorkflowEditorDocumentRecord
+  ): Promise<void> {
+    const key = this.key(workflow.tenantId, workflow.id);
+    if (this.workflows.has(key))
+      return Promise.reject(new AgentPlatformError('agent_invalid', 'workflow id already exists'));
+    this.workflows.set(key, structuredClone(workflow));
+    this.workflowDrafts.set(this.key(draft.tenantId, draft.workflowId), structuredClone(draft));
+    this.workflowEditors.set(this.key(editor.tenantId, editor.workflowId), structuredClone(editor));
+    return Promise.resolve();
+  }
+
+  getWorkflow(tenantId: string, id: string): Promise<WorkflowRecord | null> {
+    return Promise.resolve(structuredClone(this.workflows.get(this.key(tenantId, id)) ?? null));
+  }
+
+  findWorkflowByIdempotencyKey(tenantId: string, key: string): Promise<WorkflowRecord | null> {
+    for (const workflow of this.workflows.values()) {
+      if (workflow.tenantId === tenantId && workflow.idempotencyKey === key)
+        return Promise.resolve(structuredClone(workflow));
+    }
+    return Promise.resolve(null);
+  }
+
+  listWorkflows(tenantId: string, options: { limit?: number } = {}): Promise<WorkflowRecord[]> {
+    const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
+    const rows = [...this.workflows.values()]
+      .filter((workflow) => workflow.tenantId === tenantId)
+      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+      .slice(0, limit);
+    return Promise.resolve(structuredClone(rows));
+  }
+
+  saveWorkflow(workflow: WorkflowRecord, expectedVersion: number): Promise<void> {
+    const key = this.key(workflow.tenantId, workflow.id);
+    const current = this.workflows.get(key);
+    if (!current)
+      return Promise.reject(new AgentPlatformError('workflow_not_found', 'workflow not found'));
+    if (current.version !== expectedVersion)
+      return Promise.reject(
+        new AgentPlatformError(
+          'agent_version_conflict',
+          `expected workflow version ${expectedVersion}, current is ${current.version}`
+        )
+      );
+    this.workflows.set(key, structuredClone(workflow));
+    return Promise.resolve();
+  }
+
+  getWorkflowDraft(tenantId: string, workflowId: string): Promise<WorkflowDraftRecord | null> {
+    return Promise.resolve(
+      structuredClone(this.workflowDrafts.get(this.key(tenantId, workflowId)) ?? null)
+    );
+  }
+
+  saveWorkflowDraft(draft: WorkflowDraftRecord, expectedVersion: number): Promise<void> {
+    const key = this.key(draft.tenantId, draft.workflowId);
+    const current = this.workflowDrafts.get(key);
+    if (!current)
+      return Promise.reject(
+        new AgentPlatformError('workflow_draft_not_found', 'workflow draft not found')
+      );
+    if (current.version !== expectedVersion)
+      return Promise.reject(
+        new AgentPlatformError(
+          'agent_version_conflict',
+          `expected draft version ${expectedVersion}, current is ${current.version}`
+        )
+      );
+    this.workflowDrafts.set(key, structuredClone(draft));
+    return Promise.resolve();
+  }
+
+  getWorkflowEditorDocument(
+    tenantId: string,
+    workflowId: string
+  ): Promise<WorkflowEditorDocumentRecord | null> {
+    return Promise.resolve(
+      structuredClone(this.workflowEditors.get(this.key(tenantId, workflowId)) ?? null)
+    );
+  }
+
+  saveWorkflowEditorDocument(
+    document: WorkflowEditorDocumentRecord,
+    expectedViewVersion: number
+  ): Promise<void> {
+    const key = this.key(document.tenantId, document.workflowId);
+    const current = this.workflowEditors.get(key);
+    if (!current)
+      return Promise.reject(
+        new AgentPlatformError(
+          'workflow_editor_document_not_found',
+          'workflow editor document not found'
+        )
+      );
+    if (current.viewVersion !== expectedViewVersion)
+      return Promise.reject(
+        new AgentPlatformError(
+          'agent_version_conflict',
+          `expected view version ${expectedViewVersion}, current is ${current.viewVersion}`
+        )
+      );
+    this.workflowEditors.set(key, structuredClone(document));
+    return Promise.resolve();
+  }
+
+  insertWorkflowRevision(revision: WorkflowRevisionRecord): Promise<void> {
+    const key = this.key(revision.tenantId, revision.id);
+    if (this.workflowRevisions.has(key))
+      return Promise.reject(
+        new AgentPlatformError('agent_invalid', 'workflow revision id already exists')
+      );
+    this.workflowRevisions.set(key, structuredClone(revision));
+    return Promise.resolve();
+  }
+
+  getWorkflowRevision(tenantId: string, id: string): Promise<WorkflowRevisionRecord | null> {
+    return Promise.resolve(
+      structuredClone(this.workflowRevisions.get(this.key(tenantId, id)) ?? null)
+    );
+  }
+
+  listWorkflowRevisions(
+    tenantId: string,
+    workflowId: string,
+    options: { limit?: number } = {}
+  ): Promise<WorkflowRevisionRecord[]> {
+    const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
+    const rows = [...this.workflowRevisions.values()]
+      .filter((revision) => revision.tenantId === tenantId && revision.workflowId === workflowId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, limit);
+    return Promise.resolve(structuredClone(rows));
+  }
+
+  // P12c batch 4: workflow production chain.
+
+  insertWorkflowSnapshot(snapshot: WorkflowAuthoringSnapshotRecord): Promise<void> {
+    const key = this.key(snapshot.tenantId, snapshot.id);
+    if (this.workflowSnapshots.has(key))
+      return Promise.reject(
+        new AgentPlatformError('agent_invalid', 'workflow snapshot id already exists')
+      );
+    this.workflowSnapshots.set(key, structuredClone(snapshot));
+    return Promise.resolve();
+  }
+
+  findWorkflowSnapshot(
+    tenantId: string,
+    workflowId: string,
+    purpose: string,
+    behaviorDigest: string,
+    viewDigest: string
+  ): Promise<WorkflowAuthoringSnapshotRecord | null> {
+    const found = [...this.workflowSnapshots.values()].find(
+      (snapshot) =>
+        snapshot.tenantId === tenantId &&
+        snapshot.workflowId === workflowId &&
+        snapshot.purpose === purpose &&
+        snapshot.behaviorDigest === behaviorDigest &&
+        snapshot.viewDigest === viewDigest
+    );
+    return Promise.resolve(structuredClone(found ?? null));
+  }
+
+  getWorkflowSnapshot(
+    tenantId: string,
+    id: string
+  ): Promise<WorkflowAuthoringSnapshotRecord | null> {
+    return Promise.resolve(
+      structuredClone(this.workflowSnapshots.get(this.key(tenantId, id)) ?? null)
+    );
+  }
+
+  insertWorkflowCandidate(candidate: WorkflowCandidateRecord): Promise<void> {
+    const key = this.key(candidate.tenantId, candidate.id);
+    if (this.workflowCandidates.has(key))
+      return Promise.reject(
+        new AgentPlatformError('agent_invalid', 'workflow candidate id already exists')
+      );
+    this.workflowCandidates.set(key, structuredClone(candidate));
+    return Promise.resolve();
+  }
+
+  findWorkflowCandidateByDigest(
+    tenantId: string,
+    workflowId: string,
+    candidateDigest: string
+  ): Promise<WorkflowCandidateRecord | null> {
+    const found = [...this.workflowCandidates.values()].find(
+      (candidate) =>
+        candidate.tenantId === tenantId &&
+        candidate.workflowId === workflowId &&
+        candidate.candidateDigest === candidateDigest
+    );
+    return Promise.resolve(structuredClone(found ?? null));
+  }
+
+  getWorkflowCandidate(tenantId: string, id: string): Promise<WorkflowCandidateRecord | null> {
+    return Promise.resolve(
+      structuredClone(this.workflowCandidates.get(this.key(tenantId, id)) ?? null)
+    );
+  }
+
+  listWorkflowCandidates(tenantId: string, workflowId: string): Promise<WorkflowCandidateRecord[]> {
+    const rows = [...this.workflowCandidates.values()]
+      .filter((candidate) => candidate.tenantId === tenantId && candidate.workflowId === workflowId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    return Promise.resolve(structuredClone(rows));
+  }
+
+  insertWorkflowEvidence(
+    evidence: WorkflowValidationEvidenceRecord
+  ): Promise<WorkflowValidationEvidenceRecord | null> {
+    const duplicate = [...this.workflowEvidence.values()].find(
+      (row) => row.tenantId === evidence.tenantId && row.evidenceDigest === evidence.evidenceDigest
+    );
+    if (duplicate) return Promise.resolve(null);
+    this.workflowEvidence.set(this.key(evidence.tenantId, evidence.id), structuredClone(evidence));
+    return Promise.resolve(structuredClone(evidence));
+  }
+
+  listWorkflowEvidence(
+    tenantId: string,
+    candidateId: string
+  ): Promise<WorkflowValidationEvidenceRecord[]> {
+    const rows = [...this.workflowEvidence.values()]
+      .filter((row) => row.tenantId === tenantId && row.candidateId === candidateId)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    return Promise.resolve(structuredClone(rows));
+  }
+
+  insertWorkflowDecision(decision: WorkflowAdmissionDecisionRecord): Promise<void> {
+    const duplicate = [...this.workflowDecisions.values()].find(
+      (row) => row.tenantId === decision.tenantId && row.decisionDigest === decision.decisionDigest
+    );
+    if (duplicate)
+      return Promise.reject(
+        new AgentPlatformError('agent_invalid', 'workflow decision digest already exists')
+      );
+    this.workflowDecisions.set(this.key(decision.tenantId, decision.id), structuredClone(decision));
+    return Promise.resolve();
+  }
+
+  getWorkflowDecision(
+    tenantId: string,
+    id: string
+  ): Promise<WorkflowAdmissionDecisionRecord | null> {
+    return Promise.resolve(
+      structuredClone(this.workflowDecisions.get(this.key(tenantId, id)) ?? null)
+    );
+  }
+
+  listWorkflowDecisionsForCandidate(
+    tenantId: string,
+    candidateId: string
+  ): Promise<WorkflowAdmissionDecisionRecord[]> {
+    const rows = [...this.workflowDecisions.values()]
+      .filter((row) => row.tenantId === tenantId && row.candidateId === candidateId)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    return Promise.resolve(structuredClone(rows));
+  }
+
+  insertWorkflowRelease(
+    release: WorkflowProductionReleaseRecord
+  ): Promise<WorkflowProductionReleaseRecord | null> {
+    const duplicate = [...this.workflowReleases.values()].find(
+      (row) =>
+        row.tenantId === release.tenantId &&
+        row.workflowId === release.workflowId &&
+        row.revisionId === release.revisionId &&
+        row.channel === release.channel
+    );
+    if (duplicate) return Promise.resolve(null);
+    this.workflowReleases.set(this.key(release.tenantId, release.id), structuredClone(release));
+    return Promise.resolve(structuredClone(release));
+  }
+
+  getWorkflowRelease(
+    tenantId: string,
+    id: string
+  ): Promise<WorkflowProductionReleaseRecord | null> {
+    return Promise.resolve(
+      structuredClone(this.workflowReleases.get(this.key(tenantId, id)) ?? null)
+    );
+  }
+
+  listWorkflowReleases(
+    tenantId: string,
+    workflowId: string
+  ): Promise<WorkflowProductionReleaseRecord[]> {
+    const rows = [...this.workflowReleases.values()]
+      .filter((row) => row.tenantId === tenantId && row.workflowId === workflowId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    return Promise.resolve(structuredClone(rows));
+  }
+
+  insertWorkflowReleaseRevocation(
+    revocation: WorkflowReleaseRevocationRecord
+  ): Promise<WorkflowReleaseRevocationRecord | null> {
+    const duplicate = [...this.workflowRevocations.values()].find(
+      (row) => row.releaseId === revocation.releaseId
+    );
+    if (duplicate) return Promise.resolve(null);
+    this.workflowRevocations.set(
+      this.key(revocation.tenantId, revocation.id),
+      structuredClone(revocation)
+    );
+    return Promise.resolve(structuredClone(revocation));
+  }
+
+  getWorkflowReleaseRevocationForRelease(
+    tenantId: string,
+    releaseId: string
+  ): Promise<WorkflowReleaseRevocationRecord | null> {
+    const found = [...this.workflowRevocations.values()].find(
+      (row) => row.tenantId === tenantId && row.releaseId === releaseId
+    );
+    return Promise.resolve(structuredClone(found ?? null));
+  }
+
+  insertWorkflowRuntimeRevision(revision: WorkflowRuntimeRevisionRecord): Promise<void> {
+    const key = this.key(revision.tenantId, revision.id);
+    if (this.workflowRuntimeRevisions.has(key))
+      return Promise.reject(
+        new AgentPlatformError('agent_invalid', 'workflow runtime revision id already exists')
+      );
+    this.workflowRuntimeRevisions.set(key, structuredClone(revision));
+    return Promise.resolve();
+  }
+
+  getWorkflowRuntimeRevision(
+    tenantId: string,
+    id: string
+  ): Promise<WorkflowRuntimeRevisionRecord | null> {
+    return Promise.resolve(
+      structuredClone(this.workflowRuntimeRevisions.get(this.key(tenantId, id)) ?? null)
+    );
+  }
+
+  getWorkflowRuntimeRevisionForRelease(
+    tenantId: string,
+    releaseId: string
+  ): Promise<WorkflowRuntimeRevisionRecord | null> {
+    const found = [...this.workflowRuntimeRevisions.values()].find(
+      (row) => row.tenantId === tenantId && row.releaseId === releaseId
+    );
+    return Promise.resolve(structuredClone(found ?? null));
+  }
+
+  // P12c batch 5: workflow debug compile records.
+
+  insertWorkflowDebugRevision(
+    revision: WorkflowDebugRuntimeRevisionRecord
+  ): Promise<WorkflowDebugRuntimeRevisionRecord | null> {
+    const duplicate = [...this.workflowDebugRevisions.values()].find(
+      (row) => row.tenantId === revision.tenantId && row.revisionDigest === revision.revisionDigest
+    );
+    if (duplicate) return Promise.resolve(null);
+    this.workflowDebugRevisions.set(
+      this.key(revision.tenantId, revision.id),
+      structuredClone(revision)
+    );
+    return Promise.resolve(structuredClone(revision));
+  }
+
+  getWorkflowDebugRevision(
+    tenantId: string,
+    id: string
+  ): Promise<WorkflowDebugRuntimeRevisionRecord | null> {
+    return Promise.resolve(
+      structuredClone(this.workflowDebugRevisions.get(this.key(tenantId, id)) ?? null)
+    );
+  }
+
+  findWorkflowDebugRevisionByDigest(
+    tenantId: string,
+    revisionDigest: string
+  ): Promise<WorkflowDebugRuntimeRevisionRecord | null> {
+    const found = [...this.workflowDebugRevisions.values()].find(
+      (row) => row.tenantId === tenantId && row.revisionDigest === revisionDigest
+    );
+    return Promise.resolve(structuredClone(found ?? null));
+  }
+
+  // P12c batch 6 (b-1): construction build plane.
+
+  private readonly constructionRuns = new Map<string, ConstructionRun>();
+  private readonly constructionInputs = new Map<string, ConstructionInput>();
+  private readonly constructionOutputs = new Map<string, ConstructionConversionPersistence>();
+  private readonly constructionSteps = new Map<string, ConstructionStepEvidence>();
+  private readonly sourceSnapshots = new Map<string, SourceSnapshot>();
+  private readonly candidateSources = new Map<string, CandidateSourceBinding>();
+  private readonly artifactRevisions = new Map<string, ArtifactRevision>();
+  private readonly constructionArtifacts = new Map<string, ConstructionArtifactBinding>();
+  private readonly candidateArtifacts = new Map<string, CandidateArtifactBinding>();
+
+  insertConstructionRun(run: ConstructionRun): Promise<void> {
+    this.constructionRuns.set(this.key(run.tenantId, run.id), structuredClone(run));
+    return Promise.resolve();
+  }
+
+  getConstructionRun(tenantId: string, id: string): Promise<ConstructionRun | null> {
+    return Promise.resolve(
+      structuredClone(this.constructionRuns.get(this.key(tenantId, id)) ?? null)
+    );
+  }
+
+  findConstructionRunByIdempotencyKey(
+    tenantId: string,
+    key: string
+  ): Promise<ConstructionRun | null> {
+    const found = [...this.constructionRuns.values()].find(
+      (run) => run.tenantId === tenantId && run.idempotencyKey === key
+    );
+    return Promise.resolve(structuredClone(found ?? null));
+  }
+
+  listConstructionRuns(
+    tenantId: string,
+    agentId: string,
+    options: { sourceKind?: SourceKind; limit?: number } = {}
+  ): Promise<ConstructionRunSummary[]> {
+    const limit = Math.min(Math.max(options.limit ?? 20, 1), 100);
+    const rows = [...this.constructionRuns.values()]
+      .filter((run) => run.tenantId === tenantId && run.agentId === agentId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .map((run) => {
+        const input = this.constructionInputs.get(this.key(tenantId, run.id));
+        return { run, sourceKind: input?.source.kind ?? ('native' as SourceKind) };
+      })
+      .filter(
+        (entry) => options.sourceKind === undefined || entry.sourceKind === options.sourceKind
+      )
+      .slice(0, limit);
+    return Promise.resolve(structuredClone(rows));
+  }
+
+  private fencedRun(tenantId: string, runId: string, fenceToken: number): ConstructionRun {
+    const key = this.key(tenantId, runId);
+    const run = this.constructionRuns.get(key);
+    if (!run) throw new AgentPlatformError('construction_not_found', 'construction run not found');
+    if (run.fenceToken !== fenceToken) {
+      throw new AgentPlatformError(
+        'construction_execution_conflict',
+        'construction execution fence has changed'
+      );
+    }
+    return run;
+  }
+
+  beginConstructionRun(tenantId: string, runId: string, now: Date): Promise<ConstructionRun> {
+    const key = this.key(tenantId, runId);
+    const run = this.constructionRuns.get(key);
+    if (!run) throw new AgentPlatformError('construction_not_found', 'construction run not found');
+    if (isTerminalConstructionStatus(run.status)) {
+      throw new AgentPlatformError(
+        'construction_execution_conflict',
+        'construction status cannot be executed'
+      );
+    }
+    const next: ConstructionRun = {
+      ...run,
+      attemptCount: run.attemptCount + 1,
+      fenceToken: run.fenceToken + 1,
+      version: run.version + 1,
+      updatedAt: now
+    };
+    this.constructionRuns.set(key, next);
+    return Promise.resolve(structuredClone(next));
+  }
+
+  advanceConstructionRun(command: AdvanceConstructionCommand): Promise<ConstructionRun> {
+    const run = this.fencedRun(command.tenantId, command.runId, command.fenceToken);
+    if (
+      run.status !== command.fromStatus ||
+      !validConstructionTransition(run.status, command.toStatus) ||
+      (command.toStatus === 'candidate_ready' && (command.candidateId ?? '').trim() === '')
+    ) {
+      throw new AgentPlatformError(
+        'construction_execution_conflict',
+        'construction advance precondition failed'
+      );
+    }
+    const next: ConstructionRun = {
+      ...run,
+      status: command.toStatus,
+      candidateId:
+        command.toStatus === 'candidate_ready' ? (command.candidateId ?? null) : run.candidateId,
+      version: run.version + 1,
+      updatedAt: command.now
+    };
+    this.constructionRuns.set(this.key(command.tenantId, command.runId), next);
+    return Promise.resolve(structuredClone(next));
+  }
+
+  completeConstructionRun(command: CompleteConstructionCommand): Promise<ConstructionRun> {
+    const run = this.fencedRun(command.tenantId, command.runId, command.fenceToken);
+    if (
+      !isTerminalConstructionStatus(command.status) ||
+      (command.status === 'succeeded' && (command.candidateId ?? run.candidateId) === null)
+    ) {
+      throw new AgentPlatformError(
+        'construction_execution_conflict',
+        'construction completion precondition failed'
+      );
+    }
+    const next: ConstructionRun = {
+      ...run,
+      status: command.status,
+      lastErrorCode: command.errorCode ?? run.lastErrorCode,
+      candidateId: command.candidateId ?? run.candidateId,
+      sourceSnapshotId: command.sourceSnapshotId ?? run.sourceSnapshotId,
+      version: run.version + 1,
+      updatedAt: command.now
+    };
+    this.constructionRuns.set(this.key(command.tenantId, command.runId), next);
+    return Promise.resolve(structuredClone(next));
+  }
+
+  releaseConstructionForRetry(command: RetryConstructionCommand): Promise<ConstructionRun> {
+    const run = this.fencedRun(command.tenantId, command.runId, command.fenceToken);
+    const next: ConstructionRun = {
+      ...run,
+      nextAttemptAt: new Date(command.now.getTime() + command.retryDelayMs),
+      lastErrorCode: command.errorCode,
+      version: run.version + 1,
+      updatedAt: command.now
+    };
+    this.constructionRuns.set(this.key(command.tenantId, command.runId), next);
+    return Promise.resolve(structuredClone(next));
+  }
+
+  insertConstructionInput(input: ConstructionInput): Promise<void> {
+    this.constructionInputs.set(this.key(input.tenantId, input.runId), structuredClone(input));
+    return Promise.resolve();
+  }
+
+  getConstructionInput(tenantId: string, runId: string): Promise<ConstructionInput | null> {
+    return Promise.resolve(
+      structuredClone(this.constructionInputs.get(this.key(tenantId, runId)) ?? null)
+    );
+  }
+
+  persistConstructionConversion(persistence: ConstructionConversionPersistence): Promise<void> {
+    this.constructionOutputs.set(
+      this.key(persistence.output.tenantId, persistence.output.runId),
+      structuredClone(persistence)
+    );
+    return Promise.resolve();
+  }
+
+  getConstructionConversion(
+    tenantId: string,
+    runId: string
+  ): Promise<ConstructionConversionPersistence | null> {
+    return Promise.resolve(
+      structuredClone(this.constructionOutputs.get(this.key(tenantId, runId)) ?? null)
+    );
+  }
+
+  appendConstructionStep(step: ConstructionStepEvidence): Promise<void> {
+    this.constructionSteps.set(this.key(step.tenantId, step.id), structuredClone(step));
+    return Promise.resolve();
+  }
+
+  listConstructionSteps(tenantId: string, runId: string): Promise<ConstructionStepEvidence[]> {
+    const rows = [...this.constructionSteps.values()]
+      .filter((step) => step.tenantId === tenantId && step.runId === runId)
+      .sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
+    return Promise.resolve(structuredClone(rows));
+  }
+
+  createOrGetSourceSnapshot(
+    snapshot: SourceSnapshot
+  ): Promise<{ snapshot: SourceSnapshot; created: boolean }> {
+    const existing = [...this.sourceSnapshots.values()].find(
+      (row) =>
+        row.tenantId === snapshot.tenantId &&
+        row.agentId === snapshot.agentId &&
+        row.provenanceDigest === snapshot.provenanceDigest &&
+        row.contentDigest === snapshot.contentDigest
+    );
+    if (existing) return Promise.resolve({ snapshot: structuredClone(existing), created: false });
+    this.sourceSnapshots.set(this.key(snapshot.tenantId, snapshot.id), structuredClone(snapshot));
+    return Promise.resolve({ snapshot: structuredClone(snapshot), created: true });
+  }
+
+  insertCandidateSourceBinding(binding: CandidateSourceBinding): Promise<void> {
+    this.candidateSources.set(this.key(binding.tenantId, binding.runId), structuredClone(binding));
+    return Promise.resolve();
+  }
+
+  getCandidateSourceBindingByRun(
+    tenantId: string,
+    runId: string
+  ): Promise<CandidateSourceBinding | null> {
+    return Promise.resolve(
+      structuredClone(this.candidateSources.get(this.key(tenantId, runId)) ?? null)
+    );
+  }
+
+  createOrGetArtifactRevision(
+    revision: ArtifactRevision
+  ): Promise<{ revision: ArtifactRevision; created: boolean }> {
+    const existing = [...this.artifactRevisions.values()].find(
+      (row) => row.tenantId === revision.tenantId && row.revisionDigest === revision.revisionDigest
+    );
+    if (existing) return Promise.resolve({ revision: structuredClone(existing), created: false });
+    this.artifactRevisions.set(this.key(revision.tenantId, revision.id), structuredClone(revision));
+    return Promise.resolve({ revision: structuredClone(revision), created: true });
+  }
+
+  insertConstructionArtifactBinding(binding: ConstructionArtifactBinding): Promise<void> {
+    this.constructionArtifacts.set(
+      this.key(binding.tenantId, binding.runId),
+      structuredClone(binding)
+    );
+    return Promise.resolve();
+  }
+
+  getArtifactRevisionForConstruction(
+    tenantId: string,
+    runId: string
+  ): Promise<ArtifactRevision | null> {
+    const binding = this.constructionArtifacts.get(this.key(tenantId, runId));
+    if (!binding) return Promise.resolve(null);
+    return Promise.resolve(
+      structuredClone(
+        this.artifactRevisions.get(this.key(tenantId, binding.artifactRevisionId)) ?? null
+      )
+    );
+  }
+
+  insertCandidateArtifactBinding(binding: CandidateArtifactBinding): Promise<void> {
+    this.candidateArtifacts.set(
+      this.key(binding.tenantId, binding.candidateId),
+      structuredClone(binding)
+    );
+    return Promise.resolve();
+  }
+
+  // P12c batch 6 (b-3a): runtime package drafts.
+  private readonly runtimePackageDrafts = new Map<string, RuntimePackageDraftRecord>();
+
+  getRuntimePackageDraft(
+    tenantId: string,
+    agentId: string
+  ): Promise<RuntimePackageDraftRecord | null> {
+    return Promise.resolve(
+      structuredClone(this.runtimePackageDrafts.get(this.key(tenantId, agentId)) ?? null)
+    );
+  }
+
+  createRuntimePackageDraft(draft: RuntimePackageDraftRecord): Promise<void> {
+    const key = this.key(draft.tenantId, draft.agentId);
+    if (this.runtimePackageDrafts.has(key)) {
+      return Promise.reject(
+        new AgentPlatformError(
+          'agent_runtime_package_draft_version_conflict',
+          'Agent runtime package draft version conflicts with the current value.'
+        )
+      );
+    }
+    this.runtimePackageDrafts.set(key, structuredClone(draft));
+    return Promise.resolve();
+  }
+
+  saveRuntimePackageDraft(
+    draft: RuntimePackageDraftRecord,
+    expectedVersion: number
+  ): Promise<void> {
+    const key = this.key(draft.tenantId, draft.agentId);
+    const current = this.runtimePackageDrafts.get(key);
+    if (!current) {
+      return Promise.reject(
+        new AgentPlatformError(
+          'agent_runtime_package_draft_version_conflict',
+          'Agent runtime package draft version conflicts with the current value.'
+        )
+      );
+    }
+    if (current.version !== expectedVersion) {
+      return Promise.reject(
+        new AgentPlatformError(
+          'agent_runtime_package_draft_version_conflict',
+          `expected runtime package draft version ${expectedVersion}, current is ${current.version}`
+        )
+      );
+    }
+    this.runtimePackageDrafts.set(key, structuredClone(draft));
+    return Promise.resolve();
+  }
+
+  getRuntimePackageDraftByDigest(
+    tenantId: string,
+    agentId: string,
+    digest: string
+  ): Promise<RuntimePackageDraftRecord | null> {
+    const current = this.runtimePackageDrafts.get(this.key(tenantId, agentId));
+    if (!current || current.digest !== digest) return Promise.resolve(null);
+    return Promise.resolve(structuredClone(current));
+  }
+
+  // P12c batch 6 (b-4b): plugin resolution plane.
+  private readonly pluginDefinitions = new Map<string, PluginDefinitionRecord>();
+  private readonly pluginProviders = new Map<string, PluginProviderRevisionRecord>();
+  private readonly pluginResolutions = new Map<string, PluginResolutionRecord>();
+
+  createOrGetPluginDefinition(
+    definition: PluginDefinitionRecord
+  ): Promise<{ definition: PluginDefinitionRecord; created: boolean }> {
+    for (const existing of this.pluginDefinitions.values()) {
+      if (existing.revisionDigest === definition.revisionDigest)
+        return Promise.resolve({ definition: structuredClone(existing), created: false });
+    }
+    this.pluginDefinitions.set(definition.id, structuredClone(definition));
+    return Promise.resolve({ definition: structuredClone(definition), created: true });
+  }
+
+  getPluginDefinitionByDigest(digest: string): Promise<PluginDefinitionRecord | null> {
+    for (const existing of this.pluginDefinitions.values()) {
+      if (existing.revisionDigest === digest) return Promise.resolve(structuredClone(existing));
+    }
+    return Promise.resolve(null);
+  }
+
+  createOrGetPluginProviderRevision(
+    provider: PluginProviderRevisionRecord
+  ): Promise<{ provider: PluginProviderRevisionRecord; created: boolean }> {
+    for (const existing of this.pluginProviders.values()) {
+      if (
+        existing.tenantId === provider.tenantId &&
+        existing.revisionDigest === provider.revisionDigest
+      )
+        return Promise.resolve({ provider: structuredClone(existing), created: false });
+    }
+    this.pluginProviders.set(this.key(provider.tenantId, provider.id), structuredClone(provider));
+    return Promise.resolve({ provider: structuredClone(provider), created: true });
+  }
+
+  getPluginProviderRevision(
+    tenantId: string,
+    id: string
+  ): Promise<PluginProviderRevisionRecord | null> {
+    return Promise.resolve(
+      structuredClone(this.pluginProviders.get(this.key(tenantId, id)) ?? null)
+    );
+  }
+
+  createOrGetPluginResolution(
+    resolution: PluginResolutionRecord
+  ): Promise<{ resolution: PluginResolutionRecord; created: boolean }> {
+    for (const existing of this.pluginResolutions.values()) {
+      if (
+        existing.tenantId === resolution.tenantId &&
+        existing.candidateId === resolution.candidateId &&
+        existing.bindingId === resolution.bindingId
+      )
+        return Promise.resolve({ resolution: structuredClone(existing), created: false });
+    }
+    this.pluginResolutions.set(
+      this.key(resolution.tenantId, resolution.id),
+      structuredClone(resolution)
+    );
+    return Promise.resolve({ resolution: structuredClone(resolution), created: true });
+  }
+
+  listPluginResolutions(tenantId: string, candidateId: string): Promise<PluginResolutionRecord[]> {
+    const rows = [...this.pluginResolutions.values()]
+      .filter(
+        (resolution) => resolution.tenantId === tenantId && resolution.candidateId === candidateId
+      )
+      .sort((a, b) => {
+        if (a.bindingId !== b.bindingId) return a.bindingId < b.bindingId ? -1 : 1;
+        if (a.providerRevisionId !== b.providerRevisionId)
+          return a.providerRevisionId < b.providerRevisionId ? -1 : 1;
+        return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+      });
+    return Promise.resolve(structuredClone(rows));
+  }
+
+  // P12c batch 6 (b-4c): candidate configuration resolutions.
+  private readonly candidateConfigurations = new Map<
+    string,
+    CandidateConfigurationResolutionRecord
+  >();
+
+  createOrGetCandidateConfigurationResolution(
+    resolution: CandidateConfigurationResolutionRecord
+  ): Promise<{ resolution: CandidateConfigurationResolutionRecord; created: boolean }> {
+    const key = this.key(resolution.tenantId, resolution.candidateId);
+    const existing = this.candidateConfigurations.get(key);
+    if (existing) return Promise.resolve({ resolution: structuredClone(existing), created: false });
+    this.candidateConfigurations.set(key, structuredClone(resolution));
+    return Promise.resolve({ resolution: structuredClone(resolution), created: true });
+  }
+
+  getCandidateConfigurationResolution(
+    tenantId: string,
+    candidateId: string
+  ): Promise<CandidateConfigurationResolutionRecord | null> {
+    return Promise.resolve(
+      structuredClone(this.candidateConfigurations.get(this.key(tenantId, candidateId)) ?? null)
+    );
+  }
+
+  getCandidateArtifactRevision(
+    tenantId: string,
+    candidateId: string
+  ): Promise<ArtifactRevision | null> {
+    const binding = this.candidateArtifacts.get(this.key(tenantId, candidateId));
+    if (!binding) return Promise.resolve(null);
+    return Promise.resolve(
+      structuredClone(
+        this.artifactRevisions.get(this.key(tenantId, binding.artifactRevisionId)) ?? null
+      )
+    );
+  }
+
+  // P12c batch 6 (b-4e): installation desired configurations.
+  private readonly installationConfigurations = new Map<
+    string,
+    InstallationDesiredConfigurationRecord
+  >();
+
+  private installationConfigurationKey(
+    tenantId: string,
+    installationId: string,
+    environmentId: string
+  ): string {
+    return `${tenantId}${installationId}${environmentId}`;
+  }
+
+  getInstallationConfiguration(
+    tenantId: string,
+    installationId: string,
+    environmentId: string
+  ): Promise<InstallationDesiredConfigurationRecord | null> {
+    return Promise.resolve(
+      structuredClone(
+        this.installationConfigurations.get(
+          this.installationConfigurationKey(tenantId, installationId, environmentId)
+        ) ?? null
+      )
+    );
+  }
+
+  putInstallationConfiguration(
+    desired: InstallationDesiredConfigurationRecord,
+    expectedGeneration: number
+  ): Promise<void> {
+    const key = this.installationConfigurationKey(
+      desired.tenantId,
+      desired.installationId,
+      desired.environmentId
+    );
+    const current = this.installationConfigurations.get(key);
+    const currentGeneration = current?.generation ?? 0;
+    if (currentGeneration !== expectedGeneration || desired.generation !== expectedGeneration + 1)
+      return Promise.reject(
+        new AgentPlatformError(
+          'installation_configuration_generation_conflict',
+          `expected generation ${expectedGeneration}, current is ${currentGeneration}`
+        )
+      );
+    this.installationConfigurations.set(key, structuredClone(desired));
+    return Promise.resolve();
+  }
+
+  // P12c batch 6 (b-4d): validation evidence plane.
+  private readonly evidence = new Map<string, ValidationEvidenceRecord>();
+
+  createOrGetEvidence(
+    evidence: ValidationEvidenceRecord
+  ): Promise<{ evidence: ValidationEvidenceRecord; created: boolean }> {
+    for (const existing of this.evidence.values()) {
+      if (
+        existing.tenantId === evidence.tenantId &&
+        existing.candidateId === evidence.candidateId &&
+        existing.evidenceDigest === evidence.evidenceDigest
+      )
+        return Promise.resolve({ evidence: structuredClone(existing), created: false });
+    }
+    this.evidence.set(this.key(evidence.tenantId, evidence.id), structuredClone(evidence));
+    return Promise.resolve({ evidence: structuredClone(evidence), created: true });
+  }
+
+  findEvidenceByDigest(
+    tenantId: string,
+    candidateId: string,
+    evidenceDigest: string
+  ): Promise<ValidationEvidenceRecord | null> {
+    for (const existing of this.evidence.values()) {
+      if (
+        existing.tenantId === tenantId &&
+        existing.candidateId === candidateId &&
+        existing.evidenceDigest === evidenceDigest
+      )
+        return Promise.resolve(structuredClone(existing));
+    }
+    return Promise.resolve(null);
+  }
+
+  listEvidence(
+    tenantId: string,
+    agentId: string,
+    candidateId: string
+  ): Promise<ValidationEvidenceRecord[]> {
+    const rows = [...this.evidence.values()]
+      .filter(
+        (entry) =>
+          entry.tenantId === tenantId &&
+          entry.agentId === agentId &&
+          entry.candidateId === candidateId
+      )
+      .sort((a, b) => {
+        const byTime = a.createdAt.getTime() - b.createdAt.getTime();
+        if (byTime !== 0) return byTime;
+        return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+      });
+    return Promise.resolve(structuredClone(rows));
+  }
+}

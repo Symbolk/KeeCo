@@ -1,0 +1,167 @@
+import type { Pool, QueryResultRow } from 'pg';
+import type { ArtifactRecord } from './types.js';
+import type { ArtifactMetaStore } from './store.js';
+
+interface ArtifactRow extends QueryResultRow {
+  id: string;
+  tenant_id: string;
+  name: string;
+  media_type: string;
+  size_bytes: string;
+  digest: string | null;
+  status: ArtifactRecord['status'];
+  failure_reason: string | null;
+  blob_key: string | null;
+  created_by: string;
+  created_at: Date;
+  updated_at: Date;
+  deleted_at: Date | null;
+}
+
+const toRecord = (row: ArtifactRow): ArtifactRecord => ({
+  id: row.id,
+  tenantId: row.tenant_id,
+  name: row.name,
+  mediaType: row.media_type,
+  sizeBytes: Number(row.size_bytes),
+  digest: row.digest,
+  status: row.status,
+  failureReason: row.failure_reason,
+  blobKey: row.blob_key,
+  createdBy: row.created_by,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+  deletedAt: row.deleted_at
+});
+
+export class PgArtifactMetaStore implements ArtifactMetaStore {
+  constructor(private readonly pool: Pool) {}
+
+  async insert(
+    record: ArtifactRecord,
+    idempotencyKey: string | null
+  ): Promise<ArtifactRecord | null> {
+    const result = await this.pool.query<ArtifactRow>(
+      `INSERT INTO artifacts (id, tenant_id, name, media_type, size_bytes, digest, status,
+         failure_reason, blob_key, idempotency_key, created_by, created_at, updated_at, deleted_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+       ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
+       RETURNING *`,
+      [
+        record.id,
+        record.tenantId,
+        record.name,
+        record.mediaType,
+        record.sizeBytes,
+        record.digest,
+        record.status,
+        record.failureReason,
+        record.blobKey,
+        idempotencyKey,
+        record.createdBy,
+        record.createdAt,
+        record.updatedAt,
+        record.deletedAt
+      ]
+    );
+    return result.rows[0] ? toRecord(result.rows[0]) : null;
+  }
+
+  async get(tenantId: string, id: string): Promise<ArtifactRecord | null> {
+    const result = await this.pool.query<ArtifactRow>(
+      'SELECT * FROM artifacts WHERE tenant_id=$1 AND id=$2',
+      [tenantId, id]
+    );
+    return result.rows[0] ? toRecord(result.rows[0]) : null;
+  }
+
+  async findById(id: string): Promise<ArtifactRecord | null> {
+    const result = await this.pool.query<ArtifactRow>('SELECT * FROM artifacts WHERE id=$1', [id]);
+    return result.rows[0] ? toRecord(result.rows[0]) : null;
+  }
+
+  async findByIdempotencyKey(tenantId: string, key: string): Promise<ArtifactRecord | null> {
+    const result = await this.pool.query<ArtifactRow>(
+      'SELECT * FROM artifacts WHERE tenant_id=$1 AND idempotency_key=$2',
+      [tenantId, key]
+    );
+    return result.rows[0] ? toRecord(result.rows[0]) : null;
+  }
+
+  async findLiveByDigest(tenantId: string, digest: string): Promise<ArtifactRecord | null> {
+    const result = await this.pool.query<ArtifactRow>(
+      `SELECT * FROM artifacts
+       WHERE tenant_id=$1 AND digest=$2 AND status='available'
+       ORDER BY created_at, id LIMIT 1`,
+      [tenantId, digest]
+    );
+    return result.rows[0] ? toRecord(result.rows[0]) : null;
+  }
+
+  async list(
+    tenantId: string,
+    options: { limit: number; status?: string }
+  ): Promise<ArtifactRecord[]> {
+    const values: unknown[] = [tenantId, options.limit];
+    let clause = '';
+    if (options.status !== undefined) {
+      values.push(options.status);
+      clause = 'AND status=$3';
+    }
+    const result = await this.pool.query<ArtifactRow>(
+      `SELECT * FROM artifacts WHERE tenant_id=$1 ${clause} ORDER BY created_at, id LIMIT $2`,
+      values
+    );
+    return result.rows.map(toRecord);
+  }
+
+  async updateStatus(
+    tenantId: string,
+    id: string,
+    patch: {
+      status: ArtifactRecord['status'];
+      digest?: string | null;
+      sizeBytes?: number;
+      blobKey?: string | null;
+      failureReason?: string | null;
+      deletedAt?: Date | null;
+    },
+    now: Date
+  ): Promise<boolean> {
+    const sets: string[] = ['status=$3', 'updated_at=$4'];
+    const values: unknown[] = [tenantId, id, patch.status, now];
+    const push = (column: string, value: unknown): void => {
+      values.push(value);
+      sets.push(`${column}=$${values.length}`);
+    };
+    if (patch.digest !== undefined) push('digest', patch.digest);
+    if (patch.sizeBytes !== undefined) push('size_bytes', patch.sizeBytes);
+    if (patch.blobKey !== undefined) push('blob_key', patch.blobKey);
+    if (patch.failureReason !== undefined) push('failure_reason', patch.failureReason);
+    if (patch.deletedAt !== undefined) push('deleted_at', patch.deletedAt);
+    const result = await this.pool.query(
+      `UPDATE artifacts SET ${sets.join(', ')} WHERE tenant_id=$1 AND id=$2`,
+      values
+    );
+    return result.rowCount === 1;
+  }
+
+  async countLiveByBlobKey(blobKey: string): Promise<number> {
+    const result = await this.pool.query<{ count: string }>(
+      `SELECT count(*) AS count FROM artifacts
+       WHERE blob_key=$1 AND status NOT IN ('failed','deleted')`,
+      [blobKey]
+    );
+    return Number(result.rows[0]!.count);
+  }
+
+  async listCollectable(limit: number): Promise<ArtifactRecord[]> {
+    const result = await this.pool.query<ArtifactRow>(
+      `SELECT * FROM artifacts
+       WHERE blob_key IS NOT NULL AND status IN ('failed','deleted')
+       ORDER BY updated_at, id LIMIT $1`,
+      [limit]
+    );
+    return result.rows.map(toRecord);
+  }
+}

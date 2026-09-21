@@ -1,0 +1,69 @@
+import path from 'node:path';
+import { defineConfig } from 'vitest/config';
+
+const sharedRoot = path.resolve(__dirname, 'shared');
+const sharedAliases = [
+  ['api/runtime', 'api/runtime/index.ts'],
+  ['auth/core', 'auth/core/index.ts'],
+  ['branding/provider', 'branding/provider/index.ts'],
+  ['domain/i18n', 'domain/i18n/index.ts'],
+  ['ui/errors', 'ui/errors/index.ts'],
+  ...[
+    'agent',
+    'agent-lifecycle',
+    'api',
+    'auth',
+    'branding',
+    'pluginMarket',
+    'domain',
+    'hooks',
+    'sandbox',
+    'shell',
+    'telemetry',
+    'theme',
+    'ui'
+  ].map((subpath) => [
+    subpath,
+    subpath === 'agent-lifecycle' ? 'agentLifecycle/index.ts' : `${subpath}/index.ts`
+  ])
+].map(([subpath, entry]) => ({
+  find: new RegExp(`^@tlaic/shared/${subpath}$`),
+  replacement: path.join(sharedRoot, entry)
+}));
+
+/** Unified client Vitest config for `npm run test -w @keeco/client`. */
+export default defineConfig({
+  resolve: {
+    alias: [
+      {
+        find: '@tlaic/shared/authoring',
+        replacement: path.join(sharedRoot, 'authoring')
+      },
+      ...sharedAliases,
+      { find: /^@tlaic\/shared\/(.+)$/, replacement: `${sharedRoot}/$1` },
+      { find: '@tlaic/shared', replacement: path.join(sharedRoot, 'index.ts') }
+    ]
+  },
+  test: {
+    environment: 'jsdom',
+    // Pin jsdom's location so MSW's relative-path handlers resolve against a
+    // real origin (about:blank would mangle them). Tests set
+    // VITE_API_BASE_URL='http://localhost' to match.
+    environmentOptions: {
+      jsdom: {
+        url: 'http://localhost/'
+      }
+    },
+    // Initialize i18n (zh-CN) once before any test runs. Many tests mock
+    // `@tlaic/shared` and never call `setupI18n()` themselves, so
+    // without this, components using `useTranslation()` would render raw keys
+    // instead of translated strings (react-i18next `NO_I18NEXT_INSTANCE`).
+    setupFiles: [
+      'shared/test/browser-setup.ts',
+      'shared/test/i18n-setup.ts',
+      'shared/test/cleanup-setup.ts'
+    ],
+    include: ['{app,admin,shared}/**/*.test.{ts,tsx}', '../docs/site/**/*.test.{ts,tsx}'],
+    exclude: ['node_modules/**', '**/*.browser.test.ts']
+  }
+});

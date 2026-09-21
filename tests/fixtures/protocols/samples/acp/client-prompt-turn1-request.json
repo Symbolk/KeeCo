@@ -1,0 +1,13 @@
+{
+  "id": 3,
+  "method": "session/prompt",
+  "params": {
+    "sessionId": "sess-9f2c1a",
+    "prompt": [
+      {
+        "type": "text",
+        "text": "Summarize the pinned protocol fixtures."
+      }
+    ]
+  }
+}

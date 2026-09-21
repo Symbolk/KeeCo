@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest';
+import {
+  adminThemePackages,
+  customThemePalette,
+  createThemePackageCssVars,
+  getCustomThemeHalf,
+  normalizeCustomThemeColor,
+  themePackageIds,
+  type ThemeSemanticRole
+} from './theme';
+
+const semanticRoles: ThemeSemanticRole[] = [
+  'primary',
+  'info',
+  'success',
+  'warning',
+  'error',
+  'model',
+  'runtime'
+];
+
+describe('admin theme packages', () => {
+  it('keeps dark semantic text readable on its soft surface', () => {
+    for (const packageId of themePackageIds) {
+      const vars = createThemePackageCssVars(packageId, 'dark');
+
+      for (const role of semanticRoles) {
+        const foreground = resolveColorMix(vars[`--tlaic-color-${role}-on-soft`]);
+        const background = resolveColorMix(vars[`--tlaic-color-${role}-soft`]);
+
+        expect(
+          contrastRatio(foreground, background),
+          `${packageId}.${role} should meet WCAG AA contrast`
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it('mirrors on-soft semantic colors for legacy admin consumers', () => {
+    for (const packageId of themePackageIds) {
+      const vars = createThemePackageCssVars(packageId, 'dark');
+
+      for (const role of semanticRoles) {
+        expect(vars[`--admin-color-${role}-on-soft`]).toBe(vars[`--tlaic-color-${role}-on-soft`]);
+      }
+    }
+  });
+
+  it('keeps every package definition structurally complete', () => {
+    for (const packageId of themePackageIds) {
+      expect(adminThemePackages[packageId].id).toBe(packageId);
+      expect(adminThemePackages[packageId].light.semanticBases).toBeTruthy();
+      expect(adminThemePackages[packageId].dark.semanticBases).toBeTruthy();
+    }
+  });
+});
+
+describe('custom theme color', () => {
+  it('normalizes supported hex colors and safely falls back for invalid values', () => {
+    expect(normalizeCustomThemeColor('#ABC')).toBe('#aabbcc');
+    expect(normalizeCustomThemeColor('#12A4ef')).toBe('#12a4ef');
+    expect(normalizeCustomThemeColor('12a4ef')).toBe('#7c3aed');
+  });
+
+  it('changes only theme-owned semantic accents', () => {
+    const palette = customThemePalette('#123456', 'dark');
+    const half = getCustomThemeHalf('#123456', 'dark');
+
+    expect(palette.primary).toBe('#123456');
+    expect(palette.info).toBe('#123456');
+    expect(palette.success).toBe('#34d399');
+    expect(palette.warning).toBe('#fbbf24');
+    expect(palette.error).toBe('#ff4d4f');
+    expect(half.semanticBases.model).toBe('#123456');
+    expect(half.semanticBases.runtime).toBe('#2dd4bf');
+  });
+});
+
+function resolveColorMix(value: string): string {
+  const match = value.match(/^color-mix\(in srgb, (#[0-9a-f]{6}) (\d+)%, (#[0-9a-f]{6})\)$/i);
+  if (!match) return value;
+
+  const [, first, percentage, second] = match;
+  return mixHex(first, second, Number(percentage) / 100);
+}
+
+function mixHex(first: string, second: string, firstWeight: number): string {
+  const firstRgb = hexRgb(first);
+  const secondRgb = hexRgb(second);
+  return `#${firstRgb
+    .map((channel, index) =>
+      Math.round(channel * firstWeight + secondRgb[index] * (1 - firstWeight))
+        .toString(16)
+        .padStart(2, '0')
+    )
+    .join('')}`;
+}
+
+function contrastRatio(first: string, second: string): number {
+  const firstLuminance = relativeLuminance(first);
+  const secondLuminance = relativeLuminance(second);
+  const light = Math.max(firstLuminance, secondLuminance);
+  const dark = Math.min(firstLuminance, secondLuminance);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+function relativeLuminance(color: string): number {
+  const [red, green, blue] = hexRgb(color).map((channel) => {
+    const normalized = channel / 255;
+    return normalized <= 0.04045 ? normalized / 12.92 : Math.pow((normalized + 0.055) / 1.055, 2.4);
+  });
+  return red * 0.2126 + green * 0.7152 + blue * 0.0722;
+}
+
+function hexRgb(color: string): [number, number, number] {
+  const normalized = color.replace('#', '');
+  return [0, 2, 4].map((index) => Number.parseInt(normalized.slice(index, index + 2), 16)) as [
+    number,
+    number,
+    number
+  ];
+}

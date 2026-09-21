@@ -1,0 +1,360 @@
+import { App as AntdApp } from 'antd';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TenantSkillView, TenantSkillRevisionView } from '@tlaic/shared/api';
+import MarketSkillDetailPage from './MarketSkillDetailPage';
+
+const sharedMock = vi.hoisted(() => ({
+  useSelfSkill: vi.fn(),
+  useSelfSkillRevision: vi.fn(),
+  useSelfSkillAsset: vi.fn()
+}));
+
+vi.mock('@tlaic/shared/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tlaic/shared/auth')>();
+  return {
+    ...actual,
+    useAuth: () => ({
+      status: 'authenticated',
+      user: { name: 'Tester' }
+    }),
+    useAuthChallenge: () => ({
+      loginOpen: false,
+      requestLogin: vi.fn(),
+      closeLogin: vi.fn()
+    })
+  };
+});
+
+vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tlaic/shared/hooks')>();
+  return {
+    ...actual,
+    useSelfSkill: sharedMock.useSelfSkill,
+    useSelfSkillRevision: sharedMock.useSelfSkillRevision,
+    useSelfSkillAsset: sharedMock.useSelfSkillAsset
+  };
+});
+
+function skill(): TenantSkillView {
+  return {
+    id: 'skill-1',
+    tenantId: 'tenant-1',
+    name: '费用报销材料初审',
+    description: '审核报销材料是否齐全。',
+    status: 'active',
+    latestRevisionId: 'revision-1',
+    latestRevisionNumber: 1,
+    latestRevisionStatus: 'ready',
+    latestRevisionRevoked: false,
+    key: 'enterprise-office.expense-review',
+    operations: ['check', 'recommend'],
+    createdAt: '2026-08-01T08:00:00Z',
+    updatedAt: '2026-08-17T08:57:50Z'
+  };
+}
+
+function skillRevision(): TenantSkillRevisionView {
+  return {
+    id: 'revision-1',
+    tenantId: 'tenant-1',
+    skillId: 'skill-1',
+    revisionNumber: 1,
+    status: 'ready',
+    manifest: {
+      schemaVersion: 'skill-manifest.tlaic.io/v2',
+      entry: 'SKILL.md',
+      inputSchemaDigest: 'sha256:in',
+      outputSchemaDigest: 'sha256:out',
+      operations: ['check', 'recommend'],
+      assets: [
+        {
+          path: 'SKILL.md',
+          kind: 'instruction',
+          mediaType: 'text/markdown',
+          contentDigest: 'sha256:entry',
+          sizeBytes: 1967
+        },
+        {
+          path: 'references/expense-review-checklist.md',
+          kind: 'reference',
+          mediaType: 'text/markdown',
+          contentDigest: 'sha256:ref',
+          sizeBytes: 976
+        }
+      ]
+    },
+    revoked: false,
+    createdAt: '2026-08-17T08:57:50Z'
+  };
+}
+
+function renderDetail(path: string) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <AntdApp>
+        <MemoryRouter initialEntries={[path]}>
+          <MarketSkillDetailPage />
+          <LocationProbe />
+        </MemoryRouter>
+      </AntdApp>
+    </QueryClientProvider>
+  );
+}
+
+function LocationProbe() {
+  const location = useLocation();
+  return <output data-testid="location">{location.pathname}</output>;
+}
+
+describe('MarketSkillDetailPage', () => {
+  beforeEach(() => {
+    sharedMock.useSelfSkill.mockReturnValue({
+      data: skill(),
+      isLoading: false,
+      error: null,
+      refetch: vi.fn()
+    });
+    sharedMock.useSelfSkillRevision.mockReturnValue({
+      data: skillRevision(),
+      isLoading: false,
+      error: null,
+      refetch: vi.fn()
+    });
+    sharedMock.useSelfSkillAsset.mockReturnValue({
+      data: '# 报销审核\n\n检查发票是否齐全。',
+      isLoading: false,
+      error: null,
+      refetch: vi.fn()
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('renders a skill as a product page with compact actions', () => {
+    renderDetail('/market/skill?id=skill-1');
+
+    expect(screen.getByRole('heading', { name: '费用报销材料初审' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: '费用报销材料初审' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: '技能' })).toBeNull();
+    expect(screen.getByText('审核报销材料是否齐全。')).toBeTruthy();
+    expect(screen.getByText('专业技能')).toBeTruthy();
+    expect(screen.getByText('2 份')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '介绍' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '文件' })).toBeTruthy();
+    expect(screen.queryByText('可复用的专业能力')).toBeNull();
+    expect(screen.queryByText('这个技能如何帮助你')).toBeNull();
+    expect(screen.getByText('报销审核')).toBeTruthy();
+    expect(screen.getByText('检查发票是否齐全。')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '复制 prompt' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '复制标识' })).toBeTruthy();
+    expect(screen.queryByLabelText('技能快速开始')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: '文件' }));
+    expect(screen.queryByText('资源管理器')).toBeNull();
+    expect(screen.getByRole('article', { name: 'SKILL.md 文件内容' })).toBeTruthy();
+    expect(screen.getAllByText('SKILL.md').length).toBeGreaterThan(0);
+    expect(screen.getByText('expense-review-checklist.md')).toBeTruthy();
+    const fileDirectory = screen.getByRole('complementary', { name: '文件目录' });
+    expect(within(fileDirectory).queryByText('指令')).toBeNull();
+    expect(within(fileDirectory).queryByText('参考')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '返回技能集市' }));
+    expect(screen.getByTestId('location').textContent).toBe('/market/skills');
+  });
+
+  it('opens a collaboration with a prefilled skill request and disables unavailable skills', () => {
+    renderDetail('/market/skill?id=skill-1');
+    fireEvent.click(screen.getByRole('button', { name: '去协作中使用' }));
+    expect(screen.getByTestId('location').textContent).toBe('/');
+    cleanup();
+    sharedMock.useSelfSkill.mockReturnValue({
+      data: { ...skill(), latestRevisionRevoked: true },
+      isLoading: false,
+      error: null,
+      refetch: vi.fn()
+    });
+    renderDetail('/market/skill?id=skill-1');
+    expect(
+      (screen.getByRole('button', { name: '去协作中使用' }) as HTMLButtonElement).disabled
+    ).toBe(true);
+  });
+
+  it('reads usage and provenance from the matching revision reference asset', () => {
+    const revision = skillRevision();
+    sharedMock.useSelfSkill.mockReturnValue({
+      data: { ...skill(), key: 'oss.skillhub.author.word' },
+      isLoading: false,
+      error: null,
+      refetch: vi.fn()
+    });
+    sharedMock.useSelfSkillRevision.mockReturnValue({
+      data: {
+        ...revision,
+        manifest: {
+          ...revision.manifest,
+          assets: [
+            ...revision.manifest!.assets!,
+            {
+              path: 'references/catalog.json',
+              kind: 'reference',
+              mediaType: 'application/json',
+              contentDigest: 'sha256:catalog',
+              sizeBytes: 300
+            }
+          ]
+        }
+      },
+      isLoading: false,
+      error: null,
+      refetch: vi.fn()
+    });
+    sharedMock.useSelfSkillAsset.mockImplementation((digest?: string) => ({
+      data:
+        digest === 'sha256:catalog'
+          ? {
+              key: 'skillhub.author.word',
+              author: '原作者',
+              version: '1.0.2',
+              description: '## 能做什么\n\n整理文档格式。',
+              sourceUrl: 'https://skillhub.cn/skills/author/word',
+              sourceName: 'SkillHub',
+              tags: ['文档排版'],
+              setup: ['上传原稿。'],
+              examples: [
+                {
+                  title: '统一格式',
+                  prompt: '保留原有修订并统一标题样式。',
+                  output: '可继续编辑的文档。'
+                }
+              ]
+            }
+          : '# 指令原文',
+      isLoading: false,
+      error: null,
+      refetch: vi.fn()
+    }));
+    renderDetail('/market/skill?id=skill-1');
+    expect(screen.getByRole('heading', { name: '怎么用在工作中' })).toBeTruthy();
+    expect(screen.getByText('原作者')).toBeTruthy();
+    expect(screen.getByText('上传原稿。')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '查看 SkillHub' }).getAttribute('href')).toBe(
+      'https://skillhub.cn/skills/author/word'
+    );
+    expect(screen.queryByRole('heading', { name: '指令原文' })).toBeNull();
+  });
+
+  it('switches the skill file preview', () => {
+    sharedMock.useSelfSkillAsset.mockImplementation((digest?: string) => ({
+      data:
+        digest === 'sha256:ref' ? '# 核对清单\n\n发票原件。' : '# 报销审核\n\n检查发票是否齐全。',
+      isLoading: false,
+      error: null,
+      refetch: vi.fn()
+    }));
+    renderDetail('/market/skill?id=skill-1&file=references%2Fexpense-review-checklist.md');
+
+    expect(screen.getByRole('tab', { name: '文件' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('heading', { name: '核对清单' })).toBeTruthy();
+    expect(screen.getByText('发票原件。')).toBeTruthy();
+    expect(screen.queryByText('# 核对清单')).toBeNull();
+  });
+
+  it('shows JSON assets as plain read-only content', () => {
+    const revision = skillRevision();
+    sharedMock.useSelfSkillRevision.mockReturnValue({
+      data: {
+        ...revision,
+        manifest: {
+          ...revision.manifest,
+          assets: [
+            ...(revision.manifest?.assets ?? []),
+            {
+              path: 'schemas/input.json',
+              kind: 'reference',
+              mediaType: 'application/json',
+              contentDigest: 'sha256:json',
+              sizeBytes: 45
+            }
+          ]
+        }
+      },
+      isLoading: false,
+      error: null,
+      refetch: vi.fn()
+    });
+    sharedMock.useSelfSkillAsset.mockImplementation((digest?: string) => ({
+      data:
+        digest === 'sha256:json'
+          ? { type: 'object', properties: { text: { type: 'string' } } }
+          : '# 报销审核\n\n检查发票是否齐全。',
+      isLoading: false,
+      error: null,
+      refetch: vi.fn()
+    }));
+
+    renderDetail('/market/skill?id=skill-1&file=schemas%2Finput.json');
+
+    const fileContent = screen.getByRole('article', { name: 'input.json 文件内容' });
+    expect(within(fileContent).getByText('schemas/input.json')).toBeTruthy();
+    expect(fileContent.textContent).toContain('"type": "object"');
+    expect(fileContent.textContent).toContain('"text"');
+    expect(document.querySelector('.market-skill-source-line')).toBeNull();
+  });
+
+  it('renders imported SkillHub front matter as metadata instead of product copy', () => {
+    sharedMock.useSelfSkill.mockReturnValue({
+      data: {
+        ...skill(),
+        name: 'speech-to-text',
+        description: 'Turn audio and video into readable text. Supports common audio sources.'
+      },
+      isLoading: false,
+      error: null,
+      refetch: vi.fn()
+    });
+    sharedMock.useSelfSkillAsset.mockReturnValue({
+      data: [
+        '---',
+        'name: "speech-to-text"',
+        'description: "Download audio and transcribe it.\\n\\n来源: SkillHub"',
+        'tags:',
+        '  - "design-media"',
+        '  - "community"',
+        '  - "imported"',
+        '---',
+        '# Speech to Text',
+        '',
+        'Turn audio and video into readable text.'
+      ].join('\n'),
+      isLoading: false,
+      error: null,
+      refetch: vi.fn()
+    });
+
+    renderDetail('/market/skill?id=skill-1');
+
+    expect(screen.getByRole('heading', { name: 'speech-to-text' })).toBeTruthy();
+    expect(screen.getByText(/Turn audio and video into readable text\./)).toBeTruthy();
+    const overview = screen.getByRole('tabpanel', { name: '介绍' });
+    expect(within(overview).queryByRole('heading', { name: /speech.to.text/i })).toBeNull();
+    expect(within(overview).queryByText(/Turn audio and video into readable text\./)).toBeNull();
+    expect(document.body.textContent).not.toContain('name: "speech-to-text"');
+    expect(document.body.textContent).not.toContain('"design-media"');
+    expect(document.body.textContent).not.toContain('\\n\\n来源');
+
+    fireEvent.click(screen.getByRole('tab', { name: '文件' }));
+
+    const fileContent = screen.getByRole('article', { name: 'SKILL.md 文件内容' });
+    expect(within(fileContent).getByRole('heading', { name: 'Speech to Text' })).toBeTruthy();
+    expect(within(fileContent).getByText('Turn audio and video into readable text.')).toBeTruthy();
+    expect(within(fileContent).queryByText('name: "speech-to-text"')).toBeNull();
+    expect(within(fileContent).queryByText('- "imported"')).toBeNull();
+    expect(screen.queryByRole('article', { name: '文件编辑器' })).toBeNull();
+  });
+});

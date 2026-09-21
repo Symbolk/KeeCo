@@ -1,0 +1,321 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pluginMarketApi } from '../api/pluginMarket';
+import type { PluginDisplayDocument } from './display';
+import { EnterpriseCatalogSurface } from './EnterpriseCatalogSurface';
+
+vi.mock('antd', () => ({
+  Modal: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
+    open ? <div role="dialog">{children}</div> : null
+}));
+
+const digest = 'sha256:e7225892a1da5920c26137fc9214638515321d7aa72478644c692183a3a7b8aa';
+function document(name: string, community = false, packageKey = name): PluginDisplayDocument {
+  return {
+    schemaVersion: 'tlaic.plugin.display/v1',
+    product: {
+      sourceNamespace: 'community',
+      packageKey,
+      name,
+      summary: '插件说明',
+      publisher: 'publisher',
+      publisherOrigin: 'third-party',
+      distributionSource: community ? 'community' : 'enterprise',
+      delivery: 'remote',
+      sceneTags: [],
+      contracts: ['harness.tool.v1']
+    },
+    release: {
+      sourceNamespace: 'community',
+      releaseId: `${packageKey}@1.0.0`,
+      releaseDigest: digest,
+      version: '1.0.0',
+      protocol: 'mcp',
+      delivery: 'remote',
+      compatibility: {},
+      permissionSummary: [],
+      publishedAt: '2026-09-16T00:00:00Z',
+      catalogOnly: false
+    },
+    context: { kind: 'public' },
+    actions: community ? [{ code: 'import', executable: true, blockers: [] }] : []
+  };
+}
+function wrapper() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
+  });
+  return ({ children }: { children: React.ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+}
+
+beforeEach(() => {
+  vi.spyOn(pluginMarketApi, 'listEnterpriseCatalog').mockResolvedValue({
+    items: [],
+    nextCursor: ''
+  });
+  vi.spyOn(pluginMarketApi, 'searchCommunity').mockResolvedValue({
+    items: [],
+    sourceStatus: 'unconfigured'
+  });
+  vi.spyOn(pluginMarketApi, 'findEnterpriseCatalogEntry').mockResolvedValue({ found: false });
+  vi.spyOn(pluginMarketApi, 'listPluginSources').mockResolvedValue({ items: [] });
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('enterprise and community catalog boundaries', () => {
+  it('uses exact source and package identity for an imported community item', async () => {
+    const community = document('Partner current', true, 'same-key');
+    community.product.sourceNamespace = 'partner';
+    community.release!.sourceNamespace = 'partner';
+    community.release!.releaseDigest = 'sha256:' + 'b'.repeat(64);
+    community.release!.version = '2.0.0';
+    const local = document('Partner approved', false, 'same-key');
+    local.product.sourceNamespace = 'partner';
+    local.release!.sourceNamespace = 'partner';
+    vi.mocked(pluginMarketApi.searchCommunity).mockResolvedValue({
+      items: [community],
+      sourceStatus: 'ok'
+    });
+    vi.mocked(pluginMarketApi.findEnterpriseCatalogEntry).mockResolvedValue({
+      found: true,
+      document: local
+    });
+    const onOpen = vi.fn();
+    render(<EnterpriseCatalogSurface tenantId="tenant-a" onOpen={onOpen} />, {
+      wrapper: wrapper()
+    });
+    fireEvent.click(await screen.findByText('Partner current'));
+    await screen.findByText(/企业目录已有版本 1.0.0/);
+    expect(screen.getByText(/如需更新/)).toBeTruthy();
+    expect(vi.mocked(pluginMarketApi.findEnterpriseCatalogEntry)).toHaveBeenCalledWith(
+      'partner',
+      'same-key',
+      expect.any(AbortSignal)
+    );
+    expect(
+      (screen.getByRole('button', { name: '引入企业市场' }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '查看企业条目' }));
+    expect(onOpen).toHaveBeenCalledWith(local);
+  });
+
+  it('shows results from available sources and names unavailable sources', async () => {
+    vi.mocked(pluginMarketApi.searchCommunity).mockResolvedValue({
+      items: [document('Community copy', true)],
+      sourceStatus: 'partial',
+      sources: ['community', 'partner'],
+      sourceResults: [
+        { sourceId: 'community', status: 'ok' },
+        { sourceId: 'partner', status: 'unavailable' }
+      ]
+    });
+    render(<EnterpriseCatalogSurface tenantId="tenant-a" />, { wrapper: wrapper() });
+    await screen.findByText('Community copy');
+    expect(screen.getByRole('status').textContent).toContain('partner');
+    expect(vi.mocked(pluginMarketApi.searchCommunity).mock.calls[0]?.[3]).toBe('all');
+  });
+
+  it('lets a market manager enable a registered tenant source with its current revision', async () => {
+    let enabled = false;
+    vi.mocked(pluginMarketApi.listPluginSources).mockImplementation(async () => ({
+      items: [{ sourceId: 'partner', enabled, revision: enabled ? 1 : 0 }]
+    }));
+    vi.spyOn(pluginMarketApi, 'putPluginSourcePolicy').mockImplementation(async (request) => {
+      enabled = request.enabled;
+      return { sourceId: request.sourceId, enabled, revision: 1 };
+    });
+    render(<EnterpriseCatalogSurface tenantId="tenant-a" canManage />, { wrapper: wrapper() });
+    await screen.findByText('未开放');
+    fireEvent.click(screen.getByRole('button', { name: '开放来源' }));
+    await screen.findByText('已开放');
+    expect(vi.mocked(pluginMarketApi.putPluginSourcePolicy)).toHaveBeenCalledWith({
+      sourceId: 'partner',
+      enabled: true,
+      expectedRevision: 0
+    });
+  });
+
+  it('queries the selected configured source without reusing another source page', async () => {
+    vi.mocked(pluginMarketApi.searchCommunity).mockImplementation(
+      async (_query, _signal, _cursor, sourceId) => ({
+        items: [document(sourceId === 'partner' ? 'Partner copy' : 'Community copy', true)],
+        sourceStatus: 'ok',
+        sources: ['community', 'partner']
+      })
+    );
+    render(<EnterpriseCatalogSurface tenantId="tenant-a" />, { wrapper: wrapper() });
+    await screen.findByText('Community copy');
+    fireEvent.change(screen.getByLabelText('插件来源'), { target: { value: 'partner' } });
+    await screen.findByText('Partner copy');
+    expect(screen.queryByText('Community copy')).toBeNull();
+    expect(vi.mocked(pluginMarketApi.searchCommunity).mock.calls.at(-1)?.[3]).toBe('partner');
+  });
+
+  it('appends cursor pages and resets local selection and query when changing tenant', async () => {
+    vi.mocked(pluginMarketApi.listEnterpriseCatalog).mockImplementation(
+      async ({ cursor } = {}) => ({
+        items: [document(cursor ? '第二页插件' : '第一页插件')],
+        nextCursor: cursor ? '' : 'next-page'
+      })
+    );
+    const { rerender } = render(<EnterpriseCatalogSurface tenantId="tenant-a" />, {
+      wrapper: wrapper()
+    });
+    await screen.findByText('第一页插件');
+    fireEvent.click(screen.getByRole('button', { name: '加载更多' }));
+    await screen.findByText('第二页插件');
+    expect(screen.getByText('第一页插件')).toBeTruthy();
+    expect(
+      vi
+        .mocked(pluginMarketApi.listEnterpriseCatalog)
+        .mock.calls.some(([query]) => query?.cursor === 'next-page')
+    ).toBe(true);
+    fireEvent.change(screen.getByPlaceholderText('搜索社区插件'), {
+      target: { value: '旧租户关键词' }
+    });
+    rerender(<EnterpriseCatalogSurface tenantId="tenant-b" />);
+    expect((screen.getByPlaceholderText('搜索社区插件') as HTMLInputElement).value).toBe('');
+    await waitFor(() => expect(screen.queryByText('第二页插件')).toBeNull());
+  });
+
+  it('imports the selected immutable release only after the explicit action', async () => {
+    const fixture = document('Community interop fixture', true, 'community.dsh-memory');
+    fixture.product.publisher = 'haitang1';
+    fixture.product.summary = 'Signed Community fixture';
+    vi.mocked(pluginMarketApi.searchCommunity).mockResolvedValue({
+      items: [fixture],
+      sourceStatus: 'ok'
+    });
+    let inCatalog = false;
+    vi.mocked(pluginMarketApi.listEnterpriseCatalog).mockImplementation(async () => ({
+      items: inCatalog
+        ? [
+            {
+              ...fixture,
+              product: { ...fixture.product, distributionSource: 'enterprise' },
+              actions: []
+            }
+          ]
+        : [],
+      nextCursor: ''
+    }));
+    vi.mocked(pluginMarketApi.findEnterpriseCatalogEntry).mockImplementation(async () => ({
+      found: inCatalog,
+      document: inCatalog
+        ? {
+            ...fixture,
+            product: { ...fixture.product, distributionSource: 'enterprise' },
+            actions: []
+          }
+        : undefined
+    }));
+    const imported = vi.spyOn(pluginMarketApi, 'importRelease').mockImplementation(async () => {
+      inCatalog = true;
+      return { requestId: 'request-1', releaseDigest: digest, decision: 'approved' };
+    });
+    render(<EnterpriseCatalogSurface tenantId="tenant-a" />, { wrapper: wrapper() });
+    fireEvent.click(await screen.findByText('Community interop fixture'));
+    expect(screen.getAllByText(/haitang1/).length).toBeGreaterThan(0);
+    expect(imported).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(
+        (screen.getByRole('button', { name: '引入企业市场' }) as HTMLButtonElement).disabled
+      ).toBe(false)
+    );
+    fireEvent.click(screen.getByRole('button', { name: '引入企业市场' }));
+    await screen.findByText(/已引入企业目录，可从企业插件详情/);
+    expect(imported).toHaveBeenCalledWith(
+      {
+        sourceId: 'community',
+        releaseId: 'community.dsh-memory@1.0.0',
+        expectedDigest: digest,
+        admit: true
+      },
+      expect.any(String),
+      expect.any(AbortSignal)
+    );
+    expect(
+      (screen.getByRole('button', { name: '引入企业市场' }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    expect(imported).toHaveBeenCalledTimes(1);
+    cleanup();
+    render(<EnterpriseCatalogSurface tenantId="tenant-a" />, { wrapper: wrapper() });
+    await screen.findByRole('button', { name: /Community interop fixture 企业/ });
+    fireEvent.click(screen.getByRole('button', { name: /Community interop fixture 社区/ }));
+    expect(await screen.findByText('已引入企业目录。')).toBeTruthy();
+    expect(
+      (screen.getByRole('button', { name: '引入企业市场' }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    expect(imported).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels a download and reuses its idempotency key when retrying', async () => {
+    vi.mocked(pluginMarketApi.searchCommunity).mockResolvedValue({
+      items: [document('可下载插件', true)],
+      sourceStatus: 'ok'
+    });
+    const imported = vi.spyOn(pluginMarketApi, 'importRelease').mockImplementation(
+      (_request, _key, signal) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener(
+            'abort',
+            () => reject(new DOMException('Aborted', 'AbortError')),
+            { once: true }
+          );
+        })
+    );
+    const { rerender } = render(<EnterpriseCatalogSurface tenantId="tenant-a" />, {
+      wrapper: wrapper()
+    });
+    fireEvent.click(await screen.findByText('可下载插件'));
+    await waitFor(() =>
+      expect(
+        (screen.getByRole('button', { name: '引入企业市场' }) as HTMLButtonElement).disabled
+      ).toBe(false)
+    );
+    fireEvent.click(screen.getByRole('button', { name: '引入企业市场' }));
+    await screen.findByText(/正在下载并校验社区签名包/);
+    fireEvent.click(screen.getByRole('button', { name: '取消请求' }));
+    await waitFor(() => expect(imported.mock.calls[0][2]?.aborted).toBe(true));
+    await waitFor(() =>
+      expect(
+        (screen.getByRole('button', { name: '引入企业市场' }) as HTMLButtonElement).disabled
+      ).toBe(false)
+    );
+    fireEvent.click(screen.getByRole('button', { name: '引入企业市场' }));
+    await waitFor(() => expect(imported).toHaveBeenCalledTimes(2));
+    expect(imported.mock.calls[1][1]).toBe(imported.mock.calls[0][1]);
+    expect(imported.mock.calls[1][2]?.aborted).toBe(false);
+    rerender(<EnterpriseCatalogSurface tenantId="tenant-b" />);
+    expect(imported.mock.calls[1][2]?.aborted).toBe(true);
+  });
+
+  it('never imports a handoff from an unconfigured source', async () => {
+    const resolve = vi.spyOn(pluginMarketApi, 'resolveHubIntent').mockResolvedValue({
+      sourceId: 'unknown',
+      releaseId: 'p@1.0.0',
+      expectedDigest: digest,
+      sourceStatus: 'unconfigured'
+    });
+    const imported = vi.spyOn(pluginMarketApi, 'importRelease');
+    render(<EnterpriseCatalogSurface tenantId="tenant-a" />, { wrapper: wrapper() });
+    fireEvent.change(screen.getByPlaceholderText('粘贴社区交接链接'), {
+      target: {
+        value: `https://hub.example/market/plugins?sourceId=unknown&releaseId=p%401.0.0&digest=${digest}`
+      }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '核对发行' }));
+    await screen.findByText(/来源未配置或发行不可用/);
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(
+      (screen.getByRole('button', { name: '引入企业市场' }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    expect(imported).not.toHaveBeenCalled();
+  });
+});

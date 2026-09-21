@@ -1,0 +1,51 @@
+import type { ReactNode } from 'react';
+import { Drawer, Grid } from 'antd';
+
+export interface ConversationalStudioLayoutProps {
+  toolbar?: ReactNode;
+  config: ReactNode;
+  preview: ReactNode;
+  previewDrawerOpen?: boolean;
+  onPreviewDrawerClose?: () => void;
+  conflict?: ReactNode;
+  previewTitle?: string;
+}
+
+/**
+ * Conversational authoring chrome: one framed workbench with config | debug preview.
+ * Always mounts both panes; narrow viewports hide the preview column via CSS and
+ * expose it through the drawer instead (avoids Grid breakpoint flicker / empty shell).
+ */
+export function ConversationalStudioLayout({
+  toolbar,
+  config,
+  preview,
+  previewDrawerOpen = false,
+  onPreviewDrawerClose,
+  conflict,
+  previewTitle = '调试预览'
+}: ConversationalStudioLayoutProps) {
+  const screens = Grid.useBreakpoint();
+
+  return (
+    <div className="agent-studio">
+      {toolbar ? <div className="agent-studio-toolbar">{toolbar}</div> : null}
+      {conflict}
+      <div className="agent-studio-workspace agent-studio-workspace-split">
+        <div className="agent-studio-pane agent-studio-pane-config">{config}</div>
+        <div className="agent-studio-pane agent-studio-pane-preview">{preview}</div>
+      </div>
+      <Drawer
+        open={previewDrawerOpen}
+        placement="right"
+        size={screens.lg ? '50vw' : '100vw'}
+        title={previewTitle}
+        onClose={onPreviewDrawerClose}
+        className="agent-workbench-responsive-drawer"
+        destroyOnHidden
+      >
+        {preview}
+      </Drawer>
+    </div>
+  );
+}

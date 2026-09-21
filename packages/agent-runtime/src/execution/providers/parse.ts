@@ -1,0 +1,149 @@
+import { ProviderHttpError, providerError } from './errors.js';
+import type { ProviderFinishReason, ProviderTurn, ProviderUsage } from './types.js';
+
+export function numberField(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return 0;
+}
+
+export function asRecord(value: unknown): Record<string, unknown> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  return value as Record<string, unknown>;
+}
+
+export function asArray(value: unknown): unknown[] | undefined {
+  return Array.isArray(value) ? value : undefined;
+}
+
+export function usageFromUnknown(
+  value: unknown,
+  kind: 'openai' | 'anthropic' | 'gemini'
+): ProviderUsage | undefined {
+  const record = asRecord(value);
+  if (!record) return undefined;
+  const promptTokens =
+    kind === 'gemini'
+      ? numberField(record['promptTokenCount'])
+      : kind === 'anthropic'
+        ? numberField(record['input_tokens'] ?? record['prompt_tokens'])
+        : numberField(record['prompt_tokens'] ?? record['input_tokens']);
+  const completionTokens =
+    kind === 'gemini'
+      ? numberField(record['candidatesTokenCount'])
+      : kind === 'anthropic'
+        ? numberField(record['output_tokens'] ?? record['completion_tokens'])
+        : numberField(record['completion_tokens'] ?? record['output_tokens']);
+  const totalTokens =
+    kind === 'gemini'
+      ? numberField(record['totalTokenCount'])
+      : numberField(record['total_tokens']);
+  if (!promptTokens && !completionTokens && !totalTokens) return undefined;
+  return {
+    promptTokens,
+    completionTokens,
+    totalTokens: totalTokens || promptTokens + completionTokens
+  };
+}
+
+export function mergeUsage(left?: ProviderUsage, right?: ProviderUsage): ProviderUsage | undefined {
+  if (!left) return right;
+  if (!right) return left;
+  return {
+    promptTokens: right.promptTokens || left.promptTokens,
+    completionTokens: right.completionTokens || left.completionTokens,
+    totalTokens:
+      right.totalTokens || left.totalTokens || right.promptTokens + right.completionTokens
+  };
+}
+
+const LENGTH_REASONS = new Set([
+  'length',
+  'max_tokens',
+  'max_output_tokens',
+  'max_tokens_reached',
+  'incomplete'
+]);
+
+const REFUSED_REASONS = new Set([
+  'content_filter',
+  'refusal',
+  'safety',
+  'recitation',
+  'blocklist',
+  'prohibited_content',
+  'spii',
+  'image_safety'
+]);
+
+const STOP_REASONS = new Set(['', 'stop', 'end_turn', 'completed', 'finish_reason_unspecified']);
+
+const TOOL_REASONS = new Set(['tool_calls', 'function_call', 'tool_use']);
+
+export function classifyFinishReason(
+  raw: string | undefined,
+  hasTools: boolean
+): ProviderFinishReason {
+  const value = (raw ?? '').trim().toLowerCase();
+  if (TOOL_REASONS.has(value) || (hasTools && (STOP_REASONS.has(value) || value === 'stop')))
+    return hasTools ? 'tool_calls' : 'stop';
+  if (LENGTH_REASONS.has(value) || value === 'max_tokens') return 'length';
+  if (REFUSED_REASONS.has(value)) return 'refused';
+  if (value === 'cancelled' || value === 'canceled') return 'cancelled';
+  if (hasTools) return 'tool_calls';
+  return 'stop';
+}
+
+export function classifyGeminiFinish(
+  raw: string | undefined,
+  hasTools: boolean
+): ProviderFinishReason {
+  const value = (raw ?? '').trim().toUpperCase();
+  if (value === 'MAX_TOKENS') return 'length';
+  if (
+    value === 'SAFETY' ||
+    value === 'RECITATION' ||
+    value === 'BLOCKLIST' ||
+    value === 'PROHIBITED_CONTENT' ||
+    value === 'SPII'
+  )
+    return 'refused';
+  if (hasTools) return 'tool_calls';
+  return 'stop';
+}
+
+export function settleTurn(turn: ProviderTurn, usage?: ProviderUsage): ProviderTurn {
+  const next: ProviderTurn = {
+    content: turn.content,
+    toolCalls: turn.toolCalls,
+    finishReason: turn.finishReason
+  };
+  const merged = mergeUsage(turn.usage, usage);
+  if (merged) next.usage = merged;
+  if (next.finishReason === 'length')
+    throw providerError(
+      'provider_truncated',
+      200,
+      'model provider truncated the completion',
+      next.usage
+    );
+  if (next.finishReason === 'refused')
+    throw providerError(
+      'provider_refused',
+      200,
+      'model provider refused the completion',
+      next.usage
+    );
+  if (next.finishReason === 'cancelled')
+    throw providerError('provider_cancelled', 0, 'model provider call cancelled', next.usage);
+  if (!next.content && next.toolCalls.length === 0)
+    throw new ProviderHttpError(
+      'provider_invalid_response',
+      200,
+      'model provider response carried no message'
+    );
+  return next;
+}

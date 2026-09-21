@@ -1,0 +1,1626 @@
+{
+  "schemaVersion": 1,
+  "scannerVersion": 1,
+  "scope": "writer-coverage",
+  "sourceSummary": {
+    "rootName": "TongminLAIC-AI-Platform",
+    "scannedAtNote": "2026-09-19",
+    "counts": {
+      "writer": 52
+    },
+    "ledgerDigest": "ead78d97a85e5e35273991bdb17e5cdd85ed8f8120d30b74f4f81060b3a689a7"
+  },
+  "methodNotes": [
+    "detection is textual: backgroundTasks registrations in bundle.go, time.NewTicker loops in non-test backend Go, known async-capture types, one targeted platform store file, and pg_notify call sites",
+    "a registration nested deeper than the function body, or preceded by an if-guard at the same depth, is flagged conditional",
+    "tables[] lists names visible in INSERT/UPDATE/DELETE text at the site; absence does not prove absence of writes",
+    "business writers vs diagnostics observers vs request-scoped async are NOT separated automatically — that classification is a manual ledger decision recorded per entry",
+    "request-scoped per-connection goroutines without tickers are not discovered by this scan; the M01a brief anchors (AsyncLLMPayloadCapture, control_store) are pinned explicitly"
+  ],
+  "entries": [
+    {
+      "id": "writer:backend/internal/bootstrap/apiprocess/bundle.go#L1241",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/bootstrap/apiprocess/bundle.go",
+        "digest": "6fed0292c489a37616999ef9ce4a4a87a2b048cc56141ea849bbd4b4bf71831d",
+        "symbol": "pluginLifecycleRecovery.run",
+        "line": 1241
+      },
+      "scan": {
+        "category": "bootstrap-background-task",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": [
+          "explicit backgroundTasks registration in API process bootstrap",
+          "unconditional registration"
+        ]
+      },
+      "ledger": {
+        "disposition": "replace",
+        "status": "discovered",
+        "rationale": "background writer registrations must each stop, drain and hand over before single-writer cutover; see cutover-runbook",
+        "openQuestions": ["per-task drain condition and authoritative tables"],
+        "provenance": "manual",
+        "target": "plan:P23",
+        "overrideRule": "prefix:writer:backend/internal/bootstrap/apiprocess/bundle.go#L"
+      },
+      "writer": {
+        "form": "bootstrap-background-task",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api"
+      }
+    },
+    {
+      "id": "writer:backend/internal/bootstrap/apiprocess/bundle.go#L1255",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/bootstrap/apiprocess/bundle.go",
+        "digest": "6fed0292c489a37616999ef9ce4a4a87a2b048cc56141ea849bbd4b4bf71831d",
+        "symbol": "agentOutputDeltaWake.Run",
+        "line": 1255
+      },
+      "scan": {
+        "category": "bootstrap-background-task",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": [
+          "explicit backgroundTasks registration in API process bootstrap",
+          "registration guarded by a nil/feature check"
+        ]
+      },
+      "ledger": {
+        "disposition": "replace",
+        "status": "discovered",
+        "rationale": "background writer registrations must each stop, drain and hand over before single-writer cutover; see cutover-runbook",
+        "openQuestions": ["per-task drain condition and authoritative tables"],
+        "provenance": "manual",
+        "target": "plan:P23",
+        "overrideRule": "prefix:writer:backend/internal/bootstrap/apiprocess/bundle.go#L"
+      },
+      "writer": {
+        "form": "bootstrap-background-task",
+        "conditional": true,
+        "tables": [],
+        "process": "tlaic-api"
+      }
+    },
+    {
+      "id": "writer:backend/internal/bootstrap/apiprocess/bundle.go#L1287",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/bootstrap/apiprocess/bundle.go",
+        "digest": "6fed0292c489a37616999ef9ce4a4a87a2b048cc56141ea849bbd4b4bf71831d",
+        "symbol": "messagingModule.Dispatcher.Run",
+        "line": 1287
+      },
+      "scan": {
+        "category": "bootstrap-background-task",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": [
+          "explicit backgroundTasks registration in API process bootstrap",
+          "unconditional registration"
+        ]
+      },
+      "ledger": {
+        "disposition": "replace",
+        "status": "discovered",
+        "rationale": "background writer registrations must each stop, drain and hand over before single-writer cutover; see cutover-runbook",
+        "openQuestions": ["per-task drain condition and authoritative tables"],
+        "provenance": "manual",
+        "target": "plan:P23",
+        "overrideRule": "prefix:writer:backend/internal/bootstrap/apiprocess/bundle.go#L"
+      },
+      "writer": {
+        "form": "bootstrap-background-task",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api"
+      }
+    },
+    {
+      "id": "writer:backend/internal/bootstrap/apiprocess/bundle.go#L1292",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/bootstrap/apiprocess/bundle.go",
+        "digest": "6fed0292c489a37616999ef9ce4a4a87a2b048cc56141ea849bbd4b4bf71831d",
+        "symbol": "channelLifecycle.Run",
+        "line": 1292
+      },
+      "scan": {
+        "category": "bootstrap-background-task",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": [
+          "explicit backgroundTasks registration in API process bootstrap",
+          "unconditional registration"
+        ]
+      },
+      "ledger": {
+        "disposition": "replace",
+        "status": "discovered",
+        "rationale": "background writer registrations must each stop, drain and hand over before single-writer cutover; see cutover-runbook",
+        "openQuestions": ["per-task drain condition and authoritative tables"],
+        "provenance": "manual",
+        "target": "plan:P23",
+        "overrideRule": "prefix:writer:backend/internal/bootstrap/apiprocess/bundle.go#L"
+      },
+      "writer": {
+        "form": "bootstrap-background-task",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api"
+      }
+    },
+    {
+      "id": "writer:backend/internal/bootstrap/apiprocess/bundle.go#L1299",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/bootstrap/apiprocess/bundle.go",
+        "digest": "6fed0292c489a37616999ef9ce4a4a87a2b048cc56141ea849bbd4b4bf71831d",
+        "symbol": "messagingModule.RunSources",
+        "line": 1299
+      },
+      "scan": {
+        "category": "bootstrap-background-task",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": [
+          "explicit backgroundTasks registration in API process bootstrap",
+          "unconditional registration"
+        ]
+      },
+      "ledger": {
+        "disposition": "replace",
+        "status": "discovered",
+        "rationale": "background writer registrations must each stop, drain and hand over before single-writer cutover; see cutover-runbook",
+        "openQuestions": ["per-task drain condition and authoritative tables"],
+        "provenance": "manual",
+        "target": "plan:P23",
+        "overrideRule": "prefix:writer:backend/internal/bootstrap/apiprocess/bundle.go#L"
+      },
+      "writer": {
+        "form": "bootstrap-background-task",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api"
+      }
+    },
+    {
+      "id": "writer:backend/internal/bootstrap/apiprocess/bundle.go#L1307",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/bootstrap/apiprocess/bundle.go",
+        "digest": "6fed0292c489a37616999ef9ce4a4a87a2b048cc56141ea849bbd4b4bf71831d",
+        "symbol": "orchestrationBundle.CollaborationRunReconciler.Run",
+        "line": 1307
+      },
+      "scan": {
+        "category": "bootstrap-background-task",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": [
+          "explicit backgroundTasks registration in API process bootstrap",
+          "unconditional registration"
+        ]
+      },
+      "ledger": {
+        "disposition": "replace",
+        "status": "discovered",
+        "rationale": "background writer registrations must each stop, drain and hand over before single-writer cutover; see cutover-runbook",
+        "openQuestions": ["per-task drain condition and authoritative tables"],
+        "provenance": "manual",
+        "target": "plan:P23",
+        "overrideRule": "prefix:writer:backend/internal/bootstrap/apiprocess/bundle.go#L"
+      },
+      "writer": {
+        "form": "bootstrap-background-task",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api"
+      }
+    },
+    {
+      "id": "writer:backend/internal/bootstrap/apiprocess/bundle.go#L1312",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/bootstrap/apiprocess/bundle.go",
+        "digest": "6fed0292c489a37616999ef9ce4a4a87a2b048cc56141ea849bbd4b4bf71831d",
+        "symbol": "orchestrationBundle.CollaborationInputReconciler.Run",
+        "line": 1312
+      },
+      "scan": {
+        "category": "bootstrap-background-task",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": [
+          "explicit backgroundTasks registration in API process bootstrap",
+          "unconditional registration"
+        ]
+      },
+      "ledger": {
+        "disposition": "replace",
+        "status": "discovered",
+        "rationale": "background writer registrations must each stop, drain and hand over before single-writer cutover; see cutover-runbook",
+        "openQuestions": ["per-task drain condition and authoritative tables"],
+        "provenance": "manual",
+        "target": "plan:P23",
+        "overrideRule": "prefix:writer:backend/internal/bootstrap/apiprocess/bundle.go#L"
+      },
+      "writer": {
+        "form": "bootstrap-background-task",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api"
+      }
+    },
+    {
+      "id": "writer:backend/internal/bootstrap/apiprocess/bundle.go#L1317",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/bootstrap/apiprocess/bundle.go",
+        "digest": "6fed0292c489a37616999ef9ce4a4a87a2b048cc56141ea849bbd4b4bf71831d",
+        "symbol": "orchestrationBundle.PlanningMemoryReconciler.Run",
+        "line": 1317
+      },
+      "scan": {
+        "category": "bootstrap-background-task",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": [
+          "explicit backgroundTasks registration in API process bootstrap",
+          "unconditional registration"
+        ]
+      },
+      "ledger": {
+        "disposition": "replace",
+        "status": "discovered",
+        "rationale": "background writer registrations must each stop, drain and hand over before single-writer cutover; see cutover-runbook",
+        "openQuestions": ["per-task drain condition and authoritative tables"],
+        "provenance": "manual",
+        "target": "plan:P23",
+        "overrideRule": "prefix:writer:backend/internal/bootstrap/apiprocess/bundle.go#L"
+      },
+      "writer": {
+        "form": "bootstrap-background-task",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api"
+      }
+    },
+    {
+      "id": "writer:backend/internal/bootstrap/apiprocess/bundle.go#L1323",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/bootstrap/apiprocess/bundle.go",
+        "digest": "6fed0292c489a37616999ef9ce4a4a87a2b048cc56141ea849bbd4b4bf71831d",
+        "symbol": "orchestrationBundle.CollaborationEvents.Run",
+        "line": 1323
+      },
+      "scan": {
+        "category": "bootstrap-background-task",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": [
+          "explicit backgroundTasks registration in API process bootstrap",
+          "registration guarded by a nil/feature check"
+        ]
+      },
+      "ledger": {
+        "disposition": "replace",
+        "status": "discovered",
+        "rationale": "background writer registrations must each stop, drain and hand over before single-writer cutover; see cutover-runbook",
+        "openQuestions": ["per-task drain condition and authoritative tables"],
+        "provenance": "manual",
+        "target": "plan:P23",
+        "overrideRule": "prefix:writer:backend/internal/bootstrap/apiprocess/bundle.go#L"
+      },
+      "writer": {
+        "form": "bootstrap-background-task",
+        "conditional": true,
+        "tables": [],
+        "process": "tlaic-api"
+      }
+    },
+    {
+      "id": "writer:backend/internal/bootstrap/apiprocess/bundle.go#L1330",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/bootstrap/apiprocess/bundle.go",
+        "digest": "6fed0292c489a37616999ef9ce4a4a87a2b048cc56141ea849bbd4b4bf71831d",
+        "symbol": "experimentationAPI.Settlements.Run",
+        "line": 1330
+      },
+      "scan": {
+        "category": "bootstrap-background-task",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": [
+          "explicit backgroundTasks registration in API process bootstrap",
+          "registration guarded by a nil/feature check"
+        ]
+      },
+      "ledger": {
+        "disposition": "replace",
+        "status": "discovered",
+        "rationale": "background writer registrations must each stop, drain and hand over before single-writer cutover; see cutover-runbook",
+        "openQuestions": ["per-task drain condition and authoritative tables"],
+        "provenance": "manual",
+        "target": "plan:P23",
+        "overrideRule": "prefix:writer:backend/internal/bootstrap/apiprocess/bundle.go#L"
+      },
+      "writer": {
+        "form": "bootstrap-background-task",
+        "conditional": true,
+        "tables": [],
+        "process": "tlaic-api"
+      }
+    },
+    {
+      "id": "writer:backend/internal/bootstrap/apiprocess/bundle.go#L1366",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/bootstrap/apiprocess/bundle.go",
+        "digest": "6fed0292c489a37616999ef9ce4a4a87a2b048cc56141ea849bbd4b4bf71831d",
+        "symbol": "automationDispatcher.Run",
+        "line": 1366
+      },
+      "scan": {
+        "category": "bootstrap-background-task",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": [
+          "explicit backgroundTasks registration in API process bootstrap",
+          "registration guarded by a nil/feature check"
+        ]
+      },
+      "ledger": {
+        "disposition": "replace",
+        "status": "discovered",
+        "rationale": "background writer registrations must each stop, drain and hand over before single-writer cutover; see cutover-runbook",
+        "openQuestions": ["per-task drain condition and authoritative tables"],
+        "provenance": "manual",
+        "target": "plan:P23",
+        "overrideRule": "prefix:writer:backend/internal/bootstrap/apiprocess/bundle.go#L"
+      },
+      "writer": {
+        "form": "bootstrap-background-task",
+        "conditional": true,
+        "tables": [],
+        "process": "tlaic-api"
+      }
+    },
+    {
+      "id": "writer:backend/internal/bootstrap/apiprocess/bundle.go#L1591",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/bootstrap/apiprocess/bundle.go",
+        "digest": "6fed0292c489a37616999ef9ce4a4a87a2b048cc56141ea849bbd4b4bf71831d",
+        "symbol": "runManagedPluginRecovery",
+        "line": 1591
+      },
+      "scan": {
+        "category": "bootstrap-background-task",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": [
+          "explicit backgroundTasks registration in API process bootstrap",
+          "registration guarded by a nil/feature check"
+        ]
+      },
+      "ledger": {
+        "disposition": "replace",
+        "status": "discovered",
+        "rationale": "background writer registrations must each stop, drain and hand over before single-writer cutover; see cutover-runbook",
+        "openQuestions": ["per-task drain condition and authoritative tables"],
+        "provenance": "manual",
+        "target": "plan:P23",
+        "overrideRule": "prefix:writer:backend/internal/bootstrap/apiprocess/bundle.go#L"
+      },
+      "writer": {
+        "form": "bootstrap-background-task",
+        "conditional": true,
+        "tables": [],
+        "process": "tlaic-api"
+      }
+    },
+    {
+      "id": "writer:backend/internal/bootstrap/apiprocess/bundle.go#L1685",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/bootstrap/apiprocess/bundle.go",
+        "digest": "6fed0292c489a37616999ef9ce4a4a87a2b048cc56141ea849bbd4b4bf71831d",
+        "symbol": "pluginMarketModule.RunProjection",
+        "line": 1685
+      },
+      "scan": {
+        "category": "bootstrap-background-task",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": [
+          "explicit backgroundTasks registration in API process bootstrap",
+          "unconditional registration"
+        ]
+      },
+      "ledger": {
+        "disposition": "replace",
+        "status": "discovered",
+        "rationale": "background writer registrations must each stop, drain and hand over before single-writer cutover; see cutover-runbook",
+        "openQuestions": ["per-task drain condition and authoritative tables"],
+        "provenance": "manual",
+        "target": "plan:P23",
+        "overrideRule": "prefix:writer:backend/internal/bootstrap/apiprocess/bundle.go#L"
+      },
+      "writer": {
+        "form": "bootstrap-background-task",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api"
+      }
+    },
+    {
+      "id": "writer:backend/internal/bootstrap/apiprocess/bundle.go#L1718",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/bootstrap/apiprocess/bundle.go",
+        "digest": "6fed0292c489a37616999ef9ce4a4a87a2b048cc56141ea849bbd4b4bf71831d",
+        "symbol": "runtimeBundle.ExecutionRecovery.Run",
+        "line": 1718
+      },
+      "scan": {
+        "category": "bootstrap-background-task",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": [
+          "explicit backgroundTasks registration in API process bootstrap",
+          "registration guarded by a nil/feature check"
+        ]
+      },
+      "ledger": {
+        "disposition": "replace",
+        "status": "discovered",
+        "rationale": "background writer registrations must each stop, drain and hand over before single-writer cutover; see cutover-runbook",
+        "openQuestions": ["per-task drain condition and authoritative tables"],
+        "provenance": "manual",
+        "target": "plan:P23",
+        "overrideRule": "prefix:writer:backend/internal/bootstrap/apiprocess/bundle.go#L"
+      },
+      "writer": {
+        "form": "bootstrap-background-task",
+        "conditional": true,
+        "tables": [],
+        "process": "tlaic-api"
+      }
+    },
+    {
+      "id": "writer:backend/internal/bootstrap/apiprocess/bundle.go#L869",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/bootstrap/apiprocess/bundle.go",
+        "digest": "6fed0292c489a37616999ef9ce4a4a87a2b048cc56141ea849bbd4b4bf71831d",
+        "symbol": "pluginRuntimeModule.InstallationCommands.RunInstallations",
+        "line": 869
+      },
+      "scan": {
+        "category": "bootstrap-background-task",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": [
+          "explicit backgroundTasks registration in API process bootstrap",
+          "unconditional registration"
+        ]
+      },
+      "ledger": {
+        "disposition": "replace",
+        "status": "discovered",
+        "rationale": "background writer registrations must each stop, drain and hand over before single-writer cutover; see cutover-runbook",
+        "openQuestions": ["per-task drain condition and authoritative tables"],
+        "provenance": "manual",
+        "target": "plan:P23",
+        "overrideRule": "prefix:writer:backend/internal/bootstrap/apiprocess/bundle.go#L"
+      },
+      "writer": {
+        "form": "bootstrap-background-task",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api"
+      }
+    },
+    {
+      "id": "writer:backend/internal/bootstrap/apiprocess/bundle.go#L874",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/bootstrap/apiprocess/bundle.go",
+        "digest": "6fed0292c489a37616999ef9ce4a4a87a2b048cc56141ea849bbd4b4bf71831d",
+        "symbol": "knowledgeModule.RunLifecycle",
+        "line": 874
+      },
+      "scan": {
+        "category": "bootstrap-background-task",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": [
+          "explicit backgroundTasks registration in API process bootstrap",
+          "unconditional registration"
+        ]
+      },
+      "ledger": {
+        "disposition": "replace",
+        "status": "discovered",
+        "rationale": "background writer registrations must each stop, drain and hand over before single-writer cutover; see cutover-runbook",
+        "openQuestions": ["per-task drain condition and authoritative tables"],
+        "provenance": "manual",
+        "target": "plan:P23",
+        "overrideRule": "prefix:writer:backend/internal/bootstrap/apiprocess/bundle.go#L"
+      },
+      "writer": {
+        "form": "bootstrap-background-task",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api"
+      }
+    },
+    {
+      "id": "writer:backend/internal/bootstrap/apiprocess/plugin_lifecycle_recovery.go#L28",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/bootstrap/apiprocess/plugin_lifecycle_recovery.go",
+        "digest": "510214f0ef867308043d1d4723f563eff6148eb6a89b862806b1f934b4e742c0",
+        "symbol": "func (worker *pluginLifecycleRecovery) run(ctx context.Context, report func(error))",
+        "line": 28
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api"
+      }
+    },
+    {
+      "id": "writer:backend/internal/bootstrap/apiprocess/plugin_managed_recovery.go#L13",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/bootstrap/apiprocess/plugin_managed_recovery.go",
+        "digest": "8b5745a94cad38dc75c71fd3b455137d73760e2683e7a262af6473f480f720e7",
+        "symbol": "func runManagedPluginRecovery(ctx context.Context, instances managedPluginReconciler, report func(error))",
+        "line": 13
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api"
+      }
+    },
+    {
+      "id": "writer:backend/internal/cordis/timer/timer.go#L102",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/cordis/timer/timer.go",
+        "digest": "4de61d2474c730def3fab957d52139086277e0b02ca2a59f6b0e6593ee5825fd",
+        "symbol": "func Tick(scope core.EffectScope, interval time.Duration, task core.TaskFunc, options ...core.TaskOption) (core.EffectHandle, error)",
+        "line": 102
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "unknown"
+      }
+    },
+    {
+      "id": "writer:backend/internal/harness/composition/health.go#L144",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/harness/composition/health.go",
+        "digest": "b13616984e3da171524693bb0b47d4a0d749f4db34257b0e1c8fb81a0e0493df",
+        "symbol": "func (m *Manager) startHealthWatch(gen *Generation)",
+        "line": 144
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "unknown"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/agent/transport/http/runtime_package_draft.go#L682",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/agent/transport/http/runtime_package_draft.go",
+        "digest": "59668341032ab7485ff19af3932f7e148dce3ebbfb6bffd26f573d167e08c752",
+        "symbol": "func (handler *Handler) streamRuntimePackageImageResolution(",
+        "line": 682
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/automation/service/dispatcher.go#L46",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/automation/service/dispatcher.go",
+        "digest": "9f85052987192f4e5d2f629ecfe11c61e2a04a2bf68883ecbb337dff20b2f060",
+        "symbol": "func (dispatcher *Dispatcher) Run(ctx context.Context) error",
+        "line": 46
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/capabilityconversion/integration/workspacesession/client.go#L467",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/capabilityconversion/integration/workspacesession/client.go",
+        "digest": "87bd386ad8cba87ccaeaa68cc7a3ee0ee3b8f687f67b8cd0a44790489368f314",
+        "symbol": "func (client *Client) heartbeat()",
+        "line": 467
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/experimentation/service/promotion_reconciler.go#L75",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/experimentation/service/promotion_reconciler.go",
+        "digest": "cfcf86811227ddde136ca6c3472e11bd03955e592de6e2c29d69759d0b49a581",
+        "symbol": "func (reconciler *promotionSettlementReconciler) Run(",
+        "line": 75
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/gateway/service/llm_payload_capture.go#AsyncLLMPayloadCapture",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/gateway/service/llm_payload_capture.go",
+        "digest": "32aa768b8a134d167442edda779507251fb80c8b9b84b07d122ee47755751af0",
+        "symbol": "AsyncLLMPayloadCapture",
+        "line": 45
+      },
+      "scan": {
+        "category": "async-capture-flush",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": [
+          "request-level async persistence isolated from the inference path, own flush ticker"
+        ]
+      },
+      "ledger": {
+        "disposition": "replace",
+        "status": "discovered",
+        "rationale": "async LLM payload capture persists request bodies for tracing; retention window undecided",
+        "openQuestions": ["payload retention window and whether history migrates"],
+        "provenance": "manual",
+        "target": "plan:P04/P18",
+        "overrideRule": "prefix:writer:backend/internal/modules/gateway/service/llm_payload_capture.go#"
+      },
+      "writer": {
+        "form": "async-capture-flush",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-gateway"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/gateway/service/pipeline.go#L1010",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/gateway/service/pipeline.go",
+        "digest": "220bb4c5ae01f42950c05f2da9509adbd31b7d3367470f9c383e91704f41716f",
+        "symbol": "func (l *requestLifecycle) StartHeartbeat(parent context.Context, interval, timeout time.Duration, onError func(error)) func()",
+        "line": 1010
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-gateway"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/knowledge/service/poller.go#L11",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/knowledge/service/poller.go",
+        "digest": "a9db458031bfe8c0e077d03a226a3bc3c15acda8e2e4cc2e5c2375f62132bbfc",
+        "symbol": "func RunProgressPoller(ctx context.Context, poller ProgressPoller, interval time.Duration) error",
+        "line": 11
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/messaging/service/outbound.go#L168",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/messaging/service/outbound.go",
+        "digest": "5dcfdc554fe8589af782d6065fed77130fe91f31123e12b795f61431a18c2927",
+        "symbol": "func (dispatcher *OutboundDispatcher) Run(ctx context.Context) error",
+        "line": 168
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/messaging/service/run_completion_reconciler.go#L84",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/messaging/service/run_completion_reconciler.go",
+        "digest": "cbe518cf861f56ade334afd71ca853e547806c1895f279cfdc6ebaeba1007649",
+        "symbol": "func (reconciler *RunCompletionReconciler) Run(ctx context.Context) error",
+        "line": 84
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/orchestration/module.go#L674",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/orchestration/module.go",
+        "digest": "b1646e57ee9e878989ae5dcf21c374fb21561e33599c1588e02f75ad890b91b1",
+        "symbol": "unknown-function",
+        "line": 674
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "replace",
+        "status": "discovered",
+        "rationale": "attachment parsing recovery loop (15s) — attachment bytes move to the artifact store, recovery to the Node runtime",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "manual",
+        "target": "plan:P05/P13",
+        "overrideRule": "prefix:writer:backend/internal/modules/orchestration/module.go#"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/orchestration/repository/postgres/collaboration_runtime.go#L490",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/orchestration/repository/postgres/collaboration_runtime.go",
+        "digest": "b9317f14bef7f4ed1774b3e83e6df793aa82f9b7c726a4e0cf3fca6bc3fa5f35",
+        "symbol": "unknown-function",
+        "line": 490
+      },
+      "scan": {
+        "category": "wake-signal",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["pg_notify channel expression: 'collaboration_run_events'"]
+      },
+      "ledger": {
+        "disposition": "replace",
+        "status": "discovered",
+        "rationale": "pg_notify wake channels are notification transport, not durable writers; Node equivalents use the outbox",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "manual",
+        "target": "plan:P02",
+        "overrideRule": "key:form:wake-signal"
+      },
+      "writer": {
+        "form": "wake-signal",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/orchestration/repository/postgres/collaboration_runtime.go#L544",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/orchestration/repository/postgres/collaboration_runtime.go",
+        "digest": "b9317f14bef7f4ed1774b3e83e6df793aa82f9b7c726a4e0cf3fca6bc3fa5f35",
+        "symbol": "unknown-function",
+        "line": 544
+      },
+      "scan": {
+        "category": "wake-signal",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["pg_notify channel expression: 'collaboration_run_events'"]
+      },
+      "ledger": {
+        "disposition": "replace",
+        "status": "discovered",
+        "rationale": "pg_notify wake channels are notification transport, not durable writers; Node equivalents use the outbox",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "manual",
+        "target": "plan:P02",
+        "overrideRule": "key:form:wake-signal"
+      },
+      "writer": {
+        "form": "wake-signal",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/orchestration/repository/postgres/run.go#L299",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/orchestration/repository/postgres/run.go",
+        "digest": "3eb15f508dc48d57d98c345e25b94a378b5484fd66e2e1ef9918bf7ffd8161e3",
+        "symbol": "unknown-function",
+        "line": 299
+      },
+      "scan": {
+        "category": "wake-signal",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["pg_notify channel expression: 'runtime_orchestration_events'"]
+      },
+      "ledger": {
+        "disposition": "replace",
+        "status": "discovered",
+        "rationale": "pg_notify wake channels are notification transport, not durable writers; Node equivalents use the outbox",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "manual",
+        "target": "plan:P02",
+        "overrideRule": "key:form:wake-signal"
+      },
+      "writer": {
+        "form": "wake-signal",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/orchestration/service/collaboration_event_delivery.go#L361",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/orchestration/service/collaboration_event_delivery.go",
+        "digest": "1692a6fa73904df3e70b65d5e2737aa9d6ffddaf264cd868fec1eec9c2e4cbbf",
+        "symbol": "func (dispatcher *CollaborationObserveDispatcher) Run(ctx context.Context) error",
+        "line": 361
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/orchestration/service/collaboration_input_reconciler.go#L64",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/orchestration/service/collaboration_input_reconciler.go",
+        "digest": "743620124475bbf96afe7a7f023420457f34609dfefd3318c5ed9bbe092b0fff",
+        "symbol": "func (reconciler *CollaborationInputReconciler) Run(ctx context.Context) error",
+        "line": 64
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/orchestration/service/collaboration_run_executor.go#L156",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/orchestration/service/collaboration_run_executor.go",
+        "digest": "15c9bc8797035f5de316845c07d09c6cc2bdcd72ba26134a731ed80ee71f2eeb",
+        "symbol": "func (executor *CollaborationRunExecutor) renewPlanningLease(",
+        "line": 156
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/orchestration/service/collaboration_run_reconciler.go#L62",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/orchestration/service/collaboration_run_reconciler.go",
+        "digest": "0c2693ffe3d5b9058a9e64b4615062674300b06826eda8df098e0ff02deb18e5",
+        "symbol": "func (reconciler *CollaborationRunReconciler) Run(ctx context.Context) error",
+        "line": 62
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/orchestration/service/planning_memory_operation.go#L157",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/orchestration/service/planning_memory_operation.go",
+        "digest": "b7e057e0531cce8a738bec1d9be9b19e815e428e65383cb89ff2061ff0dffbac",
+        "symbol": "func (reconciler *PlanningMemoryReconciler) Run(ctx context.Context) error",
+        "line": 157
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/orchestration/transport/http/collaboration_channel.go#L49",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/orchestration/transport/http/collaboration_channel.go",
+        "digest": "2df8c512fe31ef58bbdbebe2e426295cab2d332cb533cf765f522cad2ca7bdd3",
+        "symbol": "func (handler *Handler) CollaborationChannel(w http.ResponseWriter, request *http.Request)",
+        "line": 49
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/orchestration/transport/http/collaboration_runtime.go#L244",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/orchestration/transport/http/collaboration_runtime.go",
+        "digest": "700a6dcde5b371a90a049828a293ed5591f326b6b1c5ad0eba6ef6cc759c78ee",
+        "symbol": "func (connectionState *collaborationRuntimeConnection) writeLoop()",
+        "line": 244
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/pluginruntime/service/activation_execution.go#L81",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/pluginruntime/service/activation_execution.go",
+        "digest": "53c11f1861b76c02a71c33657b8d72709836cc9f8c9a21ea38e759996f92f257",
+        "symbol": "func (commands *ActivationCommands) withActivationExecution(ctx context.Context, operation domain.ActivationOperation, execute func(context.Context, domain.ActivationOperation) (ActivationOperationResult, error)) (ActivationOperationResult, error)",
+        "line": 81
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/pluginruntime/service/installation_execution.go#L161",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/pluginruntime/service/installation_execution.go",
+        "digest": "92f6d273aaee5581b36613143bcdded618b8e0121b8134b9b0a51dbd2b562bae",
+        "symbol": "func (commands *InstallationCommands) executeClaim(ctx context.Context, repository InstallationExecutionRepository, execution InstallationExecution) (InstallationOperationResult, error)",
+        "line": 161
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/pluginruntime/transport/http/handler.go#L737",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/pluginruntime/transport/http/handler.go",
+        "digest": "495b51b74a9316b8f70644e5ac222bda9ac5cdbcc8b42876e3213463dafddf39",
+        "symbol": "func (handler *Handler) ListPluginInstallationEvents(writer http.ResponseWriter, request *http.Request)",
+        "line": 737
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/runtimeengine/repository/postgres/agent_output_stream.go#L42",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/runtimeengine/repository/postgres/agent_output_stream.go",
+        "digest": "568b2eb5c8392a15fb3346668491a5f173add3397b4a4c840d401856b7d048e9",
+        "symbol": "unknown-function",
+        "line": 42
+      },
+      "scan": {
+        "category": "wake-signal",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["pg_notify channel expression: 'runtime_agent_output_deltas'"]
+      },
+      "ledger": {
+        "disposition": "replace",
+        "status": "discovered",
+        "rationale": "pg_notify wake channels are notification transport, not durable writers; Node equivalents use the outbox",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "manual",
+        "target": "plan:P02",
+        "overrideRule": "key:form:wake-signal"
+      },
+      "writer": {
+        "form": "wake-signal",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/runtimeengine/service/agent_executor.go#L286",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/runtimeengine/service/agent_executor.go",
+        "digest": "25e4e9b53055724b59ae11c61f2b0a0d22914e3ff07104766ae50993b0c276f4",
+        "symbol": "func (executor *AgentExecutor) watchControl(",
+        "line": 286
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/runtimeengine/service/execution_recovery.go#L112",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/runtimeengine/service/execution_recovery.go",
+        "digest": "465549cd29ca924713e0f817bed22a2334e8718902ef0807114c62ac6f874c6c",
+        "symbol": "func (driver *ExecutionRecoveryDriver) Run(ctx context.Context) error",
+        "line": 112
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/runtimeengine/service/workflow_direct_executor.go#L214",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/runtimeengine/service/workflow_direct_executor.go",
+        "digest": "75f77bfbfde455f9043f295587fa86a1da01471cf9a5309a78a6e4b8769f5f0b",
+        "symbol": "func (executor *WorkflowExecutor) watchControl(",
+        "line": 214
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/modules/sandbox/integration/conformance/docker_engine.go#L629",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/modules/sandbox/integration/conformance/docker_engine.go",
+        "digest": "8d5459cdf85585effffc78e12572cdf99e602beec2381c2b0c215ea60ccee211",
+        "symbol": "func (engine *DockerEngine) waitState(ctx context.Context, id string, running bool) error",
+        "line": 629
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (module)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/platform/harnessintegration/channel_lifecycle.go#L336",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/platform/harnessintegration/channel_lifecycle.go",
+        "digest": "bf76e9033ba40f8555038a7228bc673297ab55f77f1ba92a4410da5b035a4b4f",
+        "symbol": "func (lifecycle *ChannelLifecycle) Run(ctx context.Context) error",
+        "line": 336
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (platform)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/platform/harnessintegration/control_store.go#ControlStore",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/platform/harnessintegration/control_store.go",
+        "digest": "cbce80293648332fa72ef779b3563ded1d8480762b656a84aabf9f8ca3b94631",
+        "symbol": "ControlStore",
+        "line": 22
+      },
+      "scan": {
+        "category": "platform-store-write",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["runtime mode control state and lease writes on the harness integration path"]
+      },
+      "ledger": {
+        "disposition": "replace",
+        "status": "discovered",
+        "rationale": "runtime mode control state and lease writes move into the Node execution authority",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "manual",
+        "target": "plan:P02",
+        "overrideRule": "prefix:writer:backend/internal/platform/harnessintegration/control_store.go#"
+      },
+      "writer": {
+        "form": "platform-store-write",
+        "conditional": false,
+        "tables": ["runtime_mode_control_leases", "runtime_mode_controls", "set"],
+        "process": "tlaic-api (platform)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/platform/telemetry/metrics.go#L883",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/platform/telemetry/metrics.go",
+        "digest": "faf71739bdde83cd94d5fea9e9e793e9cd01fcff837d5574f5adb2e4076215e9",
+        "symbol": "func StartDBPoolObserver(ctx context.Context, pool *pgxpool.Pool, interval time.Duration)",
+        "line": 883
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (platform)"
+      }
+    },
+    {
+      "id": "writer:backend/internal/platform/telemetry/metrics.go#L904",
+      "kind": "writer",
+      "source": {
+        "path": "backend/internal/platform/telemetry/metrics.go",
+        "digest": "faf71739bdde83cd94d5fea9e9e793e9cd01fcff837d5574f5adb2e4076215e9",
+        "symbol": "func StartRedisPoolObserver(ctx context.Context, client *goredis.Client, interval time.Duration)",
+        "line": 904
+      },
+      "scan": {
+        "category": "module-ticker-loop",
+        "domain": "runtime",
+        "needsReview": false,
+        "notes": ["time.NewTicker loop discovered by static scan"]
+      },
+      "ledger": {
+        "disposition": "unresolved",
+        "status": "discovered",
+        "rationale": "scan candidate recorded; human disposition pending",
+        "openQuestions": ["no reviewed disposition yet — scan candidate, not a migration decision"],
+        "provenance": "scan-default"
+      },
+      "writer": {
+        "form": "module-ticker-loop",
+        "conditional": false,
+        "tables": [],
+        "process": "tlaic-api (platform)"
+      }
+    }
+  ]
+}

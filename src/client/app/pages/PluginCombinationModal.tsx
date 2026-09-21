@@ -1,0 +1,628 @@
+import { Alert, Button, Checkbox, Empty, Input, Modal, type InputRef } from 'antd';
+import {
+  Ban,
+  Check,
+  Plug,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  TriangleAlert,
+  UsersRound,
+  X
+} from 'lucide-react';
+import { useDeferredValue, useEffect, useRef, useState, type Ref } from 'react';
+import type {
+  AgentPluginOverrideView,
+  PluginCombinationView,
+  ExecutionPluginCatalogItemView
+} from '@tlaic/shared/api';
+import { useCollaborationPluginCatalog } from '@tlaic/shared/hooks';
+import {
+  CommunityProductCard,
+  executionItemToDisplay,
+  PluginContractFilter,
+  pluginContractSearchText
+} from '@tlaic/shared/pluginMarket';
+import { useResponsiveModalWidth } from '@tlaic/shared/ui';
+import { PluginDetailPanel } from './PluginDetailDrawer';
+import { ExecutionPluginFacts } from './pluginPresentation';
+import { pluginSupportsConfiguration } from './pluginConfigurationPresentation';
+import './CollaborationPluginModal.css';
+
+const pluginMarketPageSize = 10;
+
+export interface PluginCombinationAgent {
+  id: string;
+  name: string;
+}
+
+interface PluginCombinationPanelProps {
+  enabled: boolean;
+  combination: PluginCombinationView;
+  agents?: PluginCombinationAgent[];
+  defaultMode?: boolean;
+  searchInputRef?: Ref<InputRef>;
+  onChange: (combination: PluginCombinationView) => void;
+  onInspectPlugin?: (plugin: ExecutionPluginCatalogItemView) => void;
+}
+
+interface PluginCombinationModalProps extends Omit<
+  PluginCombinationPanelProps,
+  'enabled' | 'searchInputRef'
+> {
+  open: boolean;
+  capabilityMode?: 'auto' | 'manual';
+  onCapabilityModeChange?: (mode: 'auto' | 'manual') => void;
+  title?: string;
+  onClose: () => void;
+}
+
+export function PluginCombinationModal({
+  open,
+  capabilityMode,
+  onCapabilityModeChange,
+  combination,
+  agents,
+  title = '本次协作的插件',
+  defaultMode,
+  onChange,
+  onClose,
+  onInspectPlugin
+}: PluginCombinationModalProps) {
+  const modalWidth = useResponsiveModalWidth('min(820px, 88vw)');
+  const searchInputRef = useRef<InputRef>(null);
+  return (
+    <Modal
+      className="plugin-combination-modal"
+      rootClassName="plugin-combination-modal-root"
+      title={
+        <div className="plugin-combination-modal__title">
+          <span className="plugin-combination-modal__mark">
+            <Plug size={19} aria-hidden />
+          </span>
+          <span>
+            <strong>{title}</strong>
+            <small>选择工具与能力，随时调整</small>
+          </span>
+        </div>
+      }
+      open={open}
+      width={modalWidth}
+      centered
+      footer={null}
+      onCancel={onClose}
+      afterOpenChange={(opened) => {
+        if (opened) searchInputRef.current?.focus({ preventScroll: true });
+      }}
+    >
+      <div className="plugin-combination-modal__body is-planning is-market-open">
+        {onCapabilityModeChange ? (
+          <Alert
+            type="info"
+            title={
+              <Checkbox
+                checked={capabilityMode === 'auto'}
+                onChange={(event) =>
+                  onCapabilityModeChange(event.target.checked ? 'auto' : 'manual')
+                }
+              >
+                按需调用可用能力
+              </Checkbox>
+            }
+            description="根据任务调用你有权使用且已就绪的工具，无需预先选择。关闭后仅使用手动选择的插件。"
+          />
+        ) : null}
+        <PluginCombinationPanel
+          enabled={open}
+          searchInputRef={searchInputRef}
+          combination={combination}
+          agents={agents}
+          defaultMode={defaultMode}
+          onChange={onChange}
+          onInspectPlugin={onInspectPlugin}
+        />
+        <footer className="plugin-combination-footer">
+          <span>
+            <span className="plugin-selection-count">
+              {combination.collaborationPluginIds.length}
+            </span>
+            {capabilityMode === 'auto' ? ' 个手动选择，其他能力按需调用' : ' 个插件用于本次协作'}
+          </span>
+          <Button type="primary" onClick={onClose}>
+            完成
+          </Button>
+        </footer>
+      </div>
+    </Modal>
+  );
+}
+
+export function PluginCombinationPanel({
+  enabled,
+  combination,
+  agents = [],
+  defaultMode = false,
+  searchInputRef,
+  onChange,
+  onInspectPlugin
+}: PluginCombinationPanelProps) {
+  const catalog = useCollaborationPluginCatalog({ enabled });
+  const [scope, setScope] = useState('collaboration');
+  const [inspecting, setInspecting] = useState<ExecutionPluginCatalogItemView | null>(null);
+  const inspectPlugin = onInspectPlugin ?? setInspecting;
+  const detailPlugin =
+    !onInspectPlugin && inspecting
+      ? (catalog.data?.items.find((item) => item.id === inspecting.id) ?? inspecting)
+      : null;
+  const [marketSearch, setMarketSearch] = useState('');
+  const [contractFilter, setContractFilter] = useState('');
+  const [selectedOnly, setSelectedOnly] = useState(false);
+  const [visibleMarketCount, setVisibleMarketCount] = useState(pluginMarketPageSize);
+  const deferredMarketSearch = useDeferredValue(marketSearch.trim().toLocaleLowerCase());
+  const filteredMarketCountRef = useRef(0);
+  const loadMoreObserverRef = useRef<IntersectionObserver | null>(null);
+  const selectedAgent = agents.find((agent) => agent.id === scope);
+  const override = selectedAgent
+    ? combination.agentOverrides.find((item) => item.agentId === selectedAgent.id)
+    : undefined;
+
+  useEffect(() => {
+    setVisibleMarketCount(pluginMarketPageSize);
+  }, [deferredMarketSearch, contractFilter, selectedOnly, scope]);
+
+  useEffect(() => {
+    if (enabled) return;
+    setInspecting(null);
+    setMarketSearch('');
+    setContractFilter('');
+    setSelectedOnly(false);
+    setVisibleMarketCount(pluginMarketPageSize);
+  }, [enabled]);
+
+  useEffect(() => {
+    return () => {
+      loadMoreObserverRef.current?.disconnect();
+      loadMoreObserverRef.current = null;
+    };
+  }, []);
+
+  function toggleCollaboration(pluginId: string) {
+    const selected = combination.collaborationPluginIds.includes(pluginId);
+    const collaborationPluginIds = selected
+      ? combination.collaborationPluginIds.filter((id) => id !== pluginId)
+      : [...combination.collaborationPluginIds, pluginId];
+    const agentOverrides = combination.agentOverrides
+      .map((item) => ({
+        ...item,
+        addPluginIds: item.addPluginIds.filter((id) => id !== pluginId),
+        excludePluginIds: selected
+          ? item.excludePluginIds.filter((id) => id !== pluginId)
+          : item.excludePluginIds
+      }))
+      .filter((item) => item.addPluginIds.length || item.excludePluginIds.length);
+    onChange(normalizeCombination({ collaborationPluginIds, agentOverrides }));
+  }
+
+  function toggleAgent(pluginId: string) {
+    if (!selectedAgent) return;
+    const inherited = combination.collaborationPluginIds.includes(pluginId);
+    const current = override ?? {
+      agentId: selectedAgent.id,
+      addPluginIds: [],
+      excludePluginIds: []
+    };
+    const next: AgentPluginOverrideView = inherited
+      ? {
+          ...current,
+          excludePluginIds: current.excludePluginIds.includes(pluginId)
+            ? current.excludePluginIds.filter((id) => id !== pluginId)
+            : [...current.excludePluginIds, pluginId],
+          addPluginIds: current.addPluginIds.filter((id) => id !== pluginId)
+        }
+      : {
+          ...current,
+          addPluginIds: current.addPluginIds.includes(pluginId)
+            ? current.addPluginIds.filter((id) => id !== pluginId)
+            : [...current.addPluginIds, pluginId],
+          excludePluginIds: current.excludePluginIds.filter((id) => id !== pluginId)
+        };
+    const agentOverrides = [
+      ...combination.agentOverrides.filter((item) => item.agentId !== selectedAgent.id),
+      ...(next.addPluginIds.length || next.excludePluginIds.length ? [next] : [])
+    ];
+    onChange(normalizeCombination({ ...combination, agentOverrides }));
+  }
+
+  const catalogItems = catalog.data?.items ?? [];
+  const choices = catalogItems.map((plugin) => {
+    const baseSelected = combination.collaborationPluginIds.includes(plugin.id);
+    const excluded = Boolean(override?.excludePluginIds.includes(plugin.id));
+    const added = Boolean(override?.addPluginIds.includes(plugin.id));
+    const active = selectedAgent ? (baseSelected && !excluded) || added : baseSelected;
+    const presentation: { state?: string; action: string } = selectedAgent
+      ? excluded
+        ? { state: '已停用', action: '恢复' }
+        : added
+          ? { state: '仅此智能体', action: '移除' }
+          : baseSelected
+            ? { state: '协作共用', action: '停用' }
+            : { action: '添加' }
+      : active
+        ? { state: '已添加', action: '移除' }
+        : { action: '添加' };
+    return {
+      plugin,
+      active,
+      ...presentation,
+      onToggle: () => (selectedAgent ? toggleAgent(plugin.id) : toggleCollaboration(plugin.id))
+    };
+  });
+  const selectedChoices = choices.filter((choice) => choice.active);
+  const unavailableSelectedIds =
+    catalog.data && !catalog.error
+      ? effectivePluginIds(combination, selectedAgent?.id).filter(
+          (id) => !catalogItems.some((plugin) => plugin.id === id)
+        )
+      : [];
+  const filteredMarketChoices = choices.filter(({ plugin, active }) => {
+    if (selectedOnly && !active) return false;
+    if (contractFilter && plugin.contract !== contractFilter) return false;
+    if (!deferredMarketSearch) return true;
+    return [
+      plugin.name,
+      plugin.summary,
+      plugin.providerName,
+      pluginContractSearchText(plugin.contract),
+      ...plugin.abilities.map((ability) => ability.id)
+    ]
+      .join(' ')
+      .toLocaleLowerCase()
+      .includes(deferredMarketSearch);
+  });
+  const visibleMarketChoices = filteredMarketChoices.slice(0, visibleMarketCount);
+  const hasMoreMarket = visibleMarketCount < filteredMarketChoices.length;
+  filteredMarketCountRef.current = filteredMarketChoices.length;
+
+  const bindLoadMoreSentinel = (node: HTMLDivElement | null) => {
+    loadMoreObserverRef.current?.disconnect();
+    loadMoreObserverRef.current = null;
+    if (!node) return;
+
+    const scrollRoot =
+      (node.closest('.agent-home-workspace-pane') as HTMLElement | null) ??
+      (node.closest('.plugin-picker-results') as HTMLElement | null);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        setVisibleMarketCount((current) => {
+          const total = filteredMarketCountRef.current;
+          if (current >= total) return current;
+          return Math.min(current + pluginMarketPageSize, total);
+        });
+      },
+      {
+        root: scrollRoot,
+        rootMargin: '80px 0px',
+        threshold: 0
+      }
+    );
+    loadMoreObserverRef.current = observer;
+    observer.observe(node);
+  };
+
+  const scopeNavigation =
+    !defaultMode && agents.length ? (
+      <aside
+        hidden={Boolean(detailPlugin)}
+        className="plugin-combination-scope-panel"
+        aria-label="插件组合层级"
+      >
+        <details>
+          <summary>按成员设置插件</summary>
+          <nav className="plugin-combination-scopes tm-option-switch">
+            <button
+              type="button"
+              className={scope === 'collaboration' ? 'is-active' : undefined}
+              onClick={() => setScope('collaboration')}
+            >
+              <UsersRound size={15} aria-hidden />
+              <span>
+                <strong>协作共用</strong>
+                <small>{combination.collaborationPluginIds.length} 项</small>
+              </span>
+            </button>
+            {agents.map((agent) => (
+              <button
+                key={agent.id}
+                type="button"
+                className={scope === agent.id ? 'is-active' : undefined}
+                onClick={() => setScope(agent.id)}
+              >
+                <span className="plugin-combination-avatar" aria-hidden>
+                  {agent.name.slice(0, 1)}
+                </span>
+                <span>
+                  <strong>{agent.name}</strong>
+                  <small>已选 {effectivePluginIds(combination, agent.id).length} 项</small>
+                </span>
+              </button>
+            ))}
+          </nav>
+        </details>
+      </aside>
+    ) : null;
+
+  return (
+    <div
+      className={`plugin-combination-workspace${scopeNavigation ? '' : ' is-single'}${detailPlugin ? ' is-inspecting' : ''}`}
+    >
+      {scopeNavigation}
+      <main hidden={Boolean(detailPlugin)} className="plugin-combination-main is-catalog">
+        <div className="plugin-picker-toolbar">
+          <div className="plugin-picker-search-row">
+            <Input
+              className="plugin-picker-search"
+              ref={searchInputRef}
+              allowClear
+              aria-label="搜索插件市场"
+              prefix={<Search size={18} strokeWidth={1.75} aria-hidden />}
+              value={marketSearch}
+              placeholder="搜索插件名称、用途或合同…"
+              onChange={(event) => setMarketSearch(event.target.value)}
+            />
+            <div
+              className="plugin-picker-views tm-option-switch"
+              role="group"
+              aria-label="插件显示范围"
+            >
+              <button
+                type="button"
+                aria-pressed={!selectedOnly}
+                onClick={() => setSelectedOnly(false)}
+              >
+                全部插件 <span className="tm-option-count">{choices.length}</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={selectedOnly}
+                onClick={() => setSelectedOnly(true)}
+              >
+                已选 <span className="tm-option-count">{selectedChoices.length}</span>
+              </button>
+            </div>
+          </div>
+          <div className="plugin-picker-list-toolbar">
+            <PluginContractFilter
+              contracts={catalogItems.map((plugin) => plugin.contract)}
+              value={contractFilter}
+              onChange={setContractFilter}
+            />
+            <span className="plugin-picker-result-count" role="status">
+              {deferredMarketSearch || contractFilter
+                ? `找到 ${filteredMarketChoices.length} 项`
+                : unavailableSelectedIds.length
+                  ? `${selectedChoices.length} 项 · ${unavailableSelectedIds.length} 项待清理`
+                  : selectedAgent?.name}
+            </span>
+          </div>
+        </div>
+        <div className="plugin-picker-results" aria-label={selectedOnly ? '已选插件' : '插件目录'}>
+          {catalog.error ? (
+            <Alert
+              type="warning"
+              showIcon
+              title="暂时读不到可用插件"
+              description="插件市场和运行服务可能正在刷新，请稍后重试。"
+            />
+          ) : null}
+          {catalog.isLoading ? (
+            <div className="collaboration-plugin-drawer__loading">正在读取你的插件库…</div>
+          ) : null}
+
+          {!catalog.isLoading && !catalog.error && unavailableSelectedIds.length ? (
+            <div className="plugin-combination-stale" role="group" aria-label="已选插件不可用">
+              <TriangleAlert size={16} aria-hidden />
+              <span>
+                <strong>{unavailableSelectedIds.length} 个已选插件已不在目录中</strong>
+                <small>清理后可重新选择。</small>
+              </span>
+              <button
+                type="button"
+                className="plugin-quiet-action"
+                aria-label="移除不可用插件"
+                onClick={() =>
+                  onChange(
+                    removeUnavailablePlugins(combination, unavailableSelectedIds, selectedAgent?.id)
+                  )
+                }
+              >
+                一键清理
+              </button>
+            </div>
+          ) : null}
+          {!catalog.isLoading && !catalog.error && visibleMarketChoices.length ? (
+            <>
+              <div className="plugin-combination-list is-market">
+                {visibleMarketChoices.map((choice) => (
+                  <PluginChoice key={choice.plugin.id} {...choice} onInspect={inspectPlugin} />
+                ))}
+              </div>
+              {hasMoreMarket ? (
+                <div
+                  key={`plugin-market-load-more-${visibleMarketCount}`}
+                  ref={bindLoadMoreSentinel}
+                  className="plugin-combination-market-sentinel"
+                  aria-hidden
+                />
+              ) : null}
+            </>
+          ) : !catalog.isLoading && !catalog.error ? (
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description={
+                deferredMarketSearch || contractFilter
+                  ? '没有找到匹配的插件'
+                  : selectedOnly
+                    ? '尚未选择插件'
+                    : '暂无可用插件'
+              }
+            />
+          ) : null}
+        </div>
+      </main>
+      {detailPlugin ? (
+        <PluginDetailPanel plugin={detailPlugin} onClose={() => setInspecting(null)} />
+      ) : null}
+    </div>
+  );
+}
+
+function PluginChoice({
+  plugin,
+  active,
+  state,
+  action,
+  onToggle,
+  onInspect
+}: {
+  plugin: ExecutionPluginCatalogItemView;
+  active: boolean;
+  state?: string;
+  action: string;
+  onToggle: () => void;
+  onInspect?: (plugin: ExecutionPluginCatalogItemView) => void;
+}) {
+  const canToggle = active || plugin.selectable;
+  const canConfigure = Boolean(onInspect && pluginSupportsConfiguration(plugin));
+  const platformManaged =
+    plugin.availability === 'ready' &&
+    !plugin.selectable &&
+    plugin.statusDetail === 'plugin_managed_by_platform';
+  return (
+    <article
+      className={`plugin-combination-choice${active ? ' is-active' : ''}${
+        plugin.selectable ? '' : ' is-unavailable'
+      }${onInspect ? ' is-inspectable' : ''}`}
+    >
+      <div className="plugin-combination-choice-inspect lk-plugin">
+        <CommunityProductCard
+          document={(() => {
+            const document = executionItemToDisplay(plugin);
+            document.context.selected = active;
+            return document;
+          })()}
+          ariaLabel={`查看插件 ${plugin.name}`}
+          onOpen={onInspect ? () => onInspect(plugin) : undefined}
+        />
+        {state ? <p className="plugin-combination-choice-state">{state}</p> : null}
+        <ExecutionPluginFacts plugin={plugin} state={state} />
+      </div>
+      <div className="plugin-combination-choice-actions">
+        {canConfigure ? (
+          <button
+            type="button"
+            className="plugin-quiet-action plugin-choice-configure"
+            aria-label={`配置插件 ${plugin.name}`}
+            title={`配置 ${plugin.name}`}
+            onClick={() => onInspect?.(plugin)}
+          >
+            <SlidersHorizontal size={15} aria-hidden />
+          </button>
+        ) : null}
+        {canToggle ? (
+          <button
+            type="button"
+            className={`plugin-quiet-action plugin-choice-toggle${active ? ' is-selected' : ' is-add'}`}
+            aria-label={action}
+            aria-pressed={active}
+            title={`${action} ${plugin.name}`}
+            onClick={onToggle}
+          >
+            {active ? (
+              <>
+                <span className="plugin-choice-selected" aria-hidden>
+                  <Check size={14} />
+                  已选
+                </span>
+                <span className="plugin-choice-remove" aria-hidden>
+                  <X size={14} />
+                  {action}
+                </span>
+              </>
+            ) : (
+              <>
+                <Plus size={14} aria-hidden />
+                {action}
+              </>
+            )}
+          </button>
+        ) : !canConfigure && !platformManaged ? (
+          <span className="plugin-combination-unavailable" aria-label="不可用" title="不可用">
+            <Ban size={16} aria-hidden />
+          </span>
+        ) : null}
+      </div>
+    </article>
+  );
+}
+
+export function normalizeCombination(value: PluginCombinationView): PluginCombinationView {
+  const collaborationPluginIds = [...new Set(value.collaborationPluginIds)].sort();
+  const agentOverrides = value.agentOverrides
+    .map((override) => ({
+      agentId: override.agentId,
+      addPluginIds: [...new Set(override.addPluginIds)].sort(),
+      excludePluginIds: [...new Set(override.excludePluginIds)].sort()
+    }))
+    .filter((override) => override.addPluginIds.length || override.excludePluginIds.length)
+    .sort((left, right) => left.agentId.localeCompare(right.agentId));
+  return { collaborationPluginIds, agentOverrides };
+}
+
+export function effectivePluginIds(combination: PluginCombinationView, agentId?: string): string[] {
+  const effective = new Set(combination.collaborationPluginIds);
+  const override = combination.agentOverrides.find((item) => item.agentId === agentId);
+  override?.excludePluginIds.forEach((id) => effective.delete(id));
+  override?.addPluginIds.forEach((id) => effective.add(id));
+  return [...effective].sort();
+}
+
+/** Removing unavailable selections respects the same scope rules as removing one plugin. */
+export function removeUnavailablePlugins(
+  combination: PluginCombinationView,
+  unavailableIds: string[],
+  agentId?: string
+): PluginCombinationView {
+  const unavailable = new Set(unavailableIds);
+  if (!agentId) {
+    return normalizeCombination({
+      collaborationPluginIds: combination.collaborationPluginIds.filter(
+        (id) => !unavailable.has(id)
+      ),
+      agentOverrides: combination.agentOverrides.map((override) => ({
+        ...override,
+        addPluginIds: override.addPluginIds.filter((id) => !unavailable.has(id)),
+        excludePluginIds: override.excludePluginIds.filter((id) => !unavailable.has(id))
+      }))
+    });
+  }
+  const current = combination.agentOverrides.find((override) => override.agentId === agentId) ?? {
+    agentId,
+    addPluginIds: [],
+    excludePluginIds: []
+  };
+  return normalizeCombination({
+    ...combination,
+    agentOverrides: [
+      ...combination.agentOverrides.filter((override) => override.agentId !== agentId),
+      {
+        ...current,
+        addPluginIds: current.addPluginIds.filter((id) => !unavailable.has(id)),
+        excludePluginIds: [
+          ...current.excludePluginIds,
+          ...combination.collaborationPluginIds.filter((id) => unavailable.has(id))
+        ]
+      }
+    ]
+  });
+}

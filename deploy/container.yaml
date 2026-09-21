@@ -1,0 +1,11 @@
+# Development Compose only. These are disposable local development credentials.
+server:
+  host: 0.0.0.0
+  port: 4310
+logging:
+  level: info
+monitor:
+  capacity: 300
+database:
+  connectionString: postgresql://keeco:keeco_dev_only@postgres:5432/keeco
+  maxConnections: 5

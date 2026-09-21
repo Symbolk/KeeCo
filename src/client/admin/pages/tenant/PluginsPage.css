@@ -1,0 +1,83 @@
+.plugin-market-page {
+  display: grid;
+  gap: 18px;
+}
+
+.plugin-lifecycle-surface {
+  display: grid;
+  gap: 14px;
+}
+
+.plugin-lifecycle-heading,
+.plugin-package-card__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.plugin-lifecycle-heading h3 {
+  margin: 0;
+}
+
+.plugin-lifecycle-heading p {
+  margin: 4px 0 0;
+}
+
+.plugin-install-card .ant-form {
+  margin-bottom: 8px;
+}
+
+.plugin-install-card .ant-form-item:first-child {
+  flex: 1;
+  min-width: min(360px, 100%);
+}
+
+.plugin-install-card .ant-input {
+  width: 100%;
+}
+
+.plugin-lifecycle-loading {
+  display: grid;
+  min-height: 120px;
+  place-items: center;
+}
+
+.plugin-package-list {
+  display: grid;
+  gap: 12px;
+}
+
+.plugin-package-card {
+  width: 100%;
+  border-radius: 12px;
+}
+
+.plugin-package-card__header {
+  margin-bottom: 2px;
+}
+.plugin-package-card__header > .plugin-identity {
+  flex: 1;
+}
+.plugin-package-card__header > .ant-btn {
+  flex-shrink: 0;
+}
+
+.plugin-package-card > .ant-card-body {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+}
+
+@media (max-width: 720px) {
+  .plugin-lifecycle-heading,
+  .plugin-package-card__header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .plugin-install-card .ant-form {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}

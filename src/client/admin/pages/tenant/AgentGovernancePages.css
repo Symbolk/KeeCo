@@ -1,0 +1,138 @@
+/* Agent 中心治理页与智能体列表身份单元（Epic-6.3 / docs-admin aligned）
+   仅保留当前页面实际使用的类；颜色一律取自 Ant Design token，不写一次性十六进制。 */
+
+.agent-governance-page {
+  gap: 14px;
+}
+
+/* 新建智能体：接入方式选择 */
+.agent-access-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.agent-access-heading .ant-typography {
+  margin: 0;
+}
+
+.agent-access-grid {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.agent-access-card {
+  display: grid;
+  min-width: 0;
+  min-height: 148px;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding: 18px;
+  color: var(--ant-color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  background: var(--ant-color-bg-container);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
+}
+
+.agent-access-card:hover,
+.agent-access-card:focus-visible {
+  border-color: var(--ant-color-primary);
+}
+
+.agent-access-card:focus-visible {
+  outline: 2px solid var(--ant-color-primary-border);
+  outline-offset: 2px;
+}
+
+.agent-access-card-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
+  border-radius: var(--ant-border-radius);
+}
+
+.agent-access-card-main {
+  display: flex;
+  min-width: 0;
+  min-height: 110px;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.agent-access-card-main > strong {
+  font-size: var(--ant-font-size-lg);
+}
+
+.agent-access-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+}
+
+@media (max-width: 767px) {
+  .agent-access-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 智能体 / 工作流列表身份单元 */
+.agent-table-name-cell {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: center;
+  min-height: 62px;
+  min-width: 0;
+  gap: 12px;
+}
+
+.agent-center-card-mark {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  overflow: hidden;
+  color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
+  border: 1px solid var(--ant-color-primary-border);
+  border-radius: var(--ant-border-radius);
+}
+
+.agent-center-card-mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.agent-table-name-main {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.agent-table-name-main > strong {
+  overflow: hidden;
+  color: var(--ant-color-text-heading);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-table-name-main > .ant-typography {
+  max-width: 100%;
+  margin: 0;
+  font-size: 12px;
+}

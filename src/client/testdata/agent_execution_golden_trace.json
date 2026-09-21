@@ -1,0 +1,386 @@
+{
+  "scenario": "parallel-skill-tool-plugin-synthesis",
+  "faults": ["first_projection_save_conflict", "duplicate_projection_noop"],
+  "plan": [
+    {
+      "step": "meeting",
+      "role": "delegate",
+      "dependsOn": []
+    },
+    {
+      "step": "finance",
+      "role": "delegate",
+      "dependsOn": []
+    },
+    {
+      "step": "synthesis",
+      "role": "synthesize",
+      "dependsOn": ["meeting", "finance"]
+    }
+  ],
+  "folds": [
+    {
+      "name": "workers_running",
+      "events": [
+        {
+          "sequence": 1,
+          "type": "activity.upsert",
+          "activity": {
+            "key": "meeting:1:1",
+            "kind": "skill",
+            "status": "running",
+            "subject": "meeting-minutes/extract",
+            "operation": "load",
+            "revision": 1
+          }
+        },
+        {
+          "sequence": 2,
+          "type": "activity.upsert",
+          "activity": {
+            "key": "meeting:1:2",
+            "kind": "tool",
+            "status": "running",
+            "subject": "knowledge.search",
+            "operation": "query",
+            "revision": 1
+          }
+        },
+        {
+          "sequence": 3,
+          "type": "activity.upsert",
+          "activity": {
+            "key": "finance:1:1",
+            "kind": "plugin",
+            "status": "running",
+            "subject": "finance-approval",
+            "operation": "check",
+            "revision": 1
+          }
+        },
+        {
+          "sequence": 4,
+          "type": "run.snapshot",
+          "status": "running",
+          "planRevision": 1,
+          "steps": [
+            {
+              "step": "meeting",
+              "role": "delegate",
+              "status": "running",
+              "dependsOn": null,
+              "activities": [
+                {
+                  "key": "meeting:1:1",
+                  "kind": "skill",
+                  "status": "running",
+                  "subject": "meeting-minutes/extract",
+                  "operation": "load",
+                  "revision": 1
+                },
+                {
+                  "key": "meeting:1:2",
+                  "kind": "tool",
+                  "status": "running",
+                  "subject": "knowledge.search",
+                  "operation": "query",
+                  "revision": 1
+                }
+              ]
+            },
+            {
+              "step": "finance",
+              "role": "delegate",
+              "status": "running",
+              "dependsOn": null,
+              "activities": [
+                {
+                  "key": "finance:1:1",
+                  "kind": "plugin",
+                  "status": "running",
+                  "subject": "finance-approval",
+                  "operation": "check",
+                  "revision": 1
+                }
+              ]
+            },
+            {
+              "step": "synthesis",
+              "role": "synthesize",
+              "status": "pending",
+              "dependsOn": ["meeting", "finance"]
+            }
+          ],
+          "usage": {
+            "tokens": 0,
+            "costMicros": 0,
+            "handoffs": 0,
+            "replans": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "worker_operations_succeeded",
+      "events": [
+        {
+          "sequence": 5,
+          "type": "activity.upsert",
+          "activity": {
+            "key": "meeting:1:1",
+            "kind": "skill",
+            "status": "succeeded",
+            "subject": "meeting-minutes/extract",
+            "operation": "load",
+            "revision": 2,
+            "output": "summaryRecorded"
+          }
+        },
+        {
+          "sequence": 6,
+          "type": "activity.upsert",
+          "activity": {
+            "key": "meeting:1:2",
+            "kind": "tool",
+            "status": "succeeded",
+            "subject": "knowledge.search",
+            "operation": "query",
+            "revision": 2,
+            "output": "summaryRecorded"
+          }
+        },
+        {
+          "sequence": 7,
+          "type": "activity.upsert",
+          "activity": {
+            "key": "finance:1:1",
+            "kind": "plugin",
+            "status": "succeeded",
+            "subject": "finance-approval",
+            "operation": "check",
+            "revision": 2,
+            "output": "summaryRecorded"
+          }
+        }
+      ]
+    },
+    {
+      "name": "synthesis_running",
+      "events": [
+        {
+          "sequence": 8,
+          "type": "output.delta",
+          "delta": {
+            "step": "synthesis",
+            "channel": "answer",
+            "index": 1,
+            "text": "正在汇总两位智能体的结果。"
+          }
+        },
+        {
+          "sequence": 9,
+          "type": "activity.upsert",
+          "activity": {
+            "key": "synthesis:1:1",
+            "kind": "skill",
+            "status": "running",
+            "subject": "report.compose",
+            "operation": "compose",
+            "revision": 1
+          }
+        },
+        {
+          "sequence": 10,
+          "type": "run.snapshot",
+          "status": "running",
+          "planRevision": 1,
+          "steps": [
+            {
+              "step": "meeting",
+              "role": "delegate",
+              "status": "succeeded",
+              "dependsOn": null,
+              "output": "会议结论：采购方案通过。",
+              "activities": [
+                {
+                  "key": "meeting:1:1",
+                  "kind": "skill",
+                  "status": "succeeded",
+                  "subject": "meeting-minutes/extract",
+                  "operation": "load",
+                  "revision": 2,
+                  "output": "summaryRecorded"
+                },
+                {
+                  "key": "meeting:1:2",
+                  "kind": "tool",
+                  "status": "succeeded",
+                  "subject": "knowledge.search",
+                  "operation": "query",
+                  "revision": 2,
+                  "output": "summaryRecorded"
+                }
+              ]
+            },
+            {
+              "step": "finance",
+              "role": "delegate",
+              "status": "succeeded",
+              "dependsOn": null,
+              "output": "付款前需补齐合同与验收单。",
+              "activities": [
+                {
+                  "key": "finance:1:1",
+                  "kind": "plugin",
+                  "status": "succeeded",
+                  "subject": "finance-approval",
+                  "operation": "check",
+                  "revision": 2,
+                  "output": "summaryRecorded"
+                }
+              ]
+            },
+            {
+              "step": "synthesis",
+              "role": "synthesize",
+              "status": "running",
+              "dependsOn": ["meeting", "finance"],
+              "activities": [
+                {
+                  "key": "synthesis:1:1",
+                  "kind": "skill",
+                  "status": "running",
+                  "subject": "report.compose",
+                  "operation": "compose",
+                  "revision": 1
+                }
+              ]
+            }
+          ],
+          "usage": {
+            "tokens": 200,
+            "costMicros": 1700,
+            "handoffs": 2,
+            "replans": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "synthesis_operation_succeeded",
+      "events": [
+        {
+          "sequence": 11,
+          "type": "activity.upsert",
+          "activity": {
+            "key": "synthesis:1:1",
+            "kind": "skill",
+            "status": "succeeded",
+            "subject": "report.compose",
+            "operation": "compose",
+            "revision": 2,
+            "output": "summaryRecorded"
+          }
+        }
+      ]
+    },
+    {
+      "name": "run_completed",
+      "events": [
+        {
+          "sequence": 12,
+          "type": "run.snapshot",
+          "status": "succeeded",
+          "planRevision": 1,
+          "steps": [
+            {
+              "step": "meeting",
+              "role": "delegate",
+              "status": "succeeded",
+              "dependsOn": null,
+              "output": "会议结论：采购方案通过。",
+              "activities": [
+                {
+                  "key": "meeting:1:1",
+                  "kind": "skill",
+                  "status": "succeeded",
+                  "subject": "meeting-minutes/extract",
+                  "operation": "load",
+                  "revision": 2,
+                  "output": "summaryRecorded"
+                },
+                {
+                  "key": "meeting:1:2",
+                  "kind": "tool",
+                  "status": "succeeded",
+                  "subject": "knowledge.search",
+                  "operation": "query",
+                  "revision": 2,
+                  "output": "summaryRecorded"
+                }
+              ]
+            },
+            {
+              "step": "finance",
+              "role": "delegate",
+              "status": "succeeded",
+              "dependsOn": null,
+              "output": "付款前需补齐合同与验收单。",
+              "activities": [
+                {
+                  "key": "finance:1:1",
+                  "kind": "plugin",
+                  "status": "succeeded",
+                  "subject": "finance-approval",
+                  "operation": "check",
+                  "revision": 2,
+                  "output": "summaryRecorded"
+                }
+              ]
+            },
+            {
+              "step": "synthesis",
+              "role": "synthesize",
+              "status": "succeeded",
+              "dependsOn": ["meeting", "finance"],
+              "output": "采购方案已通过；付款前补齐合同与验收单。",
+              "activities": [
+                {
+                  "key": "synthesis:1:1",
+                  "kind": "skill",
+                  "status": "succeeded",
+                  "subject": "report.compose",
+                  "operation": "compose",
+                  "revision": 2,
+                  "output": "summaryRecorded"
+                }
+              ]
+            }
+          ],
+          "result": "采购方案已通过；付款前补齐合同与验收单。",
+          "usage": {
+            "tokens": 260,
+            "costMicros": 2200,
+            "handoffs": 2,
+            "replans": 0
+          }
+        },
+        {
+          "sequence": 13,
+          "type": "run.completed",
+          "status": "succeeded"
+        }
+      ]
+    }
+  ],
+  "final": {
+    "status": "succeeded",
+    "result": "采购方案已通过；付款前补齐合同与验收单。",
+    "usage": {
+      "tokens": 260,
+      "costMicros": 2200,
+      "handoffs": 2,
+      "replans": 0
+    }
+  }
+}

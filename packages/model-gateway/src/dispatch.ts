@@ -1,0 +1,93 @@
+import { modelSemanticDigest, type ModelClient } from '@keeco/agent-runtime';
+import {
+  createBoundModelClient,
+  resolveAuthorizedModel,
+  type AuthorizedModelBinding,
+  type ModelAccessPolicy,
+  type ModelPrincipal
+} from './resolver.js';
+import type { ModelCatalogStore } from './catalog/port.js';
+import type { ProviderCredentialResolver } from './credentials.js';
+
+/**
+ * E01 round-5: the production model client for DISPATCHED runs lives in the
+ * model-gateway package (moved out of the API assembly) so an independent
+ * worker applies the SAME execution rule by importing the core package — the
+ * API only assembles dependencies.
+ *
+ * Per generate():
+ * - the principal is the RUN principal from the trusted invocation context,
+ *   never the worker identity;
+ * - ONE resolveAuthorizedModel covers authorization, quota, adapter and
+ *   metering — the bound client never re-resolves;
+ * - the sealed model semantics are verified HERE, at the final resolution
+ *   before the wire: any route/provider/grant change between dispatch
+ *   revalidation and this call refuses with ZERO upstream requests. This
+ *   closes the revalidator↔client window without trusting either side alone.
+ */
+export interface DispatchModelClientDeps {
+  readonly store: ModelCatalogStore;
+  readonly policy: ModelAccessPolicy;
+  readonly credentials: ProviderCredentialResolver;
+  /** Principal for calls WITHOUT a trusted invocation context (legacy/ad-hoc). */
+  readonly fallbackPrincipal: ModelPrincipal;
+  /** Default identifier resolution for legacy calls that carry none. */
+  readonly resolveDefaultIdentifier: (
+    store: ModelCatalogStore,
+    principal: ModelPrincipal
+  ) => Promise<string>;
+  /** Provider quota hook; consumes the SAME single verified resolution. */
+  readonly onQuota?: (binding: AuthorizedModelBinding) => Promise<void>;
+  /** Metering/diagnostics wrapper applied to the verified client. */
+  readonly wrap?: (
+    client: ModelClient,
+    binding: AuthorizedModelBinding,
+    principal: ModelPrincipal
+  ) => ModelClient;
+}
+
+export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelClient {
+  return {
+    id: 'db:catalog-dispatch',
+    generate: async (request) => {
+      const invocation = request.invocation ?? null;
+      const principal: ModelPrincipal = invocation
+        ? { tenantId: invocation.principal.tenantId, userId: invocation.principal.subjectId }
+        : deps.fallbackPrincipal;
+      const identifier =
+        invocation?.modelIdentifier ?? (await deps.resolveDefaultIdentifier(deps.store, principal));
+      const binding = await resolveAuthorizedModel(deps.store, deps.policy, principal, identifier);
+      if (invocation?.modelIdentifier != null) {
+        if (invocation.modelSemanticDigest == null)
+          throw new Error(
+            'model_route_drift: dispatched invocation carries no sealed model digest; call refused'
+          );
+        const fresh = modelSemanticDigest({
+          identifier,
+          modelCatalogId: binding.model.id,
+          routeId: binding.route.id,
+          providerId: binding.provider.id,
+          routeProtocol: binding.route.protocol,
+          upstreamModelId: binding.route.upstreamModelId,
+          providerBaseUrl: binding.provider.baseUrl
+        });
+        if (fresh !== invocation.modelSemanticDigest)
+          throw new Error(
+            `model_route_drift: model ${identifier} resolved to different route/provider semantics than the sealed binding; call refused with zero requests`
+          );
+      }
+      await deps.onQuota?.(binding);
+      const inner = createBoundModelClient({
+        binding,
+        credentials: deps.credentials,
+        // Fail-closed credential authority (E01 round-3): rotation absorbed;
+        // lookup failure, deletion, disablement, cleared credential or
+        // tenant/baseUrl drift refuses with zero requests.
+        currentProvider: (providerId: string) =>
+          deps.store.getProvider(principal.tenantId, providerId)
+      });
+      const client = deps.wrap ? deps.wrap(inner, binding, principal) : inner;
+      return client.generate(request);
+    }
+  };
+}

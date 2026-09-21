@@ -1,0 +1,168 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { configSchema, loadConfig } from '@keeco/config';
+import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
+import type { AgentPluginView, PluginAudience } from '@keeco/agent-platform';
+import { buildApp } from '../apps/api/src/app.js';
+
+/**
+ * P12c batch 6 b-4a wiring: the agent plugin catalog REST surface
+ * (`GET /api/v1/plugins`, `GET /api/self/v1/plugins`). No catalog adapter
+ * exists in this profile, so both endpoints prove the legacy nil-port branch
+ * (503 plugin_catalog_unavailable), the auth boundary (401), and the limit
+ * query contract (400 plugin_catalog_query_invalid).
+ */
+
+const cleanup: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  for (const close of cleanup.splice(0).reverse()) await close();
+});
+
+const databaseConfig = resolve('.local/test-database.yaml');
+const describePg = existsSync(databaseConfig) ? describe : describe.skip;
+
+describePg('agent plugin catalog wiring (PostgreSQL)', () => {
+  async function appWithIdentity(): Promise<{
+    server: FastifyInstance;
+    cookie: () => Promise<string>;
+  }> {
+    const fileConfig = await loadConfig(databaseConfig);
+    if (!fileConfig.database) throw new Error('Integration database is not configured');
+    const identity = new IdentityService({
+      store: new InMemoryIdentityStore(),
+      tenantId: 'local',
+      sessionTtlMs: 8 * 3_600_000,
+      rememberMeTtlMs: 30 * 86_400_000,
+      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
+    });
+    await identity.createUser({
+      email: 'viewer@example.com',
+      displayName: 'Viewer',
+      password: 'viewer-password-1'
+    });
+    const config = configSchema.parse({
+      logging: { level: 'silent' },
+      database: fileConfig.database
+    });
+    const built = await buildApp(config, { identity });
+    cleanup.push(() => built.app.close());
+    return {
+      server: built.app,
+      cookie: async () => {
+        const login = await identity.login({
+          email: 'viewer@example.com',
+          password: 'viewer-password-1',
+          ip: null,
+          userAgent: null
+        });
+        if (!login.ok) throw new Error('test login failed');
+        return `${config.identity.cookieName}=${login.sessionToken}`;
+      }
+    };
+  }
+
+  it('fails bounded with the legacy nil-port 503 on both endpoints', async () => {
+    const { server, cookie } = await appWithIdentity();
+    const session = await cookie();
+    for (const url of ['/api/v1/plugins', '/api/self/v1/plugins']) {
+      const response = await server.inject({ url, headers: { cookie: session } });
+      expect(response.statusCode).toBe(503);
+      expect((response.json() as { error: { code: string } }).error.code).toBe(
+        'plugin_catalog_unavailable'
+      );
+    }
+  });
+
+  it('keeps the 503 ahead of limit parsing, and rejects bad limits when a catalog exists', async () => {
+    const { server, cookie } = await appWithIdentity();
+    const session = await cookie();
+    // No catalog: even an invalid limit still gets the 503 (legacy order).
+    const response = await server.inject({
+      url: '/api/v1/plugins?limit=oops',
+      headers: { cookie: session }
+    });
+    expect(response.statusCode).toBe(503);
+  });
+
+  it('requires a session for both plugin catalog paths', async () => {
+    const { server } = await appWithIdentity();
+    for (const url of ['/api/v1/plugins', '/api/self/v1/plugins']) {
+      const response = await server.inject({ url });
+      expect(response.statusCode).toBe(401);
+    }
+  });
+});
+
+/**
+ * Route-level contract with a stub catalog: the audience shape, limit
+ * pass-through and the {data:[…]} envelope. Uses a bare Fastify instance so
+ * the stub can be injected (buildApp wires catalog=null in this profile).
+ */
+describe('agent plugin catalog route contract (stub catalog)', () => {
+  async function stubServer(views: readonly AgentPluginView[]): Promise<FastifyInstance> {
+    const { default: Fastify } = await import('fastify');
+    const { registerAgentPluginRoutes } = await import('../apps/api/src/agent-plugins.js');
+    const app = Fastify({ logger: false });
+    cleanup.push(() => app.close());
+    const seen: PluginAudience[] = [];
+    registerAgentPluginRoutes(app, {
+      catalog: {
+        listPlugins: async (audience, limit) => {
+          seen.push({ ...audience });
+          void limit;
+          return views;
+        }
+      },
+      resolveActor: () => ({ tenantId: 't1', userId: 'u1', admin: false })
+    });
+    return app;
+  }
+
+  const VIEW: AgentPluginView = {
+    installationHandle: 'inst-1',
+    packageKey: 'keeco.office',
+    packageVersion: '1.2.3',
+    pluginKey: 'plugin-keeco-office-office-0123456789abcdef0123456789abcdef',
+    displayName: 'Office',
+    description: 'Office tools',
+    projectionDigest: `sha256:${'a'.repeat(64)}`,
+    policyReceiptDigest: `sha256:${'b'.repeat(64)}`,
+    componentKey: 'office',
+    componentKind: 'mcp_server',
+    definitionRevisionDigest: `sha256:${'c'.repeat(64)}`,
+    interfaceSchemaDigest: `sha256:${'d'.repeat(64)}`,
+    operations: ['document.read'],
+    protocol: 'mcp'
+  };
+
+  it('serves the AgentPluginView wire shape with the all-scopes audience', async () => {
+    const app = await stubServer([VIEW]);
+    const response = await app.inject({ url: '/api/v1/plugins?limit=10' });
+    expect(response.statusCode).toBe(200);
+    const body = response.json() as { data: Array<Record<string, unknown>> };
+    expect(body.data).toHaveLength(1);
+    expect(body.data[0]).toMatchObject({
+      installationHandle: 'inst-1',
+      packageKey: 'keeco.office',
+      componentKind: 'mcp_server',
+      operations: ['document.read'],
+      protocol: 'mcp'
+    });
+    const self = await app.inject({ url: '/api/self/v1/plugins' });
+    expect(self.statusCode).toBe(200);
+  });
+
+  it('rejects a non-numeric limit with the legacy 400 code', async () => {
+    const app = await stubServer([]);
+    const response = await app.inject({ url: '/api/v1/plugins?limit=ten' });
+    expect(response.statusCode).toBe(400);
+    expect((response.json() as { error: { code: string } }).error.code).toBe(
+      'plugin_catalog_query_invalid'
+    );
+    // Go strconv.Atoi accepts signs and leading zeros.
+    const ok = await app.inject({ url: '/api/v1/plugins?limit=+05' });
+    expect(ok.statusCode).toBe(200);
+  });
+});

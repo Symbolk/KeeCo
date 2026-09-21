@@ -1,0 +1,26 @@
+{
+  "id": 10,
+  "method": "session/request_permission",
+  "params": {
+    "sessionId": "sess-9f2c1a",
+    "toolCall": {
+      "toolCallId": "call-1",
+      "kind": "execute",
+      "title": "Run fixture validator",
+      "status": "pending",
+      "content": []
+    },
+    "options": [
+      {
+        "optionId": "allow_once",
+        "name": "Allow once",
+        "kind": "allow_once"
+      },
+      {
+        "optionId": "reject_once",
+        "name": "Reject once",
+        "kind": "reject_once"
+      }
+    ]
+  }
+}

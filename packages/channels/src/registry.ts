@@ -1,0 +1,101 @@
+import { ChannelError, type ChannelProvider, validChannelProvider } from './types.js';
+import type { OutboundSender } from './outbound.js';
+
+/**
+ * Channel registry (P15 batch 3), ported from the legacy Go
+ * `messaging/service/channel.go`. The pluggable channel boundary: adding a
+ * channel means registering an adapter here — the HTTP surface, inbound
+ * service and outbox dispatcher stay untouched. Provider-specific signature
+ * verification, decoding and sending live behind this seam and are
+ * contributed by channel plugins (P15 batch 5 evaluates their migration).
+ */
+
+/**
+ * Legacy ChannelEventHeaders: the callback authenticity material — the common
+ * signature triple plus the raw callback query (WeCom/WeChat carry signatures
+ * in query parameters).
+ */
+export interface ChannelEventHeaders {
+  readonly timestamp: string;
+  readonly nonce: string;
+  readonly signature: string;
+  readonly query: Readonly<Record<string, string | string[] | undefined>>;
+}
+
+/** Legacy ChannelDecodeOutcome: exactly one of challenge / message / ignored. */
+export interface ChannelDecodeOutcome {
+  readonly challenge?: string;
+  readonly message?: import('./types.js').InboundMessage;
+  readonly ignored?: string;
+}
+
+/**
+ * Legacy ChannelEventDecoder: validates one provider callback and normalizes
+ * it into the provider-neutral inbound contract. Rejects with ChannelError
+ * channel_event_unauthorized (401), channel_event_credentials (503) or any
+ * other error (400 invalid_channel_event).
+ */
+export interface ChannelEventDecoder {
+  decode(
+    hostname: string,
+    headers: ChannelEventHeaders,
+    body: Buffer
+  ): Promise<ChannelDecodeOutcome>;
+}
+
+/** Legacy ChannelEventVerifier: admin-console URL verification echo (GET). */
+export interface ChannelEventVerifier {
+  verify(
+    hostname: string,
+    query: Readonly<Record<string, string | string[] | undefined>>
+  ): Promise<{ echo: string; ok: boolean }>;
+}
+
+/**
+ * Legacy ChannelAdapter: one provider's pluggable inbound/outbound surfaces;
+ * at least one surface must be present.
+ */
+export interface ChannelAdapter {
+  readonly provider: ChannelProvider;
+  readonly decoder?: ChannelEventDecoder;
+  readonly sender?: OutboundSender;
+}
+
+function isVerifier(
+  decoder: ChannelEventDecoder
+): decoder is ChannelEventDecoder & ChannelEventVerifier {
+  return typeof (decoder as Partial<ChannelEventVerifier>).verify === 'function';
+}
+
+/** Legacy ChannelRegistry. */
+export class ChannelRegistry {
+  private readonly decoders = new Map<ChannelProvider, ChannelEventDecoder>();
+  private readonly senderMap = new Map<ChannelProvider, OutboundSender>();
+
+  constructor(adapters: readonly ChannelAdapter[] = []) {
+    for (const adapter of adapters) {
+      if (!validChannelProvider(adapter.provider) || (!adapter.decoder && !adapter.sender))
+        throw new ChannelError('channel_unavailable', 'messaging: channel is unavailable');
+      if (this.decoders.has(adapter.provider) || this.senderMap.has(adapter.provider))
+        throw new ChannelError('channel_unavailable', 'messaging: channel is unavailable');
+      if (adapter.decoder) this.decoders.set(adapter.provider, adapter.decoder);
+      if (adapter.sender) this.senderMap.set(adapter.provider, adapter.sender);
+    }
+  }
+
+  /** Legacy Decoder: nil-safe lookup. */
+  decoder(provider: ChannelProvider): ChannelEventDecoder | null {
+    return this.decoders.get(provider) ?? null;
+  }
+
+  /** Legacy Decoder + ChannelEventVerifier type assertion in one lookup. */
+  verifier(provider: ChannelProvider): (ChannelEventDecoder & ChannelEventVerifier) | null {
+    const found = this.decoder(provider);
+    return found !== null && isVerifier(found) ? found : null;
+  }
+
+  /** Legacy Senders: defensive copy of the sender subset. */
+  senders(): Map<ChannelProvider, OutboundSender> {
+    return new Map(this.senderMap);
+  }
+}

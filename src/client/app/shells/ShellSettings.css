@@ -1,0 +1,245 @@
+.shell-settings-popover .ant-popover-arrow {
+  display: none;
+}
+
+.shell-settings-popover .ant-popover-inner {
+  width: 332px;
+  max-width: calc(100vw - 32px);
+  padding: 6px;
+  background: var(--aurora-panel);
+  border: 1px solid var(--aurora-border);
+  border-radius: 12px;
+  box-shadow: 0 18px 48px rgba(24, 93, 126, 0.18);
+}
+
+.shell-settings-popover .ant-popover-inner-content {
+  padding: 0;
+  overflow: visible;
+}
+
+.shell-menu-card {
+  display: grid;
+  width: 320px;
+  max-width: calc(100vw - 44px);
+  gap: 6px;
+}
+
+.shell-account-block {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 10px 12px;
+  border-bottom: 1px solid var(--aurora-border);
+}
+
+.shell-account-avatar,
+.shell-menu-icon {
+  display: grid;
+  place-items: center;
+  color: var(--aurora-muted);
+}
+
+.shell-account-avatar {
+  width: 32px;
+  height: 32px;
+  color: var(--app-surface);
+  background: var(--aurora-accent);
+  border-radius: 8px;
+}
+
+.shell-menu-list,
+.shell-control-group {
+  display: grid;
+  gap: 4px;
+}
+
+.shell-menu-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 16px;
+  align-items: center;
+  width: 100%;
+  gap: 10px;
+  padding: 9px 10px;
+  color: var(--aurora-heading);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+}
+
+.shell-menu-row:hover,
+.shell-menu-back:hover {
+  background: var(--aurora-soft);
+}
+
+.shell-menu-row-static {
+  cursor: default;
+}
+
+.shell-menu-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.shell-menu-label {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.25;
+  color: var(--aurora-heading);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-menu-description {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.25;
+  color: var(--aurora-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-menu-chevron {
+  color: var(--aurora-muted);
+}
+
+.shell-menu-back {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  gap: 6px;
+  padding: 7px 8px;
+  color: var(--aurora-heading);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+}
+
+.shell-control-group {
+  padding: 4px 2px 2px;
+}
+
+.shell-control-label {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+}
+
+.shell-color-grid {
+  display: grid;
+  gap: 8px;
+}
+
+.shell-color-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 38px 74px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  background: var(--aurora-soft);
+  border: 1px solid var(--aurora-border);
+  border-radius: 8px;
+}
+
+.shell-color-meta {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.shell-color-title {
+  overflow: hidden;
+  color: var(--aurora-heading);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-color-code,
+.shell-color-value {
+  color: var(--aurora-muted);
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+.shell-color-code {
+  text-transform: uppercase;
+}
+
+.shell-color-value {
+  justify-self: end;
+}
+
+.shell-color-input {
+  width: 32px;
+  height: 28px;
+  padding: 0;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+
+.shell-color-input:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.shell-color-input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.shell-color-input::-webkit-color-swatch {
+  border: 1px solid var(--aurora-border);
+  border-radius: 7px;
+}
+
+.shell-settings-button {
+  position: fixed !important;
+  bottom: 18px !important;
+  left: 18px !important;
+  z-index: 1000 !important;
+  justify-content: flex-start !important;
+  width: 216px !important;
+  min-width: 0 !important;
+  height: 40px !important;
+  padding-inline: 12px !important;
+  color: var(--aurora-heading) !important;
+  background: var(--aurora-panel) !important;
+  border-color: var(--aurora-border) !important;
+  border-radius: 10px !important;
+  box-shadow: 0 14px 32px rgba(24, 93, 126, 0.16) !important;
+}
+
+.shell-settings-button .ant-btn-icon {
+  display: inline-flex;
+}
+
+.theme-dark .shell-settings-button {
+  color: var(--aurora-heading) !important;
+  background: var(--aurora-panel) !important;
+  border-color: var(--aurora-border) !important;
+}
+
+@media (max-width: 768px) {
+  .shell-settings-button {
+    width: 44px !important;
+    min-width: 44px !important;
+    justify-content: center !important;
+    padding-inline: 0 !important;
+  }
+
+  .shell-settings-button > span:not(.ant-btn-icon) {
+    display: none;
+  }
+}

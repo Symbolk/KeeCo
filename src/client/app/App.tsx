@@ -1,0 +1,326 @@
+import { App as AntApp, ConfigProvider, theme as antdTheme } from 'antd';
+import { ProConfigProvider } from '@ant-design/pro-components';
+import enUS from 'antd/locale/en_US';
+import jaJP from 'antd/locale/ja_JP';
+import koKR from 'antd/locale/ko_KR';
+import zhCN from 'antd/locale/zh_CN';
+import zhTW from 'antd/locale/zh_TW';
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Outlet } from 'react-router-dom';
+import { languageOptions, type LanguageCode } from '@tlaic/shared/domain/i18n';
+import {
+  applyThemeToDocument,
+  coerceThemePackageId,
+  createTypographyCssVars,
+  defaultAppearanceFontId,
+  defaultAppearanceFontSizeLevel,
+  defaultCustomThemeColor,
+  defaultThemePackageId,
+  isThemeMode,
+  normalizeAppearanceFontId,
+  normalizeAppearanceFontSizeLevel,
+  normalizeCustomThemeColor,
+  normalizeThemeSelectionId,
+  resolveAppearanceFontStack,
+  resolveAppearanceFontSizePx,
+  resolveThemeMode,
+  themeClass,
+  type AppearanceFontId,
+  type AppearanceFontSizeLevel,
+  type ThemeCssVars,
+  type ThemeMode,
+  type ThemeSelectionId
+} from '@tlaic/shared/theme';
+import { AuthChallengeProvider } from '@tlaic/shared/auth/core';
+import { BrandLoading } from '@tlaic/shared/ui';
+import { createAppChromeStyle, appSiteConfig, resolveAppThemePalette } from './siteConfig';
+import { AppSitePreferencesContext } from './sitePreferences';
+
+const THEME_STORAGE_KEY = 'tlaic.app.themeMode';
+const THEME_PACKAGE_STORAGE_KEY = 'tlaic.app.themePackageId';
+const CUSTOM_THEME_COLOR_STORAGE_KEY = 'tlaic.app.customThemeColor.v1';
+const LEGACY_THEME_PALETTE_STORAGE_KEY = 'tlaic.app.themePalette';
+const LEGACY_THEME_PALETTE_VERSION_STORAGE_KEY = 'tlaic.app.themePaletteVersion';
+const FONT_ID_STORAGE_KEY = 'tlaic.app.fontId';
+const FONT_SIZE_STORAGE_KEY = 'tlaic.app.fontSize';
+const antdLocaleMap = {
+  'zh-CN': zhCN,
+  'zh-TW': zhTW,
+  'en-US': enUS,
+  'ja-JP': jaJP,
+  'ko-KR': koKR
+} satisfies Record<LanguageCode, typeof zhCN>;
+
+function readStoredThemeMode(): ThemeMode {
+  if (typeof window === 'undefined') return 'system';
+  try {
+    const value = window.localStorage.getItem(THEME_STORAGE_KEY);
+    return isThemeMode(value) ? value : 'system';
+  } catch {
+    return 'system';
+  }
+}
+
+function readStoredThemePackageId(): ThemeSelectionId {
+  if (typeof window === 'undefined') return defaultThemePackageId;
+  try {
+    // Legacy palette preference is ignored; fall back to the platform default
+    // package, which carries the same product violet.
+    window.localStorage.removeItem(LEGACY_THEME_PALETTE_STORAGE_KEY);
+    window.localStorage.removeItem(LEGACY_THEME_PALETTE_VERSION_STORAGE_KEY);
+    return (
+      normalizeThemeSelectionId(window.localStorage.getItem(THEME_PACKAGE_STORAGE_KEY)) ??
+      defaultThemePackageId
+    );
+  } catch {
+    return defaultThemePackageId;
+  }
+}
+
+function readStoredCustomThemeColor(): string {
+  if (typeof window === 'undefined') return defaultCustomThemeColor;
+  try {
+    return normalizeCustomThemeColor(window.localStorage.getItem(CUSTOM_THEME_COLOR_STORAGE_KEY));
+  } catch {
+    return defaultCustomThemeColor;
+  }
+}
+
+function readStoredFontId(): AppearanceFontId {
+  if (typeof window === 'undefined') return defaultAppearanceFontId;
+  try {
+    return (
+      normalizeAppearanceFontId(window.localStorage.getItem(FONT_ID_STORAGE_KEY)) ??
+      defaultAppearanceFontId
+    );
+  } catch {
+    return defaultAppearanceFontId;
+  }
+}
+
+function readStoredFontSize(): AppearanceFontSizeLevel {
+  if (typeof window === 'undefined') return defaultAppearanceFontSizeLevel;
+  try {
+    return (
+      normalizeAppearanceFontSizeLevel(window.localStorage.getItem(FONT_SIZE_STORAGE_KEY)) ??
+      defaultAppearanceFontSizeLevel
+    );
+  } catch {
+    return defaultAppearanceFontSizeLevel;
+  }
+}
+
+function readSystemPrefersDark() {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches
+  );
+}
+
+function useSystemPrefersDark() {
+  const [systemPrefersDark, setSystemPrefersDark] = useState(() => readSystemPrefersDark());
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleChange = (event: MediaQueryListEvent) => setSystemPrefersDark(event.matches);
+
+    setSystemPrefersDark(mediaQuery.matches);
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, []);
+
+  return systemPrefersDark;
+}
+
+/** App 应用根：ConfigProvider + Suspense + Outlet。 */
+export default function AppRoot() {
+  const { i18n } = useTranslation();
+  const siteTheme = appSiteConfig.theme;
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => readStoredThemeMode());
+  const [themePackageId, setThemePackageId] = useState<ThemeSelectionId>(() =>
+    readStoredThemePackageId()
+  );
+  const [customThemeColor, setCustomThemeColor] = useState(() => readStoredCustomThemeColor());
+  const [fontId, setFontId] = useState<AppearanceFontId>(() => readStoredFontId());
+  const [fontSize, setFontSize] = useState<AppearanceFontSizeLevel>(() => readStoredFontSize());
+  const systemPrefersDark = useSystemPrefersDark();
+  const resolvedThemeMode = resolveThemeMode(themeMode, systemPrefersDark);
+  const themePalette = resolveAppThemePalette(themePackageId, customThemeColor, resolvedThemeMode);
+  const currentLanguage = languageOptions.some((option) => option.value === i18n.language)
+    ? (i18n.language as LanguageCode)
+    : 'zh-CN';
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, themeMode);
+    } catch {
+      // Storage can be unavailable in private browsing; the live preference still applies.
+    }
+  }, [themeMode]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(THEME_PACKAGE_STORAGE_KEY, themePackageId);
+      window.localStorage.removeItem(LEGACY_THEME_PALETTE_STORAGE_KEY);
+      window.localStorage.removeItem(LEGACY_THEME_PALETTE_VERSION_STORAGE_KEY);
+    } catch {
+      // Storage can be unavailable in private browsing; the live preference still applies.
+    }
+  }, [themePackageId]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CUSTOM_THEME_COLOR_STORAGE_KEY, customThemeColor);
+    } catch {
+      // Storage can be unavailable in private browsing; the live preference still applies.
+    }
+  }, [customThemeColor]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(FONT_ID_STORAGE_KEY, fontId);
+    } catch {
+      // Storage can be unavailable in private browsing; the live preference still applies.
+    }
+  }, [fontId]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(FONT_SIZE_STORAGE_KEY, String(fontSize));
+    } catch {
+      // Storage can be unavailable in private browsing; the live preference still applies.
+    }
+  }, [fontSize]);
+
+  useEffect(() => {
+    if (themePackageId === 'custom') return;
+    const next = coerceThemePackageId(themePackageId, resolvedThemeMode);
+    if (next !== themePackageId) setThemePackageId(next);
+  }, [resolvedThemeMode, themePackageId]);
+
+  useEffect(() => {
+    document.documentElement.lang = currentLanguage;
+  }, [currentLanguage]);
+
+  const algorithms = useMemo(() => {
+    return [resolvedThemeMode === 'dark' ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm];
+  }, [resolvedThemeMode]);
+
+  const themeCssVars = useMemo(
+    () => createAppChromeStyle(themePalette, resolvedThemeMode),
+    [resolvedThemeMode, themePalette]
+  );
+  const rootStyle = useMemo(
+    () => ({ ...themeCssVars, ...createTypographyCssVars(fontId, fontSize) }),
+    [themeCssVars, fontId, fontSize]
+  );
+
+  useEffect(() => {
+    return applyThemeToDocument(themeCssVars as ThemeCssVars, resolvedThemeMode);
+  }, [resolvedThemeMode, themeCssVars]);
+  const shellClassName = `self-theme ${themeClass(resolvedThemeMode)}`;
+  const isDarkTheme = resolvedThemeMode === 'dark';
+  const focusShadow = `0 0 0 3px color-mix(in srgb, ${themePalette.primary} ${
+    isDarkTheme ? 18 : 10
+  }%, transparent)`;
+
+  return (
+    <ConfigProvider
+      locale={antdLocaleMap[currentLanguage]}
+      theme={{
+        algorithm: algorithms,
+        token: {
+          colorPrimary: themePalette.primary,
+          colorPrimaryHover: themeCssVars['--tlaic-color-primary-hover'],
+          colorPrimaryBg: themeCssVars['--tlaic-color-primary-soft'],
+          colorInfo: themePalette.info,
+          colorSuccess: themePalette.success,
+          colorWarning: themePalette.warning,
+          colorError: themePalette.error,
+          colorLink: themePalette.info,
+          colorBgLayout: isDarkTheme ? '#0F172A' : siteTheme.backgroundStart,
+          colorBgContainer: isDarkTheme ? '#111827' : siteTheme.container,
+          colorBgElevated: isDarkTheme ? '#1E293B' : siteTheme.container,
+          colorTextBase: isDarkTheme ? '#F8FAFC' : siteTheme.text,
+          colorText: isDarkTheme ? '#E2E8F0' : siteTheme.text,
+          colorTextHeading: isDarkTheme ? '#F8FAFC' : siteTheme.heading,
+          colorTextSecondary: isDarkTheme ? '#CBD5E1' : siteTheme.muted,
+          colorTextTertiary: isDarkTheme ? '#94A3B8' : siteTheme.subtle,
+          colorBorder: isDarkTheme ? 'rgba(148, 163, 184, 0.28)' : siteTheme.border,
+          colorSplit: isDarkTheme ? 'rgba(148, 163, 184, 0.18)' : siteTheme.split,
+          controlHeight: 38,
+          controlHeightSM: 32,
+          controlHeightLG: 44,
+          borderRadius: 8,
+          fontFamily: resolveAppearanceFontStack(fontId),
+          fontSize: resolveAppearanceFontSizePx(fontSize)
+        },
+        components: {
+          Button: {
+            defaultBg: isDarkTheme ? '#111827' : siteTheme.container,
+            defaultBorderColor: isDarkTheme ? 'rgba(148, 163, 184, 0.28)' : siteTheme.border,
+            defaultHoverBg: isDarkTheme ? 'rgba(139, 92, 246, 0.14)' : siteTheme.primarySoft,
+            defaultHoverBorderColor: themePalette.primary,
+            defaultHoverColor: themePalette.primary,
+            fontWeight: 600,
+            primaryShadow: `0 2px 6px color-mix(in srgb, ${themePalette.primary} 18%, transparent)`,
+            defaultShadow: 'none',
+            dangerShadow: 'none'
+          },
+          Card: {
+            headerBg: isDarkTheme ? '#111827' : siteTheme.container,
+            headerFontSize: 15
+          },
+          Input: {
+            activeBorderColor: themePalette.primary,
+            activeShadow: focusShadow,
+            hoverBorderColor: themePalette.primary
+          },
+          Select: {
+            activeBorderColor: themePalette.primary,
+            activeOutlineColor: focusShadow,
+            hoverBorderColor: themePalette.primary
+          },
+          Table: {
+            borderColor: isDarkTheme ? 'rgba(148, 163, 184, 0.18)' : siteTheme.split,
+            headerBg: isDarkTheme ? '#182235' : '#F8FAFC',
+            headerColor: isDarkTheme ? '#F8FAFC' : siteTheme.heading,
+            rowHoverBg: isDarkTheme ? 'rgba(64, 150, 255, 0.12)' : siteTheme.primarySoft,
+            rowSelectedBg: isDarkTheme ? 'rgba(64, 150, 255, 0.16)' : siteTheme.primarySoft
+          }
+        }
+      }}
+    >
+      <ProConfigProvider dark={isDarkTheme}>
+        <AntApp>
+          <AppSitePreferencesContext.Provider
+            value={{
+              themeMode,
+              resolvedThemeMode,
+              themePackageId,
+              customThemeColor,
+              fontId,
+              fontSize,
+              setThemeMode,
+              setThemePackageId,
+              setCustomThemeColor,
+              setFontId,
+              setFontSize
+            }}
+          >
+            <div className={shellClassName} style={rootStyle}>
+              <AuthChallengeProvider appearance={resolvedThemeMode}>
+                <Suspense fallback={<BrandLoading />}>
+                  <Outlet />
+                </Suspense>
+              </AuthChallengeProvider>
+            </div>
+          </AppSitePreferencesContext.Provider>
+        </AntApp>
+      </ProConfigProvider>
+    </ConfigProvider>
+  );
+}

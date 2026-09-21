@@ -1,0 +1,176 @@
+import { createHash } from 'node:crypto';
+import type { InvocationContext } from '@keeco/agent-runtime';
+import type { Readable, Writable } from 'node:stream';
+
+export type { InvocationContext } from '@keeco/agent-runtime';
+export type McpProfile = '2026-07-28' | '2025-11-25';
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+export type McpOperation = 'connect' | 'list' | 'call' | 'input' | 'recover';
+export interface ApprovedMcpConnection {
+  readonly id: string;
+  readonly revision: string;
+  readonly installationId: string;
+  readonly profile?: McpProfile;
+  readonly credentialRef: string | null;
+  readonly oauth?: {
+    readonly issuer: string;
+    readonly resource: string;
+    readonly clientId: string;
+  };
+  readonly transport:
+    | { readonly kind: 'stdio'; readonly executableId: string; readonly isolationProfile: string }
+    | {
+        readonly kind: 'http';
+        readonly url: string;
+        readonly addresses: readonly string[];
+        readonly allowPrivateNetwork: boolean;
+      };
+}
+/** The business authority MUST validate current subject, installation/release and operation grants. */
+export interface McpAuthority {
+  authorize(input: {
+    readonly invocation: InvocationContext;
+    readonly connectionId: string;
+    readonly operation: McpOperation;
+    readonly signal: AbortSignal;
+    readonly toolName?: string;
+  }): Promise<ApprovedMcpConnection | null>;
+}
+export interface McpCredentialLease {
+  readonly headers: Readonly<Record<string, string>>;
+  /** Explicit allowlisted environment for an approved isolated host; never inherit the host environment. */
+  readonly environment?: Readonly<Record<string, string>>;
+  readonly sensitiveValues: readonly string[];
+  readonly oauth?: {
+    readonly issuer: string;
+    readonly resource: string;
+    readonly clientId: string;
+  };
+}
+/** Credentials are resolved afresh with the actual subject; this adapter never runs implicit OAuth flows. */
+export interface McpCredentials {
+  resolve(input: {
+    readonly invocation: InvocationContext;
+    readonly connection: ApprovedMcpConnection;
+    readonly signal: AbortSignal;
+  }): Promise<McpCredentialLease>;
+}
+export interface McpOwnedProcess {
+  readonly stdin: Writable;
+  readonly stdout: Readable;
+  readonly stderr: Readable;
+  readonly exited: Promise<void>;
+  /** Must confirm ALL owned processes and pipes closed; reject if cleanup cannot be proven. */
+  close(): Promise<void>;
+}
+export interface McpProcessHost {
+  /** A trusted composition-root port: implementations must enforce the approved OS policy. */
+  open(input: {
+    readonly invocation: InvocationContext;
+    readonly connection: ApprovedMcpConnection;
+    readonly environment: Readonly<Record<string, string>>;
+    readonly signal: AbortSignal;
+  }): Promise<McpOwnedProcess>;
+}
+export interface McpInputDecisionPort {
+  decide(input: {
+    readonly invocation: InvocationContext;
+    readonly connectionId: string;
+    readonly intentId: string;
+    readonly round: number;
+    readonly nonce: string;
+    readonly request: Json;
+    readonly signal: AbortSignal;
+  }): Promise<{
+    readonly nonce: string;
+    readonly action: 'accept' | 'decline' | 'cancel';
+    readonly content?: Json;
+  }>;
+}
+export interface McpTool {
+  readonly name: string;
+  readonly capabilityId: string;
+  readonly description: string;
+  readonly inputSchema: Record<string, unknown>;
+  readonly outputSchema?: Record<string, unknown>;
+}
+export interface McpLimits {
+  readonly timeoutMs: number;
+  /** Failure deadline only: expiration rejects close and does not assert resource release. */
+  readonly closeTimeoutMs: number;
+  readonly maxFrameBytes: number;
+  readonly maxResultBytes: number;
+  readonly maxPages: number;
+  readonly maxTools: number;
+  readonly maxConnections: number;
+  readonly maxActive: number;
+  readonly maxQueued: number;
+  readonly maxInputRounds: number;
+  readonly maxInputRequests: number;
+  readonly maxProgress: number;
+}
+export const DEFAULT_MCP_LIMITS: McpLimits = {
+  timeoutMs: 30_000,
+  closeTimeoutMs: 30_000,
+  maxFrameBytes: 1024 * 1024,
+  maxResultBytes: 1024 * 1024,
+  maxPages: 16,
+  maxTools: 256,
+  maxConnections: 32,
+  maxActive: 8,
+  maxQueued: 32,
+  maxInputRounds: 4,
+  maxInputRequests: 8,
+  maxProgress: 256
+};
+export class McpBoundaryError extends Error {
+  constructor(readonly code: string) {
+    super(`MCP boundary: ${code}`);
+    this.name = 'McpBoundaryError';
+  }
+}
+export function canonical(value: unknown): string {
+  if (typeof value === 'number' && !Number.isFinite(value))
+    throw new McpBoundaryError('invalid_json');
+  if (value === null || typeof value !== 'object') {
+    const encoded = JSON.stringify(value);
+    if (encoded === undefined) throw new McpBoundaryError('invalid_json');
+    return encoded;
+  }
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  return `{${Object.entries(value)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`)
+    .join(',')}}`;
+}
+export const digest = (value: unknown): string =>
+  createHash('sha256').update(canonical(value)).digest('hex');
+export const scopeOf = (i: InvocationContext): readonly string[] => [
+  i.principal.tenantId,
+  i.principal.workspaceId,
+  i.principal.subjectKind,
+  i.principal.subjectId
+];
+export const capabilityId = (connectionId: string, toolName: string): string =>
+  `mcp.${digest([connectionId, toolName])}`;
+export function checkedJson(value: unknown, maxBytes: number): Json {
+  const encoded = canonical(value);
+  if (Buffer.byteLength(encoded) > maxBytes) throw new McpBoundaryError('size_limit');
+  return JSON.parse(encoded) as Json;
+}
+export function redact(value: Json, secrets: readonly string[]): Json {
+  if (typeof value === 'string')
+    return secrets.reduce(
+      (text, secret) => (secret ? text.split(secret).join('[REDACTED]') : text),
+      value
+    );
+  if (Array.isArray(value)) return value.map((item) => redact(item, secrets));
+  if (value && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        String(redact(key, secrets)),
+        redact(item, secrets)
+      ])
+    );
+  return value;
+}

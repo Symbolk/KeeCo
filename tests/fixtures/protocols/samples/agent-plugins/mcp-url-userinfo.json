@@ -1,0 +1,13 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "userinfo-url-server": {
+      "type": "streamable-http",
+      "url": "https://token-in-url@example.com/mcp"
+    },
+    "plain-http-remote-server": {
+      "type": "streamable-http",
+      "url": "http://remote.example.com/mcp"
+    }
+  }
+}

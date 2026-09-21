@@ -1,0 +1,68 @@
+// @vitest-environment jsdom
+
+import { App as AntApp } from 'antd';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Workflow } from '@tlaic/shared/api';
+import { WorkflowCreateModal } from './WorkflowCreateModal';
+
+const createWorkflow = vi.hoisted(() => ({
+  isPending: false,
+  mutateAsync: vi.fn()
+}));
+
+vi.mock('@tlaic/shared/hooks', () => ({
+  useCreateWorkflow: () => createWorkflow
+}));
+
+const createdWorkflow: Workflow = {
+  id: 'workflow-new',
+  name: '报销审批流',
+  description: '校验单据并完成分级审批',
+  version: 1
+};
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  createWorkflow.isPending = false;
+});
+
+describe('WorkflowCreateModal', () => {
+  it('creates an initial draft from name, description and tags', async () => {
+    createWorkflow.mutateAsync.mockResolvedValue(createdWorkflow);
+    const onCreated = vi.fn();
+
+    render(
+      <AntApp>
+        <WorkflowCreateModal open onCancel={vi.fn()} onCreated={onCreated} />
+      </AntApp>
+    );
+
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '  报销审批流  ' } });
+    fireEvent.change(screen.getByLabelText('描述'), {
+      target: { value: '  校验单据并完成分级审批  ' }
+    });
+    const tagInput = screen.getByLabelText('标签');
+    fireEvent.change(tagInput, { target: { value: 'Finance' } });
+    fireEvent.keyDown(tagInput, { key: 'Enter', code: 'Enter' });
+    fireEvent.change(tagInput, { target: { value: 'approval' } });
+    fireEvent.keyDown(tagInput, { key: 'Enter', code: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: '创建并进入编辑器' }));
+
+    await waitFor(() => expect(createWorkflow.mutateAsync).toHaveBeenCalledTimes(1));
+    const request = createWorkflow.mutateAsync.mock.calls[0]?.[0];
+    expect(request).toMatchObject({
+      name: '报销审批流',
+      spec: {
+        metadata: {
+          name: '报销审批流',
+          description: '校验单据并完成分级审批',
+          tags: ['finance', 'approval']
+        }
+      }
+    });
+    expect(request.spec.metadata.key).toMatch(/^[a-z0-9][a-z0-9_-]{0,127}$/);
+    expect(onCreated).toHaveBeenCalledWith(createdWorkflow);
+  });
+});

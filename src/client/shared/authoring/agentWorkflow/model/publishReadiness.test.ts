@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+import { createInitialAgentSpec, createRunnableAssistantSpec } from './agentDraftFactory';
+import { collectPublishBlockers } from './publishReadiness';
+import { STUDIO_PENDING_MODEL_CATALOG_ID, STUDIO_PENDING_MODEL_ID } from './conversationalTemplate';
+
+describe('collectPublishBlockers', () => {
+  it('blocks a release with no employee-callable trigger', () => {
+    const spec = createInitialAgentSpec({
+      key: 'automation-only',
+      name: '自动化智能体',
+      goal: '仅有后台入口',
+      sandbox: false
+    });
+    spec.triggerContract.triggers = [];
+
+    const blockers = collectPublishBlockers({
+      spec,
+      models: [],
+      hasCompatibleModelRevision: false
+    });
+
+    expect(blockers).toContainEqual({
+      code: 'employee_callable_trigger_required',
+      message: '发布前请配置对话、手动或 HTTP 调用入口'
+    });
+  });
+
+  it('blocks publish when model is still pending', () => {
+    const spec = createRunnableAssistantSpec({
+      key: 'agent-draft',
+      name: '流程测试',
+      goal: '目标',
+      sandbox: false,
+      modelId: STUDIO_PENDING_MODEL_ID,
+      modelCatalogId: STUDIO_PENDING_MODEL_CATALOG_ID,
+      modelRevisionDigest: `sha256:${'a'.repeat(64)}`
+    });
+    const blockers = collectPublishBlockers({
+      spec,
+      models: [],
+      hasCompatibleModelRevision: false
+    });
+    expect(blockers.some((item) => item.code === 'model_required')).toBe(true);
+  });
+
+  it('allows publish when model and revision are ready', () => {
+    const catalogId = 'catalog-glm';
+    const digest = `sha256:${'b'.repeat(64)}`;
+    const spec = createRunnableAssistantSpec({
+      key: 'agent-ready',
+      name: '可发布',
+      goal: '目标说明',
+      sandbox: false,
+      modelId: 'glm-5.2',
+      modelCatalogId: catalogId,
+      modelRevisionDigest: digest
+    });
+    const blockers = collectPublishBlockers({
+      spec,
+      models: [
+        {
+          modelCatalogId: catalogId,
+          modelId: 'glm-5.2',
+          displayName: 'GLM'
+        } as never
+      ],
+      hasCompatibleModelRevision: true
+    });
+    expect(blockers).toEqual([]);
+  });
+
+  it('does not require a model for a model-free workflow', () => {
+    const spec = createInitialAgentSpec({
+      key: 'workflow-ready',
+      name: '数据整理流程',
+      goal: '整理并返回输入数据',
+      sandbox: false
+    });
+    const blockers = collectPublishBlockers({
+      spec,
+      models: [],
+      hasCompatibleModelRevision: false
+    });
+
+    expect(blockers).toEqual([]);
+  });
+
+  it.each([
+    ['debug', '试运行前请选择模型'],
+    ['version', '生成版本前请选择模型']
+  ] as const)('uses action-specific guidance for %s readiness', (purpose, expectedMessage) => {
+    const spec = createRunnableAssistantSpec({
+      key: `agent-${purpose}`,
+      name: '流程测试',
+      goal: '目标',
+      sandbox: false,
+      modelId: STUDIO_PENDING_MODEL_ID,
+      modelCatalogId: STUDIO_PENDING_MODEL_CATALOG_ID,
+      modelRevisionDigest: `sha256:${'c'.repeat(64)}`
+    });
+
+    const blockers = collectPublishBlockers({
+      spec,
+      models: [],
+      hasCompatibleModelRevision: false,
+      purpose
+    });
+
+    expect(blockers.find(({ code }) => code === 'model_required')?.message).toBe(expectedMessage);
+  });
+});

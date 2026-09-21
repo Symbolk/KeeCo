@@ -1,0 +1,19 @@
+{
+  "jsonrpc": "2.0",
+  "id": "req-bad-history",
+  "method": "SendMessage",
+  "params": {
+    "message": {
+      "messageId": "msg-bad-history",
+      "role": "ROLE_USER",
+      "parts": [
+        {
+          "text": "historyLength must be an int32, not a fractional number."
+        }
+      ]
+    },
+    "configuration": {
+      "historyLength": 1.5
+    }
+  }
+}

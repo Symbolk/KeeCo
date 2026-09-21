@@ -1,0 +1,940 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import {
+  invokeOffice,
+  listOfficeProposals,
+  resolveOfficeDocumentFormat,
+  type OfficeDocument,
+  type OfficeModificationAnnotation,
+  type OfficeSelection
+} from '../api/office';
+import { OfficeDocumentEditor } from './OfficeDocumentEditor';
+
+vi.mock('../api/office', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/office')>();
+  return {
+    ...actual,
+    invokeOffice: vi.fn(),
+    fetchOfficeCapabilities: vi.fn(async () => ({})),
+    listOfficeProposals: vi.fn(),
+    downloadOfficeAttachment: vi.fn()
+  };
+});
+vi.mock('../api/agentAttachments', () => ({ downloadAgentAttachment: vi.fn() }));
+let view: OfficeDocument;
+beforeEach(() => {
+  vi.clearAllMocks();
+  view = {
+    documentId: 'word',
+    version: 1,
+    digest: 'word-1',
+    format: 'docx',
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文', editable: true }]
+      }
+    }
+  };
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact') view = { ...view, version: 2, digest: 'word-2' };
+    return view;
+  });
+  vi.mocked(listOfficeProposals).mockResolvedValue([]);
+});
+afterEach(cleanup);
+
+it('opens a Word proposal beside the changed paragraph without applying it', async () => {
+  vi.mocked(listOfficeProposals).mockResolvedValue([
+    {
+      proposalId: 'review-word',
+      baseVersion: 1,
+      proposalDigest: 'review-word-digest',
+      status: 'pending',
+      candidate: {
+        kind: 'docx',
+        blocks: [{ blockId: 'p1', type: 'paragraph', text: '建议正文', editable: true }]
+      }
+    }
+  ]);
+  render(<OfficeDocumentEditor documentId="word" name="发布说明.docx" onClose={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: '查看此段落的 AI 修改' }));
+  const panel = await screen.findByRole('region', { name: '此段落的 AI 修改' });
+  expect(within(panel).getByText('建议正文')).toBeTruthy();
+  expect(within(panel).getByRole('button', { name: /采纳整份提案/ })).toBeTruthy();
+  expect(invokeOffice).not.toHaveBeenCalledWith('confirm', expect.anything(), expect.anything());
+});
+
+it('sends a version-bound partial Word confirmation for the reviewed paragraph', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '原文一', editable: true },
+          { blockId: 'p2', type: 'paragraph', text: '原文二', editable: true }
+        ]
+      }
+    }
+  };
+  vi.mocked(listOfficeProposals).mockResolvedValue([
+    {
+      proposalId: 'review-word-partial',
+      baseVersion: 1,
+      proposalDigest: 'review-word-digest',
+      status: 'pending',
+      candidate: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '建议一', editable: true },
+          { blockId: 'p2', type: 'paragraph', text: '建议二', editable: true }
+        ],
+        commands: [
+          { type: 'setTextBody', blockId: 'p1', text: '建议一' },
+          { type: 'setTextBody', blockId: 'p2', text: '建议二' }
+        ]
+      }
+    }
+  ]);
+  render(<OfficeDocumentEditor documentId="word" name="发布说明.docx" onClose={() => {}} />);
+  const triggers = await screen.findAllByRole('button', { name: '查看此段落的 AI 修改' });
+  fireEvent.click(triggers[0]);
+  const panel = await screen.findByRole('region', { name: '此段落的 AI 修改' });
+  fireEvent.click(within(panel).getByRole('button', { name: '仅采纳此段落' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'confirm',
+      expect.objectContaining({
+        proposalId: 'review-word-partial',
+        proposalDigest: 'review-word-digest',
+        baseVersion: 1,
+        baseDigest: 'word-1',
+        acceptedCommandIndexes: [0]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('opens a proposed Excel value from the changed cell', async () => {
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '明细',
+            rowCount: 1,
+            cells: [{ cell: 'A1', value: '1200', rawValue: '1200' }]
+          }
+        ]
+      }
+    }
+  };
+  vi.mocked(listOfficeProposals).mockResolvedValue([
+    {
+      proposalId: 'review-sheet',
+      baseVersion: 1,
+      proposalDigest: 'review-sheet-digest',
+      status: 'pending',
+      candidate: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '明细',
+            rowCount: 1,
+            cells: [{ cell: 'A1', value: '1350', rawValue: '1350' }]
+          }
+        ]
+      }
+    }
+  ]);
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: '查看明细 A1 单元格的 AI 修改' }));
+  const panel = await screen.findByRole('region', { name: '明细 A1 单元格的 AI 修改' });
+  expect(within(panel).getByText('值：1350')).toBeTruthy();
+  expect(within(panel).getByRole('button', { name: /采纳整份提案/ })).toBeTruthy();
+});
+
+it('sends a version-bound partial Excel value confirmation for the reviewed cell', async () => {
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '明细',
+            rowCount: 1,
+            cells: [
+              { cell: 'A1', value: '1200', rawValue: '1200' },
+              { cell: 'B1', value: '300', rawValue: '300' }
+            ]
+          }
+        ]
+      }
+    }
+  };
+  vi.mocked(listOfficeProposals).mockResolvedValue([
+    {
+      proposalId: 'review-sheet-partial',
+      baseVersion: 1,
+      proposalDigest: 'review-sheet-digest',
+      status: 'pending',
+      candidate: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '明细',
+            rowCount: 1,
+            cells: [
+              { cell: 'A1', value: '1350', rawValue: '1350' },
+              { cell: 'B1', value: '320', rawValue: '320' }
+            ]
+          }
+        ],
+        commands: [
+          { type: 'setTableCell', sheetId: 's1', cell: 'A1', value: '1350' },
+          { type: 'setTableCell', sheetId: 's1', cell: 'B1', value: '320' }
+        ]
+      }
+    }
+  ]);
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: '查看明细 A1 单元格的 AI 修改' }));
+  const panel = await screen.findByRole('region', { name: '明细 A1 单元格的 AI 修改' });
+  fireEvent.click(within(panel).getByRole('button', { name: '仅采纳此单元格' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'confirm',
+      expect.objectContaining({
+        proposalId: 'review-sheet-partial',
+        proposalDigest: 'review-sheet-digest',
+        baseVersion: 1,
+        baseDigest: 'word-1',
+        acceptedCommandIndexes: [0]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('references a Shift range of Word paragraphs and supports Ctrl removal without editing text', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '开头', editable: true },
+          { blockId: 'p2', type: 'paragraph', text: '正文', editable: true },
+          { blockId: 'p3', type: 'paragraph', text: '结尾', editable: true }
+        ]
+      }
+    }
+  };
+  const onRequestAgentEdits = vi.fn<(selections: OfficeSelection[]) => void>();
+  render(
+    <OfficeDocumentEditor
+      documentId="word"
+      name="发布说明.docx"
+      onClose={() => {}}
+      onRequestAgentEdits={onRequestAgentEdits}
+    />
+  );
+  const first = await screen.findByRole('button', { name: '选中段落 p1 以引用' });
+  fireEvent.click(first);
+  fireEvent.click(screen.getByRole('button', { name: '选中段落 p3 以引用' }), {
+    shiftKey: true
+  });
+  expect(
+    screen.getByRole('button', { name: '选中段落 p2 以引用' }).getAttribute('aria-pressed')
+  ).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: '引用 3 段' }));
+  expect(onRequestAgentEdits).toHaveBeenCalledOnce();
+  expect(onRequestAgentEdits.mock.calls[0]?.[0].map((item) => item.blockId)).toEqual([
+    'p1',
+    'p2',
+    'p3'
+  ]);
+  expect(onRequestAgentEdits.mock.calls[0]?.[0].map((item) => [item.version, item.digest])).toEqual(
+    [
+      [1, 'word-1'],
+      [1, 'word-1'],
+      [1, 'word-1']
+    ]
+  );
+  fireEvent.click(screen.getByRole('button', { name: '选中段落 p2 以引用' }), {
+    ctrlKey: true
+  });
+  fireEvent.click(screen.getByRole('button', { name: '引用 2 段' }));
+  expect(onRequestAgentEdits.mock.calls[1]?.[0].map((item) => item.blockId)).toEqual(['p1', 'p3']);
+  expect(screen.getByRole('textbox', { name: '编辑段落 p2' }).textContent).toBe('正文');
+});
+
+it('fits Word to its available width and keeps manual zoom and drafts stable across resize', async () => {
+  let width = 430;
+  let resize = () => {};
+  const clientWidth = vi
+    .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+    .mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('office-word-pages') ? width : 0;
+    });
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: () => void) {}
+      observe(target: Element) {
+        if (target.classList.contains('office-word-pages')) resize = this.callback;
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+  );
+  try {
+    const rendered = render(
+      <OfficeDocumentEditor documentId="word" name="发布说明.docx" onClose={() => {}} />
+    );
+    const editor = await screen.findByRole('textbox', { name: '编辑段落 p1' });
+    expect(screen.queryByRole('navigation', { name: '文档大纲' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '大纲' }));
+    expect(screen.getByRole('navigation', { name: '文档大纲' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '大纲' }));
+    const pages = rendered.container.querySelector<HTMLElement>('.office-word-pages')!;
+    pages.style.paddingInline = '16px';
+    pages.style.paddingLeft = '16px';
+    pages.style.paddingRight = '16px';
+    act(() => resize());
+    const zoom = screen.getByRole('combobox', { name: '文档缩放' }) as HTMLSelectElement;
+    expect(zoom.value).toBe('fit');
+    expect(pages.style.getPropertyValue('--office-document-zoom')).toBe('0.5');
+    fireEvent.click(screen.getByRole('checkbox', { name: '自动保存' }));
+    fireEvent.focus(editor);
+    editor.textContent = '尚未保存的正文';
+    fireEvent.input(editor);
+    fireEvent.change(zoom, { target: { value: '125' } });
+    expect(zoom.value).toBe('125');
+    expect(pages.style.getPropertyValue('--office-document-zoom')).toBe('');
+    expect(
+      rendered.container
+        .querySelector<HTMLElement>('.office-document-editor')
+        ?.style.getPropertyValue('--office-document-zoom')
+    ).toBe('1.25');
+    width = 830;
+    act(() => resize());
+    expect(zoom.value).toBe('125');
+    expect(editor.textContent).toBe('尚未保存的正文');
+    fireEvent.change(zoom, { target: { value: 'fit' } });
+    expect(pages.style.getPropertyValue('--office-document-zoom')).toBe('1');
+    width = 0;
+    act(() => resize());
+    expect(pages.style.getPropertyValue('--office-document-zoom')).toBe('1');
+    width = 430;
+    act(() => resize());
+    expect(pages.style.getPropertyValue('--office-document-zoom')).toBe('0.5');
+    expect(screen.getByRole('textbox', { name: '编辑段落 p1' })).toBe(editor);
+    expect(editor.textContent).toBe('尚未保存的正文');
+    expect(vi.mocked(invokeOffice).mock.calls.every(([operation]) => operation === 'inspect')).toBe(
+      true
+    );
+  } finally {
+    cleanup();
+    clientWidth.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('starts another Word document in fit mode while preserving manual zoom through same-document refresh', async () => {
+  const rendered = render(
+    <OfficeDocumentEditor documentId="word" name="发布说明.docx" onClose={() => {}} />
+  );
+  await screen.findByRole('textbox', { name: '编辑段落 p1' });
+  fireEvent.change(screen.getByRole('combobox', { name: '文档缩放' }), {
+    target: { value: '125' }
+  });
+  view = { ...view, version: 2, digest: 'word-2' };
+  fireEvent.click(screen.getByRole('button', { name: '刷新文档' }));
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '查看文档版本' }).textContent).toBe('v2')
+  );
+  expect((screen.getByRole('combobox', { name: '文档缩放' }) as HTMLSelectElement).value).toBe(
+    '125'
+  );
+  view = {
+    ...view,
+    documentId: 'another-word',
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [{ blockId: 'p2', type: 'paragraph', text: '另一份文档', editable: true }]
+      }
+    }
+  };
+  rendered.rerender(
+    <OfficeDocumentEditor documentId="another-word" name="另一份.docx" onClose={() => {}} />
+  );
+  await screen.findByRole('textbox', { name: '编辑段落 p2' });
+  expect((screen.getByRole('combobox', { name: '文档缩放' }) as HTMLSelectElement).value).toBe(
+    'fit'
+  );
+});
+
+it('compares saved versions without replacing the editable document and returns focus on close', async () => {
+  view = { ...view, version: 3, digest: '3'.repeat(64) };
+  vi.mocked(invokeOffice).mockImplementation(async (_operation, input) =>
+    input.targetVersion
+      ? {
+          ...view,
+          version: Number(input.targetVersion),
+          digest: String(input.targetVersion).repeat(64),
+          result: {
+            inspect: {
+              kind: 'docx',
+              blocks: [
+                { blockId: 'p1', type: 'paragraph', text: `保存内容 v${input.targetVersion}` }
+              ]
+            }
+          }
+        }
+      : view
+  );
+  render(<OfficeDocumentEditor documentId="word" name="发布说明.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑段落 p1' });
+  expect(screen.queryByRole('region', { name: '文档版本对比' })).toBeNull();
+  const versions = screen.getByRole('button', { name: '查看文档版本' });
+  fireEvent.click(versions);
+  expect(await screen.findByText('已保存版本 v2 → v3')).toBeTruthy();
+  expect(screen.getByRole('textbox', { name: '编辑段落 p1' })).toBe(editor);
+  expect(editor.textContent).toBe('正文');
+  expect(versions.textContent).toContain('v3');
+  fireEvent.keyDown(screen.getByRole('spinbutton', { name: '原版本' }), { key: 'Escape' });
+  expect(screen.queryByRole('region', { name: '文档版本对比' })).toBeNull();
+  expect(document.activeElement).toBe(versions);
+  expect(screen.getByRole('textbox', { name: '编辑段落 p1' })).toBe(editor);
+  expect(vi.mocked(invokeOffice).mock.calls.every(([operation]) => operation === 'inspect')).toBe(
+    true
+  );
+});
+
+it('opens the newly added worksheet and resets the cell address', async () => {
+  const sheet = {
+    sheetId: 's1',
+    name: '数据',
+    rowCount: 1,
+    columnCount: 1,
+    cells: [],
+    window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+  };
+  view = { ...view, format: 'xlsx', result: { inspect: { kind: 'xlsx', sheets: [sheet] } } };
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact')
+      view = {
+        ...view,
+        version: 2,
+        digest: 'added',
+        result: {
+          inspect: { kind: 'xlsx', sheets: [sheet, { ...sheet, sheetId: 's2', name: 'Sheet2' }] }
+        }
+      };
+    return view;
+  });
+  render(<OfficeDocumentEditor documentId="word" name="工作表.xlsx" onClose={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: '添加工作表' }));
+  await waitFor(() =>
+    expect(screen.getByRole('tab', { name: 'Sheet2' }).getAttribute('aria-selected')).toBe('true')
+  );
+  expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
+    'A1'
+  );
+});
+
+it('references a bounded Excel selection by stable cell addresses, including cells outside the visible window', async () => {
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '数据',
+            rowCount: 200,
+            columnCount: 30,
+            cells: [],
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+          }
+        ]
+      }
+    }
+  };
+  const onRequestAgentEdits = vi.fn<(selections: OfficeSelection[]) => void>();
+  render(
+    <OfficeDocumentEditor
+      documentId="word"
+      name="数据.xlsx"
+      onClose={() => {}}
+      onRequestAgentEdits={onRequestAgentEdits}
+    />
+  );
+  const selection = await screen.findByRole('textbox', { name: '选择单元格区域' });
+  fireEvent.change(selection, { target: { value: 'A1:B2' } });
+  fireEvent.click(screen.getByRole('button', { name: '引用选中单元格' }));
+  expect(onRequestAgentEdits.mock.calls[0]?.[0].map((item) => item.cell)).toEqual([
+    'A1',
+    'B1',
+    'A2',
+    'B2'
+  ]);
+  expect(
+    onRequestAgentEdits.mock.calls[0]?.[0].every(
+      (item) => item.sheetId === 's1' && item.version === 1 && item.digest === 'word-1'
+    )
+  ).toBe(true);
+  fireEvent.change(selection, { target: { value: 'AA100:AB101' } });
+  fireEvent.click(screen.getByRole('button', { name: '引用选中单元格' }));
+  expect(onRequestAgentEdits.mock.calls[1]?.[0].map((item) => item.cell)).toEqual([
+    'AA100',
+    'AB100',
+    'AA101',
+    'AB101'
+  ]);
+  fireEvent.change(selection, { target: { value: 'A1:E4' } });
+  fireEvent.click(screen.getByRole('button', { name: '引用选中单元格' }));
+  expect(onRequestAgentEdits.mock.calls[2]?.[0]).toEqual([
+    expect.objectContaining({ sheetId: 's1', range: 'A1:E4', version: 1, digest: 'word-1' })
+  ]);
+  expect(screen.getByText('将作为一个区域引用')).toBeTruthy();
+  fireEvent.change(selection, { target: { value: 'A1:A5001' } });
+  fireEvent.click(screen.getByRole('button', { name: '引用选中单元格' }));
+  expect(onRequestAgentEdits.mock.calls[3]?.[0]).toEqual([
+    expect.objectContaining({ sheetId: 's1', range: 'A1:A5001', version: 1, digest: 'word-1' })
+  ]);
+  expect(screen.getByText('大范围可引用；单次区域编辑最多 5000 格')).toBeTruthy();
+  expect(onRequestAgentEdits).toHaveBeenCalledTimes(4);
+});
+
+it('loads a distant cell with the same baseline and preserves drafts across windows', async () => {
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        partial: true,
+        sheets: [
+          {
+            sheetId: 's31',
+            name: '末表',
+            rowCount: 1,
+            columnCount: 1,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [{ cell: 'A1', value: '首格' }]
+          }
+        ]
+      }
+    }
+  };
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+    if (operation === 'inspect' && input.target) {
+      const target = input.target as { rowStart: number; columnStart: number };
+      return {
+        ...view,
+        result: {
+          inspect: {
+            ...view.result!.inspect,
+            sheets: [
+              {
+                ...view.result!.inspect!.sheets![0],
+                window: { ...target, rowCount: 50, columnCount: 20 },
+                cells: [{ cell: 'AZ1200', value: '远端原文', rawValue: '远端原文' }]
+              }
+            ]
+          }
+        }
+      };
+    }
+    return view;
+  });
+  render(<OfficeDocumentEditor documentId="word" name="长表.xlsx" onClose={() => {}} />);
+  const firstCell = await screen.findByRole('textbox', { name: '末表 A1' });
+  fireEvent.click(screen.getByRole('checkbox', { name: '自动保存' }));
+  fireEvent.change(firstCell, {
+    target: { value: '首格草稿' }
+  });
+  const address = screen.getByRole('textbox', { name: '跳转到单元格' });
+  fireEvent.change(address, { target: { value: 'AZ1200' } });
+  fireEvent.submit(address.closest('form')!);
+  const far = await screen.findByRole('textbox', { name: '末表 AZ1200' });
+  await waitFor(() => expect((far as HTMLInputElement).value).toBe('远端原文'));
+  expect(invokeOffice).toHaveBeenCalledWith('inspect', {
+    documentId: 'word',
+    target: { sheetId: 's31', rowStart: 1151, columnStart: 41, rowCount: 50, columnCount: 20 }
+  });
+  fireEvent.change(far, { target: { value: '远端草稿' } });
+  fireEvent.change(address, { target: { value: 'A1' } });
+  fireEvent.submit(address.closest('form')!);
+  expect((screen.getByRole('textbox', { name: '末表 A1' }) as HTMLInputElement).value).toBe(
+    '首格草稿'
+  );
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'setTableCell', sheetId: 's31', cell: 'A1', value: '首格草稿' },
+          { type: 'setTableCell', sheetId: 's31', cell: 'AZ1200', value: '远端草稿' }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('merges paragraph format edits and keeps the same paragraph selected after saving', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑段落 p1' }));
+  fireEvent.change(screen.getByRole('combobox', { name: '段落样式' }), {
+    target: { value: 'Heading1' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '段落加粗' }));
+  fireEvent.change(screen.getByRole('combobox', { name: '段落对齐' }), {
+    target: { value: 'center' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          {
+            type: 'setParagraphStyle',
+            blockId: 'p1',
+            style: 'Heading1',
+            bold: true,
+            align: 'center'
+          }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('combobox', { name: '段落样式' }).hasAttribute('disabled')).toBe(false)
+  );
+  fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+  expect(screen.getByRole('button', { name: '删除段落' }).hasAttribute('disabled')).toBe(false);
+});
+
+it('inserts a native table through the same transaction API', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑段落 p1' }));
+  fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+  fireEvent.click(screen.getByText('表格', { exact: true }));
+  fireEvent.change(screen.getByRole('spinbutton', { name: '插入表格行数' }), {
+    target: { value: 2 }
+  });
+  fireEvent.change(screen.getByRole('spinbutton', { name: '插入表格列数' }), {
+    target: { value: 4 }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '插入表格' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'insertTable', rows: 2, columns: 4, afterBlockId: 'p1' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('tracks native text selection and toggles only the selected rich Word run', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'paragraph',
+      text: 'A😀重点结束',
+      editable: true,
+      format: { italic: false },
+      runs: [
+        { text: 'A😀', format: { italic: false } },
+        { text: '重点', format: { italic: true } },
+        { text: '结束', format: { italic: false } }
+      ]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
+  const paragraph = await screen.findByRole('textbox', { name: '编辑段落 p1' });
+  fireEvent.focus(paragraph);
+  const text = paragraph.querySelectorAll('span')[1]!.firstChild!;
+  const range = document.createRange();
+  range.setStart(text, 0);
+  range.setEnd(text, 2);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  fireEvent(document, new Event('selectionchange'));
+  const italic = screen.getByRole('button', { name: '段落斜体' });
+  expect(italic.getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(italic);
+  expect(italic.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(italic);
+  expect(italic.getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(italic);
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setRunStyle', blockId: 'p1', start: 2, count: 2, italic: false }]
+      }),
+      expect.any(String)
+    )
+  );
+  window.getSelection()!.removeAllRanges();
+});
+
+it('displays calculated cells but edits their formula and merges styles into the same revision', async () => {
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's3',
+            name: '数据',
+            rowCount: 2,
+            cells: [
+              { cell: 'A1', value: '3', rawValue: '3' },
+              {
+                cell: 'B1',
+                value: '6',
+                formula: 'A1*2',
+                calculation: 'calculated',
+                format: { italic: true }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  const resultCell = await screen.findByRole('textbox', { name: '数据 B1' });
+  expect((resultCell as HTMLInputElement).value).toBe('6');
+  fireEvent.focus(resultCell);
+  expect((resultCell as HTMLInputElement).value).toBe('=A1*2');
+  expect((screen.getByRole('textbox', { name: '单元格值或公式' }) as HTMLInputElement).value).toBe(
+    '=A1*2'
+  );
+  fireEvent.change(screen.getByRole('textbox', { name: '单元格值或公式' }), {
+    target: { value: '=A1*3' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '单元格加粗' }));
+  fireEvent.change(screen.getByRole('combobox', { name: '单元格数字格式' }), {
+    target: { value: '0.00' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'setCellFormula', sheetId: 's3', cell: 'B1', formula: 'A1*3' },
+          { type: 'setCellStyle', sheetId: 's3', cell: 'B1', bold: true, numberFormat: '0.00' }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('does not present cached complex formulas as current or allow unsafe sheet renaming', async () => {
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheetStructureEditable: false,
+        sheetStructureReason: '存在公式引用',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '数据',
+            rowCount: 1,
+            cells: [
+              { cell: 'B1', value: '旧缓存', formula: "'其他表'!A1", calculation: 'deferred' }
+            ]
+          }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  expect(
+    ((await screen.findByRole('textbox', { name: '数据 B1' })) as HTMLInputElement).value
+  ).toBe('待重算');
+  fireEvent.click(screen.getByText('工作表', { exact: true }));
+  expect(screen.getByRole('button', { name: '新增工作表' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '重命名工作表' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '删除工作表' })).toBeTruthy();
+  fireEvent.change(screen.getByRole('textbox', { name: '工作表名称' }), {
+    target: { value: '新名称' }
+  });
+  expect(screen.getByRole('button', { name: '重命名工作表' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('button', { name: '新增工作表' }).hasAttribute('disabled')).toBe(false);
+});
+
+it('maps legacy Office extensions onto native editable formats', () => {
+  expect(resolveOfficeDocumentFormat('论文.doc')).toBe('docx');
+  expect(resolveOfficeDocumentFormat('台账.xls', 'xlsm')).toBe('xlsx');
+  expect(resolveOfficeDocumentFormat('deck.pptm')).toBe('pptx');
+  expect(resolveOfficeDocumentFormat('unknown.rtf')).toBeUndefined();
+});
+
+it('opens a converted .doc as Word and explains the layout may simplify', async () => {
+  view = {
+    ...view,
+    format: 'docx',
+    result: {
+      inspect: {
+        kind: 'docx',
+        upgraded: true,
+        sourceFormat: 'doc',
+        blocks: [{ blockId: 'p1', type: 'paragraph', text: '旧文', editable: true }]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="论文.doc" onClose={() => {}} />);
+  expect(await screen.findByText('已从旧版 .doc 升级为可编辑 DOCX，版式可能简化。')).toBeTruthy();
+  expect(screen.getByRole('textbox', { name: '编辑段落 p1' })).toBeTruthy();
+});
+
+function AnnotationHarness({
+  name,
+  onRequest
+}: {
+  name: string;
+  onRequest: (selection: OfficeSelection, annotations?: OfficeModificationAnnotation[]) => void;
+}) {
+  const [notes, setNotes] = useState<OfficeModificationAnnotation[]>([]);
+  return (
+    <OfficeDocumentEditor
+      documentId="word"
+      name={name}
+      onClose={() => {}}
+      annotations={notes}
+      onAddModificationAnnotation={(selection, text) => {
+        const item: OfficeModificationAnnotation = {
+          id: `note-${notes.length + 1}`,
+          text,
+          status: 'open',
+          createdAt: 't',
+          updatedAt: 't',
+          selection
+        };
+        setNotes((current) => [...current, item]);
+        return item;
+      }}
+      onRequestAgentEdit={onRequest}
+    />
+  );
+}
+
+it('lets a Word paragraph keep collaboration notes and only send them when asked', async () => {
+  const onRequest = vi.fn();
+  render(<AnnotationHarness name="原件.docx" onRequest={onRequest} />);
+  await screen.findByRole('textbox', { name: '编辑段落 p1' });
+  fireEvent.click(screen.getByRole('button', { name: '给 段落 p1 · 正文 添加批注' }));
+  const panel = await screen.findByRole('region', { name: '批注协作' });
+  fireEvent.change(within(panel).getByRole('textbox', { name: '批注内容' }), {
+    target: { value: '这段再压缩一些' }
+  });
+  fireEvent.click(within(panel).getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '批注 段落 p1 · 正文 1 条' })).toBeTruthy()
+  );
+  expect(onRequest).not.toHaveBeenCalled();
+  fireEvent.click(within(panel).getByRole('button', { name: '交给 AI 修改' }));
+  await waitFor(() => expect(onRequest).toHaveBeenCalled());
+  expect(onRequest.mock.calls[0][0].blockId).toBe('p1');
+  expect(onRequest.mock.calls[0][0].format).toBe('docx');
+  expect(
+    onRequest.mock.calls[0][1]?.map((item: OfficeModificationAnnotation) => item.text)
+  ).toEqual(['这段再压缩一些']);
+});
+
+it('lets an Excel cell keep collaboration notes and highlight an AI proposal', async () => {
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's9',
+            name: '明细',
+            rowCount: 1,
+            cells: [{ cell: 'A1', value: '1200', rawValue: '1200' }]
+          }
+        ]
+      }
+    }
+  };
+  const onRequest = vi.fn();
+  render(<AnnotationHarness name="台账.xlsx" onRequest={onRequest} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '明细 A1' }));
+  fireEvent.click(screen.getByRole('button', { name: '给 明细 · A1 添加批注' }));
+  const panel = await screen.findByRole('region', { name: '批注协作' });
+  fireEvent.change(within(panel).getByRole('textbox', { name: '批注内容' }), {
+    target: { value: '改成百分比' }
+  });
+  fireEvent.click(within(panel).getByRole('button', { name: '保存并交给 AI' }));
+  await waitFor(() => expect(onRequest).toHaveBeenCalled());
+  expect(onRequest.mock.calls[0][0].cell).toBe('A1');
+  expect(onRequest.mock.calls[0][0].sheetId).toBe('s9');
+  expect(
+    onRequest.mock.calls[0][1]?.map((item: OfficeModificationAnnotation) => item.text)
+  ).toEqual(['改成百分比']);
+});
+
+it('stages Word run fonts and paragraph spacing through the existing commands', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑段落 p1' }));
+  fireEvent.change(screen.getByRole('combobox', { name: '中文字体' }), {
+    target: { value: '宋体' }
+  });
+  fireEvent.change(screen.getByRole('combobox', { name: '段落行距' }), {
+    target: { value: '150' }
+  });
+  fireEvent.change(screen.getByRole('combobox', { name: '首行缩进' }), {
+    target: { value: '2' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'setRunStyle', blockId: 'p1', fontEa: '宋体' },
+          { type: 'setParagraphStyle', blockId: 'p1', lineSpacingPercent: 150, firstLineChars: 2 }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});

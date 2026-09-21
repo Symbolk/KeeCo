@@ -1,0 +1,316 @@
+import {
+  Alert,
+  App,
+  Button,
+  Drawer,
+  Empty,
+  Form,
+  Grid,
+  Input,
+  Radio,
+  Select,
+  Space,
+  Spin,
+  Tag,
+  Typography
+} from 'antd';
+import { GitCommitHorizontal, Rocket } from 'lucide-react';
+import { useEffect, useMemo } from 'react';
+import { useAgentReleases, useAgentRevisions, useCreateAgentRelease } from '@tlaic/shared/hooks';
+import { formatFullDateTime } from '@tlaic/shared/domain';
+import { createClientIdempotencyKey, type AgentReleaseChannel } from '@tlaic/shared/api';
+
+const { Text } = Typography;
+const { TextArea } = Input;
+
+interface ReleaseFormValues {
+  revisionId: string;
+  channel: AgentReleaseChannel;
+  releaseNotes: string;
+  rolloutConstraints?: string;
+}
+
+const RELEASE_CHANNELS: Record<
+  AgentReleaseChannel,
+  { label: string; description: string; color: string }
+> = {
+  stable: {
+    label: '正式发布',
+    description: '面向正式使用者发布，适合已经完整验证的版本。',
+    color: 'green'
+  },
+  beta: {
+    label: '测试发布',
+    description: '先用于内部或测试场景，确认效果后再正式发布。',
+    color: 'blue'
+  },
+  canary: {
+    label: '灰度发布',
+    description: '先覆盖少量使用者，观察运行表现后逐步扩大范围。',
+    color: 'orange'
+  }
+};
+
+export function ReleaseDrawer({
+  open,
+  agentId,
+  onClose,
+  onPrepareVersion
+}: {
+  open: boolean;
+  agentId: string;
+  onClose: () => void;
+  onPrepareVersion: () => void;
+}) {
+  const screens = Grid.useBreakpoint();
+  const { message } = App.useApp();
+  const [form] = Form.useForm<ReleaseFormValues>();
+  const releases = useAgentReleases(agentId, { enabled: open });
+  const revisions = useAgentRevisions(agentId, { enabled: open });
+  const createRelease = useCreateAgentRelease();
+  const selectedChannel = Form.useWatch('channel', form) ?? 'stable';
+  const sortedRevisions = useMemo(
+    () =>
+      [...(revisions.data ?? [])].sort(
+        (left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt)
+      ),
+    [revisions.data]
+  );
+  const revisionOptions = useMemo(
+    () =>
+      sortedRevisions.map((revision, index) => ({
+        value: revision.id,
+        label: `${index === 0 ? '最新版本' : `历史版本 ${index + 1}`} · ${formatFullDateTime(
+          revision.createdAt
+        )} · ${shortIdentifier(revision.id)}`
+      })),
+    [sortedRevisions]
+  );
+
+  useEffect(() => {
+    if (!open || revisions.isLoading || revisions.error) return;
+    const latestRevision = sortedRevisions[0];
+    if (!latestRevision) {
+      form.setFieldValue('revisionId', undefined);
+      return;
+    }
+    const selectedRevision = form.getFieldValue('revisionId');
+    if (!sortedRevisions.some(({ id }) => id === selectedRevision)) {
+      form.setFieldValue('revisionId', latestRevision.id);
+    }
+  }, [form, open, revisions.error, revisions.isLoading, sortedRevisions]);
+
+  async function publish() {
+    try {
+      const values = await form.validateFields();
+      await createRelease.mutateAsync({
+        agentId,
+        body: {
+          revisionId: values.revisionId.trim(),
+          channel: values.channel,
+          releaseNotes: values.releaseNotes.trim(),
+          rolloutConstraints: (values.rolloutConstraints ?? '')
+            .split('\n')
+            .map((value) => value.trim())
+            .filter(Boolean),
+          idempotencyKey: createClientIdempotencyKey('agent-release')
+        }
+      });
+      form.resetFields();
+      form.setFieldValue('revisionId', sortedRevisions[0]?.id);
+      message.success('工作流已发布');
+    } catch (error) {
+      if (isFormValidationError(error)) return;
+      message.error('发布失败，请确认所选版本仍可用后重试');
+    }
+  }
+
+  return (
+    <Drawer
+      open={open}
+      onClose={onClose}
+      size={screens.lg ? '48vw' : screens.md ? '68vw' : '100vw'}
+      title="发布工作流"
+      className="agent-workbench-release-drawer"
+    >
+      <Alert
+        type="info"
+        showIcon
+        title="发布前会再次检查运行配置"
+        description="系统会确认模型、插件、权限和依赖仍然可用。检查未通过时，当前线上版本不会受到影响。"
+      />
+      <section className="agent-workbench-release-form">
+        <Space>
+          <Rocket size={18} />
+          <Text strong>准备发布</Text>
+        </Space>
+        {revisions.error ? (
+          <Alert
+            type="error"
+            showIcon
+            title="暂时无法加载可发布版本"
+            description="请重试；已经在线的版本不会受到影响。"
+            action={
+              <Button size="small" onClick={() => void revisions.refetch()}>
+                重新加载
+              </Button>
+            }
+          />
+        ) : null}
+        {!revisions.isLoading && !revisions.error && revisionOptions.length === 0 ? (
+          <Alert
+            type="warning"
+            showIcon
+            title="还没有可以发布的版本"
+            description="请先完成工作流检查，生成一个可发布版本后再回来。"
+            action={
+              <Button size="small" type="primary" onClick={onPrepareVersion}>
+                生成可发布版本
+              </Button>
+            }
+          />
+        ) : null}
+        <Form
+          form={form}
+          layout="vertical"
+          initialValues={{ channel: 'stable' }}
+          requiredMark={false}
+        >
+          <Form.Item
+            name="revisionId"
+            label="发布版本"
+            extra={
+              revisions.error ? '版本列表加载失败' : '这里只显示已经完成检查、可以安全发布的版本。'
+            }
+            rules={[{ required: true, message: '请选择要发布的版本' }]}
+          >
+            <Select
+              loading={revisions.isLoading}
+              options={revisionOptions}
+              placeholder={
+                revisions.isLoading
+                  ? '正在加载可发布版本…'
+                  : revisionOptions.length === 0
+                    ? '暂无可发布版本'
+                    : '选择发布版本'
+              }
+              disabled={
+                revisions.isLoading || Boolean(revisions.error) || revisionOptions.length === 0
+              }
+              showSearch={{ optionFilterProp: 'label' }}
+            />
+          </Form.Item>
+          <Form.Item label="发布方式">
+            <div className="agent-workbench-release-channel">
+              <Form.Item name="channel" noStyle>
+                <Radio.Group
+                  className="tm-option-switch"
+                  optionType="button"
+                  buttonStyle="solid"
+                  options={Object.entries(RELEASE_CHANNELS).map(([value, item]) => ({
+                    label: item.label,
+                    value
+                  }))}
+                />
+              </Form.Item>
+              <Text type="secondary" className="agent-workbench-release-channel-help">
+                {RELEASE_CHANNELS[selectedChannel].description}
+              </Text>
+            </div>
+          </Form.Item>
+          <Form.Item
+            name="releaseNotes"
+            label="更新说明"
+            extra="简要说明本次改了什么，方便后续排查和回顾。"
+            rules={[{ required: true, message: '请填写更新说明' }]}
+          >
+            <TextArea
+              autoSize={{ minRows: 3, maxRows: 8 }}
+              maxLength={500}
+              showCount
+              placeholder="例如：优化知识检索，并补充未命中时的回答策略"
+            />
+          </Form.Item>
+          <details className="agent-workbench-release-advanced">
+            <summary>高级发布设置</summary>
+            <Form.Item
+              name="rolloutConstraints"
+              label="发布范围规则"
+              extra="每行一条规则。留空时按所选发布方式使用默认范围。"
+            >
+              <TextArea
+                autoSize={{ minRows: 2, maxRows: 6 }}
+                placeholder="例如：tenant:ring-canary"
+              />
+            </Form.Item>
+          </details>
+          <Button
+            type="primary"
+            icon={<Rocket size={15} />}
+            loading={createRelease.isPending}
+            disabled={
+              revisions.isLoading || Boolean(revisions.error) || revisionOptions.length === 0
+            }
+            onClick={() => void publish()}
+          >
+            确认发布
+          </Button>
+        </Form>
+      </section>
+      <section className="agent-workbench-release-list">
+        <Text strong>发布历史</Text>
+        {releases.error ? (
+          <Alert
+            type="error"
+            showIcon
+            title="发布记录加载失败"
+            action={<Button onClick={() => void releases.refetch()}>重试</Button>}
+          />
+        ) : releases.isLoading ? (
+          <div className="agent-workbench-release-loading" role="status">
+            <Spin size="small" />
+            <Text type="secondary">正在加载发布历史…</Text>
+          </div>
+        ) : (releases.data ?? []).length === 0 ? (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有发布记录" />
+        ) : (
+          <div className="agent-workbench-release-items" role="list">
+            {(releases.data ?? []).map((release) => (
+              <article key={release.id} className="agent-workbench-release-item" role="listitem">
+                <GitCommitHorizontal size={18} />
+                <div>
+                  <Space wrap>
+                    <Text strong>{release.releaseNotes || '未填写更新说明'}</Text>
+                    <Tag color={RELEASE_CHANNELS[release.channel].color}>
+                      {RELEASE_CHANNELS[release.channel].label}
+                    </Tag>
+                  </Space>
+                  {release.rolloutConstraints.length > 0 ? (
+                    <Text type="secondary">发布范围：{release.rolloutConstraints.join('、')}</Text>
+                  ) : null}
+                  <details className="agent-workbench-release-technical">
+                    <summary>查看技术信息</summary>
+                    <Text type="secondary" copyable={{ text: release.id }}>
+                      发布编号：{release.id}
+                    </Text>
+                    <Text type="secondary" copyable={{ text: release.revisionDigest }}>
+                      版本摘要：{release.revisionDigest}
+                    </Text>
+                  </details>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+    </Drawer>
+  );
+}
+
+function shortIdentifier(value: string) {
+  return value.length > 22 ? `${value.slice(0, 12)}…${value.slice(-6)}` : value;
+}
+
+function isFormValidationError(error: unknown): error is { errorFields: unknown[] } {
+  return error !== null && typeof error === 'object' && 'errorFields' in error;
+}

@@ -1,0 +1,116 @@
+import { createHash } from 'node:crypto';
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import pg from 'pg';
+import type { DatabaseConfig } from '@keeco/config';
+
+export function createPool(config: DatabaseConfig, onError: () => void): pg.Pool {
+  const pool = new pg.Pool({
+    connectionString: config.connectionString,
+    max: config.maxConnections,
+    // Remote databases (e.g. over a VPN) need room for DNS + TCP + auth when a
+    // cold connection is established; 2s timed out against the real target.
+    connectionTimeoutMillis: 5000,
+    idleTimeoutMillis: 30000,
+    statement_timeout: 5000,
+    application_name: 'keeco',
+    // Every table we manage lives in the configured schema, so unqualified SQL
+    // never resolves into a co-tenant's tables in a shared database.
+    options: `-c search_path=${config.schema}`
+  });
+  pool.on('error', onError);
+  return pool;
+}
+
+export async function databaseStatus(
+  pool: pg.Pool,
+  schema: string = 'keeco'
+): Promise<'ready' | 'unavailable' | 'migration-required'> {
+  try {
+    const result = await pool.query<{ available: boolean }>(
+      'SELECT to_regclass($1) IS NOT NULL AS available',
+      [`${schema}.keeco_metadata`]
+    );
+    return result.rows[0]?.available ? 'ready' : 'migration-required';
+  } catch {
+    return 'unavailable';
+  }
+}
+
+function quoteSchema(schema: string): string {
+  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(schema)) throw new Error('Invalid database schema name');
+  return `"${schema}"`;
+}
+
+/**
+ * Forward-only migrations, serialized per database and committed as one
+ * transaction. Creates the target schema when missing; every object name in
+ * the SQL files is unqualified and resolves through the pool's search_path,
+ * so a shared database keeps its existing public tables untouched.
+ */
+export async function migrate(
+  pool: pg.Pool,
+  directory: string,
+  schema: string = 'keeco'
+): Promise<string[]> {
+  const names = (await readdir(directory))
+    .filter((name) => /^\d{4}_[a-z0-9_]+\.sql$/.test(name))
+    .sort();
+  if (!names.length) throw new Error('No migration files found');
+  if (new Set(names.map((n) => n.slice(0, 4))).size !== names.length)
+    throw new Error('Duplicate migration version');
+  const migrations = await Promise.all(
+    names.map(async (name) => {
+      const sql = await readFile(join(directory, name), 'utf8');
+      return { name, sql, checksum: createHash('sha256').update(sql).digest('hex') };
+    })
+  );
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('keeco:migrations'))");
+    try {
+      await client.query(`CREATE SCHEMA IF NOT EXISTS ${quoteSchema(schema)}`);
+    } catch (error) {
+      throw new Error(
+        `Cannot ensure schema "${schema}" on the target database. When reusing an ` +
+          'existing database whose user lacks CREATE privilege, ask its administrator ' +
+          `to run CREATE SCHEMA ${quoteSchema(schema)} once. ` +
+          `Underlying cause: ${error instanceof Error ? error.message : 'unknown'}`,
+        { cause: error }
+      );
+    }
+    await client.query(`CREATE TABLE IF NOT EXISTS keeco_schema_migrations (
+      name text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now()
+    )`);
+    const applied = await client.query<{ name: string; checksum: string }>(
+      'SELECT name, checksum FROM keeco_schema_migrations ORDER BY name'
+    );
+    const byName = new Map(migrations.map((m) => [m.name, m]));
+    for (const row of applied.rows) {
+      if (byName.get(row.name)?.checksum !== row.checksum)
+        throw new Error(`Applied migration differs or is missing: ${row.name}`);
+    }
+    const existing = new Set(applied.rows.map((row) => row.name));
+    const lastApplied = applied.rows.at(-1)?.name;
+    const executed: string[] = [];
+    for (const migration of migrations) {
+      if (existing.has(migration.name)) continue;
+      if (lastApplied && migration.name < lastApplied)
+        throw new Error('Cannot insert a historical migration');
+      await client.query(migration.sql);
+      await client.query('INSERT INTO keeco_schema_migrations(name, checksum) VALUES ($1, $2)', [
+        migration.name,
+        migration.checksum
+      ]);
+      executed.push(migration.name);
+    }
+    await client.query('COMMIT');
+    return executed;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}

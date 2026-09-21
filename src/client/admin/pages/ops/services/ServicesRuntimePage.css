@@ -1,0 +1,291 @@
+/* 服务监控页 —— 复用实例页的双面板/监控卡样式 + 专属调整 */
+
+.ops-services-monitor-page .instances-master {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  min-height: calc(100vh - 190px);
+}
+
+/* ---------- 左面板 ---------- */
+.instances-left {
+  background: #fff;
+  border-radius: 8px;
+  border: 1px solid #f0f0f0;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 190px);
+}
+
+.instances-left-title {
+  padding: 10px 12px;
+  font-weight: 600;
+  font-size: 13px;
+  color: rgba(0, 0, 0, 0.88);
+  border-bottom: 1px solid #f0f0f0;
+}
+
+.instances-left-list {
+  overflow-y: auto;
+  flex: 1;
+  padding: 6px;
+}
+
+.instances-left-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.2s;
+  margin-bottom: 2px;
+}
+
+.instances-left-item:hover {
+  background: #f5f5f5;
+}
+
+.instances-left-item-selected,
+.instances-left-item-selected:hover {
+  background: #e6f4ff;
+  box-shadow: inset 2px 0 0 #1677ff;
+}
+
+.instances-left-item-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-top: 6px;
+  flex: none;
+}
+
+.instances-left-item-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.instances-left-item-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.instances-left-item-id {
+  font-weight: 600;
+  font-size: 13px;
+  color: rgba(0, 0, 0, 0.88);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 140px;
+}
+
+.instances-left-item-meta {
+  font-size: 12px;
+  color: rgba(0, 0, 0, 0.45);
+  margin-top: 3px;
+}
+
+/* ---------- 右面板 ---------- */
+.services-right {
+  min-width: 0;
+}
+
+.instances-right-empty {
+  background: #fff;
+  border-radius: 8px;
+  border: 1px solid #f0f0f0;
+  min-height: 320px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.services-right-node {
+  color: rgba(0, 0, 0, 0.45);
+  font-size: 12px;
+}
+
+/* ---------- 监控卡 ---------- */
+.instances-card {
+  border: 1px solid #f0f0f0;
+  border-radius: 8px;
+}
+
+.instances-monitor-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 10px;
+}
+
+.instances-monitor-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 1200px) {
+  .instances-monitor-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.instances-monitor-card {
+  border: 1px solid #f0f0f0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  cursor: zoom-in;
+  transition: box-shadow 0.2s;
+}
+
+.instances-monitor-card:hover {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.instances-monitor-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.instances-monitor-card-title {
+  font-size: 13px;
+  color: rgba(0, 0, 0, 0.65);
+}
+
+.instances-monitor-zoom {
+  color: rgba(0, 0, 0, 0.35);
+}
+
+.instances-monitor-value {
+  font-size: 26px;
+  font-weight: 600;
+  color: rgba(0, 0, 0, 0.88);
+  margin: 4px 0 2px;
+}
+
+.instances-monitor-chart {
+  height: 96px;
+}
+
+.instances-monitor-modal-toolbar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* ---------- 窄屏 ---------- */
+@media (max-width: 900px) {
+  .ops-services-monitor-page .instances-master {
+    grid-template-columns: 1fr;
+  }
+
+  .instances-left {
+    max-height: none;
+  }
+}
+/* ---------- 元数据卡（上部） ---------- */
+.services-meta-card {
+  margin-bottom: 0;
+}
+
+.services-meta-node {
+  font-weight: 600;
+  color: rgba(0, 0, 0, 0.88);
+}
+
+.services-meta-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.services-meta-tag {
+  cursor: pointer;
+}
+
+/* ---------- 时间范围条 ---------- */
+.services-range-card {
+  margin-bottom: 0;
+}
+
+.services-timerange {
+  width: 100%;
+  justify-content: space-between;
+}
+
+/* ---------- 放大弹窗时间说明 ---------- */
+.services-modal-time {
+  color: rgba(0, 0, 0, 0.45);
+  font-size: 12px;
+}
+
+.services-modal-time-custom {
+  margin-left: 8px;
+}
+
+/* ---------- 服务元数据卡（随选中服务动态变化） ---------- */
+.services-meta-title {
+  font-weight: 600;
+}
+
+.services-meta-muted {
+  color: rgba(0, 0, 0, 0.45);
+  font-size: 12px;
+}
+
+.services-meta-cmd {
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  font-size: 12px;
+  color: rgba(0, 0, 0, 0.65);
+  word-break: break-all;
+}
+
+.services-meta-footer {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed #f0f0f0;
+  font-size: 12px;
+  color: rgba(0, 0, 0, 0.45);
+}
+
+.services-meta-node-host {
+  margin-left: 4px;
+}
+
+/* ---------- 图表区滚动（9 张 3x3 超出可视高度时网格内滚动，只作用于服务监控页） ---------- */
+.ops-services-monitor-page .instances-monitor-grid {
+  max-height: min(640px, calc(100vh - 400px));
+  overflow-y: auto;
+  padding-right: 6px;
+  scrollbar-width: thin;
+}
+
+.ops-services-monitor-page .instances-monitor-grid::-webkit-scrollbar {
+  width: 6px;
+}
+
+.ops-services-monitor-page .instances-monitor-grid::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.22);
+  border-radius: 3px;
+}
+
+/* ---------- 本机部署服务 Tag 列表（host 元数据卡） ---------- */
+.services-meta-deployed {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.services-meta-deployed-tag {
+  cursor: pointer;
+  margin-inline-end: 0;
+  transition: all 0.2s;
+}
+
+.services-meta-deployed-tag:hover {
+  opacity: 0.85;
+  box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.2);
+}

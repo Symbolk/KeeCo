@@ -1,0 +1,63 @@
+.office-document-history {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: min(46dvh, 440px);
+  overflow: auto;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--app-border-soft, #e5e7eb);
+  background: var(--app-surface, #fff);
+  color: var(--app-text, #263244);
+  font-size: 13px;
+  line-height: 1.6;
+  overscroll-behavior: contain;
+}
+.office-document-history > header,
+.office-document-history > header > div,
+.office-document-history-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.office-document-history > header {
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.office-document-history small {
+  color: var(--app-text-secondary, #677487);
+}
+.office-document-history-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.office-document-history button,
+.office-document-history input {
+  padding: 4px 8px;
+  border: 1px solid var(--app-border-soft, #e5e7eb);
+  border-radius: 5px;
+  background: var(--app-surface, #fff);
+  color: inherit;
+  font: inherit;
+}
+.office-document-history button {
+  cursor: pointer;
+}
+.office-document-history button:hover {
+  background: var(--app-surface-secondary, #f5f3fa);
+}
+.office-document-history button:focus-visible,
+.office-document-history input:focus-visible {
+  outline: 2px solid var(--app-primary, #7c3aed);
+  outline-offset: 2px;
+}
+.office-document-history input {
+  width: 74px;
+}
+.office-document-history p {
+  margin: 8px 0;
+}
+.office-document-history-content pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

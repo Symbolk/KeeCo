@@ -1,0 +1,209 @@
+import type { CostByCurrency, PriceCurrency } from './api';
+import { i18n } from './i18n';
+
+export function formatCost(cents: number): string {
+  return `￥${(cents / 100).toLocaleString('zh-CN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })}`;
+}
+
+export function formatCurrencyCost(
+  cents: number,
+  currency: PriceCurrency | string = 'CNY'
+): string {
+  const symbol = currency === 'USD' ? '$' : '￥';
+  return `${symbol}${(cents / 100).toLocaleString('zh-CN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })}`;
+}
+
+/** @deprecated Prefer formatYuanByCurrency with authoritative `cost` fields. */
+export function formatCostByCurrency(
+  costs: CostByCurrency[] | undefined,
+  fallbackCnyCents = 0
+): string {
+  const normalized = costs?.filter((item) => item.costCents !== 0) ?? [];
+  if (normalized.length === 0) return formatCurrencyCost(fallbackCnyCents, 'CNY');
+  const currencies = new Set(normalized.map((item) => item.currency));
+  const originalMinorTotal = normalized.reduce((sum, item) => sum + item.costCents, 0);
+  const includesNonCny = normalized.some((item) => item.currency !== 'CNY');
+  if (includesNonCny && (currencies.size > 1 || originalMinorTotal !== fallbackCnyCents)) {
+    return formatCurrencyCost(fallbackCnyCents, 'CNY');
+  }
+  return normalized.map((item) => formatCurrencyCost(item.costCents, item.currency)).join(' / ');
+}
+
+/** Parse authoritative major-unit cost from the statistics wire (number or decimal string). */
+export function asYuan(value: number | string | null | undefined): number {
+  if (value == null || value === '') return 0;
+  const parsed = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+export function formatYuan(yuan: number): string {
+  return `￥${asYuan(yuan).toLocaleString('zh-CN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })}`;
+}
+
+export function formatCurrencyYuan(yuan: number, currency: PriceCurrency | string = 'CNY'): string {
+  const symbol = currency === 'USD' ? '$' : '￥';
+  return `${symbol}${asYuan(yuan).toLocaleString('zh-CN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })}`;
+}
+
+export function formatYuanByCurrency(
+  costs: Array<Pick<CostByCurrency, 'currency' | 'cost'>> | undefined,
+  fallbackCnyYuan = 0
+): string {
+  const normalized =
+    costs
+      ?.map((item) => ({ currency: item.currency, cost: asYuan(item.cost) }))
+      .filter((item) => item.cost !== 0) ?? [];
+  if (normalized.length === 0) return formatCurrencyYuan(fallbackCnyYuan, 'CNY');
+  const currencies = new Set(normalized.map((item) => item.currency));
+  const originalTotal = normalized.reduce((sum, item) => sum + item.cost, 0);
+  const includesNonCny = normalized.some((item) => item.currency !== 'CNY');
+  if (includesNonCny && (currencies.size > 1 || originalTotal !== asYuan(fallbackCnyYuan))) {
+    return formatCurrencyYuan(fallbackCnyYuan, 'CNY');
+  }
+  return normalized.map((item) => formatCurrencyYuan(item.cost, item.currency)).join(' / ');
+}
+
+/**
+ * Token 计量展示：
+ * - 中文：xxxx.00 / xx.00万 / xxx.xx亿
+ * - 英系：xxxx.00 / xx.00K / xxx.00M / xxx.00B（B = 10 亿）
+ */
+export function formatTokens(tokens: number, language?: string): string {
+  const value = Number.isFinite(tokens) ? Math.max(0, Number(tokens)) : 0;
+  if (usesChineseTokenUnits(language)) {
+    if (value >= 100_000_000) {
+      return `${(value / 100_000_000).toFixed(2)}亿`;
+    }
+    if (value >= 10_000) {
+      return `${(value / 10_000).toFixed(2)}万`;
+    }
+    return value.toLocaleString('zh-CN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    });
+  }
+  if (value >= 1_000_000_000) {
+    return `${(value / 1_000_000_000).toFixed(2)}B`;
+  }
+  if (value >= 1_000_000) {
+    return `${(value / 1_000_000).toFixed(2)}M`;
+  }
+  if (value >= 1_000) {
+    return `${(value / 1_000).toFixed(2)}K`;
+  }
+  return value.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+}
+
+function usesChineseTokenUnits(language?: string): boolean {
+  const lang = language ?? i18n.resolvedLanguage ?? i18n.language ?? 'zh-CN';
+  return String(lang).toLowerCase().startsWith('zh');
+}
+
+export function formatMillisecondsAsSeconds(milliseconds: number): string {
+  const seconds = milliseconds / 1000;
+  return `${seconds.toLocaleString('zh-CN', {
+    maximumFractionDigits: 3
+  })} s`;
+}
+
+export function formatTokenWindow(tokens: string | number | null | undefined): string {
+  if (typeof tokens === 'string') {
+    const raw = tokens.trim();
+    if (!raw) return '-';
+    const parsed = parseTokenWindow(raw);
+    return parsed === null ? raw : formatTokenWindow(parsed);
+  }
+  if (!tokens || tokens <= 0) return '-';
+  if (tokens >= 1_000_000) return `${Number((tokens / 1_000_000).toFixed(1))}M`;
+  if (tokens >= 1000) return `${Math.round(tokens / 1000)}K`;
+  return `${tokens}`;
+}
+
+export function parseTokenWindow(value: string | number | null | undefined): number | null {
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && value >= 0 ? value : null;
+  }
+
+  const raw = (value ?? '').trim();
+  if (raw === '') return 0;
+
+  const normalized = raw.replace(/[,，\s]/g, '');
+  const match = normalized.match(/^(\d+(?:\.\d+)?)([kKmM])?$/);
+  if (!match) return null;
+
+  const amount = Number(match[1]);
+  if (!Number.isFinite(amount) || amount < 0) return null;
+
+  const suffix = match[2]?.toLowerCase();
+  if (!suffix && !Number.isInteger(amount)) return null;
+
+  const multiplier = suffix === 'm' ? 1_000_000 : suffix === 'k' ? 1000 : 1;
+  const tokens = amount * multiplier;
+  const rounded = Math.round(tokens);
+  if (Math.abs(tokens - rounded) > 1e-6 || !Number.isSafeInteger(rounded)) return null;
+  return rounded;
+}
+
+export function formatFullDateTime(value: string | null | undefined): string {
+  const date = parseDate(value);
+  if (!date) return '—';
+
+  return [
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
+    `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+  ].join(' ');
+}
+
+export function statusLabel(status: string): string {
+  const labels: Record<string, string> = {
+    invited: '邀请中',
+    none: '无实例',
+    active: '启用',
+    suspended: '停用',
+    archived: '归档',
+    creating: '创建中',
+    starting: '启动中',
+    running: '运行中',
+    stopped: '已停止',
+    degraded: '降级',
+    pending: '等待中',
+    scheduled: '已调度',
+    queued: '排队中',
+    rejected: '已拒绝',
+    evicted: '已驱逐',
+    recovering: '恢复中',
+    unhealthy: '异常',
+    failed: '失败',
+    missing: '丢失'
+  };
+  return labels[status] ?? status;
+}
+
+export function percentLabel(value: number): string {
+  return `${Math.round(value)}%`;
+}
+
+function parseDate(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function pad(value: number): string {
+  return String(value).padStart(2, '0');
+}

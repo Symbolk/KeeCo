@@ -1,0 +1,163 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const speech = vi.hoisted(() => ({
+  instances: [] as Array<{
+    handlers: {
+      onFinal(text: string): void;
+      onPartial(text: string): void;
+      onError(message: string): void;
+      onEnded?(): void;
+    };
+  }>
+}));
+
+vi.mock('@tlaic/shared/ui', () => ({
+  streamingSpeechCaptureSupported: () => true,
+  StreamingSpeechCapture: class StreamingSpeechCaptureMock {
+    constructor(
+      readonly handlers: {
+        onFinal(text: string): void;
+        onPartial(text: string): void;
+        onError(message: string): void;
+        onEnded?(): void;
+      }
+    ) {
+      speech.instances.push(this);
+    }
+
+    start = vi.fn().mockResolvedValue(undefined);
+    stop = vi.fn(async () => {
+      this.handlers.onFinal('收尾结论');
+      this.handlers.onEnded?.();
+      return { audioBlob: null, audioLimitExceeded: false };
+    });
+    cancel = vi.fn();
+  }
+}));
+
+import {
+  MeetingTranscriptionController,
+  formatMeetingClock,
+  meetingBatchRunMessages,
+  meetingFinalRunMessages,
+  meetingMessagePresentation,
+  withMeetingInstructions,
+  type MeetingTranscriptionSnapshot
+} from './meetingTranscription';
+
+describe('MeetingTranscriptionController', () => {
+  it('carries meeting requirements into rolling and final model messages without changing transcript presentation', () => {
+    const segments = [{ stamp: '00:30', text: '下周发布，负责人待确认。' }];
+    for (const source of [
+      meetingBatchRunMessages(segments)!,
+      meetingFinalRunMessages(segments, '00:30')
+    ]) {
+      const wrapped = withMeetingInstructions(source, '会议主题：产品评审\n纪要格式：行动项表格');
+      expect(wrapped.userMessage).toBe(source.userMessage);
+      expect(wrapped.modelMessage).toContain('纪要格式：行动项表格');
+      expect(wrapped.modelMessage).toContain('下周发布，负责人待确认。');
+      expect(wrapped.modelMessage).toContain('未另行指定结构时');
+    }
+  });
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-08-31T10:00:00Z'));
+    speech.instances = [];
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('flushes only stable ASR finals and retains the final stop tail', async () => {
+    const snapshots: MeetingTranscriptionSnapshot[] = [];
+    const onFlush = vi.fn();
+    const controller = new MeetingTranscriptionController({
+      onSnapshot: (snapshot) => snapshots.push(snapshot),
+      onFlush,
+      onError: vi.fn()
+    });
+    await controller.start();
+    const capture = speech.instances[0]!;
+    capture.handlers.onPartial('尚未稳定');
+    expect(controller.snapshot.interimText).toBe('尚未稳定');
+    expect(onFlush).not.toHaveBeenCalled();
+
+    capture.handlers.onFinal('第一段稳定转写');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(onFlush).toHaveBeenCalledTimes(1);
+    expect(onFlush.mock.calls[0]![0]).toBe('第一段稳定转写');
+
+    // Local flushing is not the same as durable backend delivery.
+    expect(controller.snapshot.charCount).toBe(0);
+    controller.acknowledge('第一段稳定转写'.length);
+    expect(controller.snapshot.charCount).toBe('第一段稳定转写'.length);
+
+    capture.handlers.onFinal('最后一段');
+    const result = await controller.stop();
+    expect(result.remainingText).toBe('最后一段收尾结论');
+    expect(result.audioBlob).toBeNull();
+    expect(result.audioLimitExceeded).toBe(false);
+    expect(controller.snapshot.phase).toBe('idle');
+    expect(snapshots.some((snapshot) => snapshot.phase === 'stopping')).toBe(true);
+  });
+
+  it('formats meeting durations without dropping hours', () => {
+    expect(formatMeetingClock(65_000)).toBe('01:05');
+    expect(formatMeetingClock(3_665_000)).toBe('01:01:05');
+  });
+
+  it('bounds automatic delivery retries and leaves manual recovery available', async () => {
+    const { meetingDeliveryMaxAttempts, meetingDeliveryRetryDelay } =
+      await import('./meetingTranscription');
+    expect(meetingDeliveryRetryDelay(1)).toBe(2_000);
+    expect(meetingDeliveryRetryDelay(meetingDeliveryMaxAttempts - 1)).toBe(10_000);
+    expect(meetingDeliveryRetryDelay(meetingDeliveryMaxAttempts)).toBeNull();
+  });
+
+  it('keeps model instructions out of the transcript message shown as user content', () => {
+    const segments = [
+      { stamp: '00:30', text: '确认九月发布。' },
+      { stamp: '01:00', text: '王敏负责灰度，日期待定。' }
+    ];
+    const batch = meetingBatchRunMessages(segments);
+    expect(batch?.userMessage).toBe('【会议转写 01:00】王敏负责灰度，日期待定。');
+    expect(batch?.userMessage).not.toContain('请根据');
+    expect(batch?.modelMessage).toContain('本段新增 / 当前结论 / 待办与负责人 / 待确认');
+    expect(batch?.modelMessage).toContain('【00:30】确认九月发布。');
+
+    const final = meetingFinalRunMessages(segments, '01:05', segments[1]);
+    expect(final?.userMessage).toContain('结束并生成纪要');
+    expect(final?.modelMessage).toContain('议题与讨论');
+    expect(final?.modelMessage).toContain('王敏负责灰度，日期待定。');
+
+    expect(meetingMessagePresentation(batch!.userMessage)).toEqual({
+      label: '会议转写 · 01:00',
+      content: '王敏负责灰度，日期待定。',
+      responseLabel: '会议要点更新 · 01:00'
+    });
+    expect(meetingMessagePresentation(final.userMessage)?.responseLabel).toBe('完整会议纪要');
+  });
+
+  it('flushes stable text and closes the recorder after an ASR failure', async () => {
+    const onFlush = vi.fn();
+    const onClosed = vi.fn();
+    const onError = vi.fn();
+    const controller = new MeetingTranscriptionController({
+      onSnapshot: vi.fn(),
+      onFlush,
+      onError,
+      onClosed
+    });
+    await controller.start();
+    const capture = speech.instances[0]!;
+    capture.handlers.onFinal('故障前稳定文本');
+    capture.handlers.onError('连接中断');
+
+    expect(onFlush).toHaveBeenCalledWith('故障前稳定文本', expect.any(Number));
+    expect(onError).toHaveBeenCalledWith('连接中断');
+    expect(onClosed).toHaveBeenCalledTimes(1);
+    expect(controller.snapshot.phase).toBe('idle');
+  });
+});

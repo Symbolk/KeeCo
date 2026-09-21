@@ -1,0 +1,70 @@
+import type { DriverTranscriptEntry } from './domain/driver.js';
+
+/** A verified skill instruction pinned by the run's execution binding. */
+export interface AgentSkillInstruction {
+  /** The pinned revision (SkillAuthority identity, matching the binding pin). */
+  revisionId: string;
+  /** Verified entry document bytes as UTF-8 text (verbatim, digest-proven). */
+  text: string;
+}
+
+export interface AgentContextAssemblyRequest {
+  runId: string;
+  iteration: number;
+  /** Authoritative transcript from the run ledger. Implementations must not mutate it. */
+  transcript: readonly DriverTranscriptEntry[];
+  /**
+   * Verified skill instructions for the run's sealed pins (E01 round-5),
+   * loaded by the run service through the binding authority — the composer
+   * shapes them, it never invents or fetches content itself.
+   */
+  skills?: readonly AgentSkillInstruction[];
+}
+
+export interface AgentContextAssembly {
+  /** Derived model view. The authoritative transcript remains in the run ledger. */
+  transcript: DriverTranscriptEntry[];
+  /**
+   * Model-facing instruction documents derived from `request.skills`; the
+   * passthrough default keeps them verbatim. Empty when no skills are pinned.
+   */
+  instructions: string[];
+  sourceEntryCount: number;
+  compactedEntryCount: number;
+  sourceCharacterCount: number;
+  assembledCharacterCount: number;
+  strategyVersion: string;
+}
+
+/**
+ * Port consumed by Agent execution. Context policy lives in an upper plugin,
+ * keeping the persistent driver independent from Cordis and memory providers.
+ */
+export interface AgentContextComposer {
+  assemble(request: AgentContextAssemblyRequest): Promise<AgentContextAssembly>;
+}
+
+function cloneEntry(entry: DriverTranscriptEntry): DriverTranscriptEntry {
+  return {
+    ...entry,
+    ...(entry.toolCalls ? { toolCalls: entry.toolCalls.map((call) => ({ ...call })) } : {})
+  };
+}
+
+export const passthroughAgentContextComposer: AgentContextComposer = {
+  async assemble(request) {
+    const transcript = request.transcript.map(cloneEntry);
+    const characters = JSON.stringify(transcript).length;
+    return {
+      transcript,
+      // Verbatim by default: skill content is digest-verified upstream, so
+      // the passthrough composer's job is to NOT alter it.
+      instructions: (request.skills ?? []).map((skill) => skill.text),
+      sourceEntryCount: transcript.length,
+      compactedEntryCount: 0,
+      sourceCharacterCount: characters,
+      assembledCharacterCount: characters,
+      strategyVersion: 'passthrough-v1'
+    };
+  }
+};

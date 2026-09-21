@@ -1,0 +1,420 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { App as AntApp } from 'antd';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AgentPluginView, TenantSkillView } from '@tlaic/shared/api';
+import { createInitialAgentSpec } from '../model/agentDraftFactory';
+import { PluginConfigSection, type PluginConfigSectionProps } from './PluginConfigSection';
+
+const hookState = vi.hoisted(() => ({
+  bindWorkflow: vi.fn(),
+  createWorkflow: vi.fn(),
+  unbindWorkflow: vi.fn(),
+  workflowsData: undefined as unknown,
+  workflowsOptions: vi.fn()
+}));
+
+vi.mock('@tlaic/shared/hooks', () => ({
+  useWorkflows: (options?: { enabled?: boolean }) => {
+    hookState.workflowsOptions(options);
+    return {
+      data: hookState.workflowsData,
+      isLoading: false
+    };
+  },
+  useBindAgentWorkflow: () => ({
+    isPending: false,
+    mutateAsync: hookState.bindWorkflow
+  }),
+  useUnbindAgentWorkflow: () => ({
+    isPending: false,
+    mutateAsync: hookState.unbindWorkflow
+  }),
+  useCreateWorkflow: () => ({
+    isPending: false,
+    mutateAsync: hookState.createWorkflow
+  })
+}));
+
+const memoryOperations = [
+  'append_message',
+  'commit_session',
+  'create_session',
+  'get_session_visibility',
+  'recall_context',
+  'set_visibility'
+];
+
+const memoryPlugin: AgentPluginView = {
+  installationHandle: 'platform-tl-memory',
+  packageKey: 'tl-memory',
+  packageVersion: '1.0.0',
+  displayName: '记忆（KeeCoMem）',
+  description: '提供会话记忆写入与长期上下文召回',
+  projectionDigest: `sha256:${'1'.repeat(64)}`,
+  policyReceiptDigest: `sha256:${'3'.repeat(64)}`,
+  componentKey: 'memory',
+  componentKind: 'mcp_server',
+  pluginKey: 'memory',
+  definitionRevisionDigest: `sha256:${'2'.repeat(64)}`,
+  interfaceSchemaDigest: `sha256:${'4'.repeat(64)}`,
+  operations: memoryOperations,
+  protocol: 'mcp'
+};
+
+const memoryWriterPlugin: AgentPluginView = {
+  ...memoryPlugin,
+  componentKey: 'memory-writer',
+  pluginKey: 'memory-write',
+  definitionRevisionDigest: `sha256:${'a'.repeat(64)}`,
+  interfaceSchemaDigest: `sha256:${'b'.repeat(64)}`,
+  operations: ['store']
+};
+
+const tenantPlugin: AgentPluginView = {
+  installationHandle: 'tenant-weather',
+  packageKey: 'weather-suite',
+  packageVersion: '2.3.0',
+  displayName: '天气查询',
+  description: '租户自建天气插件',
+  projectionDigest: `sha256:${'5'.repeat(64)}`,
+  policyReceiptDigest: `sha256:${'6'.repeat(64)}`,
+  componentKey: 'weather',
+  componentKind: 'mcp_server',
+  pluginKey: 'weather',
+  definitionRevisionDigest: `sha256:${'7'.repeat(64)}`,
+  interfaceSchemaDigest: `sha256:${'8'.repeat(64)}`,
+  operations: ['lookup'],
+  protocol: 'mcp'
+};
+
+const unsupportedHTTPPlugin: AgentPluginView = {
+  ...tenantPlugin,
+  installationHandle: 'tenant-http-weather',
+  componentKey: 'weather-http',
+  componentKind: 'http_toolset',
+  pluginKey: 'weather-http',
+  protocol: 'http'
+};
+
+const existingSkill: TenantSkillView = {
+  id: 'tenant-summary-skill',
+  tenantId: 'tenant-1',
+  name: '总结技能',
+  description: '现有技能目录项',
+  status: 'active',
+  catalogSource: 'platform',
+  latestRevisionId: 'tenant-summary-skill-revision',
+  latestRevisionNumber: 1,
+  latestRevisionDigest: `sha256:${'9'.repeat(64)}`,
+  latestRevisionStatus: 'ready',
+  latestRevisionRevoked: false,
+  operations: ['summarize'],
+  createdAt: '2026-07-31T00:00:00Z',
+  updatedAt: '2026-07-31T00:00:00Z'
+};
+
+const spec = createInitialAgentSpec({
+  key: 'marketplace-agent',
+  name: '插件市场智能体',
+  goal: '验证平台插件安装契约',
+  sandbox: true
+});
+
+beforeEach(() => {
+  hookState.bindWorkflow.mockReset();
+  hookState.bindWorkflow.mockResolvedValue({});
+  hookState.createWorkflow.mockReset();
+  hookState.unbindWorkflow.mockReset();
+  hookState.unbindWorkflow.mockResolvedValue({});
+  hookState.workflowsOptions.mockReset();
+  hookState.workflowsData = [
+    {
+      id: 'workflow-1',
+      name: '报销工作流',
+      description: '处理报销',
+      version: 1
+    }
+  ];
+  window.localStorage.clear();
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn().mockImplementation((query: string) => ({
+      matches: String(query).includes('min-width'),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn()
+    }))
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function renderSection(
+  onChange = vi.fn(),
+  skills: TenantSkillView[] = [],
+  workflow?: { currentAgentId?: string; boundWorkflowId?: string },
+  extra?: Pick<PluginConfigSectionProps, 'hideHeader' | 'hideWorkflow' | 'renderVariableRows'>,
+  plugins: AgentPluginView[] = [tenantPlugin, memoryPlugin]
+) {
+  render(
+    <MemoryRouter>
+      <AntApp>
+        <PluginConfigSection
+          spec={spec}
+          tenantId="tenant-1"
+          studioStorageKey="marketplace-agent"
+          currentAgentId={workflow?.currentAgentId}
+          boundWorkflowId={workflow?.boundWorkflowId}
+          plugins={plugins}
+          skills={skills}
+          hideHeader={extra?.hideHeader}
+          hideWorkflow={extra?.hideWorkflow}
+          renderVariableRows={extra?.renderVariableRows}
+          onPluginCatalogRequest={vi.fn()}
+          onChange={onChange}
+        />
+      </AntApp>
+    </MemoryRouter>
+  );
+  return onChange;
+}
+
+describe('PluginConfigSection', () => {
+  it('exposes the policy-driven composition editor only after the Agent has an authority identity', () => {
+    const { unmount } = render(
+      <MemoryRouter>
+        <AntApp>
+          <PluginConfigSection
+            spec={spec}
+            tenantId="tenant-1"
+            studioStorageKey="new-agent"
+            plugins={[]}
+            skills={[]}
+            hideWorkflow
+            onPluginCatalogRequest={vi.fn()}
+            onChange={vi.fn()}
+          />
+        </AntApp>
+      </MemoryRouter>
+    );
+    expect(screen.getByRole('button', { name: '先保存智能体' }).hasAttribute('disabled')).toBe(
+      true
+    );
+    unmount();
+
+    renderSection(vi.fn(), [], { currentAgentId: 'agent-1' });
+    expect(screen.getByRole('button', { name: '配置插件' }).hasAttribute('disabled')).toBe(false);
+  });
+
+  it('does not read a cached workflow envelope as an array before the picker opens', () => {
+    hookState.workflowsData = {
+      data: [{ id: 'workflow-1', name: '报销工作流', version: 1 }]
+    };
+
+    renderSection(vi.fn(), [], {
+      currentAgentId: 'agent-1',
+      boundWorkflowId: 'workflow-1'
+    });
+
+    expect(screen.getByText('workflow-1')).toBeTruthy();
+    expect(
+      hookState.workflowsOptions.mock.calls.every(([options]) => options?.enabled === false)
+    ).toBe(true);
+  });
+
+  it('shows every active installed plugin component in one canonical catalog', () => {
+    renderSection();
+
+    fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
+    expect(screen.getByText('天气查询 · weather')).toBeTruthy();
+    expect(screen.getByText('记忆（KeeCoMem） · memory')).toBeTruthy();
+  });
+
+  it('hides HTTP toolsets until a governed executor is available', () => {
+    renderSection(vi.fn(), [], undefined, undefined, [
+      tenantPlugin,
+      unsupportedHTTPPlugin,
+      memoryPlugin
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
+    expect(screen.getByText('天气查询 · weather')).toBeTruthy();
+    expect(screen.queryByText('天气查询 · weather-http')).toBeNull();
+  });
+
+  it('selects KeeCoMem through its exact package projection and component contract', () => {
+    const onChange = renderSection();
+
+    fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
+    fireEvent.click(screen.getByRole('button', { name: /记忆（KeeCoMem）/ }));
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pluginBindings: expect.arrayContaining([
+          {
+            id: 'plugin-memory',
+            pluginDependencyId: 'memory',
+            operations: memoryOperations
+          }
+        ]),
+        dependencyRequirements: expect.arrayContaining([
+          {
+            id: 'memory',
+            kind: 'plugin',
+            revisionDigest: memoryPlugin.definitionRevisionDigest
+          },
+          {
+            id: 'platform-tl-memory',
+            kind: 'plugin',
+            revisionDigest: memoryPlugin.projectionDigest
+          }
+        ])
+      })
+    );
+  });
+
+  it('keeps a shared exact plugin package pin while another component still uses it', () => {
+    const onChange = vi.fn();
+    const selectedSpec = {
+      ...spec,
+      pluginBindings: [
+        { id: 'plugin-memory', pluginDependencyId: 'memory', operations: ['recall_context'] },
+        {
+          id: 'plugin-memory-write',
+          pluginDependencyId: 'memory-write',
+          operations: ['store']
+        }
+      ],
+      dependencyRequirements: [
+        ...spec.dependencyRequirements,
+        {
+          id: 'memory',
+          kind: 'plugin' as const,
+          revisionDigest: memoryPlugin.definitionRevisionDigest
+        },
+        {
+          id: 'memory-write',
+          kind: 'plugin' as const,
+          revisionDigest: memoryWriterPlugin.definitionRevisionDigest
+        },
+        {
+          id: memoryPlugin.installationHandle,
+          kind: 'plugin' as const,
+          revisionDigest: memoryPlugin.projectionDigest
+        }
+      ]
+    };
+    render(
+      <MemoryRouter>
+        <AntApp>
+          <PluginConfigSection
+            spec={selectedSpec}
+            tenantId="tenant-1"
+            studioStorageKey="marketplace-agent"
+            plugins={[memoryPlugin, memoryWriterPlugin]}
+            skills={[]}
+            hideWorkflow
+            onPluginCatalogRequest={vi.fn()}
+            onChange={onChange}
+          />
+        </AntApp>
+      </MemoryRouter>
+    );
+
+    const selectedTag = screen.getByText('记忆（KeeCoMem） · memory').closest('.ant-tag');
+    const close = selectedTag?.querySelector<HTMLElement>('.ant-tag-close-icon');
+    expect(close).toBeTruthy();
+    fireEvent.click(close!);
+
+    const updated = onChange.mock.calls[0][0];
+    expect(updated.pluginBindings).toEqual([
+      expect.objectContaining({ pluginDependencyId: 'memory-write' })
+    ]);
+    expect(updated.dependencyRequirements).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: memoryPlugin.installationHandle,
+          kind: 'plugin',
+          revisionDigest: memoryPlugin.projectionDigest
+        }),
+        expect.objectContaining({ id: 'memory-write', kind: 'plugin' })
+      ])
+    );
+    expect(updated.dependencyRequirements).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 'memory', kind: 'plugin' })])
+    );
+  });
+
+  it('does not change the existing skill picker while introducing plugin provenance', () => {
+    renderSection(vi.fn(), [existingSkill]);
+
+    fireEvent.click(screen.getByRole('button', { name: '技能市场' }));
+    expect(screen.getByText('总结技能')).toBeTruthy();
+  });
+
+  it('uses the Agent relation as the only workflow source of truth after creation', () => {
+    window.localStorage.setItem('tlaic.agent-studio.workflow:marketplace-agent', 'workflow-stale');
+
+    renderSection(vi.fn(), [], {
+      currentAgentId: 'agent-1',
+      boundWorkflowId: 'workflow-1'
+    });
+
+    expect(screen.getByText('报销工作流')).toBeTruthy();
+    expect(screen.queryByText('workflow-stale')).toBeNull();
+    expect(window.localStorage.getItem('tlaic.agent-studio.workflow:marketplace-agent')).toBeNull();
+  });
+
+  it('clears the explicit Agent-to-Workflow relation through the binding API', async () => {
+    renderSection(vi.fn(), [], {
+      currentAgentId: 'agent-1',
+      boundWorkflowId: 'workflow-1'
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+    await waitFor(() =>
+      expect(hookState.unbindWorkflow).toHaveBeenCalledWith({ agentId: 'agent-1' })
+    );
+    expect(hookState.bindWorkflow).not.toHaveBeenCalled();
+  });
+
+  it('places picker actions beside variable rows and stores selected ids', () => {
+    const onChange = renderSection(vi.fn(), [], undefined, {
+      hideHeader: true,
+      hideWorkflow: true,
+      renderVariableRows: ({ actions, selected }) => (
+        <div>
+          <span>{'{{ .Values.plugins }}'}</span>
+          {selected('plugin')}
+          {actions('plugin')}
+        </div>
+      )
+    });
+
+    expect(screen.getByText('{{ .Values.plugins }}')).toBeTruthy();
+    expect(screen.getByText('未选择')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
+    fireEvent.click(screen.getByRole('button', { name: /天气查询/ }));
+
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pluginBindings: expect.arrayContaining([
+          expect.objectContaining({
+            id: 'plugin-weather',
+            pluginDependencyId: 'weather'
+          })
+        ])
+      })
+    );
+  });
+});

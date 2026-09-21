@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000" fill="none">
+  <defs>
+    <linearGradient id="ribbon" x1="1530" y1="10" x2="760" y2="650" gradientUnits="userSpaceOnUse">
+      <stop stop-color="white" stop-opacity=".85"/>
+      <stop offset=".46" stop-color="white" stop-opacity=".08"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="1500" y1="10" x2="710" y2="740" gradientUnits="userSpaceOnUse">
+      <stop stop-color="white"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <path d="M1000-140C705 135 1055 278 1330 156S1528-98 1795-30L1830 69C1530-41 1515 180 1283 246S706 188 1000-140Z" fill="url(#ribbon)"/>
+  <path d="M1130-130C840 68 975 205 1296 189S1561 13 1710 78" stroke="url(#edge)" stroke-width="1.4"/>
+  <path d="M1108-142C800 70 942 225 1269 217S1569 34 1740 102" stroke="url(#edge)" stroke-opacity=".65"/>
+  <path d="M1085-150C762 80 910 245 1247 243S1575 58 1760 128" stroke="url(#edge)" stroke-opacity=".4"/>
+  <path d="M1700 280C1415 205 1320 453 1483 616S1270 877 842 945L825 1030C1295 920 1654 829 1547 620S1490 375 1700 385Z" fill="url(#ribbon)"/>
+  <g stroke="url(#edge)">
+    <path d="M1700 272C1400 225 1334 447 1473 618S1290 879 740 1007" stroke-width="1.5"/>
+    <path d="M1710 294C1413 242 1353 454 1490 625S1295 901 775 1020" stroke-opacity=".75"/>
+    <path d="M1710 316C1429 259 1372 461 1507 632S1310 923 810 1033" stroke-opacity=".55"/>
+    <path d="M1710 338C1445 276 1391 468 1524 639S1325 945 845 1046" stroke-opacity=".35"/>
+    <path d="M1710 360C1461 293 1410 475 1541 646S1340 967 880 1059" stroke-opacity=".2"/>
+  </g>
+</svg>

@@ -1,0 +1,62 @@
+import type { ProviderUsage } from './types.js';
+
+/**
+ * Public, log-safe provider failures. Messages never include credentials,
+ * request URLs with secrets, or raw upstream bodies (R02).
+ */
+export type ProviderErrorCode =
+  | 'provider_http_error'
+  | 'provider_timeout'
+  | 'provider_unreachable'
+  | 'provider_redirect'
+  | 'provider_response_too_large'
+  | 'provider_invalid_response'
+  | 'provider_truncated'
+  | 'provider_refused'
+  | 'provider_cancelled'
+  | 'provider_unsupported_protocol'
+  | 'provider_native_required';
+
+export class ProviderHttpError extends Error {
+  readonly name = 'ProviderHttpError';
+
+  constructor(
+    readonly code: ProviderErrorCode,
+    readonly status: number,
+    message: string,
+    readonly usage?: ProviderUsage
+  ) {
+    super(message);
+  }
+}
+
+export function isProviderHttpError(error: unknown): error is ProviderHttpError {
+  return error instanceof ProviderHttpError;
+}
+
+export function providerError(
+  code: ProviderErrorCode,
+  status: number,
+  message: string,
+  usage?: ProviderUsage
+): ProviderHttpError {
+  return usage
+    ? new ProviderHttpError(code, status, message, usage)
+    : new ProviderHttpError(code, status, message);
+}
+
+export function classifyAbort(
+  signal: AbortSignal | undefined,
+  timeoutMs: number
+): ProviderHttpError {
+  if (signal?.aborted && signal.reason instanceof ProviderHttpError) return signal.reason;
+  const reason = signal?.reason;
+  const name = reason instanceof Error ? reason.name : '';
+  if (name === 'TimeoutError' || !signal?.aborted)
+    return new ProviderHttpError(
+      'provider_timeout',
+      0,
+      `model provider timed out after ${timeoutMs}ms`
+    );
+  return new ProviderHttpError('provider_cancelled', 0, 'model provider call cancelled');
+}

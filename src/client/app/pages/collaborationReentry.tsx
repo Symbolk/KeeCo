@@ -1,0 +1,97 @@
+import { CheckCheck, ChevronRight, History } from 'lucide-react';
+import type { MatterReentrySectionView } from '@tlaic/shared/api';
+import { MatterFactDetails, MatterFactStatus } from './matterFactPresentation';
+import './collaborationReentry.css';
+
+/** Changes stay inspectable; opening the disclosure never advances the personal cursor. */
+export function CollaborationReentry({
+  sections,
+  loading,
+  error,
+  marking,
+  hasUnread,
+  requiresReadRefresh,
+  onMarkViewed
+}: {
+  sections: MatterReentrySectionView[];
+  loading: boolean;
+  error?: unknown;
+  marking?: boolean;
+  hasUnread: boolean;
+  requiresReadRefresh?: boolean;
+  onMarkViewed?: () => void;
+}) {
+  if (loading) {
+    return <p className="collaboration-reentry-empty">正在整理你离开后的变化…</p>;
+  }
+  if (error) {
+    return (
+      <p className="collaboration-reentry-empty" role="status">
+        最近变化暂时无法读取。
+      </p>
+    );
+  }
+  // Current decisions and pending items are rendered once, by MatterFactsBoard.
+  const historySections = sections.filter(
+    (section) =>
+      (section.kind === 'changed' || section.kind === 'artifacts') && section.entries.length
+  );
+  if (!historySections.length) return null;
+  return (
+    <section className="collaboration-reentry" aria-label="最近变化">
+      {historySections.map((section) => {
+        const changed = section.kind === 'changed';
+        const Icon = changed ? History : CheckCheck;
+        const entries = [...section.entries].sort((left, right) =>
+          typeof left.eventSequence === 'number' && typeof right.eventSequence === 'number'
+            ? right.eventSequence - left.eventSequence
+            : new Date(right.at).getTime() - new Date(left.at).getTime()
+        );
+        return (
+          <details
+            className="collaboration-reentry-section"
+            key={section.kind}
+            data-kind={section.kind}
+          >
+            <summary>
+              <Icon size={15} aria-hidden />
+              <strong>
+                {changed ? (requiresReadRefresh ? '变更记录' : '自上次查看以来') : '当前成果'}
+              </strong>
+              <span>{entries.length} 条记录</span>
+              <ChevronRight size={14} aria-hidden />
+            </summary>
+            <div className="collaboration-reentry-content">
+              {changed ? (
+                <p>
+                  {requiresReadRefresh
+                    ? '此前的阅读进度无法完整还原。请核对这些变更后再标记已读。'
+                    : '这里记录了新增信息和状态变化，标签表示当前状态。'}
+                </p>
+              ) : null}
+              <ul>
+                {entries.map((entry, index) => (
+                  <li
+                    key={entry.eventId || `${entry.sourceRef}-${entry.at}-${index}`}
+                    data-validity={entry.validity}
+                  >
+                    <div className="collaboration-reentry-title">
+                      {entry.validity ? <MatterFactStatus validity={entry.validity} /> : null}
+                      <span>{entry.summary}</span>
+                    </div>
+                    <MatterFactDetails sourceRef={entry.sourceRef} recordedAt={entry.at} />
+                  </li>
+                ))}
+              </ul>
+              {changed && hasUnread && onMarkViewed ? (
+                <button type="button" disabled={marking} onClick={onMarkViewed}>
+                  {marking ? '正在记录…' : '标记已读'}
+                </button>
+              ) : null}
+            </div>
+          </details>
+        );
+      })}
+    </section>
+  );
+}

@@ -1,0 +1,823 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import {
+  AgentPlatformError,
+  type AgentRecord,
+  type EditorDocument,
+  type WorkflowAdmissionDecisionRecord,
+  type WorkflowAuthoringService,
+  type WorkflowAuthoringSnapshotRecord,
+  type WorkflowCandidateRecord,
+  type WorkflowDebugService,
+  type WorkflowDraftRecord,
+  type WorkflowEditorDocumentRecord,
+  type WorkflowLifecycleService,
+  type WorkflowProductionReleaseRecord,
+  type WorkflowRecord,
+  type WorkflowReleaseRevocationRecord,
+  type WorkflowRevisionRecord,
+  type WorkflowRuntimeRevisionRecord,
+  type WorkflowValidationEvidenceRecord,
+  type WorkflowAuthorizationModeController
+} from '@keeco/agent-platform';
+
+/**
+ * Workflow authoring + production REST surface (P12c batches 2, 4 and 5).
+ * Paths/methods/body shapes follow the legacy frontend contract
+ * (`workflow.ts` + the agent-side `bound-workflow` pair in
+ * `agentLifecycle.ts`): queries are GET with `?workflowId=`, mutations are
+ * POST. Session-guarded and tenant-scoped. Digests and CAS versions
+ * round-trip verbatim so the editor can optimistic-lock.
+ *
+ * Deliberately out of scope (legacy endpoints not yet served):
+ * the build surface (construction-runs, image-inspection, oci-studio).
+ * Those arrive with the workflow build batch.
+ */
+
+export interface WorkflowRouteActor {
+  readonly tenantId: string;
+  readonly userId: string;
+  /** Interim P01 role mapping (catalog-admin role set) for operator-only
+   *  mutations such as the platform authorization mode. */
+  readonly admin: boolean;
+}
+
+export interface WorkflowRouteOptions {
+  service: WorkflowAuthoringService;
+  lifecycle: WorkflowLifecycleService;
+  debug: WorkflowDebugService;
+  authorizationMode: WorkflowAuthorizationModeController;
+  resolveActor: (request: FastifyRequest) => WorkflowRouteActor | Promise<WorkflowRouteActor>;
+}
+
+const ERROR_STATUS: Record<string, number> = {
+  workflow_not_found: 404,
+  workflow_draft_not_found: 404,
+  workflow_editor_document_not_found: 404,
+  workflow_revision_not_found: 404,
+  workflow_snapshot_not_found: 404,
+  workflow_candidate_not_found: 404,
+  workflow_decision_not_found: 404,
+  workflow_release_not_found: 404,
+  workflow_runtime_revision_not_found: 404,
+  agent_not_found: 404,
+  agent_invalid: 400,
+  workflow_import_invalid: 400,
+  workflow_authorization_mode_invalid: 400,
+  agent_version_conflict: 409,
+  agent_idempotency_conflict: 409,
+  agent_spec_not_valid: 422,
+  agent_approval_required: 422,
+  agent_approval_revoked: 422
+};
+
+function fail(
+  reply: FastifyReply,
+  request: FastifyRequest,
+  status: number,
+  code: string,
+  message: string
+): FastifyReply {
+  return reply.code(status).send({ error: { code, message, requestId: request.id } });
+}
+
+function sendError(error: unknown, request: FastifyRequest, reply: FastifyReply): boolean {
+  if (!(error instanceof AgentPlatformError)) return false;
+  fail(reply, request, ERROR_STATUS[error.code] ?? 500, error.code, error.message);
+  return true;
+}
+
+/** Legacy projection: the row name is authoritative (Rename owns it, CAS-guarded);
+ *  description/tags still come from the current draft metadata. */
+function toWorkflowView(workflow: WorkflowRecord, draft: WorkflowDraftRecord | null) {
+  return {
+    id: workflow.id,
+    name: workflow.name,
+    ...(draft?.spec.metadata.description ? { description: draft.spec.metadata.description } : {}),
+    ...(draft && draft.spec.metadata.tags.length > 0 ? { tags: draft.spec.metadata.tags } : {}),
+    version: workflow.version,
+    createdBy: workflow.createdBy,
+    updatedBy: workflow.updatedBy,
+    updatedAt: workflow.updatedAt.toISOString()
+  };
+}
+
+function toDraftView(draft: WorkflowDraftRecord) {
+  return {
+    id: draft.id,
+    workflowId: draft.workflowId,
+    spec: draft.spec,
+    digest: draft.digest,
+    version: draft.version
+  };
+}
+
+function toEditorView(editor: WorkflowEditorDocumentRecord) {
+  return {
+    id: editor.id,
+    workflowId: editor.workflowId,
+    draftId: editor.draftId,
+    document: editor.document,
+    viewDigest: editor.viewDigest,
+    viewVersion: editor.viewVersion
+  };
+}
+
+function toRevisionView(revision: WorkflowRevisionRecord) {
+  return {
+    id: revision.id,
+    workflowId: revision.workflowId,
+    // Legacy production-revision shape carries `digest`; keep both aliases.
+    digest: revision.revisionDigest,
+    behaviorDigest: revision.behaviorDigest,
+    revisionDigest: revision.revisionDigest,
+    candidateId: revision.candidateId,
+    decisionId: revision.decisionId,
+    createdBy: revision.createdBy,
+    createdAt: revision.createdAt.toISOString()
+  };
+}
+
+function toSnapshotView(snapshot: WorkflowAuthoringSnapshotRecord) {
+  return {
+    id: snapshot.id,
+    workflowId: snapshot.workflowId,
+    purpose: snapshot.purpose,
+    behaviorDigest: snapshot.behaviorDigest,
+    viewDigest: snapshot.viewDigest
+  };
+}
+
+function toCandidateView(candidate: WorkflowCandidateRecord) {
+  return {
+    id: candidate.id,
+    workflowId: candidate.workflowId,
+    workflowAuthoringSnapshotId: candidate.snapshotId,
+    candidateDigest: candidate.candidateDigest,
+    compilerVersion: candidate.compilerVersion,
+    schemaVersion: candidate.schemaVersion,
+    requiredSuites: candidate.requiredSuites,
+    createdBy: candidate.createdBy,
+    createdAt: candidate.createdAt.toISOString()
+  };
+}
+
+function toEvidenceView(evidence: WorkflowValidationEvidenceRecord) {
+  return {
+    id: evidence.id,
+    workflowId: evidence.workflowId,
+    candidateId: evidence.candidateId,
+    candidateDigest: evidence.candidateDigest,
+    suite: evidence.suite,
+    result: evidence.result,
+    reasonCodes: evidence.reasonCodes,
+    findings: evidence.findings,
+    evidenceDigest: evidence.evidenceDigest,
+    createdAt: evidence.createdAt.toISOString()
+  };
+}
+
+function toDecisionView(decision: WorkflowAdmissionDecisionRecord) {
+  return {
+    id: decision.id,
+    workflowId: decision.workflowId,
+    candidateId: decision.candidateId,
+    candidateDigest: decision.candidateDigest,
+    outcome: decision.outcome,
+    reasonCodes: decision.reasonCodes,
+    decisionDigest: decision.decisionDigest,
+    ...(decision.supersedesDecisionId
+      ? { supersedesDecisionId: decision.supersedesDecisionId }
+      : {}),
+    createdAt: decision.createdAt.toISOString()
+  };
+}
+
+function toReleaseView(
+  release: WorkflowProductionReleaseRecord,
+  revocation: WorkflowReleaseRevocationRecord | null
+) {
+  return {
+    id: release.id,
+    workflowId: release.workflowId,
+    revisionId: release.revisionId,
+    revisionDigest: release.revisionDigest,
+    channel: release.channel,
+    releaseNotes: release.releaseNotes,
+    rolloutConstraints: release.rolloutConstraints,
+    createdBy: release.createdBy,
+    createdAt: release.createdAt.toISOString(),
+    revoked: revocation !== null,
+    ...(revocation
+      ? {
+          revocationId: revocation.id,
+          revocationReasonCode: revocation.reasonCode,
+          revokedBy: revocation.createdBy,
+          revokedAt: revocation.createdAt.toISOString()
+        }
+      : {})
+  };
+}
+
+function toRuntimeRevisionView(revision: WorkflowRuntimeRevisionRecord) {
+  return {
+    id: revision.id,
+    workflowId: revision.workflowId,
+    workflowReleaseId: revision.releaseId,
+    workflowRevisionId: revision.revisionId,
+    workflowRevisionDigest: revision.revisionDigest,
+    deploymentRevisionId: revision.deploymentRevisionId,
+    deploymentRevisionDigest: revision.deploymentRevisionDigest,
+    workflowPlanDigest: revision.planDigest,
+    revisionDigest: revision.runtimeRevisionDigest,
+    createdAt: revision.createdAt.toISOString()
+  };
+}
+
+function toPublicationView(
+  release: WorkflowProductionReleaseRecord,
+  runtimeRevision: WorkflowRuntimeRevisionRecord
+) {
+  return {
+    release: toReleaseView(release, null),
+    deploymentRevision: {
+      id: runtimeRevision.deploymentRevisionId,
+      workflowId: runtimeRevision.workflowId,
+      workflowReleaseId: runtimeRevision.releaseId,
+      workflowRevisionId: runtimeRevision.revisionId,
+      workflowRevisionDigest: runtimeRevision.revisionDigest,
+      workflowPlanDigest: runtimeRevision.planDigest,
+      revisionDigest: runtimeRevision.deploymentRevisionDigest
+    },
+    runtimeRevision: toRuntimeRevisionView(runtimeRevision),
+    runtimeCompositionRevisionId: runtimeRevision.compositionRevisionId,
+    runtimeCompositionRevisionDigest: runtimeRevision.compositionRevisionDigest
+  };
+}
+
+function toAgentView(agent: AgentRecord) {
+  return {
+    id: agent.id,
+    name: agent.name,
+    ...(agent.boundWorkflowId ? { boundWorkflowId: agent.boundWorkflowId } : {}),
+    version: agent.version,
+    createdBy: agent.createdBy,
+    updatedBy: agent.updatedBy
+  };
+}
+
+function workflowIdOf(request: FastifyRequest): string {
+  const query = request.query as Record<string, string | undefined>;
+  const workflowId = query['workflowId']?.trim();
+  if (!workflowId) throw new AgentPlatformError('agent_invalid', 'workflowId query is required');
+  return workflowId;
+}
+
+function agentIdOf(request: FastifyRequest): string {
+  const query = request.query as Record<string, string | undefined>;
+  const agentId = query['agentId']?.trim();
+  if (!agentId) throw new AgentPlatformError('agent_invalid', 'agentId query is required');
+  return agentId;
+}
+
+export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRouteOptions): void {
+  const { service, lifecycle, debug, authorizationMode, resolveActor } = options;
+
+  const authorizationModeView = () => ({
+    mode: authorizationMode.current(),
+    scope: 'platform_runtime' as const,
+    persistent: false
+  });
+
+  // Platform-level posture (legacy GET/POST /workflows/authorization-mode):
+  // read is member-scoped; updates are operator-only and never persisted.
+  app.get('/api/v1/workflows/authorization-mode', async (request) => {
+    await resolveActor(request);
+    return authorizationModeView();
+  });
+
+  app.post('/api/v1/workflows/authorization-mode', async (request, reply) => {
+    const who = await resolveActor(request);
+    if (!who.admin) {
+      return fail(reply, request, 403, 'workflow_unauthorized', 'Tenant admin scope required');
+    }
+    const body = (request.body ?? {}) as { mode?: unknown };
+    try {
+      if (typeof body.mode !== 'string')
+        throw new AgentPlatformError(
+          'workflow_authorization_mode_invalid',
+          'Workflow authorization mode must be observe or enforce.'
+        );
+      authorizationMode.set(body.mode);
+      return authorizationModeView();
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.get('/api/v1/workflows', async (request) => {
+    const who = await resolveActor(request);
+    const workflows = await service.listWorkflows(who.tenantId, { limit: 200 });
+    const views = [];
+    for (const workflow of workflows) {
+      const draft = await service.getDraft(who.tenantId, workflow.id).catch(() => null);
+      views.push(toWorkflowView(workflow, draft));
+    }
+    return views;
+  });
+
+  app.post('/api/v1/workflows', async (request, reply) => {
+    const who = await resolveActor(request);
+    const body = (request.body ?? {}) as {
+      name?: string;
+      spec?: unknown;
+      idempotencyKey?: string;
+    };
+    try {
+      const { workflow, replayed } = await service.createWorkflow({
+        tenantId: who.tenantId,
+        name: body.name ?? '',
+        actor: who.userId,
+        ...(body.spec !== undefined ? { spec: body.spec } : {}),
+        ...(body.idempotencyKey !== undefined ? { idempotencyKey: body.idempotencyKey } : {})
+      });
+      const draft = await service.getDraft(who.tenantId, workflow.id).catch(() => null);
+      return reply.code(replayed ? 200 : 201).send(toWorkflowView(workflow, draft));
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.post('/api/v1/workflows/imports', async (request, reply) => {
+    const who = await resolveActor(request);
+    const body = (request.body ?? {}) as { name?: string; source?: unknown };
+    try {
+      if (typeof body.name !== 'string' || body.source === undefined)
+        throw new AgentPlatformError('agent_invalid', 'name and source are required');
+      const result = await service.importWorkflow({
+        tenantId: who.tenantId,
+        name: body.name,
+        actor: who.userId,
+        source: body.source
+      });
+      const workflow = result.workflow
+        ? toWorkflowView(
+            result.workflow,
+            await service.getDraft(who.tenantId, result.workflow.id).catch(() => null)
+          )
+        : undefined;
+      return reply.code(result.status === 'imported' ? 201 : 200).send({
+        status: result.status,
+        ...(workflow ? { workflow } : {}),
+        diagnosticCodes: result.diagnosticCodes,
+        resolutionItems: result.resolutionItems
+      });
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.get('/api/v1/workflows/detail', async (request, reply) => {
+    const who = await resolveActor(request);
+    try {
+      const workflowId = workflowIdOf(request);
+      const workflow = await service.getWorkflow(who.tenantId, workflowId);
+      const draft = await service.getDraft(who.tenantId, workflowId).catch(() => null);
+      return toWorkflowView(workflow, draft);
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.post('/api/v1/workflows/rename', async (request, reply) => {
+    const who = await resolveActor(request);
+    const body = (request.body ?? {}) as { expectedVersion?: number; name?: string };
+    try {
+      if (typeof body.expectedVersion !== 'number' || typeof body.name !== 'string')
+        throw new AgentPlatformError('agent_invalid', 'expectedVersion and name are required');
+      const workflow = await service.renameWorkflow({
+        tenantId: who.tenantId,
+        workflowId: workflowIdOf(request),
+        expectedVersion: body.expectedVersion,
+        name: body.name,
+        actor: who.userId
+      });
+      const draft = await service.getDraft(who.tenantId, workflow.id).catch(() => null);
+      return toWorkflowView(workflow, draft);
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.get('/api/v1/workflows/draft', async (request, reply) => {
+    const who = await resolveActor(request);
+    try {
+      return toDraftView(await service.getDraft(who.tenantId, workflowIdOf(request)));
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.post('/api/v1/workflows/draft/save', async (request, reply) => {
+    const who = await resolveActor(request);
+    const body = (request.body ?? {}) as { expectedVersion?: number; spec?: unknown };
+    try {
+      if (typeof body.expectedVersion !== 'number')
+        throw new AgentPlatformError('agent_invalid', 'expectedVersion is required');
+      const draft = await service.saveDraft({
+        tenantId: who.tenantId,
+        workflowId: workflowIdOf(request),
+        expectedVersion: body.expectedVersion,
+        spec: body.spec,
+        actor: who.userId
+      });
+      return toDraftView(draft);
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.get('/api/v1/workflows/editor-document', async (request, reply) => {
+    const who = await resolveActor(request);
+    try {
+      return toEditorView(await service.getEditorDocument(who.tenantId, workflowIdOf(request)));
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.post('/api/v1/workflows/editor-document/save', async (request, reply) => {
+    const who = await resolveActor(request);
+    const body = (request.body ?? {}) as { expectedVersion?: number; document?: EditorDocument };
+    try {
+      if (typeof body.expectedVersion !== 'number' || body.document === undefined)
+        throw new AgentPlatformError('agent_invalid', 'expectedVersion and document are required');
+      const editor = await service.saveEditorDocument({
+        tenantId: who.tenantId,
+        workflowId: workflowIdOf(request),
+        expectedViewVersion: body.expectedVersion,
+        document: body.document,
+        actor: who.userId
+      });
+      return toEditorView(editor);
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.get('/api/v1/workflows/draft/validation', async (request, reply) => {
+    const who = await resolveActor(request);
+    try {
+      const issues = await service.validateDraft(who.tenantId, workflowIdOf(request));
+      return { issues };
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.get('/api/v1/workflows/revisions', async (request, reply) => {
+    const who = await resolveActor(request);
+    try {
+      const workflowId = workflowIdOf(request);
+      await service.getWorkflow(who.tenantId, workflowId);
+      const revisions = await service.listRevisions(who.tenantId, workflowId, { limit: 200 });
+      return revisions.map(toRevisionView);
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.get('/api/v1/workflows/revisions/detail', async (request, reply) => {
+    const who = await resolveActor(request);
+    const query = request.query as Record<string, string | undefined>;
+    try {
+      const revisionId = query['revisionId']?.trim();
+      if (!revisionId) throw new AgentPlatformError('agent_invalid', 'revisionId is required');
+      const revision = await service.getRevision(who.tenantId, revisionId);
+      return { ...toRevisionView(revision), canonicalSpec: revision.canonicalSpec };
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.post('/api/v1/workflows/revisions/pin', async (request, reply) => {
+    const who = await resolveActor(request);
+    try {
+      const revision = await service.pinRevision({
+        tenantId: who.tenantId,
+        workflowId: workflowIdOf(request),
+        actor: who.userId
+      });
+      return reply.code(201).send(toRevisionView(revision));
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  // Legacy agent → workflow binding pair (agentLifecycle.ts). The agent row
+  // carries the pointer, but the workflow service owns the pair because a
+  // bind must prove the target workflow exists inside the same tenant.
+  app.post('/api/v1/agents/bound-workflow/upsert', async (request, reply) => {
+    const who = await resolveActor(request);
+    const body = (request.body ?? {}) as { workflowId?: string };
+    try {
+      const workflowId = body.workflowId?.trim();
+      if (!workflowId) throw new AgentPlatformError('agent_invalid', 'workflowId is required');
+      const agent = await service.bindWorkflow({
+        tenantId: who.tenantId,
+        agentId: agentIdOf(request),
+        workflowId,
+        actor: who.userId
+      });
+      return toAgentView(agent);
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.post('/api/v1/agents/bound-workflow/delete', async (request, reply) => {
+    const who = await resolveActor(request);
+    try {
+      const agent = await service.unbindWorkflow({
+        tenantId: who.tenantId,
+        agentId: agentIdOf(request),
+        actor: who.userId
+      });
+      return toAgentView(agent);
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  // ---- P12c batch 4: workflow production chain (legacy workflow.ts) ----
+
+  app.post('/api/v1/workflows/candidates', async (request, reply) => {
+    const who = await resolveActor(request);
+    try {
+      const { snapshot, candidate, created } = await lifecycle.createCandidate({
+        tenantId: who.tenantId,
+        workflowId: workflowIdOf(request),
+        actor: who.userId
+      });
+      return reply.code(created ? 201 : 200).send({
+        snapshot: toSnapshotView(snapshot),
+        candidate: toCandidateView(candidate),
+        created
+      });
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.post('/api/v1/workflows/candidates/validations', async (request, reply) => {
+    const who = await resolveActor(request);
+    const query = request.query as Record<string, string | undefined>;
+    const body = (request.body ?? {}) as {
+      suite?: string;
+      result?: 'passed' | 'failed' | 'inconclusive';
+      reasonCodes?: string[];
+      findings?: {
+        code: string;
+        path: string;
+        expected: string;
+        actual: string;
+        message?: string;
+      }[];
+    };
+    try {
+      const candidateId = query['candidateId']?.trim();
+      if (!candidateId) throw new AgentPlatformError('agent_invalid', 'candidateId is required');
+      const evidence = await lifecycle.recordValidation({
+        tenantId: who.tenantId,
+        workflowId: workflowIdOf(request),
+        candidateId,
+        actor: who.userId,
+        ...(body.suite !== undefined ? { suite: body.suite } : {}),
+        ...(body.result !== undefined ? { result: body.result } : {}),
+        ...(body.reasonCodes !== undefined ? { reasonCodes: body.reasonCodes } : {}),
+        ...(body.findings !== undefined ? { findings: body.findings } : {})
+      });
+      return evidence.map(toEvidenceView);
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.post('/api/v1/workflows/candidates/admission-decisions', async (request, reply) => {
+    const who = await resolveActor(request);
+    const query = request.query as Record<string, string | undefined>;
+    try {
+      const candidateId = query['candidateId']?.trim();
+      if (!candidateId) throw new AgentPlatformError('agent_invalid', 'candidateId is required');
+      const { decision, revision } = await lifecycle.admitCandidate({
+        tenantId: who.tenantId,
+        workflowId: workflowIdOf(request),
+        candidateId,
+        actor: who.userId
+      });
+      return reply.code(201).send({
+        decision: toDecisionView(decision),
+        ...(revision ? { revision: toRevisionView(revision) } : {})
+      });
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.post(
+    '/api/v1/workflows/candidates/admission-decisions/revocations',
+    async (request, reply) => {
+      const who = await resolveActor(request);
+      const query = request.query as Record<string, string | undefined>;
+      const body = (request.body ?? {}) as { reasonCodes?: string[] };
+      try {
+        const candidateId = query['candidateId']?.trim();
+        const decisionId = query['decisionId']?.trim();
+        if (!candidateId || !decisionId)
+          throw new AgentPlatformError('agent_invalid', 'candidateId and decisionId are required');
+        const decision = await lifecycle.revokeAdmission({
+          tenantId: who.tenantId,
+          workflowId: workflowIdOf(request),
+          candidateId,
+          decisionId,
+          reasonCodes: body.reasonCodes ?? [],
+          actor: who.userId
+        });
+        return toDecisionView(decision);
+      } catch (error) {
+        if (sendError(error, request, reply)) return reply;
+        throw error;
+      }
+    }
+  );
+
+  app.post('/api/v1/workflows/releases', async (request, reply) => {
+    const who = await resolveActor(request);
+    const body = (request.body ?? {}) as {
+      revisionId?: string;
+      channel?: 'stable' | 'beta' | 'canary';
+      releaseNotes?: string;
+      rolloutConstraints?: string[];
+      environmentId?: string;
+      executionMode?: 'auto' | 'sandbox' | 'platform' | 'external';
+      providerId?: string;
+      externalRouteRef?: string;
+    };
+    try {
+      if (
+        typeof body.revisionId !== 'string' ||
+        body.channel === undefined ||
+        typeof body.environmentId !== 'string'
+      )
+        throw new AgentPlatformError(
+          'agent_invalid',
+          'revisionId, channel and environmentId are required'
+        );
+      const { release, runtimeRevision, replayed } = await lifecycle.publishRelease({
+        tenantId: who.tenantId,
+        workflowId: workflowIdOf(request),
+        revisionId: body.revisionId,
+        channel: body.channel,
+        environmentId: body.environmentId,
+        actor: who.userId,
+        ...(body.releaseNotes !== undefined ? { releaseNotes: body.releaseNotes } : {}),
+        ...(body.rolloutConstraints !== undefined
+          ? { rolloutConstraints: body.rolloutConstraints }
+          : {}),
+        ...(body.executionMode !== undefined ? { executionMode: body.executionMode } : {}),
+        ...(body.providerId !== undefined ? { providerId: body.providerId } : {}),
+        ...(body.externalRouteRef !== undefined ? { externalRouteRef: body.externalRouteRef } : {})
+      });
+      return reply.code(replayed ? 200 : 201).send(toPublicationView(release, runtimeRevision));
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.get('/api/v1/workflows/releases', async (request, reply) => {
+    const who = await resolveActor(request);
+    try {
+      const workflowId = workflowIdOf(request);
+      await service.getWorkflow(who.tenantId, workflowId);
+      const releases = await lifecycle.listReleases(who.tenantId, workflowId);
+      const views = [];
+      for (const release of releases) {
+        const revocation = await lifecycle.getRevocationForRelease(who.tenantId, release.id);
+        views.push(toReleaseView(release, revocation));
+      }
+      return views;
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.post('/api/v1/workflows/releases/revocations', async (request, reply) => {
+    const who = await resolveActor(request);
+    const query = request.query as Record<string, string | undefined>;
+    const body = (request.body ?? {}) as { reasonCode?: string };
+    try {
+      const releaseId = query['releaseId']?.trim();
+      if (!releaseId) throw new AgentPlatformError('agent_invalid', 'releaseId is required');
+      const { revocation } = await lifecycle.revokeRelease({
+        tenantId: who.tenantId,
+        workflowId: workflowIdOf(request),
+        releaseId,
+        reasonCode: body.reasonCode ?? '',
+        actor: who.userId
+      });
+      return {
+        id: revocation.id,
+        workflowId: revocation.workflowId,
+        releaseId: revocation.releaseId,
+        reasonCode: revocation.reasonCode
+      };
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.get('/api/v1/workflows/runtime-revisions/detail', async (request, reply) => {
+    const who = await resolveActor(request);
+    const query = request.query as Record<string, string | undefined>;
+    try {
+      const runtimeRevisionId = query['workflowRuntimeRevisionId']?.trim();
+      if (!runtimeRevisionId)
+        throw new AgentPlatformError('agent_invalid', 'workflowRuntimeRevisionId is required');
+      const revision = await lifecycle.getRuntimeRevision(who.tenantId, runtimeRevisionId);
+      return toRuntimeRevisionView(revision);
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  // ---- P12c batch 5: debug snapshots + compile (legacy workflow.ts) ----
+  // Triggering debug executions (`…/debug-runtime-revisions/executions`) is
+  // intentionally absent: it needs the P05 executor and must never fake a run.
+
+  app.post('/api/v1/workflows/debug-snapshots', async (request, reply) => {
+    const who = await resolveActor(request);
+    try {
+      const { snapshot, created } = await debug.createDebugSnapshot({
+        tenantId: who.tenantId,
+        workflowId: workflowIdOf(request),
+        actor: who.userId
+      });
+      return reply.code(created ? 201 : 200).send(toSnapshotView(snapshot));
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.post('/api/v1/workflows/debug-snapshots/runtime-revisions', async (request, reply) => {
+    const who = await resolveActor(request);
+    const query = request.query as Record<string, string | undefined>;
+    const body = (request.body ?? {}) as { environmentId?: string };
+    try {
+      const snapshotId = query['workflowAuthoringSnapshotId']?.trim();
+      if (!snapshotId)
+        throw new AgentPlatformError('agent_invalid', 'workflowAuthoringSnapshotId is required');
+      const { revision, created } = await debug.compileDebugRuntimeRevision({
+        tenantId: who.tenantId,
+        workflowId: workflowIdOf(request),
+        snapshotId,
+        actor: who.userId,
+        ...(body.environmentId !== undefined ? { environmentId: body.environmentId } : {})
+      });
+      return reply.code(created ? 201 : 200).send({
+        id: revision.id,
+        workflowId: revision.workflowId,
+        workflowAuthoringSnapshotId: revision.snapshotId,
+        behaviorDigest: revision.behaviorDigest,
+        revisionDigest: revision.revisionDigest,
+        workflowPlanDigest: revision.planDigest,
+        triggers: revision.triggers,
+        expiresAt: revision.expiresAt.toISOString()
+      });
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+}

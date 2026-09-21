@@ -1,0 +1,107 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../../packages/agent-context"
+    },
+    {
+      "path": "../../packages/agent-platform"
+    },
+    {
+      "path": "../../packages/artifacts"
+    },
+    {
+      "path": "../../packages/asr"
+    },
+    {
+      "path": "../../packages/channels"
+    },
+    {
+      "path": "../../packages/config"
+    },
+    {
+      "path": "../../packages/contracts"
+    },
+    {
+      "path": "../../packages/document"
+    },
+    {
+      "path": "../../packages/identity"
+    },
+    {
+      "path": "../../packages/knowledge"
+    },
+    {
+      "path": "../../packages/matter"
+    },
+    {
+      "path": "../../packages/memory"
+    },
+    {
+      "path": "../../packages/memory-workbench"
+    },
+    {
+      "path": "../../packages/model-gateway"
+    },
+    {
+      "path": "../../packages/monitor"
+    },
+    {
+      "path": "../../packages/notifications"
+    },
+    {
+      "path": "../../packages/secrets"
+    },
+    {
+      "path": "../../packages/skills"
+    },
+    {
+      "path": "../../packages/storage"
+    },
+    {
+      "path": "../../packages/agent-runtime"
+    },
+    {
+      "path": "../../packages/imports"
+    },
+    {
+      "path": "../../packages/usage"
+    },
+    {
+      "path": "../../packages/quota"
+    },
+    {
+      "path": "../../packages/redis"
+    },
+    {
+      "path": "../../packages/plugin-platform"
+    },
+    {
+      "path": "../../packages/protocol-a2a"
+    },
+    {
+      "path": "../../packages/protocol-mcp"
+    },
+    {
+      "path": "../../packages/collaboration"
+    },
+    {
+      "path": "../../packages/branding"
+    },
+    {
+      "path": "../../packages/tags"
+    },
+    {
+      "path": "../../packages/office"
+    },
+    {
+      "path": "../../packages/websearch"
+    }
+  ]
+}

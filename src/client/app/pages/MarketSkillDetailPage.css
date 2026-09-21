@@ -1,0 +1,929 @@
+.market-skill-detail-page.ant-pro-page-container,
+.market-skill-detail-page .ant-pro-grid-content,
+.market-skill-detail-page .ant-pro-grid-content-children,
+.market-skill-detail-page .ant-pro-page-container-children-container,
+.market-skill-detail-page .ant-pro-page-container-children-content {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.market-skill-detail-shell {
+  width: 100%;
+  max-width: 1440px;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 28px var(--app-page-padding-x, 24px) 64px;
+  overflow: auto;
+  box-sizing: border-box;
+  scrollbar-gutter: stable;
+}
+
+.market-skill-file-row:focus-visible {
+  outline: 2px solid var(--app-primary, #7c3aed);
+  outline-offset: 2px;
+}
+
+.market-skill-detail {
+  --skill-accent: var(--app-primary, #7c3aed);
+  min-width: 0;
+}
+
+.market-skill-detail-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 288px;
+  gap: 40px;
+  align-items: start;
+  padding-top: 8px;
+}
+
+.market-skill-scenario-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0;
+  margin: 2px 0 0;
+  list-style: none;
+}
+
+.market-skill-scenario-tags li {
+  padding: 3px 10px;
+  border: 1px solid var(--app-border-soft, #e2e8f0);
+  border-radius: 5px;
+  color: var(--app-muted, #64748b);
+  font-size: 12px;
+}
+
+.market-skill-sidebar {
+  position: sticky;
+  top: 20px;
+  min-width: 0;
+  margin-top: 20px;
+}
+
+.market-skill-acquire {
+  padding: 24px;
+  border: 1px solid var(--app-border, #e2e8f0);
+  border-radius: 12px;
+  background: var(--app-surface-soft, #f8fafc);
+}
+
+.market-skill-sidebar-eyebrow {
+  color: var(--skill-accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.market-skill-acquire h2 {
+  margin: 8px 0 10px;
+  font-size: 19px;
+  line-height: 1.5;
+  color: var(--app-heading, #0f172a);
+}
+
+.market-skill-acquire > p {
+  margin: 0 0 20px;
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--app-muted, #64748b);
+}
+
+.market-skill-acquire .market-skill-hero-actions {
+  margin-top: 10px;
+}
+
+.market-skill-acquire .market-skill-hero-actions .ant-btn {
+  flex: 1;
+  font-size: 12px;
+}
+
+.market-skill-sidebar-facts {
+  display: grid;
+  gap: 15px;
+  padding-top: 22px;
+  margin: 24px 0 0;
+  border-top: 1px solid var(--app-border, #e2e8f0);
+  font-size: 12px;
+}
+
+.market-skill-sidebar-facts > div {
+  display: grid;
+  grid-template-columns: 65px minmax(0, 1fr);
+  gap: 10px;
+  line-height: 1.65;
+}
+
+.market-skill-sidebar-facts dt {
+  color: var(--app-muted, #64748b);
+}
+.market-skill-sidebar-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--app-text, #334155);
+}
+
+.market-skill-source-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--app-border, #e2e8f0);
+  font-size: 13px;
+}
+
+.market-skill-usage section {
+  margin-top: 36px;
+  padding-top: 28px;
+  border-top: 1px solid var(--app-border-soft, #e2e8f0);
+}
+
+.market-skill-usage h2 {
+  margin: 0 0 20px;
+  font-size: 21px;
+  color: var(--app-heading, #0f172a);
+}
+
+.market-skill-example {
+  margin-top: 16px;
+  padding: 20px 24px;
+  border-radius: 8px;
+  background: var(--app-surface-soft, #f8fafc);
+}
+
+.market-skill-example header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.market-skill-example h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.market-skill-example blockquote {
+  margin: 18px 0;
+  padding-left: 16px;
+  border-left: 2px solid var(--skill-accent);
+  color: var(--app-text, #334155);
+  font-size: 14px;
+  line-height: 1.85;
+}
+.market-skill-example p {
+  margin: 0;
+  color: var(--app-muted, #64748b);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.market-skill-example p span {
+  display: block;
+  font-size: 11px;
+  margin-bottom: 5px;
+}
+.market-skill-usage ol {
+  padding-left: 22px;
+  color: var(--app-text, #334155);
+  font-size: 14px;
+  line-height: 1.85;
+}
+.market-skill-usage li {
+  padding-left: 5px;
+  margin: 12px 0;
+}
+
+@media (max-width: 1050px) {
+  .market-skill-detail-layout {
+    gap: 24px;
+    grid-template-columns: minmax(0, 1fr) 256px;
+  }
+  .market-skill-acquire {
+    padding: 20px;
+  }
+}
+
+@media (max-width: 800px) {
+  .market-skill-detail-layout {
+    display: flex;
+    flex-direction: column;
+  }
+  .market-skill-detail-layout > * {
+    width: 100%;
+  }
+  .market-skill-sidebar {
+    position: static;
+    order: -1;
+    margin: 16px 0 0;
+  }
+  .market-skill-sidebar-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .market-skill-acquire {
+    padding: 18px;
+  }
+  .market-skill-example {
+    padding: 16px;
+  }
+}
+
+.market-skill-hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  gap: 20px;
+  align-items: start;
+  padding: 8px 0 24px;
+  border-bottom: 1px solid var(--app-border, #e2e8f0);
+}
+
+.market-skill-hero-identity {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+
+.market-skill-hero-icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  color: var(--skill-accent);
+  background: color-mix(in srgb, var(--skill-accent) 8%, var(--app-surface, #ffffff));
+  border: 1px solid color-mix(in srgb, var(--skill-accent) 16%, var(--app-border, #e2e8f0));
+  border-radius: 12px;
+}
+
+.market-skill-hero-copy {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 1px;
+}
+
+.market-skill-hero-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.market-skill-hero-title h1 {
+  margin: 0;
+  color: var(--app-heading, #0f172a);
+  font-size: clamp(25px, 2vw, 30px);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.022em;
+}
+
+.market-skill-status.ant-tag {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0 6px;
+  font-size: 12px;
+  line-height: 20px;
+  border: 0;
+  border-radius: 4px;
+}
+
+.market-skill-status-ready.ant-tag {
+  color: #237804;
+  background: rgba(82, 196, 26, 0.14);
+}
+
+.market-skill-status-pending.ant-tag {
+  color: #ad6800;
+  background: rgba(250, 173, 20, 0.16);
+}
+
+.market-skill-status-revoked.ant-tag,
+.market-skill-status-archived.ant-tag {
+  color: #873800;
+  background: rgba(255, 120, 117, 0.14);
+}
+
+.market-skill-hero-description {
+  display: -webkit-box;
+  max-width: 92ch;
+  margin: 0;
+  overflow: hidden;
+  color: var(--app-text, #334155);
+  font-size: 14px;
+  line-height: 1.65;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.market-skill-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.market-skill-hero-actions .ant-btn {
+  box-shadow: none;
+}
+
+.market-skill-hero-back {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: start;
+  justify-self: end;
+  color: var(--app-muted, #64748b);
+}
+
+.market-skill-hero-back:hover {
+  color: var(--skill-accent) !important;
+}
+
+.market-skill-hero-facts {
+  display: grid;
+  grid-column: 2 / -1;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  margin: 4px 0 0;
+  padding: 16px 0 0;
+  border-top: 1px solid var(--app-border-soft, #e2e8f0);
+}
+
+.market-skill-hero-facts div {
+  min-width: 0;
+  padding: 0 18px;
+  border-right: 1px solid var(--app-border-soft, #e2e8f0);
+}
+
+.market-skill-hero-facts div:first-child {
+  padding-left: 0;
+}
+
+.market-skill-hero-facts div:last-child {
+  padding-right: 0;
+  border-right: 0;
+}
+
+.market-skill-hero-facts dt {
+  margin-bottom: 5px;
+  color: var(--app-muted, #64748b);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+
+.market-skill-hero-facts dd {
+  margin: 0;
+  overflow: hidden;
+  color: var(--app-heading, #0f172a);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.market-skill-product-content {
+  --skill-accent: var(--app-primary, #7c3aed);
+  min-width: 0;
+}
+
+.market-skill-product-tabs > .ant-tabs-nav {
+  margin: 0;
+  padding: 0;
+}
+
+.market-skill-product-tabs > .ant-tabs-nav::before {
+  border-bottom-color: var(--app-border, #e2e8f0);
+}
+
+.market-skill-product-tabs > .ant-tabs-nav .ant-tabs-tab {
+  padding: 18px 1px 16px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.market-skill-product-tabs > .ant-tabs-body-holder {
+  padding: 32px 0 8px;
+}
+
+.market-skill-tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.market-skill-tab-label > span {
+  color: var(--app-muted, #64748b);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.market-skill-overview {
+  width: min(100%, 1080px);
+  min-width: 0;
+  margin: 0;
+}
+
+.market-skill-product-content.is-skill .market-skill-overview {
+  width: 100%;
+  max-width: none;
+}
+
+.market-skill-document-surface,
+.market-skill-contract-surface {
+  min-width: 0;
+}
+
+.market-skill-files {
+  min-width: 0;
+}
+
+.market-skill-file-browser {
+  display: grid;
+  grid-template-columns: minmax(220px, 248px) minmax(0, 1fr);
+  align-items: start;
+}
+
+.market-skill-file-rail {
+  align-self: start;
+  min-width: 0;
+  padding: 8px 6px 12px;
+  background: color-mix(in srgb, var(--app-surface-soft, #f8fafc) 82%, var(--app-surface, #ffffff));
+  border-right: 1px solid var(--app-border-soft, #e2e8f0);
+}
+
+.market-skill-file-tree,
+.market-skill-file-tree ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.market-skill-file-rail > .market-skill-file-tree {
+  padding: 0;
+}
+
+.market-skill-file-folder {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 4px;
+  color: var(--app-muted, #64748b);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.market-skill-file-tree ul {
+  padding-left: 8px;
+}
+
+.market-skill-file-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 7px;
+  align-items: center;
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 8px;
+  color: var(--app-muted, #64748b);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+  transition:
+    color 140ms ease,
+    background 140ms ease;
+}
+
+.market-skill-file-row:hover {
+  color: var(--app-heading, #0f172a);
+  background: color-mix(in srgb, var(--app-surface, #ffffff) 86%, transparent);
+}
+
+.market-skill-file-row.is-selected {
+  color: var(--skill-accent);
+  background: color-mix(in srgb, var(--skill-accent) 9%, var(--app-surface, #ffffff));
+}
+
+.market-skill-file-row strong,
+.market-skill-file-row small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.market-skill-file-row strong {
+  color: var(--app-heading, #0f172a);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.market-skill-file-row.is-selected strong {
+  color: inherit;
+}
+
+.market-skill-file-row small {
+  color: var(--app-muted, #64748b);
+  font-size: 10px;
+}
+
+.market-skill-file-content {
+  display: grid;
+  grid-template-rows: auto auto;
+  min-width: 0;
+  background: var(--app-surface, #ffffff);
+}
+
+.market-skill-file-content-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 18px;
+  color: var(--app-text, #334155);
+  font-size: 12px;
+  border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
+}
+
+.market-skill-file-content-header span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.market-skill-file-content-header small {
+  flex: 0 0 auto;
+  color: var(--app-muted, #64748b);
+  font-size: 10px;
+}
+
+.market-skill-file-content-body {
+  min-width: 0;
+  overflow: auto;
+}
+
+.market-skill-file-markdown {
+  width: min(100%, 960px);
+  padding: 28px 32px 56px;
+  box-sizing: border-box;
+}
+
+.market-skill-file-plain {
+  width: max-content;
+  min-width: 100%;
+  min-height: 100%;
+  margin: 0;
+  padding: 26px 30px 48px;
+  box-sizing: border-box;
+  color: var(--app-text, #334155);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.72;
+  white-space: pre;
+  tab-size: 2;
+}
+
+.market-skill-file-plain code {
+  color: inherit;
+  font: inherit;
+}
+
+.market-skill-operation-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 32px;
+  min-width: 0;
+  border-top: 1px solid var(--app-border-soft, #e2e8f0);
+}
+
+.market-skill-operation {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  padding: 21px 2px;
+  border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
+}
+
+.market-skill-operation-index {
+  color: var(--skill-accent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 22px;
+}
+
+.market-skill-operation code {
+  color: var(--app-heading, #0f172a);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.market-skill-operation p {
+  margin: 5px 0 0;
+  color: var(--app-muted, #64748b);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.market-skill-contract-surface > header {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: 13px;
+  align-items: center;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
+}
+
+.market-skill-contract-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  color: var(--skill-accent);
+  background: color-mix(in srgb, var(--skill-accent) 9%, var(--app-surface, #ffffff));
+  border-radius: 11px;
+}
+
+.market-skill-contract-surface h3 {
+  margin: 0;
+  color: var(--app-heading, #0f172a);
+  font-size: 18px;
+}
+
+.market-skill-spec {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 32px;
+  margin: 0;
+}
+
+.market-skill-spec > div {
+  display: grid;
+  grid-template-columns: minmax(120px, 0.32fr) minmax(0, 1fr);
+  gap: 24px;
+  padding: 17px 0;
+  border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
+}
+
+.market-skill-spec dt {
+  color: var(--app-muted, #64748b);
+  font-size: 12px;
+}
+
+.market-skill-spec dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--app-heading, #0f172a);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.market-skill-file-empty {
+  margin: 0;
+  padding: 18px;
+  color: var(--app-muted, #64748b);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.market-skill-markdown {
+  min-width: 0;
+  color: var(--app-text, #334155);
+  font-size: 15px;
+  line-height: 1.82;
+}
+
+.market-skill-markdown > :first-child {
+  margin-top: 0;
+}
+
+.market-skill-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.market-skill-markdown h1,
+.market-skill-markdown h2,
+.market-skill-markdown h3 {
+  margin: 1.5em 0 0.55em;
+  color: var(--app-heading, #0f172a);
+  font-weight: 680;
+  line-height: 1.3;
+  letter-spacing: -0.018em;
+}
+
+.market-skill-markdown h1 {
+  font-size: 30px;
+}
+
+.market-skill-markdown h2 {
+  font-size: 22px;
+}
+
+.market-skill-markdown h3 {
+  font-size: 17px;
+}
+
+.market-skill-markdown pre,
+.market-skill-markdown code {
+  overflow: auto;
+  font-size: 13px;
+}
+
+.market-skill-markdown pre {
+  padding: 15px 17px;
+  background: var(--app-surface-soft, #f8fafc);
+  border: 1px solid var(--app-border-soft, #e2e8f0);
+  border-radius: 9px;
+}
+
+.market-skill-markdown ul,
+.market-skill-markdown ol {
+  padding-left: 1.45em;
+}
+
+.market-skill-markdown li {
+  margin: 0.28em 0;
+}
+
+.market-skill-markdown table {
+  width: 100%;
+  margin: 18px 0 24px;
+  overflow: hidden;
+  font-size: 13px;
+  border: 1px solid var(--app-border-soft, #e2e8f0);
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: 8px;
+}
+
+.market-skill-markdown th,
+.market-skill-markdown td {
+  padding: 10px 12px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
+}
+
+.market-skill-markdown th {
+  color: var(--app-heading, #0f172a);
+  font-weight: 650;
+  background: var(--app-surface-soft, #f8fafc);
+}
+
+.market-skill-markdown tr:last-child td {
+  border-bottom: 0;
+}
+
+.market-skill-markdown blockquote {
+  margin: 18px 0;
+  padding: 2px 0 2px 16px;
+  color: var(--app-muted, #64748b);
+  border-left: 3px solid var(--app-border, #dbe3ee);
+}
+
+.market-skill-markdown a {
+  color: var(--skill-accent);
+}
+
+.market-skill-markdown :not(pre) > code,
+.market-skill-spec code {
+  padding: 2px 5px;
+  color: var(--app-heading, #0f172a);
+  background: var(--app-surface-soft, #f8fafc);
+  border-radius: 4px;
+}
+
+@media (max-width: 1000px) {
+  .market-skill-hero {
+    grid-template-columns: 64px minmax(0, 1fr) auto;
+  }
+
+  .market-skill-hero-facts {
+    grid-column: 2 / -1;
+  }
+}
+
+@media (max-width: 780px) {
+  .market-skill-detail-shell {
+    height: auto;
+    overflow: visible;
+  }
+
+  .market-skill-hero {
+    grid-template-columns: 64px minmax(0, 1fr) auto;
+    padding-right: 0;
+    padding-left: 0;
+  }
+
+  .market-skill-hero-icon {
+    width: 56px;
+    height: 56px;
+    border-radius: 12px;
+  }
+
+  .market-skill-hero-facts {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 16px;
+  }
+
+  .market-skill-hero-facts div:nth-child(2) {
+    border-right: 0;
+  }
+
+  .market-skill-hero-facts div:nth-child(n + 3) {
+    padding-top: 15px;
+    border-top: 1px solid var(--app-border-soft, #e2e8f0);
+  }
+
+  .market-skill-file-browser {
+    grid-template-columns: 1fr;
+  }
+
+  .market-skill-file-rail {
+    border-right: 0;
+    border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
+  }
+
+  .market-skill-operation-grid,
+  .market-skill-spec {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .market-skill-detail-shell {
+    padding: 12px 14px 36px;
+  }
+
+  .market-skill-hero {
+    grid-template-columns: 52px minmax(0, 1fr) auto;
+    column-gap: 12px;
+    row-gap: 18px;
+  }
+
+  .market-skill-hero-identity {
+    grid-column: 1;
+    grid-row: 1;
+    justify-items: start;
+    align-items: center;
+  }
+
+  .market-skill-hero-copy {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .market-skill-hero-back {
+    grid-column: 3;
+    grid-row: 1;
+    align-self: center;
+  }
+
+  .market-skill-hero-icon {
+    width: 52px;
+    height: 52px;
+  }
+
+  .market-skill-hero-title h1 {
+    font-size: 28px;
+  }
+
+  .market-skill-hero-facts {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+
+  .market-skill-hero-facts div {
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+
+  .market-skill-product-tabs > .ant-tabs-nav {
+    padding: 0;
+  }
+
+  .market-skill-product-tabs > .ant-tabs-body-holder {
+    padding: 28px 0 0;
+  }
+
+  .market-skill-spec > div {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .market-skill-file-row {
+    transition: none;
+  }
+}

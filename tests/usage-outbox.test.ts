@@ -1,0 +1,198 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import type { Pool } from 'pg';
+import { loadConfig } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
+import {
+  InMemoryUsageOutboxStore,
+  InMemoryUsageStore,
+  PgUsageOutboxStore,
+  PgUsageStore,
+  ResilientUsageStore,
+  UsageOutboxFlusher,
+  deserializeOutboxEvent,
+  serializeOutboxEvent,
+  type UsageEventInput,
+  type UsageOutboxStore,
+  type UsageStore
+} from '@keeco/usage';
+
+/**
+ * P09 batch 3: metering outbox contract. The same suite runs over in-memory
+ * and (when .local/test-database.yaml exists) PostgreSQL migration 0011.
+ * Invariants: transient ledger failure never loses a metered event, replay
+ * is exactly-once at the ledger (dedup), backoff delays retries, dead-letter
+ * parking keeps the failure visible instead of dropping it.
+ */
+
+let seq = 0;
+function event(overrides: Partial<UsageEventInput> = {}): UsageEventInput {
+  seq += 1;
+  return {
+    id: `use_ob_${seq}`,
+    tenantId: 't1',
+    requestId: `ob_req_${seq}`,
+    subjectUserId: null,
+    modelCatalogId: null,
+    modelId: 'model-a',
+    routeId: null,
+    providerId: null,
+    protocol: 'openai.chat',
+    status: 'succeeded',
+    errorCode: null,
+    usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+    costMicros: 12000n,
+    currency: 'USD',
+    ...overrides
+  };
+}
+
+/** Primary store that fails while `down` is true. */
+function flakyStore(inner: UsageStore, state: { down: boolean }): UsageStore {
+  return {
+    async record(input) {
+      if (state.down) throw new Error('connection refused');
+      return inner.record(input);
+    },
+    list: (tenantId, range) => inner.list(tenantId, range),
+    totals: (tenantId, range) => inner.totals(tenantId, range)
+  };
+}
+
+function outboxContract(
+  name: string,
+  make: () => Promise<{ ledger: UsageStore; outbox: UsageOutboxStore }>
+): void {
+  describe(`usage outbox (${name})`, () => {
+    it('queues on ledger outage and reports durable acceptance', async () => {
+      const { ledger, outbox } = await make();
+      const state = { down: true };
+      const store = new ResilientUsageStore(flakyStore(ledger, state), outbox);
+      const result = await store.record(event({ requestId: 'outage-1' }));
+      expect(result.outcome).toBe('recorded');
+      expect(await outbox.pendingCount()).toBe(1);
+      expect(await ledger.list('t1')).toHaveLength(0);
+    });
+
+    it('flusher delivers queued events once the ledger recovers', async () => {
+      const { ledger, outbox } = await make();
+      const state = { down: true };
+      const flaky = flakyStore(ledger, state);
+      const store = new ResilientUsageStore(flaky, outbox);
+      await store.record(event({ requestId: 'flush-1' }));
+      await store.record(event({ requestId: 'flush-2' }));
+      const flusher = new UsageOutboxFlusher(outbox, flaky, {
+        baseDelayMs: 1,
+        maxDelayMs: 1
+      });
+      // Still down: nothing is delivered, attempts tick up, backoff pushes out.
+      expect(await flusher.flushOnce()).toBe(0);
+      expect(await outbox.pendingCount()).toBe(2);
+
+      // Recovery: once the backoff window passes, everything is delivered
+      // exactly once and the queue drains.
+      state.down = false;
+      await new Promise((resolveWait) => setTimeout(resolveWait, 20));
+      expect(await flusher.flushOnce()).toBe(2);
+      expect(await outbox.pendingCount()).toBe(0);
+      const rows = await ledger.list('t1');
+      expect(rows.map((r) => r.requestId).sort()).toEqual(['flush-1', 'flush-2']);
+      expect(rows[0]?.costMicros).toBe(12000n);
+    });
+
+    it('replay dedups at the ledger: queued copy of a recorded event is a no-op', async () => {
+      const { ledger, outbox } = await make();
+      const state = { down: true };
+      const flaky = flakyStore(ledger, state);
+      const store = new ResilientUsageStore(flaky, outbox);
+      await store.record(event({ requestId: 'dup-flush', costMicros: 5000n }));
+      // Ledger "recovers" and the redelivered live write wins first.
+      state.down = false;
+      await store.record(event({ requestId: 'dup-flush', costMicros: 5000n }));
+      const flusher = new UsageOutboxFlusher(outbox, flaky, { baseDelayMs: 1, maxDelayMs: 1 });
+      await new Promise((resolveWait) => setTimeout(resolveWait, 20));
+      await flusher.flushOnce();
+      const rows = await ledger.list('t1');
+      expect(rows).toHaveLength(1);
+      expect(await outbox.pendingCount()).toBe(0);
+    });
+
+    it('parks entries after maxAttempts and reports instead of dropping', async () => {
+      const { ledger, outbox } = await make();
+      const state = { down: true };
+      const flaky = flakyStore(ledger, state);
+      const store = new ResilientUsageStore(flaky, outbox);
+      await store.record(event({ requestId: 'park-1' }));
+      const errors: string[] = [];
+      const flusher = new UsageOutboxFlusher(outbox, flaky, {
+        maxAttempts: 2,
+        baseDelayMs: 1,
+        maxDelayMs: 1,
+        onError: (message) => errors.push(message)
+      });
+      await new Promise((resolveWait) => setTimeout(resolveWait, 20));
+      await flusher.flushOnce(); // attempt 1
+      await new Promise((resolveWait) => setTimeout(resolveWait, 20));
+      await flusher.flushOnce(); // attempt 2 → parked
+      expect(errors.some((m) => m.includes('parked'))).toBe(true);
+      // Parked rows stay visible (pending) but far-future: not flushed again.
+      expect(await outbox.pendingCount()).toBe(1);
+      expect(await flusher.flushOnce()).toBe(0);
+      expect(await ledger.list('t1')).toHaveLength(0);
+    });
+
+    it('propagates when both the ledger and the outbox fail', async () => {
+      const { outbox } = await make();
+      const deadLedger: UsageStore = {
+        record: async () => {
+          throw new Error('ledger down');
+        },
+        list: async () => [],
+        totals: async () => {
+          throw new Error('ledger down');
+        }
+      };
+      const store = new ResilientUsageStore(deadLedger, {
+        ...outbox,
+        enqueue: async () => {
+          throw new Error('outbox down');
+        }
+      });
+      await expect(store.record(event({ requestId: 'total-loss' }))).rejects.toThrow('outbox down');
+    });
+  });
+}
+
+describe('outbox serialization', () => {
+  it('round-trips bigint costs through JSON-safe strings', () => {
+    const original = event({ costMicros: 2600000000000n });
+    const json = JSON.parse(JSON.stringify(serializeOutboxEvent(original))) as unknown;
+    const restored = deserializeOutboxEvent(json);
+    expect(restored.costMicros).toBe(2600000000000n);
+    expect(
+      deserializeOutboxEvent(serializeOutboxEvent(event({ costMicros: null }))).costMicros
+    ).toBeNull();
+  });
+});
+
+outboxContract('in-memory', async () => ({
+  ledger: new InMemoryUsageStore(),
+  outbox: new InMemoryUsageOutboxStore()
+}));
+
+const databaseConfig = resolve('.local/test-database.yaml');
+if (existsSync(databaseConfig)) {
+  let pool: Pool | null = null;
+  const reset = async (): Promise<void> => {
+    const config = await loadConfig(databaseConfig);
+    if (!config.database) throw new Error('Integration database is not configured');
+    pool ??= createPool(config.database, () => {});
+    await migrate(pool, resolve('migrations'), config.database.schema);
+    await pool.query('TRUNCATE usage_outbox, usage_events');
+  };
+  outboxContract('PostgreSQL', async () => {
+    await reset();
+    return { ledger: new PgUsageStore(pool!), outbox: new PgUsageOutboxStore(pool!) };
+  });
+}

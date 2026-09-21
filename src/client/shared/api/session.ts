@@ -1,0 +1,95 @@
+/**
+ * Session state — the single source of truth for whether the SPA believes it
+ * has an active session.
+ *
+ * The session token itself is delivered as an HttpOnly, Secure, SameSite=Strict
+ * cookie set by the backend at login. It is NOT readable by JS (and thus not
+ * exfiltrable by XSS) and is attached to every request automatically via
+ * credentials:'include'. This module tracks only a boolean `hasSession` flag in
+ * memory so the AuthProvider can decide whether to bootstrap /me; the flag is
+ * re-derived from /me (or a login event) and does not itself grant anything.
+ *
+ * A non-secret session hint is persisted so a later 401 can distinguish
+ * "never signed in" from "had a session that expired".
+ */
+
+const SESSION_HINT_KEY = 'tlaic.sessionHint';
+
+let hasSession = false;
+
+export type AuthChallengeReason = 'missing' | 'expired';
+
+export function getSessionFlag(): boolean {
+  return hasSession;
+}
+
+export function hasSessionHint(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.sessionStorage.getItem(SESSION_HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function persistSessionHint(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(SESSION_HINT_KEY, '1');
+  } catch {
+    /* Private browsing can make storage unavailable; expiry copy degrades. */
+  }
+}
+
+export function clearSessionHint(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(SESSION_HINT_KEY);
+  } catch {
+    /* Storage may be unavailable; logout still clears the in-memory flag. */
+  }
+}
+
+/** Classify a terminal 401 before the in-memory session flag is cleared. */
+export function classifyAuthChallenge(): AuthChallengeReason {
+  return hasSession || hasSessionHint() ? 'expired' : 'missing';
+}
+
+/** Mark the session as present (called after a successful login response). */
+export function markSessionPresent(): void {
+  hasSession = true;
+  persistSessionHint();
+  notifyListeners();
+}
+
+/** Mark the session as absent (called on logout or a terminal 401). */
+export function markSessionAbsent(): void {
+  hasSession = false;
+  notifyListeners();
+}
+
+type Listener = () => void;
+const listeners = new Set<Listener>();
+
+/** Subscribe to session-presence changes (used by AuthProvider). */
+export function onSessionChange(fn: Listener): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+function notifyListeners(): void {
+  listeners.forEach((fn) => fn());
+}
+
+type AuthChallengeListener = (reason: AuthChallengeReason) => void;
+const challengeListeners = new Set<AuthChallengeListener>();
+
+/** Ask the employee shell to open the login dialog after a terminal 401. */
+export function requestAuthChallenge(reason: AuthChallengeReason): void {
+  challengeListeners.forEach((fn) => fn(reason));
+}
+
+export function onAuthChallenge(fn: AuthChallengeListener): () => void {
+  challengeListeners.add(fn);
+  return () => challengeListeners.delete(fn);
+}

@@ -1,0 +1,607 @@
+import { CopyOutlined } from '@ant-design/icons';
+import { App, Button, Tabs } from 'antd';
+import { useQuery } from '@tanstack/react-query';
+import { CommunityProductDetail, offerDetailToDisplay } from '@tlaic/shared/pluginMarket';
+import type { PluginDisplayDocument } from '@tlaic/shared/pluginMarket';
+import { useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useAuth } from '@tlaic/shared/auth';
+import { queryKeys, usePluginMarketOffer, usePluginMarketOffers } from '@tlaic/shared/hooks';
+import { QueryState, ProPageContainer } from '@tlaic/shared/ui';
+import { useTranslation } from 'react-i18next';
+import type {
+  ExactOfferRef,
+  ApiError,
+  PluginContribution,
+  PluginInstallAcceptance,
+  PluginInstallPlan,
+  PluginOfferDetail
+} from '@tlaic/shared/api';
+import { createClientIdempotencyKey, pluginMarketApi } from '@tlaic/shared/api';
+import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
+import { marketPathForTab, marketPluginHref } from './marketRoutes';
+import { CollaborationThemeProvider } from './CollaborationThemeProvider';
+import './MarketPluginDetailPage.css';
+
+export default function MarketPluginDetailPage() {
+  return (
+    <CollaborationThemeProvider>
+      <MarketPluginDetailContent />
+    </CollaborationThemeProvider>
+  );
+}
+
+function MarketPluginDetailContent() {
+  const navigate = useNavigate();
+  const { t } = useTranslation();
+  const signedIn = useSignedIn();
+  const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState('overview');
+  const offerId = searchParams.get('id')?.trim() ?? '';
+  const sourceNamespace = searchParams.get('sourceId')?.trim() ?? '';
+  const catalogQuery = usePluginMarketOffers(
+    { pageSize: 100 },
+    { enabled: signedIn && Boolean(offerId) && !sourceNamespace }
+  );
+  const resolvedRef = useMemo(
+    () =>
+      sourceNamespace
+        ? undefined
+        : catalogQuery.data?.items.find(
+            (item) =>
+              item.latestKnown.offerId === offerId ||
+              item.display.labels?.['plugin.key'] === offerId
+          )?.latestKnown,
+    [catalogQuery.data?.items, offerId, sourceNamespace]
+  );
+  const offerQuery = usePluginMarketOffer(user?.tenantId ?? '', resolvedRef, {
+    enabled: signedIn
+  });
+  const enterpriseCatalog = useQuery({
+    queryKey: queryKeys.pluginMarket.catalog(user?.tenantId ?? ''),
+    queryFn: ({ signal }) => pluginMarketApi.listEnterpriseCatalog({}, signal),
+    enabled: signedIn && Boolean(user?.tenantId) && Boolean(offerId) && !sourceNamespace
+  });
+  const exactCatalog = useQuery({
+    queryKey: queryKeys.pluginMarket.catalogEntry(user?.tenantId ?? '', sourceNamespace, offerId),
+    queryFn: ({ signal }) =>
+      pluginMarketApi.findEnterpriseCatalogEntry(sourceNamespace, offerId, signal),
+    enabled: signedIn && Boolean(user?.tenantId) && Boolean(offerId) && Boolean(sourceNamespace)
+  });
+  const catalogDocument = sourceNamespace
+    ? exactCatalog.data?.document
+    : enterpriseCatalog.data?.items.find((item) => item.product.packageKey === offerId);
+  const { message, modal } = App.useApp();
+  const [acceptance, setAcceptance] = useState<PluginInstallAcceptance | null>(null);
+  async function installFromCatalog(document: PluginDisplayDocument) {
+    if (!document.release || document.release.catalogOnly) {
+      void message.warning('该条目还没有可安装发行');
+      return;
+    }
+    try {
+      const plan = await pluginMarketApi.previewInstall({
+        sourceNamespace: document.product.sourceNamespace,
+        packageKey: document.product.packageKey,
+        releaseDigest: document.release.releaseDigest,
+        scopeKind: 'tenant',
+        scopeId: user?.tenantId
+      });
+      if (plan.blockers.length > 0) {
+        void message.warning(plan.blockers.join('；') || '当前无法安装');
+        return;
+      }
+      const submit = async () => {
+        try {
+          const accepted = await pluginMarketApi.installFromPlan(
+            {
+              planRef: plan.planRef,
+              planDigest: plan.planDigest,
+              scope: { kind: 'tenant' }
+            },
+            createClientIdempotencyKey('plugin-install-plan')
+          );
+          setAcceptance(accepted);
+          if (accepted.state === 'waiting_input') {
+            void message.info('安装计划已接受，请填写远程服务地址。');
+            return;
+          }
+          void message.success('安装请求已受理。');
+        } catch (error) {
+          void message.error(error instanceof Error ? error.message : '安装失败');
+        }
+      };
+      if (plan.dependencyLocks.length > 0) {
+        modal.confirm({
+          title: '确认依赖修订',
+          content: dependencyReviewContent(plan),
+          okText: '确认安装',
+          cancelText: '取消',
+          onOk: submit
+        });
+        return;
+      }
+      await submit();
+    } catch (error) {
+      void message.error(error instanceof Error ? error.message : '安装失败');
+    }
+  }
+  const loading =
+    signedIn &&
+    ((Boolean(offerId) && (sourceNamespace ? exactCatalog.isLoading : catalogQuery.isLoading)) ||
+      (Boolean(resolvedRef) && offerQuery.isLoading));
+  const error = signedIn
+    ? ((exactCatalog.error as ApiError | null) ?? catalogQuery.error ?? offerQuery.error)
+    : null;
+
+  return (
+    <ProPageContainer className="market-plugin-detail-page collaboration-theme" scrollable>
+      <div className="market-plugin-detail-shell">
+        {offerId ? (
+          <QueryState
+            isLoading={loading}
+            error={error}
+            data={offerQuery.data}
+            isEmpty={(item) => !item}
+            empty={
+              !signedIn ? (
+                <GuestAccessEmpty description={t('auth.pluginsAfterLogin')} />
+              ) : catalogDocument ? (
+                <CatalogInstallDetail
+                  document={catalogDocument}
+                  onBack={() => navigate(marketPathForTab('plugins'), { replace: true })}
+                  acceptance={acceptance}
+                  onAcceptance={setAcceptance}
+                />
+              ) : undefined
+            }
+            onRetry={() => {
+              void catalogQuery.refetch();
+              void offerQuery.refetch();
+            }}
+            emptyDescription="没有找到该插件"
+          >
+            {(detail) => (
+              <div className="market-plugin-detail lk-plugin">
+                <CommunityProductDetail
+                  document={offerDetailToDisplay(detail)}
+                  onBack={() => navigate(marketPathForTab('plugins'), { replace: true })}
+                  backLabel="返回插件集市"
+                  onAction={
+                    catalogDocument
+                      ? (code) => {
+                          if (code === 'install') {
+                            void installFromCatalog(catalogDocument);
+                          }
+                        }
+                      : undefined
+                  }
+                >
+                  {acceptance ? (
+                    <RemoteBindForm
+                      acceptance={acceptance}
+                      onBound={(next) => setAcceptance({ ...acceptance, ...next })}
+                    />
+                  ) : null}
+                  <PluginActions detail={detail} />
+                  <section
+                    className="market-plugin-product-content is-plugin"
+                    aria-label="插件产品详情"
+                  >
+                    <Tabs
+                      className="market-plugin-product-tabs"
+                      activeKey={tab}
+                      onChange={setTab}
+                      items={[
+                        {
+                          key: 'overview',
+                          label: '介绍',
+                          children: <OverviewPane detail={detail} />
+                        },
+                        {
+                          key: 'dependencies',
+                          label: (
+                            <span className="market-plugin-tab-label">
+                              依赖
+                              <span aria-hidden>{detail.offer.dependencies.length}</span>
+                            </span>
+                          ),
+                          children: (
+                            <DependenciesPane
+                              dependencies={detail.offer.dependencies}
+                              names={Object.fromEntries(
+                                (catalogQuery.data?.items ?? []).map((item) => [
+                                  item.latestKnown.offerId,
+                                  item.display.name
+                                ])
+                              )}
+                              onOpen={(reference) => navigate(marketPluginHref(reference.offerId))}
+                            />
+                          )
+                        }
+                      ]}
+                    />
+                  </section>
+                </CommunityProductDetail>
+              </div>
+            )}
+          </QueryState>
+        ) : (
+          <p className="market-plugin-file-empty">缺少插件编号</p>
+        )}
+      </div>
+    </ProPageContainer>
+  );
+}
+
+function CatalogInstallDetail({
+  document,
+  onBack,
+  acceptance,
+  onAcceptance
+}: {
+  document: PluginDisplayDocument;
+  onBack: () => void;
+  acceptance?: PluginInstallAcceptance | null;
+  onAcceptance?: (value: PluginInstallAcceptance) => void;
+}) {
+  const { message, modal } = App.useApp();
+  const { user } = useAuth();
+  const [localAcceptance, setLocalAcceptance] = useState<PluginInstallAcceptance | null>(
+    acceptance ?? null
+  );
+  const current = acceptance ?? localAcceptance;
+  function remember(value: PluginInstallAcceptance) {
+    setLocalAcceptance(value);
+    onAcceptance?.(value);
+  }
+  return (
+    <div className="market-plugin-detail lk-plugin">
+      <CommunityProductDetail
+        document={document}
+        onBack={onBack}
+        backLabel="返回插件集市"
+        onAction={(code) => {
+          const release = document.release;
+          if (code !== 'install' || !release || release.catalogOnly) {
+            return;
+          }
+          void (async () => {
+            try {
+              const plan = await pluginMarketApi.previewInstall({
+                sourceNamespace: document.product.sourceNamespace,
+                packageKey: document.product.packageKey,
+                releaseDigest: release.releaseDigest,
+                scopeKind: 'tenant',
+                scopeId: user?.tenantId
+              });
+              if (plan.blockers.length > 0) {
+                void message.warning(plan.blockers.join('；') || '当前无法安装');
+                return;
+              }
+              const submit = async () => {
+                try {
+                  const accepted = await pluginMarketApi.installFromPlan(
+                    {
+                      planRef: plan.planRef,
+                      planDigest: plan.planDigest,
+                      scope: { kind: 'tenant' }
+                    },
+                    createClientIdempotencyKey('plugin-install-plan')
+                  );
+                  remember(accepted);
+                  if (accepted.state === 'waiting_input') {
+                    void message.info('安装计划已接受，请填写远程服务地址。');
+                    return;
+                  }
+                  void message.success('安装请求已受理。');
+                } catch (error) {
+                  void message.error(error instanceof Error ? error.message : '安装失败');
+                }
+              };
+              if (plan.dependencyLocks.length > 0) {
+                modal.confirm({
+                  title: '确认依赖修订',
+                  content: dependencyReviewContent(plan),
+                  okText: '确认安装',
+                  cancelText: '取消',
+                  onOk: submit
+                });
+                return;
+              }
+              await submit();
+            } catch (error) {
+              void message.error(error instanceof Error ? error.message : '安装失败');
+            }
+          })();
+        }}
+      >
+        {current ? (
+          <RemoteBindForm
+            acceptance={current}
+            onBound={(next) => remember({ ...current, ...next })}
+          />
+        ) : null}
+      </CommunityProductDetail>
+    </div>
+  );
+}
+
+function dependencyReviewContent(plan: PluginInstallPlan) {
+  const kinds = { plugin: '插件', skill: '技能', agent: '智能体', workflow: '工作流' };
+  return (
+    <div className="market-plugin-dependency-review">
+      <p>此安装计划引用以下已固定的依赖修订，请核对来源和内容摘要。</p>
+      <ul>
+        {[...plan.dependencyLocks]
+          .sort((left, right) => (left.installOrder ?? 0) - (right.installOrder ?? 0))
+          .map((lock) => (
+            <li key={`${lock.kind}:${lock.sourceNamespace}:${lock.key}`}>
+              {lock.installOrder ? `第 ${lock.installOrder} 步 · ` : null}
+              {kinds[lock.kind]} · {lock.sourceNamespace}/{lock.key}
+              {lock.version ? ` · ${lock.version}` : null}
+              <br />
+              <code>{lock.revision}</code>
+            </li>
+          ))}
+      </ul>
+    </div>
+  );
+}
+
+function RemoteBindForm({
+  acceptance,
+  onBound
+}: {
+  acceptance: PluginInstallAcceptance;
+  onBound: (value: Pick<PluginInstallAcceptance, 'state' | 'currentStep'>) => void;
+}) {
+  const { message } = App.useApp();
+  const [endpoint, setEndpoint] = useState('');
+  if (acceptance.installationHandle) {
+    return (
+      <QueuedInstallationStatus
+        key={acceptance.operationHandle}
+        operationHandle={acceptance.operationHandle}
+      />
+    );
+  }
+  if (acceptance.state !== 'waiting_input') {
+    return (
+      <p className="market-plugin-file-empty" role="status">
+        {acceptance.state === 'succeeded'
+          ? '远程服务已绑定。'
+          : `安装状态：${acceptance.currentStep}`}
+      </p>
+    );
+  }
+  return (
+    <form
+      className="market-plugin-overview"
+      aria-label="绑定远程服务"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void (async () => {
+          try {
+            const bound = await pluginMarketApi.bindRemote({
+              operationHandle: acceptance.operationHandle,
+              endpoint: endpoint.trim()
+            });
+            onBound({ state: bound.state, currentStep: bound.currentStep });
+            if (bound.health !== 'healthy') {
+              void message.warning('已记录地址，但远程握手尚未确认健康。');
+              return;
+            }
+            void message.success('远程服务已绑定。');
+          } catch (error) {
+            void message.error(error instanceof Error ? error.message : '绑定失败');
+          }
+        })();
+      }}
+    >
+      <label>
+        远程服务地址
+        <input
+          value={endpoint}
+          onChange={(event) => setEndpoint(event.target.value)}
+          placeholder="https://plugin.example/mcp"
+          required
+        />
+      </label>
+      <Button htmlType="submit" type="primary" size="small">
+        绑定并握手
+      </Button>
+    </form>
+  );
+}
+
+function QueuedInstallationStatus({ operationHandle }: { operationHandle: string }) {
+  const status = useQuery({
+    queryKey: ['plugin-installation-operation', operationHandle],
+    queryFn: ({ signal }) => pluginMarketApi.getInstallationOperation(operationHandle, signal),
+    refetchInterval: (query) => {
+      const operation = query.state.data;
+      return operation &&
+        ['succeeded', 'failed', 'cancelled'].includes(operation.executionState ?? operation.state)
+        ? false
+        : 1500;
+    }
+  });
+  if (status.isError) {
+    return (
+      <p role="alert">
+        暂时无法读取安装状态。<Button onClick={() => void status.refetch()}>重试</Button>
+      </p>
+    );
+  }
+  const operation = status.data;
+  const state = operation?.executionState ?? operation?.state;
+  const label =
+    state === 'succeeded'
+      ? '插件已安装，尚未激活。'
+      : state === 'failed'
+        ? '安装未完成，请在安装管理中查看详情或重试。'
+        : state === 'cancelled'
+          ? '安装已取消。'
+          : state === 'cancelling'
+            ? '正在取消安装。'
+            : '正在安装插件…';
+  return (
+    <p className="market-plugin-file-empty" role="status">
+      {label}
+    </p>
+  );
+}
+
+function PluginActions({ detail }: { detail: PluginOfferDetail }) {
+  const { message } = App.useApp();
+  const identity = detail.offer.ref.offerId;
+
+  async function copyText(text: string, ok: string) {
+    if (!navigator.clipboard?.writeText) {
+      void message.error('当前环境无法复制');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      void message.success(ok);
+    } catch {
+      void message.error('复制失败，请手动复制');
+    }
+  }
+
+  return (
+    <div className="market-plugin-hero-actions">
+      <Button
+        size="small"
+        aria-label="复制标识"
+        icon={<CopyOutlined aria-hidden />}
+        onClick={() => void copyText(identity, '标识已复制')}
+      >
+        复制标识
+      </Button>
+    </div>
+  );
+}
+
+function OverviewPane({ detail }: { detail: PluginOfferDetail }) {
+  const operations = detail.offer.interface.allowedOperations;
+  const abilities = detail.offer.display.abilities;
+  const contributions = contributionRows(detail.offer.contributions);
+  const declaredAbilities = sameStringSet(abilities, operations) ? [] : abilities;
+  const rows = [
+    operations.length ? { label: '允许的操作', value: operations } : undefined,
+    declaredAbilities.length ? { label: '声明能力', value: declaredAbilities } : undefined
+  ].filter((row): row is { label: string; value: string[] } => Boolean(row));
+
+  if (rows.length === 0 && contributions.length === 0) {
+    return <p className="market-plugin-file-empty">未声明允许的操作和贡献</p>;
+  }
+
+  return (
+    <article className="market-plugin-overview">
+      <div className="market-plugin-contract-surface">
+        {rows.length ? (
+          <dl className="market-plugin-spec" aria-label="插件契约">
+            {rows.map((row) => (
+              <div key={row.label}>
+                <dt>{row.label}</dt>
+                <dd>
+                  {row.value.map((item) => (
+                    <code key={item}>{item}</code>
+                  ))}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+        {contributions.length ? (
+          <dl className="market-plugin-spec" aria-label="插件贡献">
+            {contributions.map((contribution) => (
+              <div key={contribution.id}>
+                <dt>{contribution.kind}</dt>
+                <dd>
+                  <code>{contribution.name}</code>
+                  {contribution.note ? <p>{contribution.note}</p> : null}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+      </div>
+    </article>
+  );
+}
+
+function DependenciesPane({
+  dependencies,
+  names,
+  onOpen
+}: {
+  dependencies: ExactOfferRef[];
+  names: Record<string, string>;
+  onOpen: (reference: ExactOfferRef) => void;
+}) {
+  if (dependencies.length === 0) {
+    return <p className="market-plugin-file-empty">不依赖其他插件</p>;
+  }
+
+  return (
+    <section className="market-plugin-overview" aria-label="依赖的其他插件">
+      <dl className="market-plugin-spec">
+        {dependencies.map((dependency) => (
+          <div key={`${dependency.offerId}@${dependency.revisionId}`}>
+            <dt>插件</dt>
+            <dd>
+              <Button
+                type="link"
+                onClick={() => onOpen(dependency)}
+                aria-label={`查看插件 ${names[dependency.offerId] || '依赖插件'}`}
+              >
+                {names[dependency.offerId] || '查看依赖插件'}
+              </Button>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function contributionRows(contributions: PluginContribution[]) {
+  return contributions.flatMap((contribution) => {
+    if (contribution.tool) {
+      const note =
+        contribution.tool.presentation.pendingTitle.trim() ||
+        contribution.tool.presentation.succeededTitle.trim();
+      return [
+        {
+          id: contribution.id,
+          kind: '工具',
+          name: contribution.tool.operation,
+          note: note || undefined
+        }
+      ];
+    }
+    if (contribution.context) {
+      return [
+        { id: contribution.id, kind: '上下文', name: contribution.context.key, note: undefined }
+      ];
+    }
+    if (contribution.event) {
+      return [
+        { id: contribution.id, kind: '事件', name: contribution.event.name, note: undefined }
+      ];
+    }
+    if (contribution.surface) {
+      return [
+        { id: contribution.id, kind: '界面', name: contribution.surface.kind, note: undefined }
+      ];
+    }
+    return [];
+  });
+}
+
+function sameStringSet(left: string[], right: string[]) {
+  return left.length === right.length && left.every((item) => right.includes(item));
+}

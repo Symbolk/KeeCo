@@ -1,0 +1,111 @@
+import type { StandardResourceContext, StandardPluginService } from '@keeco/plugin-platform';
+import type { SecretsBox } from '@keeco/secrets';
+import type { McpIntentStore } from './store.js';
+import type { InstalledMcpPrincipal, InstalledMcpStore } from './installed-store.js';
+import type { McpInputDecisionPort, McpLimits, McpProfile, McpTool } from './types.js';
+
+export type InstalledMcpAction = 'approve' | 'connect' | 'list' | 'call' | 'recover';
+export interface InstalledMcpPolicy {
+  /**
+   * The existing identity/workspace authority resolves the trusted subject that an
+   * activation runs as (never a claim carried by the package or the request body).
+   * Returning null refuses the activation.
+   */
+  activationPrincipal(
+    context: StandardResourceContext,
+    signal: AbortSignal
+  ): Promise<InstalledMcpPrincipal | null>;
+  /** Current grants for this principal on this installed component; consulted on every operation. */
+  authorize(input: {
+    principal: InstalledMcpPrincipal;
+    installationId: string;
+    componentId: string;
+    operation: InstalledMcpAction;
+    toolName?: string;
+    signal: AbortSignal;
+  }): Promise<boolean>;
+}
+/** Narrow byte-reader view of the Artifact service (ArtifactService.openReader satisfies it). */
+export interface InstalledMcpArtifactPort {
+  openReader(
+    tenantId: string,
+    id: string,
+    context: { signal: AbortSignal }
+  ): Promise<{
+    record: {
+      id: string;
+      tenantId: string;
+      status: string;
+      digest: string | null;
+      sizeBytes: number;
+    };
+    reader: { next(): Promise<IteratorResult<Uint8Array>>; close(): Promise<void> };
+  }>;
+}
+export interface InstalledMcpReleaseReceipt {
+  bindingId: string;
+  ownerId: string;
+  released: true;
+}
+export interface InstalledMcpOptions {
+  store: InstalledMcpStore;
+  /** The real StandardPluginService (or a late-bound delegate to it). */
+  platform: Pick<StandardPluginService, 'inspect' | 'authorizeComponent'>;
+  artifacts: InstalledMcpArtifactPort;
+  policy: InstalledMcpPolicy;
+  secrets: SecretsBox;
+  intents: McpIntentStore;
+  /**
+   * Human/operator decision port for elicitation (P25d HTTP 管理面). When
+   * absent the client never advertises the elicitation capability, so a peer
+   * asking for input is declined/kept unknown — never auto-fulfilled.
+   */
+  decisions?: McpInputDecisionPort;
+  limits?: Partial<McpLimits>;
+  /** Deadline for one activation/resume (artifact read + approval + catalog probe). Default 30s. */
+  activationTimeoutMs?: number;
+  /**
+   * Trusted owner-routing receipt for a binding still marked live by ANOTHER owner
+   * process (crash without suspend). Absence never implies that process has closed.
+   */
+  remoteRelease?(input: {
+    tenantId: string;
+    bindingId: string;
+    ownerId: string;
+  }): Promise<InstalledMcpReleaseReceipt>;
+}
+export interface ApproveInstalledMcp {
+  principal: InstalledMcpPrincipal;
+  installationId: string;
+  componentId: string;
+  packageDigest: string;
+  /** Current approval revision (null when none exists); mismatch is a conflict. */
+  expectedRevision: number | null;
+  /** Must equal the URL of the registered component configuration in the verified artifact bytes. */
+  url: string;
+  /** Explicitly approved socket addresses for that URL's host. */
+  addresses: string[];
+  allowPrivateNetwork: boolean;
+  profile?: McpProfile;
+  tools: string[];
+  /** Outbound secret supplied by an authorized operator; never gateway_api_keys hash material. */
+  headers: Readonly<Record<string, string>>;
+}
+export interface RevokeInstalledMcpApproval {
+  principal: InstalledMcpPrincipal;
+  installationId: string;
+  componentId: string;
+  packageDigest: string;
+  expectedRevision: number;
+}
+/** A component this owner process currently serves; the executor projects these as operations. */
+export interface InstalledMcpReadyComponent {
+  tenantId: string;
+  installationId: string;
+  controlVersion: number;
+  packageKey: string;
+  packageDigest: string;
+  componentId: string;
+  componentName: string;
+  tools: McpTool[];
+}

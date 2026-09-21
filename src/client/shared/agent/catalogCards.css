@@ -1,0 +1,112 @@
+.catalog-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-height: 216px;
+  padding: 0 6px 2px;
+  overflow-y: auto;
+}
+
+.catalog-cards-empty {
+  margin: 0;
+  padding: 10px 12px;
+  color: #8a8f98;
+  font-size: 13px;
+  background: rgba(15, 23, 42, 0.028);
+  border: 1px dashed rgba(15, 23, 42, 0.12);
+  border-radius: 12px;
+}
+
+.catalog-card {
+  display: grid;
+  align-content: start;
+  min-height: 60px;
+  padding: 9px 10px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  background: rgba(15, 23, 42, 0.022);
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 12px;
+}
+
+button.catalog-card {
+  cursor: pointer;
+  user-select: none;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+button.catalog-card:hover {
+  background: rgba(15, 23, 42, 0.05);
+  border-color: rgba(15, 23, 42, 0.18);
+}
+
+button.catalog-card:focus-visible {
+  outline: 2px solid #7c3aed;
+  outline-offset: 1px;
+}
+
+.catalog-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.catalog-card-head strong {
+  overflow: hidden;
+  color: #101828;
+  font-size: 13px;
+  font-weight: 720;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.catalog-card-head > svg {
+  flex: none;
+  color: #7c3aed;
+}
+
+.catalog-card small {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #8a8f98;
+  font-size: 12px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.catalog-card-selected,
+.catalog-card-selected:hover,
+.catalog-card-active,
+.catalog-card-active:hover {
+  background: color-mix(in srgb, #7c3aed 7%, transparent);
+  border-color: color-mix(in srgb, #7c3aed 45%, transparent);
+}
+
+.theme-dark .catalog-cards-empty {
+  color: #98a2b3;
+  background: rgba(148, 163, 184, 0.07);
+  border-color: rgba(148, 163, 184, 0.22);
+}
+
+.theme-dark .catalog-card {
+  background: rgba(148, 163, 184, 0.06);
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+.theme-dark button.catalog-card:hover {
+  background: rgba(148, 163, 184, 0.12);
+  border-color: rgba(148, 163, 184, 0.28);
+}
+
+.theme-dark .catalog-card-head strong {
+  color: #f8fafc;
+}
+
+.theme-dark .catalog-card small {
+  color: #98a2b3;
+}

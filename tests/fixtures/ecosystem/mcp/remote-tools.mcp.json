@@ -1,0 +1,23 @@
+{
+  "protocol": "mcp",
+  "type": "remote",
+  "url": "https://mcp.example.com/servers/docs",
+  "startupTimeoutSeconds": 30,
+  "toolTimeoutSeconds": 60,
+  "tools": [
+    {
+      "name": "search",
+      "description": "Search the documentation index.",
+      "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } } },
+      "outputSchema": { "type": "object" },
+      "effect": "none"
+    },
+    {
+      "name": "write_page",
+      "description": "Create or replace a documentation page.",
+      "inputSchema": { "type": "object" },
+      "outputSchema": { "type": "object" },
+      "effect": "write"
+    }
+  ]
+}

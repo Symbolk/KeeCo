@@ -1,0 +1,1536 @@
+import { createHash, randomUUID } from 'node:crypto';
+import type { ExecutionReceipt, RunBudget, RunSubmit, SideEffect } from '@keeco/contracts';
+import { runBudgetSchema } from '@keeco/contracts';
+import {
+  applyModelResponse,
+  applyToolReceipts,
+  initialDriverState,
+  isDriverState,
+  nextDriverAction,
+  type DriverState,
+  type DriverTranscriptEntry,
+  type ModelResponse
+} from './domain/driver.js';
+import { prepareToolInput, toolUserArguments, validateToolArguments } from './domain/toolInput.js';
+import type { CallRecord, RunFailureCode, RunRecord } from './domain/state.js';
+import type { DispatchClaim, RunScope, RunStore } from './store/port.js';
+import type {
+  ExecutionBinding,
+  ExecutionPrincipal,
+  SubmissionRefusal
+} from './execution/binding.js';
+import { invocationOf } from './execution/binding.js';
+import type {
+  DispatchRevalidator,
+  ExecutionInstructionProvider,
+  SubmissionContext,
+  SubmissionResolver
+} from './execution/resolver.js';
+import type { AcceptedRunHistory, RunHistoryReader } from './execution/history.js';
+import { isAcceptedRunHistory } from './execution/history.js';
+import {
+  MODEL_CAPABILITY_ID,
+  PLUGIN_CAPABILITY_PREFIX,
+  admissibleCapabilityTarget,
+  targetSatisfiesRequirements,
+  type ExecutionTarget,
+  type ToolCapability
+} from './execution/target.js';
+import type { ModelToolSpec } from './execution/model.js';
+import {
+  passthroughAgentContextComposer,
+  type AgentContextAssembly,
+  type AgentContextComposer,
+  type AgentSkillInstruction
+} from './context.js';
+
+export interface ServiceObservation {
+  layer: 'L1' | 'L2' | 'L3';
+  level: 'info' | 'warn' | 'error';
+  component: string;
+  name: string;
+  message: string;
+  runId?: string;
+  callId?: string;
+}
+
+export interface AgentRunServiceOptions {
+  store: RunStore;
+  /** Execution targets in preference order; the first supporting a capability wins. */
+  targets: ExecutionTarget[];
+  authority: string;
+  scope: RunScope;
+  workerId?: string;
+  leaseTtlMs?: number;
+  now?: () => Date;
+  makeId?: (prefix: string) => string;
+  onObservation?: (observation: ServiceObservation) => void;
+  defaultBudget?: RunBudget;
+  /** Pre-dispatch admission policy for tool calls; defaults to the run's declared tool set. */
+  admission?: ToolAdmissionPolicy;
+  /** Builds the derived model view without mutating the authoritative run transcript. */
+  context?: AgentContextComposer;
+  /**
+   * E01 submission resolution: derives the immutable execution binding from the
+   * authenticated principal at accept time. Present = authenticated production
+   * mode (missing service / unknown capability / digest drift fail closed;
+   * recovery quarantines binding-less active runs). Absent = the documented
+   * trusted-local profile without bindings.
+   */
+  resolver?: SubmissionResolver;
+  /** E01 pre-dispatch revalidation of the persisted binding; covers model calls too. */
+  revalidator?: DispatchRevalidator;
+  /**
+   * E01 round-5: verified skill-instruction assembly for skill-pinned runs.
+   * When a sealed binding pins skills and no provider is wired, the model
+   * call is refused (fail closed) — content that cannot be loaded and
+   * verified is never replaced with metadata-only execution.
+   */
+  instructions?: ExecutionInstructionProvider;
+  /**
+   * E01 H1: the authoritative multi-turn history reader (RunStore-backed).
+   * Present = submissions may carry server-validated prior-run references
+   * and model calls prepend the revalidated role-preserving history
+   * transcript. Absent = history references are refused (never silently
+   * executed as empty history).
+   */
+  history?: RunHistoryReader;
+}
+
+/**
+ * Model-facing schema for one sealed tool (E01 round-5): the target's declared
+ * schema with its `operation` enum narrowed to the operations THIS binding
+ * sealed. A declaring schema keeps every other property untouched; a sealed
+ * tool whose target declared no schema still gets the operation constraint so
+ * the model sees what it may call. Unchanged when there is nothing to narrow
+ * (no sealed operations, or no enum to filter).
+ */
+function modelFacingSchema(
+  schema: Record<string, unknown> | undefined,
+  sealed: { operations: readonly string[] } | null
+): Record<string, unknown> {
+  const base = schema ?? { type: 'object', properties: {} as Record<string, unknown> };
+  if (!sealed || sealed.operations.length === 0) return base;
+  const properties =
+    typeof base['properties'] === 'object' && base['properties'] !== null
+      ? { ...(base['properties'] as Record<string, unknown>) }
+      : {};
+  const declared = properties['operation'];
+  const declaredEnum =
+    typeof declared === 'object' &&
+    declared !== null &&
+    Array.isArray((declared as Record<string, unknown>)['enum'])
+      ? ((declared as Record<string, unknown>)['enum'] as unknown[])
+      : null;
+  const allowed = new Set(sealed.operations);
+  const enumValues = declaredEnum
+    ? declaredEnum.filter(
+        (value): value is string => typeof value === 'string' && allowed.has(value)
+      )
+    : [...sealed.operations];
+  properties['operation'] = {
+    type: 'string',
+    ...(declared && typeof declared === 'object'
+      ? { description: (declared as Record<string, unknown>)['description'] }
+      : {}),
+    enum: enumValues
+  };
+  return { ...base, properties };
+}
+
+/** Everything the admission policy needs to decide one tool dispatch. */
+export interface ToolAdmissionRequest {
+  runId: string;
+  authority: string;
+  scope: RunScope;
+  capabilityId: string;
+  /** Capability version recorded on the call when its intent was written. */
+  declaredVersion: string;
+  /** Version the CLAIMED target declares at dispatch time; null when undeclared. */
+  registryVersion: string | null;
+  /** Tool ids the run declared at submission — the allowed set. */
+  allowedTools: readonly string[];
+  /** Parsed user arguments (trusted metadata stripped). */
+  arguments: Record<string, unknown>;
+}
+
+export type ToolAdmissionDecision =
+  { admitted: true } | { admitted: false; code: string; message: string };
+
+/**
+ * Pre-dispatch admission for tool calls. Registry membership is NOT
+ * authorization (R01): the policy sees the run's declared tool set, the
+ * invocation authority and both capability versions before anything executes.
+ */
+export interface ToolAdmissionPolicy {
+  check(request: ToolAdmissionRequest): Promise<ToolAdmissionDecision>;
+}
+
+/**
+ * Standalone admission policy — the test/local fixture. It admits only tools
+ * the run declared at submission, and only while the registry still declares
+ * the version the call intent recorded. Production must consume the P01
+ * authorization port instead of instantiating this directly.
+ */
+export function runDeclaredToolsAdmissionPolicy(): ToolAdmissionPolicy {
+  return {
+    async check(request) {
+      if (!request.allowedTools.includes(request.capabilityId)) {
+        return {
+          admitted: false,
+          code: 'tool_not_allowed',
+          message: `Tool ${request.capabilityId} is not in the run's allowed tool set`
+        };
+      }
+      if (request.registryVersion !== null && request.declaredVersion !== request.registryVersion) {
+        return {
+          admitted: false,
+          code: 'capability_version_mismatch',
+          message: `Tool ${request.capabilityId} was recorded at version ${request.declaredVersion} but the registry now declares ${request.registryVersion}`
+        };
+      }
+      return { admitted: true };
+    }
+  };
+}
+
+/**
+ * The effective budget of a submission that omits budget fields. Exported so
+ * the production SubmissionResolver seals the SAME merged budget into the
+ * binding that the run ledger will enforce (E01) — the two must never diverge.
+ */
+export const DEFAULT_RUN_BUDGET: RunBudget = {
+  maxCalls: 24,
+  maxAttemptsPerCall: 3,
+  runDeadlineMs: 1_800_000
+};
+const DEFAULT_BUDGET: RunBudget = DEFAULT_RUN_BUDGET;
+
+/**
+ * The run service drives the persistent agent loop: idempotent submission,
+ * driver stepping under optimistic versions, dispatch through the outbox, and
+ * receipt-driven continuation. It holds no authoritative state in memory — a
+ * restarted process resumes purely from the ledger.
+ */
+export class AgentRunService {
+  private readonly store: RunStore;
+  private readonly targets: ExecutionTarget[];
+  private readonly authority: string;
+  private readonly scopeValue: RunScope;
+  private readonly workerId: string;
+  private readonly leaseTtlMs: number;
+  private readonly now: () => Date;
+  private readonly makeId: (prefix: string) => string;
+  private readonly onObservation: (observation: ServiceObservation) => void;
+  private readonly defaultBudget: RunBudget;
+  private readonly admission: ToolAdmissionPolicy;
+  private readonly context: AgentContextComposer;
+  private readonly resolver: SubmissionResolver | null;
+  private readonly revalidator: DispatchRevalidator | null;
+  /**
+   * In-flight cancellation signals per run (E01 round-6): one controller per
+   * dispatched attempt. cancel() aborts them so executors holding a run open
+   * (model wire calls, plugin operations) stop consuming instead of running
+   * to completion orphaned. Purely in-process — recovery still relies on the
+   * ledger lease, never on this map.
+   */
+  private readonly inflight = new Map<string, Set<AbortController>>();
+  private readonly instructions: ExecutionInstructionProvider | null;
+  private readonly history: RunHistoryReader | null;
+
+  constructor(options: AgentRunServiceOptions) {
+    this.store = options.store;
+    this.targets = options.targets;
+    this.authority = options.authority;
+    this.scopeValue = options.scope;
+    this.workerId = options.workerId ?? `worker-${randomUUID().slice(0, 8)}`;
+    this.leaseTtlMs = options.leaseTtlMs ?? 120_000;
+    this.now = options.now ?? (() => new Date());
+    this.makeId =
+      options.makeId ?? ((prefix) => `${prefix}_${randomUUID().replace(/-/g, '').slice(0, 24)}`);
+    this.onObservation = options.onObservation ?? (() => undefined);
+    this.defaultBudget = options.defaultBudget ?? DEFAULT_BUDGET;
+    this.admission = options.admission ?? runDeclaredToolsAdmissionPolicy();
+    this.context = options.context ?? passthroughAgentContextComposer;
+    this.resolver = options.resolver ?? null;
+    this.revalidator = options.revalidator ?? null;
+    this.instructions = options.instructions ?? null;
+    this.history = options.history ?? null;
+  }
+
+  /**
+   * ACP contract gap (E01 round-9): read-only access to the service scope.
+   * Protocol layers that bind a scoped service account (ACP per-operation
+   * revalidation) read the exact tenant/workspace this service executes in —
+   * the same scope every submission was resolved under.
+   */
+  get scope(): RunScope {
+    return this.scopeValue;
+  }
+
+  /**
+   * ACP contract gap (E01 round-9): proves a principal belongs to THIS
+   * service's scope (tenant + workspace) — the identical check the submission
+   * resolver applies first. Exposed so a protocol layer can re-prove scope
+   * per operation without reconstructing resolver internals.
+   */
+  assertScope(
+    principal: ExecutionPrincipal
+  ):
+    | { readonly ok: true }
+    | { readonly ok: false; readonly reason: 'principal_missing'; readonly message: string } {
+    if (
+      principal.tenantId !== this.scopeValue.tenantId ||
+      principal.workspaceId !== this.scopeValue.workspaceId
+    )
+      return {
+        ok: false,
+        reason: 'principal_missing',
+        message: 'the principal does not belong to this run service scope'
+      };
+    return { ok: true };
+  }
+
+  private observe(observation: ServiceObservation): void {
+    try {
+      this.onObservation(observation);
+    } catch {
+      // Diagnostics must never change execution results.
+    }
+  }
+
+  /**
+   * Idempotency digest covers the request semantics, the principal subject
+   * (kind + id only — the transport `source` is audit provenance, not business
+   * identity) and, since H1, the ACCEPTED HISTORY digest: the same key
+   * replayed by the same principal with the same history is a duplicate —
+   * over HTTP or WS alike — while the same key from a different principal, or
+   * with a different history under it, can never take over or quietly retell
+   * the run (E01).
+   */
+  static digest(
+    input: RunSubmit,
+    principal?: ExecutionPrincipal | null,
+    historyDigest?: string | null
+  ): string {
+    return createHash('sha256')
+      .update(
+        JSON.stringify({
+          prompt: input.prompt,
+          tools: [...(input.tools ?? [])].sort(),
+          budget: input.budget ?? null,
+          principal:
+            principal === null || principal === undefined
+              ? null
+              : { kind: principal.subject.kind, id: principal.subject.id },
+          history: historyDigest ?? null
+        })
+      )
+      .digest('hex');
+  }
+
+  /**
+   * E01 H1 — validates the server-supplied history references through the
+   * authoritative reader before anything is persisted. A missing reader, a
+   * null principal or any per-reference anomaly (scope, owner, terminal
+   * state, generation, version, digest) refuses the submission outright: a
+   * history anomaly never silently succeeds as an empty-history run.
+   */
+  private async resolveHistory(
+    context: SubmissionContext
+  ): Promise<
+    | { outcome: 'accepted'; history: AcceptedRunHistory | null }
+    | { outcome: 'refused'; reason: SubmissionRefusal; message: string }
+  > {
+    const requested = context.history ?? null;
+    if (!requested) return { outcome: 'accepted', history: null };
+    if (!Array.isArray(requested.references))
+      return {
+        outcome: 'refused',
+        reason: 'history_invalid',
+        message: 'History references must be a list; run refused'
+      };
+    if (requested.references.length === 0) return { outcome: 'accepted', history: null };
+    if (!this.history)
+      return {
+        outcome: 'refused',
+        reason: 'history_unavailable',
+        message: 'History references require a history reader; run refused (fail closed)'
+      };
+    const principal = context.principal ?? null;
+    if (!principal)
+      return {
+        outcome: 'refused',
+        reason: 'principal_missing',
+        message: 'History references require a provable submitting principal'
+      };
+    let validated;
+    try {
+      validated = await this.history.validate({
+        principal,
+        scope: this.scopeValue,
+        references: requested.references
+      });
+    } catch {
+      return {
+        outcome: 'refused',
+        reason: 'history_unavailable',
+        message: 'History authority failed; run refused (fail closed)'
+      };
+    }
+    if (!validated.ok) {
+      const reason =
+        validated.reason === 'history_invalid'
+          ? 'history_invalid'
+          : validated.reason === 'history_unavailable'
+            ? 'history_unavailable'
+            : validated.reason === 'history_scope_mismatch' ||
+                validated.reason === 'history_owner_mismatch'
+              ? 'history_access_denied'
+              : 'history_drift';
+      this.observe({
+        layer: 'L1',
+        level: 'warn',
+        component: 'agent-runtime',
+        name: 'run.history_refused',
+        message: `History refused: ${validated.reason} (${validated.message})`
+      });
+      return { outcome: 'refused', reason, message: validated.message };
+    }
+    return { outcome: 'accepted', history: validated.value };
+  }
+
+  async submit(
+    input: RunSubmit,
+    context?: SubmissionContext
+  ): Promise<
+    | { outcome: 'created'; run: RunRecord }
+    | { outcome: 'duplicate'; run: RunRecord }
+    | { outcome: 'conflict'; run: RunRecord }
+    | {
+        outcome: 'refused';
+        reason: SubmissionRefusal;
+        message: string;
+      }
+  > {
+    const principal = context?.principal ?? null;
+    const history = await this.resolveHistory(context ?? { principal: null });
+    if (history.outcome === 'refused')
+      return { outcome: 'refused', reason: history.reason, message: history.message };
+    const binding = await this.resolveBinding(input, context ?? { principal: null });
+    if (binding.outcome === 'refused') return binding;
+    const budget = runBudgetSchema.parse({ ...this.defaultBudget, ...input.budget });
+    const result = await this.store.submitRun({
+      runId: this.makeId('run'),
+      taskId: this.makeId('task'),
+      tenantId: this.scopeValue.tenantId,
+      workspaceId: this.scopeValue.workspaceId,
+      authority: this.authority,
+      idempotencyKey: input.idempotencyKey,
+      idempotencyDigest: AgentRunService.digest(
+        input,
+        principal,
+        history.history ? history.history.digest : null
+      ),
+      prompt: input.prompt,
+      tools: input.tools ?? [],
+      budget,
+      binding: binding.binding,
+      principal,
+      history: history.history,
+      now: this.now()
+    });
+    if (result.outcome !== 'created') return result;
+    const run = result.run;
+    this.observe({
+      layer: 'L1',
+      level: 'info',
+      component: 'agent-runtime',
+      name: 'run.submitted',
+      message: `Run accepted in workspace ${this.scopeValue.workspaceId}`,
+      runId: run.id
+    });
+    await this.initializeRun(run);
+    return result;
+  }
+
+  /**
+   * E01 submission admission. Without a resolver (trusted-local profile) runs
+   * stay binding-free by documented design — a caller-supplied stored binding
+   * (collaboration retries) is honored as-is there. With a resolver, every
+   * submission — free runs included — must resolve to a sealed binding, or
+   * REVALIDATE the inherited binding of a retry, before any ledger row is
+   * written; a resolver that cannot reach its dependencies fails closed as
+   * missing_service.
+   */
+  private async resolveBinding(
+    input: RunSubmit,
+    context: SubmissionContext
+  ): Promise<
+    | { outcome: 'resolved'; binding: ExecutionBinding | null }
+    | { outcome: 'refused'; reason: SubmissionRefusal; message: string }
+  > {
+    if (!this.resolver) return { outcome: 'resolved', binding: context.existingBinding ?? null };
+    let resolution;
+    try {
+      resolution = await this.resolver.resolveForSubmission({
+        submission: input,
+        principal: context.principal,
+        scope: this.scopeValue,
+        agent: context.agent ?? null,
+        existing: context.existingBinding ?? null
+      });
+    } catch {
+      // Dependency failure is a refusal, never an implicit allow.
+      return {
+        outcome: 'refused',
+        reason: 'missing_service',
+        message: 'Submission resolver failed; run refused (fail closed)'
+      };
+    }
+    if (!resolution.ok) {
+      this.observe({
+        layer: 'L1',
+        level: 'warn',
+        component: 'agent-runtime',
+        name: 'run.submission_refused',
+        message: `Submission refused: ${resolution.reason} (${resolution.message})`
+      });
+      return { outcome: 'refused', reason: resolution.reason, message: resolution.message };
+    }
+    return { outcome: 'resolved', binding: resolution.binding };
+  }
+
+  /**
+   * E01 H1 — exact (scope, idempotencyKey) recovery lookup. The crash window
+   * between a committed submit and its protocol-side binding closes by
+   * querying the run DIRECTLY (the store's unique idempotency domain), never
+   * by scanning a length-limited run list and searching it. Callers verify
+   * the digest before adopting the found run as their own.
+   */
+  async findRunByIdempotencyKey(idempotencyKey: string): Promise<RunRecord | null> {
+    return this.store.getRunByIdempotency(this.scopeValue, idempotencyKey);
+  }
+
+  /**
+   * Post-accept initialization: initial checkpoint, pending→running, first
+   * step. Idempotent under races — status checks and optimistic versions pick
+   * a single winner — and re-runnable by recovery for runs whose submitting
+   * process died between the ledger writes (crash window: creation → initial
+   * checkpoint → first call).
+   */
+  private async initializeRun(run: RunRecord): Promise<void> {
+    const initial = initialDriverState(run.input.prompt);
+    await this.store.saveCheckpoint({
+      id: this.makeId('cp'),
+      runId: run.id,
+      generation: run.leaseGeneration,
+      state: initial,
+      reason: 'initial',
+      now: this.now()
+    });
+    const started = await this.store.advanceDriver(
+      run.id,
+      run.driverVersion,
+      {
+        status: 'running',
+        driverState: initial,
+        event: { type: 'run.started', payload: {} }
+      },
+      this.now()
+    );
+    if (started) await this.step(run.id);
+  }
+
+  /**
+   * Advances the driver while it can create work, then returns to await
+   * receipts. Safe to call concurrently and after restart; optimistic version
+   * writes decide the single winner.
+   */
+  async step(runId: string): Promise<void> {
+    for (let guard = 0; guard < 64; guard++) {
+      const run = await this.store.getRun(runId);
+      if (!run || run.status !== 'running' || !isDriverState(run.driverState)) return;
+      const state = run.driverState;
+      const action = nextDriverAction(state);
+      if (action.action === 'await-receipts') return;
+      if (action.action === 'complete') {
+        const done = await this.store.advanceDriver(
+          runId,
+          run.driverVersion,
+          {
+            status: 'succeeded',
+            output: action.output,
+            event: { type: 'run.succeeded', payload: { length: action.output.length } }
+          },
+          this.now()
+        );
+        if (!done) continue;
+        this.observe({
+          layer: 'L1',
+          level: 'info',
+          component: 'agent-runtime',
+          name: 'run.succeeded',
+          message: 'Run completed',
+          runId
+        });
+        return;
+      }
+      if (action.action === 'fail') {
+        await this.failRun(runId, 'budget_exhausted', action.message);
+        return;
+      }
+      if (action.action === 'create-model-call') {
+        // E01 round-5: the SEALED BINDING decides the run's tool surface —
+        // exactly the capabilities it sealed (release configuration for
+        // installed agents, the wire declaration for free runs). The request
+        // `tools` field never widens what the model is offered, what admission
+        // allows, or what recovery rebuilds.
+        const binding = run.binding;
+        const toolIds = binding ? binding.tools.map((tool) => tool.capability) : run.input.tools;
+        // E01 round-5: verified skill instructions load BEFORE anything else —
+        // missing/corrupt/revoked content refuses the model call outright
+        // (zero model requests), and the assembled documents ride the call
+        // input so restarts replay the same verified content.
+        let skills: readonly AgentSkillInstruction[] = [];
+        if (binding && binding.skills.length > 0) {
+          if (!this.instructions) {
+            this.observe({
+              layer: 'L2',
+              level: 'error',
+              component: 'agent-runtime',
+              name: 'skill.instructions_unavailable',
+              message: 'No instruction provider is wired for a skill-pinned run',
+              runId
+            });
+            await this.failRun(
+              runId,
+              'model_unavailable',
+              'Skill instruction authority unavailable; run refused (fail closed)'
+            );
+            return;
+          }
+          // E01 round-7: the instruction read is IN-FLIGHT WORK of this run —
+          // its controller is registered like an attempt's, so an accepted
+          // cancel interrupts a blocked byte read at its owner (the signal
+          // travels instructionsFor → getInstruction → the domain read).
+          const instructionController = new AbortController();
+          const instructionRunControllers = this.inflight.get(runId) ?? new Set<AbortController>();
+          this.inflight.set(runId, instructionRunControllers);
+          instructionRunControllers.add(instructionController);
+          let resolved: Awaited<ReturnType<ExecutionInstructionProvider['instructionsFor']>>;
+          try {
+            resolved = await this.instructions.instructionsFor(binding, {
+              signal: instructionController.signal
+            });
+          } finally {
+            instructionRunControllers.delete(instructionController);
+            if (instructionRunControllers.size === 0) this.inflight.delete(runId);
+          }
+          if (instructionController.signal.aborted) {
+            // The ledger already holds the cancel; no model call is created
+            // and the run converges canceled — the refusal text of an
+            // aborted read must not be recorded as a run failure.
+            this.observe({
+              layer: 'L2',
+              level: 'info',
+              component: 'agent-runtime',
+              name: 'skill.instructions_canceled',
+              message: 'Run canceled while assembling skill instructions; no model call created',
+              runId
+            });
+            return;
+          }
+          if (!resolved.ok) {
+            this.observe({
+              layer: 'L2',
+              level: 'error',
+              component: 'agent-runtime',
+              name: 'skill.instructions_refused',
+              message: `${resolved.reason}: ${resolved.message}`,
+              runId
+            });
+            await this.failRun(
+              runId,
+              'model_unavailable',
+              `Skill instruction refusal (${resolved.reason}): ${resolved.message}`
+            );
+            return;
+          }
+          skills = resolved.instructions;
+        }
+        // E01 H1: the run's accepted prior-run history loads through the SAME
+        // authoritative reader that validated it at accept time — revalidated
+        // against the CURRENT ledger state on every model call, so a drifted,
+        // revoked or otherwise anomalous reference fails the run instead of
+        // degrading into empty-history execution. The combined view keeps the
+        // prior transcripts' roles/toolCalls/toolCallId verbatim ahead of the
+        // run's own transcript; the composer derives within budget from there.
+        let historyEntries: readonly DriverTranscriptEntry[] = [];
+        const accepted = run.input.history ?? null;
+        if (accepted && accepted.references.length > 0) {
+          if (!this.history || !isAcceptedRunHistory(accepted)) {
+            this.observe({
+              layer: 'L2',
+              level: 'error',
+              component: 'agent-runtime',
+              name: 'run.history_unavailable',
+              message: 'No history reader is wired for a run carrying accepted history',
+              runId
+            });
+            await this.failRun(
+              runId,
+              'history_unavailable',
+              'Run history authority unavailable; run refused (fail closed)'
+            );
+            return;
+          }
+          const loaded = await this.history.loadTranscript({
+            principal: run.input.principal ?? null,
+            scope: this.scopeValue,
+            history: accepted
+          });
+          if (!loaded.ok) {
+            this.observe({
+              layer: 'L2',
+              level: 'error',
+              component: 'agent-runtime',
+              name: 'run.history_refused',
+              message: `${loaded.reason}: ${loaded.message}`,
+              runId
+            });
+            await this.failRun(
+              runId,
+              'history_unavailable',
+              `Run history refused (${loaded.reason}): ${loaded.message}`
+            );
+            return;
+          }
+          historyEntries = loaded.value;
+        }
+        const combinedTranscript: readonly DriverTranscriptEntry[] =
+          historyEntries.length > 0 ? [...historyEntries, ...action.transcript] : action.transcript;
+        let assembled: AgentContextAssembly;
+        try {
+          assembled = await this.context.assemble({
+            runId,
+            iteration: action.iteration,
+            transcript: combinedTranscript,
+            ...(skills.length > 0 ? { skills } : {})
+          });
+        } catch (error) {
+          this.observe({
+            layer: 'L2',
+            level: 'error',
+            component: 'agent-runtime',
+            name: 'context.assembly_failed',
+            message: error instanceof Error ? error.message : 'Context assembly failed',
+            runId
+          });
+          await this.failRun(runId, 'internal_error', 'Context assembly failed');
+          return;
+        }
+        const created = await this.store.createCall({
+          callId: this.makeId('call'),
+          runId,
+          kind: 'model',
+          capabilityId: MODEL_CAPABILITY_ID,
+          capabilityVersion: '1.0.0',
+          input: {
+            transcript: assembled.transcript,
+            context: {
+              strategyVersion: assembled.strategyVersion,
+              sourceEntryCount: assembled.sourceEntryCount,
+              compactedEntryCount: assembled.compactedEntryCount,
+              sourceCharacterCount: assembled.sourceCharacterCount,
+              assembledCharacterCount: assembled.assembledCharacterCount
+            },
+            ...(assembled.instructions.length > 0
+              ? { instructions: [...assembled.instructions] }
+              : {}),
+            tools: this.toolSpecs(
+              toolIds,
+              binding?.targetRequirements ?? null,
+              binding?.tools ?? null
+            ),
+            round: action.iteration
+          },
+          idempotencyKey: `${runId}:model:g${run.leaseGeneration}:${action.iteration}`,
+          sideEffect: 'none',
+          deadlineAt: null,
+          now: this.now()
+        });
+        if (created.outcome === 'rejected') {
+          // 'duplicate': a previous life of this run already recorded the intent
+          // (crash between createCall and receipt) — its outbox row still stands.
+          // When its receipt settled but the driver transition was lost to the
+          // crash, continue from the settled call instead of waiting forever.
+          // 'run-not-active' / 'barrier-active': concurrent state change wins.
+          if (created.reason === 'budget') {
+            await this.failRun(runId, 'budget_exhausted', 'Call budget exhausted');
+            return;
+          }
+          if (created.reason === 'run-missing') return;
+          if (created.reason === 'duplicate') {
+            const existing = (await this.store.listCalls(runId)).find(
+              (call) =>
+                call.kind === 'model' &&
+                call.generation === run.leaseGeneration &&
+                call.input.round === action.iteration
+            );
+            if (
+              existing &&
+              (existing.status === 'succeeded' ||
+                existing.status === 'failed' ||
+                existing.status === 'unknown')
+            ) {
+              await this.continueFromSettledCall(runId, existing);
+            }
+          }
+          return;
+        }
+        this.observe({
+          layer: 'L2',
+          level: 'info',
+          component: 'agent-runtime',
+          name: 'call.created',
+          message: 'Model call intent recorded',
+          runId,
+          callId: created.call.id
+        });
+        if (assembled.compactedEntryCount > 0)
+          this.observe({
+            layer: 'L2',
+            level: 'info',
+            component: 'agent-context',
+            name: 'context.compacted',
+            message: `${assembled.compactedEntryCount} transcript entries compacted with ${assembled.strategyVersion}`,
+            runId,
+            callId: created.call.id
+          });
+        return;
+      }
+      if (action.action === 'create-tool-calls') {
+        for (const tool of action.tools) {
+          // Trusted correlation metadata first, the verbatim model payload under
+          // rawArguments, parsed user arguments merged only when they passed
+          // admission parsing — never the other way around (R01/R06).
+          const prepared = prepareToolInput(tool, state.iteration);
+          const created = await this.store.createCall({
+            callId: this.makeId('call'),
+            runId,
+            kind: 'tool',
+            capabilityId: tool.name,
+            capabilityVersion: this.capabilityVersionOf(
+              tool.name,
+              run.binding?.targetRequirements ?? null
+            ),
+            input: prepared.input,
+            idempotencyKey: `${runId}:tool:g${run.leaseGeneration}:${state.iteration}:${tool.toolCallId}`,
+            sideEffect: this.sideEffectOf(tool.name, run.binding?.targetRequirements ?? null),
+            deadlineAt: null,
+            now: this.now()
+          });
+          if (created.outcome === 'rejected') {
+            if (created.reason === 'budget') {
+              await this.failRun(
+                runId,
+                'budget_exhausted',
+                'Call budget exhausted while dispatching tools'
+              );
+              return;
+            }
+            // duplicate: the intent already stands (maybe from a crashed
+            // earlier step); keep scanning the rest of the round.
+            // run-not-active / barrier-active / run-missing: moved on.
+            if (created.reason !== 'duplicate') return;
+            continue;
+          }
+          this.observe({
+            layer: 'L2',
+            level: prepared.admission ? 'warn' : 'info',
+            component: 'agent-runtime',
+            name: 'call.created',
+            message: prepared.admission
+              ? `Tool call intent recorded (${tool.name}, admission: ${prepared.admission.code})`
+              : `Tool call intent recorded (${tool.name})`,
+            runId,
+            callId: created.call.id
+          });
+        }
+        // Crash window: when every intent of this round already exists and
+        // has settled, fold the outcomes into the transcript instead of
+        // awaiting receipts that already arrived.
+        await this.settleToolRoundIfClosed(runId);
+        return;
+      }
+    }
+  }
+
+  /**
+   * E01 single capability semantics: delegates to the ONE shared
+   * admissibleCapabilityTarget (execution/target.ts) — the same function the
+   * app's submission resolver seals capability facts from, so intent, claim,
+   * execute, recovery AND the sealed binding all see the same fixed capability
+   * declaration (round-3: a same-named capability with different semantics on
+   * another target never authorizes on its behalf).
+   */
+  private admissibleTarget(
+    capabilityId: string,
+    requirements: ExecutionBinding['targetRequirements'] | null
+  ): { target: ExecutionTarget; capability: ToolCapability | null } | null {
+    return admissibleCapabilityTarget(this.targets, capabilityId, requirements);
+  }
+
+  /**
+   * Side-effect classification for retry decisions, scoped to the target the
+   * binding actually admits. Model generation is pure; a capability nobody
+   * admissible declares is conservatively external-unknown so an expired lease
+   * can never blindly retry — a same-named 'none' declaration elsewhere must
+   * not downgrade it (round-3).
+   */
+  private sideEffectOf(
+    capabilityId: string,
+    requirements: ExecutionBinding['targetRequirements'] | null
+  ): SideEffect {
+    if (capabilityId === MODEL_CAPABILITY_ID) return 'none';
+    return (
+      this.admissibleTarget(capabilityId, requirements)?.capability?.sideEffect ??
+      'external-unknown'
+    );
+  }
+
+  /**
+   * Tool ids become model-facing specs from the target the binding admits for
+   * them — the model describes exactly the semantics dispatch will enforce.
+   * E01 round-5: the ids are the SEALED binding's capability list (the
+   * release configuration for installed agents), never the raw request
+   * `tools` array. A sealed tool with narrowed operations filters the
+   * declared schema's `operation` enum down to the sealed set, so two release
+   * configurations of the same plugin produce DIFFERENT model-facing specs —
+   * the model is shown exactly what it may call under this binding. Ids with
+   * no admissible declaration stay bare: the model may still attempt them
+   * and dispatch records the no-target failure, which is the honest outcome.
+   */
+  private toolSpecs(
+    ids: string[],
+    requirements: ExecutionBinding['targetRequirements'] | null,
+    sealed: readonly { capability: string; operations: readonly string[] }[] | null
+  ): ModelToolSpec[] {
+    return ids.map((id) => {
+      const capability = this.admissibleTarget(id, requirements)?.capability ?? null;
+      if (capability) {
+        const sealedTool = sealed?.find((tool) => tool.capability === id) ?? null;
+        return {
+          id,
+          ...(capability.description ? { description: capability.description } : {}),
+          ...(capability.inputSchema || sealedTool
+            ? { inputSchema: modelFacingSchema(capability.inputSchema, sealedTool) }
+            : {})
+        };
+      }
+      return { id };
+    });
+  }
+
+  /** Records a run failure under optimistic versions; losing a race re-checks. */
+  private async failRun(runId: string, code: RunFailureCode, message: string): Promise<void> {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const run = await this.store.getRun(runId);
+      if (!run || run.status !== 'running') return;
+      const done = await this.store.advanceDriver(
+        runId,
+        run.driverVersion,
+        {
+          status: 'failed',
+          failure: { code, message },
+          event: { type: 'run.failed', payload: { code } }
+        },
+        this.now()
+      );
+      if (done) {
+        this.observe({
+          layer: 'L1',
+          level: 'warn',
+          component: 'agent-runtime',
+          name: 'run.failed',
+          message,
+          runId
+        });
+        return;
+      }
+    }
+  }
+
+  /** Dispatches claimable outbox entries until the outbox is drained. */
+  async dispatchAll(limit = 64): Promise<number> {
+    let dispatched = 0;
+    for (let guard = 0; guard < limit; guard++) {
+      const claim = await this.store.claimDispatch({
+        workerId: this.workerId,
+        leaseTtlMs: this.leaseTtlMs,
+        now: this.now(),
+        // Target selection happens INSIDE the claim (E01): the attempt row
+        // and command carry the target that will actually execute, honoring
+        // the binding's target requirements — never just the first target
+        // that answers canExecute.
+        selectTarget: ({ call, run }) => this.selectExecutionTarget(call, run)
+      });
+      if (!claim) break;
+      dispatched += 1;
+      if (claim.command.target.id === 'unassigned') {
+        // The binding's target requirements admit no execution target here:
+        // zero external calls, the fact recorded as a failed attempt.
+        const executable = this.targets.some((target) =>
+          target.canExecute(claim.command.capabilityId)
+        );
+        await this.store.applyReceipt({
+          attemptId: claim.attempt.id,
+          receipt: {
+            attemptId: claim.attempt.id,
+            leaseGeneration: claim.attempt.generation,
+            outcome: 'failed',
+            error: {
+              code: executable ? 'target_requirements_unmet' : 'no_execution_target',
+              message: executable
+                ? 'No execution target satisfies the binding target requirements'
+                : `No target accepts ${claim.command.capabilityId}; untrusted execution requires the isolated host`
+            }
+          },
+          now: this.now()
+        });
+        await this.continueFromSettledCall(claim.run.id, claim.call);
+        continue;
+      }
+      // E01 revalidation runs for EVERY claimed call — model calls are no
+      // longer a free lane: the persisted binding must still be intact and
+      // every authorization fact behind it (account, release, installation,
+      // model grant/route, plugin operations, skills) still live. A refusal
+      // here means zero external calls.
+      const recheck = await this.revalidate(claim);
+      if (!recheck.ok) {
+        this.observe({
+          layer: 'L3',
+          level: 'warn',
+          component: 'agent-runtime',
+          name: 'attempt.refused',
+          message: `Dispatch refused: ${recheck.reason} (${recheck.message})`,
+          runId: claim.run.id,
+          callId: claim.call.id
+        });
+        await this.store.applyReceipt({
+          attemptId: claim.attempt.id,
+          receipt: {
+            attemptId: claim.attempt.id,
+            leaseGeneration: claim.attempt.generation,
+            outcome: 'failed',
+            error: { code: recheck.reason, message: recheck.message }
+          },
+          now: this.now()
+        });
+        await this.continueFromSettledCall(claim.run.id, claim.call);
+        continue;
+      }
+      // E01: the executor IS the target the claim named — selected inside the
+      // claim transaction from the binding's requirements — and it is
+      // re-verified here (still registered, still capable, still satisfying
+      // the binding's requirements, still declaring the capability). The
+      // claim's OWN declaration is the capability semantics for this
+      // dispatch: the admission gate's registry version and input schema
+      // below come from the same declaration the intent recorded its version
+      // and side effect from. attempt.targetId, the receipt, the
+      // authorization, the capability version and the side-effect
+      // classification all refer to this one target. A deregistered or
+      // mismatched target is a FAILED attempt — never a silent fallback to
+      // whichever other target happens to answer canExecute first, and never
+      // authorized by another target's same-named declaration (round-3).
+      const claimed = claim.command.target;
+      const executor = this.targets.find(
+        (candidate) => candidate.id === claimed.id && candidate.kind === claimed.kind
+      );
+      const declared = executor?.describeCapability(claim.command.capabilityId) ?? null;
+      if (
+        !executor ||
+        !executor.canExecute(claim.command.capabilityId) ||
+        (claim.command.capabilityId !== MODEL_CAPABILITY_ID && !declared) ||
+        !this.targetSatisfies(executor, claim.run.binding?.targetRequirements ?? null)
+      ) {
+        await this.store.applyReceipt({
+          attemptId: claim.attempt.id,
+          receipt: {
+            attemptId: claim.attempt.id,
+            leaseGeneration: claim.attempt.generation,
+            outcome: 'failed',
+            error: {
+              code: 'execution_target_unavailable',
+              message: `Claimed execution target ${claimed.id} (${claimed.kind}) is unavailable for ${claim.command.capabilityId}; refusing instead of falling back to another target`
+            }
+          },
+          now: this.now()
+        });
+        await this.continueFromSettledCall(claim.run.id, claim.call);
+        continue;
+      }
+      const refusal = await this.admissionRefusal(claim, declared);
+      if (refusal) {
+        // Refused at the gate: the fact is recorded as a failed attempt and
+        // fed back to the model; nothing executes in this process.
+        this.observe({
+          layer: 'L3',
+          level: 'warn',
+          component: 'agent-runtime',
+          name: 'attempt.refused',
+          message: `Dispatch refused: ${refusal.error?.code ?? 'admission'}`,
+          runId: claim.run.id,
+          callId: claim.call.id
+        });
+        await this.store.applyReceipt({
+          attemptId: claim.attempt.id,
+          receipt: refusal,
+          now: this.now()
+        });
+        await this.continueFromSettledCall(claim.run.id, claim.call);
+        continue;
+      }
+      this.observe({
+        layer: 'L3',
+        level: 'info',
+        component: 'agent-runtime',
+        name: 'attempt.dispatched',
+        message: `Attempt dispatched to ${executor.id}`,
+        runId: claim.run.id,
+        callId: claim.call.id
+      });
+      // Trusted invocation context (E01): derived here from the claimed
+      // ledger facts (persisted binding + attempt), attached to the command
+      // the target sees. Client payloads can never populate this object.
+      // Cancellation signal (E01 round-6): aborts when the run is canceled,
+      // so the executor — model wire call or plugin operation — can stop.
+      const controller = new AbortController();
+      const runControllers = this.inflight.get(claim.run.id) ?? new Set<AbortController>();
+      this.inflight.set(claim.run.id, runControllers);
+      runControllers.add(controller);
+      let receipt: ExecutionReceipt;
+      try {
+        receipt = await executor.execute(
+          {
+            ...claim.command,
+            input: { ...claim.command.input, invocation: invocationOf(claim, claim.attempt) }
+          },
+          { signal: controller.signal }
+        );
+      } finally {
+        runControllers.delete(controller);
+        if (runControllers.size === 0) this.inflight.delete(claim.run.id);
+      }
+      await this.submitReceipt(claim.attempt.id, receipt);
+    }
+    return dispatched;
+  }
+
+  /**
+   * E01 target selection: capability support AND binding target requirements
+   * decide together, through the ONE shared admissible-target function (also
+   * used by the app's submission resolver, so capability facts sealed into the
+   * binding and the executor that later runs them can never disagree).
+   */
+  private selectExecutionTarget(
+    call: { capabilityId: string },
+    run: { binding: ExecutionBinding | null }
+  ): { id: string; kind: 'local-trusted' | 'sandbox' | 'remote-device' } | null {
+    const admissible = admissibleCapabilityTarget(
+      this.targets,
+      call.capabilityId,
+      run.binding?.targetRequirements ?? null
+    );
+    return admissible ? { id: admissible.target.id, kind: admissible.target.kind } : null;
+  }
+
+  private targetSatisfies(
+    target: ExecutionTarget,
+    requirements: ExecutionBinding['targetRequirements'] | null
+  ): boolean {
+    return targetSatisfiesRequirements(target, requirements);
+  }
+
+  /**
+   * E01 pre-dispatch revalidation gate. Without a revalidator (trusted-local
+   * profile) there is nothing to re-check. With one, an unreachable dependency
+   * fails closed — never an implicit allow.
+   */
+  private async revalidate(
+    claim: DispatchClaim
+  ): Promise<{ ok: true } | { ok: false; reason: string; message: string }> {
+    if (!this.revalidator) return { ok: true };
+    try {
+      return await this.revalidator.revalidateForDispatch(claim);
+    } catch {
+      return {
+        ok: false,
+        reason: 'missing_service',
+        message: 'Dispatch revalidation failed; call refused (fail closed)'
+      };
+    }
+  }
+
+  /**
+   * The single enforcement point before execution (R01): parse admission
+   * recorded at intent time, the authorization policy, and the capability
+   * input schema all decide here. The version and schema are the CLAIMED
+   * target's declaration — the same one the intent recorded its version and
+   * side effect from (round-3): another target's same-named capability never
+   * admits, versions or shapes a call on the executor's behalf. A call that
+   * reaches a target is one the run allowed, at a registry version it
+   * recorded, with a validated payload. Returns a failure receipt to record,
+   * or null to execute.
+   */
+  private async admissionRefusal(
+    claim: DispatchClaim,
+    capability: ToolCapability | null
+  ): Promise<ExecutionReceipt | null> {
+    if (claim.call.kind === 'model') return null;
+    const failed = (code: string, message: string): ExecutionReceipt => ({
+      attemptId: claim.attempt.id,
+      leaseGeneration: claim.attempt.generation,
+      outcome: 'failed',
+      error: { code, message }
+    });
+    const input = claim.command.input;
+    const admission = input['admission'];
+    if (
+      typeof admission === 'object' &&
+      admission !== null &&
+      typeof (admission as Record<string, unknown>)['code'] === 'string'
+    ) {
+      const marker = admission as { code: string; message?: unknown };
+      return failed(
+        marker.code,
+        typeof marker.message === 'string'
+          ? marker.message
+          : 'Tool arguments were refused at admission'
+      );
+    }
+    const decision = await this.admission.check({
+      runId: claim.run.id,
+      authority: claim.run.authority,
+      scope: { tenantId: claim.run.tenantId, workspaceId: claim.run.workspaceId },
+      capabilityId: claim.command.capabilityId,
+      declaredVersion: claim.call.capabilityVersion,
+      registryVersion: capability?.version ?? null,
+      // E01 round-5: the allowed set is what the binding SEALED — the release
+      // configuration for installed agents (a request tools entry can never
+      // widen it), the wire declaration for free runs.
+      allowedTools: claim.run.binding
+        ? claim.run.binding.tools.map((tool) => tool.capability)
+        : claim.run.input.tools,
+      arguments: toolUserArguments(input)
+    });
+    if (!decision.admitted) return failed(decision.code, decision.message);
+    // E01 round-5 per-call operation bound: a plugin capability executes ONE
+    // sealed operation per call — the model cannot smuggle a different (or
+    // revoked) operation under the same capability id, and a plugin-shaped
+    // capability with no sealed operations (free-run registration) authorizes
+    // nothing at all: registration is not authorization.
+    if (claim.command.capabilityId.startsWith(PLUGIN_CAPABILITY_PREFIX)) {
+      const sealedTool =
+        claim.run.binding?.tools.find((tool) => tool.capability === claim.command.capabilityId) ??
+        null;
+      const operation = toolUserArguments(input)['operation'];
+      if (
+        typeof operation !== 'string' ||
+        !sealedTool ||
+        !sealedTool.operations.includes(operation)
+      )
+        return failed(
+          'plugin_operation_revoked',
+          typeof operation === 'string'
+            ? `operation ${operation} is not within the sealed operations of ${claim.command.capabilityId}; call refused`
+            : `plugin capability ${claim.command.capabilityId} requires an 'operation' argument; call refused`
+        );
+    }
+    if (capability?.inputSchema) {
+      const violation = validateToolArguments(capability.inputSchema, toolUserArguments(input));
+      if (violation) return failed('invalid_tool_input', violation);
+    }
+    return null;
+  }
+
+  /** Registry version to record on a tool intent; 'unresolved' when no
+   * admissible target declares it yet. */
+  private capabilityVersionOf(
+    capabilityId: string,
+    requirements: ExecutionBinding['targetRequirements'] | null
+  ): string {
+    return this.admissibleTarget(capabilityId, requirements)?.capability?.version ?? 'unresolved';
+  }
+
+  /**
+   * Bounded dispatch port for shutdown and background consumers (R09):
+   * repeatedly dispatches until a full pass claims nothing — the outbox is as
+   * drained as settled receipts allow — or maxRounds is exhausted. Submission
+   * never awaits this: submit returns after the durable accept, so a long
+   * model call can never block the submission response.
+   */
+  async drain(maxRounds = 1_000): Promise<number> {
+    let total = 0;
+    for (let round = 0; round < maxRounds; round++) {
+      const dispatched = await this.dispatchAll();
+      total += dispatched;
+      if (dispatched === 0) break;
+    }
+    return total;
+  }
+
+  /** Applies an executor receipt (from any worker, any generation) and continues. */
+  async submitReceipt(attemptId: string, receipt: ExecutionReceipt): Promise<void> {
+    const applied = await this.store.applyReceipt({ attemptId, receipt, now: this.now() });
+    if (applied.result === 'archived') {
+      this.observe({
+        layer: 'L3',
+        level: 'warn',
+        component: 'agent-runtime',
+        name: 'receipt.archived',
+        message: `Late or inactive receipt archived (${applied.reason})`,
+        callId: applied.call.id
+      });
+      return;
+    }
+    if (applied.result === 'duplicate') return;
+    this.observe({
+      layer: 'L2',
+      level: applied.call.status === 'succeeded' ? 'info' : 'warn',
+      component: 'agent-runtime',
+      name: 'call.settled',
+      message: `Call ${applied.call.status}`,
+      runId: applied.run.id,
+      callId: applied.call.id
+    });
+    await this.continueFromSettledCall(applied.run.id, applied.call);
+  }
+
+  private async continueFromSettledCall(runId: string, settled: CallRecord): Promise<void> {
+    const run = await this.store.getRun(runId);
+    if (!run || run.status !== 'running' || !isDriverState(run.driverState)) return;
+    const state: DriverState = run.driverState;
+    if (settled.kind === 'model') {
+      if (settled.status !== 'succeeded') {
+        const code: RunFailureCode =
+          settled.status === 'unknown' ? 'unknown_side_effect' : 'model_unavailable';
+        await this.failRun(runId, code, settled.error?.message ?? 'Model call failed');
+        return;
+      }
+      const response = this.parseModelResponse(settled.result);
+      if (!response) {
+        await this.failRun(runId, 'internal_error', 'Model receipt carried no parseable response');
+        return;
+      }
+      await this.applyDriverTransition(state, run.driverVersion, runId, (current) =>
+        applyModelResponse(current, response)
+      );
+      await this.step(runId);
+      return;
+    }
+    // Tool receipts: continue only when every call of this round has settled.
+    await this.settleToolRoundIfClosed(runId);
+  }
+
+  /**
+   * Folds the current tool round's settled outcomes into the transcript once
+   * no call of the round is still open, then continues the loop. Shared by
+   * receipt continuation and restart adoption — both must reach the same
+   * ledger state whether the process died before or after the fold.
+   */
+  private async settleToolRoundIfClosed(runId: string): Promise<void> {
+    const run = await this.store.getRun(runId);
+    if (!run || run.status !== 'running' || !isDriverState(run.driverState)) return;
+    const state: DriverState = run.driverState;
+    if (state.phase !== 'tools' || state.pendingTools.length === 0) return;
+    const open = await this.store.listCalls(runId, ['intended', 'dispatched']);
+    if (open.length > 0) return;
+    const roundCalls = (await this.store.listCalls(runId)).filter(
+      (call) =>
+        call.kind === 'tool' &&
+        call.generation === run.leaseGeneration &&
+        call.input.round === state.iteration
+    );
+    // E01 R: a tool call that settled with an UNKNOWN external effect fails
+    // the run BEFORE any transcript fold — feeding the model a "tool failed"
+    // entry would invite a blind retry of an effect whose completion state is
+    // unknown (the double-send the receipt contract forbids).
+    if (roundCalls.some((call) => call.status === 'unknown')) {
+      await this.failRun(
+        runId,
+        'unknown_side_effect',
+        'Tool call settled with an unknown external effect; run failed instead of retrying'
+      );
+      return;
+    }
+    const outcomes = state.pendingTools.map((pending) => {
+      const call = roundCalls.find(
+        (candidate) => candidate.input.toolCallId === pending.toolCallId
+      );
+      if (!call)
+        return {
+          toolCallId: pending.toolCallId,
+          succeeded: false,
+          output: 'tool result unavailable'
+        };
+      return {
+        toolCallId: pending.toolCallId,
+        succeeded: call.status === 'succeeded',
+        output:
+          call.status === 'succeeded'
+            ? this.toolOutputText(call)
+            : `tool failed: ${call.error?.code ?? call.status}`
+      };
+    });
+    await this.applyDriverTransition(state, run.driverVersion, runId, (current) =>
+      applyToolReceipts(current, outcomes)
+    );
+    await this.step(runId);
+  }
+
+  private parseModelResponse(result: Record<string, unknown> | null): ModelResponse | null {
+    if (!result || typeof result !== 'object') return null;
+    const content = result['content'];
+    const toolCalls = result['toolCalls'];
+    if (content !== null && typeof content !== 'string') return null;
+    if (!Array.isArray(toolCalls)) return null;
+    return {
+      content: (content as string | null) ?? null,
+      toolCalls: toolCalls.filter(
+        (call): call is { id: string; name: string; arguments: string } =>
+          typeof call === 'object' &&
+          call !== null &&
+          typeof (call as Record<string, unknown>)['id'] === 'string' &&
+          typeof (call as Record<string, unknown>)['name'] === 'string' &&
+          typeof (call as Record<string, unknown>)['arguments'] === 'string'
+      )
+    };
+  }
+
+  private toolOutputText(call: CallRecord): string {
+    const text = call.result?.['text'];
+    if (typeof text === 'string') return text;
+    return JSON.stringify(call.result ?? {});
+  }
+
+  /** One optimistic driver-state write; a lost race means someone else advanced. */
+  private async applyDriverTransition(
+    state: DriverState,
+    expectedVersion: number,
+    runId: string,
+    transition: (state: DriverState) => DriverState
+  ): Promise<void> {
+    try {
+      await this.store.advanceDriver(
+        runId,
+        expectedVersion,
+        { driverState: transition(state) },
+        this.now()
+      );
+    } catch (error) {
+      this.observe({
+        layer: 'L2',
+        level: 'error',
+        component: 'agent-runtime',
+        name: 'driver.transition_rejected',
+        message: error instanceof Error ? error.message : 'driver transition rejected',
+        runId
+      });
+    }
+  }
+
+  async cancel(runId: string): Promise<ReturnType<RunStore['cancelRun']>> {
+    const result = await this.store.cancelRun(runId, this.now());
+    if (result.outcome !== 'rejected') {
+      // E01 round-6: an accepted cancel aborts this process's in-flight
+      // attempts for the run; the ledger lease still covers every other
+      // worker. Executors see the signal and stop consuming.
+      const controllers = this.inflight.get(runId);
+      if (controllers) for (const controller of controllers) controller.abort();
+    }
+    this.observe({
+      layer: 'L1',
+      level: result.outcome === 'rejected' ? 'warn' : 'info',
+      component: 'agent-runtime',
+      name: 'run.cancel',
+      message: `Cancel ${result.outcome}`,
+      runId
+    });
+    return result;
+  }
+
+  async rewind(runId: string, checkpointId: string): Promise<ReturnType<RunStore['rewindRun']>> {
+    const result = await this.store.rewindRun(runId, checkpointId, this.now());
+    if (result.outcome === 'rewound') {
+      this.observe({
+        layer: 'L1',
+        level: 'info',
+        component: 'agent-runtime',
+        name: 'run.rewound',
+        message: `Run rewound to checkpoint (generation ${result.run.leaseGeneration})`,
+        runId
+      });
+      await this.step(runId);
+    }
+    return result;
+  }
+
+  /** Lease/deadline recovery pass; continues runs whose calls became ready. */
+  async recover(limit = 100): Promise<number> {
+    // Restart adoption: runs whose advancing process died between ledger
+    // writes (after submit, after a settled receipt, mid-round) resume purely
+    // from the ledger — nothing authoritative lives in memory.
+    const active = await this.store.listActiveRunIds(limit);
+    for (const runId of active) {
+      const run = await this.store.getRun(runId);
+      if (!run) continue;
+      if (run.binding === null && this.resolver !== null) {
+        // E01 quarantine: a pre-binding active row in authenticated production
+        // mode is never auto-resumed (no fabricated user, no silent bypass).
+        // The run stays readable; migration is the explicit re-submission of
+        // the request under the binding contract. Recovery must never invent
+        // a principal that the ledger does not carry.
+        this.observe({
+          layer: 'L1',
+          level: 'warn',
+          component: 'agent-runtime',
+          name: 'run.quarantined_bindingless',
+          message: `Active run without execution binding refused auto-resumption (authenticated mode); explicit re-submission required`,
+          runId: run.id
+        });
+        continue;
+      }
+      if (run.status === 'pending') {
+        await this.initializeRun(run);
+        continue;
+      }
+      if (run.status === 'running') {
+        await this.step(runId);
+        continue;
+      }
+      // 'canceling': the lease scan below converges it.
+    }
+    const actions = await this.store.recoverExpired({ now: this.now(), limit });
+    const affected = [
+      ...new Set(
+        actions
+          .filter((action) => action.action === 're-dispatched' || action.action === 'call-failed')
+          .map((action) => action.runId)
+      )
+    ];
+    for (const runId of affected) {
+      this.observe({
+        layer: 'L3',
+        level: 'warn',
+        component: 'agent-runtime',
+        name: 'lease.recovered',
+        message: 'Expired lease recovered from the ledger',
+        runId
+      });
+      await this.step(runId);
+    }
+    return actions.length;
+  }
+}

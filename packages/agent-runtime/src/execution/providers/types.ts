@@ -1,0 +1,98 @@
+import type { ModelResponse } from '../../domain/driver.js';
+import type { ModelClient, ModelGenerateRequest } from '../model.js';
+
+/** Language protocols the agent ModelClient loop can speak. */
+export const LANGUAGE_PROTOCOLS = [
+  'openai.chat',
+  'openai.responses',
+  'anthropic.messages',
+  'gemini.generate_content'
+] as const;
+
+/** OpenAI-compatible chat completions; dispatched through the openai.chat adapter. */
+export const CHAT_COMPAT_PROTOCOLS = ['ark.chat'] as const;
+
+/** Known non-language surfaces: rejected as ModelClient, not deleted. */
+export const NON_LANGUAGE_PROTOCOLS = [
+  'openai.embeddings',
+  'cohere.rerank',
+  'openai.images.generations',
+  'openai.images.edits',
+  'openai.images.variations',
+  'openai.audio.speech',
+  'openai.audio.transcriptions',
+  'openai.audio.translations'
+] as const;
+
+export const KNOWN_PROTOCOLS = [
+  ...LANGUAGE_PROTOCOLS,
+  ...CHAT_COMPAT_PROTOCOLS,
+  ...NON_LANGUAGE_PROTOCOLS
+] as const;
+
+export type LanguageProtocol = (typeof LANGUAGE_PROTOCOLS)[number];
+export type KnownProtocol = (typeof KNOWN_PROTOCOLS)[number];
+
+export type ProviderFinishReason = 'stop' | 'tool_calls' | 'length' | 'refused' | 'cancelled';
+
+export interface ProviderUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+}
+
+export interface ProviderTurn extends ModelResponse {
+  finishReason: ProviderFinishReason;
+  usage?: ProviderUsage;
+}
+
+export interface ProviderModelOptions {
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+  timeoutMs?: number;
+  maxTokens?: number;
+  /** Hard cap on the upstream response body. Defaults to 8 MiB. */
+  maxResponseBytes?: number;
+  id?: string;
+}
+
+/**
+ * Binding handed to the adapter after P03 has resolved catalog/route/credentials.
+ * Credentials exist only at this call boundary; they are never copied into
+ * commands, events, or error messages.
+ */
+export interface ResolvedModelBinding extends ProviderModelOptions {
+  protocol: string;
+  modelId?: string;
+  routeId?: string;
+  tenantId?: string;
+}
+
+export interface ResolvedProviderOptions {
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+  timeoutMs: number;
+  maxTokens: number;
+  maxResponseBytes: number;
+}
+
+export const DEFAULT_TIMEOUT_MS = 120_000;
+export const DEFAULT_MAX_TOKENS = 8192;
+export const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+
+export function resolveProviderOptions(options: ProviderModelOptions): ResolvedProviderOptions {
+  return {
+    baseUrl: options.baseUrl,
+    model: options.model,
+    apiKey: options.apiKey,
+    timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    maxTokens: options.maxTokens ?? DEFAULT_MAX_TOKENS,
+    maxResponseBytes: options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES
+  };
+}
+
+export type AdapterGenerateRequest = ModelGenerateRequest;
+
+export type ProtocolModelClient = ModelClient;

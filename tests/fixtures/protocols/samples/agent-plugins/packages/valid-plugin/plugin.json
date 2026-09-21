@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "valid-fixture-plugin",
+  "version": "1.0.0",
+  "description": "Positive fixture: manifest, skills and mcp.json all conform."
+}

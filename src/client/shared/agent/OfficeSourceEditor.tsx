@@ -1,0 +1,448 @@
+import { ChevronLeft, ChevronRight, Link2, Save, TextCursorInput } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  invokeOffice,
+  isSourceDocumentFormat,
+  type OfficeDocument,
+  type OfficeInspectResult,
+  type OfficeProposalSummary,
+  type OfficeSelection
+} from '../api/office';
+import { OfficeProposalChanges, sourceProposalPatches } from './OfficeProposalChanges';
+import { sourceEditorText, sourceTextSelection, sourceWindowPatch } from './sourceTextPatch';
+import type { OfficeSession } from './useOfficeSession';
+import './OfficeSourceEditor.css';
+
+interface SourceWindow {
+  documentId: string;
+  version: number;
+  digest: string;
+  start: number;
+  next: number;
+  total: number;
+  lines: number;
+  encoding: string;
+  text: string;
+  partial: boolean;
+}
+
+function sourceWindow(view: OfficeDocument, offset: number): SourceWindow {
+  const inspect: OfficeInspectResult | undefined = view.result?.inspect;
+  if (
+    !isSourceDocumentFormat(view.format) ||
+    !inspect ||
+    typeof inspect.text !== 'string' ||
+    typeof inspect.startCharacter !== 'number' ||
+    typeof inspect.nextCharacter !== 'number' ||
+    typeof inspect.characterCount !== 'number' ||
+    typeof inspect.lineCount !== 'number' ||
+    inspect.startCharacter !== offset ||
+    inspect.nextCharacter > inspect.characterCount
+  ) {
+    throw new Error('原文窗口不完整，请重新载入文档。');
+  }
+  return {
+    documentId: view.documentId,
+    version: view.version,
+    digest: view.digest,
+    start: inspect.startCharacter,
+    next: inspect.nextCharacter,
+    total: inspect.characterCount,
+    lines: inspect.lineCount,
+    encoding: inspect.encoding ?? 'utf-8',
+    text: inspect.text,
+    partial: Boolean(inspect.partial)
+  };
+}
+
+interface Props {
+  session: OfficeSession;
+  proposal?: OfficeProposalSummary;
+  proposalIndex?: number;
+  proposalTotal?: number;
+  onPreviousProposal?: () => void;
+  onNextProposal?: () => void;
+  onConfirmProposal?: (acceptedPatchIndexes?: number[]) => void;
+  onRejectProposal?: () => void;
+  onSelection?: (selection: Partial<OfficeSelection>) => void;
+  onReference?: (selection: Partial<OfficeSelection>) => void;
+  focusRequest?: { id: string; selection: OfficeSelection };
+}
+
+export function OfficeSourceEditor({
+  session,
+  proposal,
+  proposalIndex = 0,
+  proposalTotal = 0,
+  onPreviousProposal,
+  onNextProposal,
+  onConfirmProposal,
+  onRejectProposal,
+  onSelection,
+  onReference,
+  focusRequest
+}: Props) {
+  const document = session.document;
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [offsets, setOffsets] = useState([0]);
+  const offset = offsets[offsets.length - 1] ?? 0;
+  const [windowView, setWindowView] = useState<SourceWindow>();
+  const [draft, setDraft] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [selected, setSelected] = useState<Partial<OfficeSelection>>();
+  const [proposalPatchIndex, setProposalPatchIndex] = useState(0);
+  const [locatePatch, setLocatePatch] = useState<{
+    startCharacter: number;
+    endCharacter: number;
+  }>();
+  const proposalPatches = sourceProposalPatches(proposal?.candidate);
+  const activePatch = proposalPatches[Math.min(proposalPatchIndex, proposalPatches.length - 1)];
+
+  useEffect(() => {
+    setOffsets([0]);
+    setWindowView(undefined);
+    setDraft('');
+  }, [document?.documentId]);
+
+  useEffect(() => {
+    setProposalPatchIndex(0);
+    setLocatePatch(undefined);
+  }, [proposal?.proposalId]);
+
+  useEffect(() => {
+    if (!document || !isSourceDocumentFormat(document.format)) return;
+    if (session.dirty && windowView?.documentId === document.documentId) return;
+    let active = true;
+    const baseline = document;
+    setLoading(true);
+    setError('');
+    const read =
+      offset === 0
+        ? Promise.resolve(baseline)
+        : invokeOffice('inspect', {
+            documentId: baseline.documentId,
+            targetVersion: baseline.version,
+            sourceOffset: offset
+          });
+    void read
+      .then((view) => {
+        if (!active) return;
+        if (view.version !== baseline.version || view.digest !== baseline.digest)
+          throw new Error('原文版本已变化，请刷新后继续。');
+        const next = sourceWindow(view, offset);
+        setWindowView(next);
+        setDraft(sourceEditorText(next.text));
+        setSelected(undefined);
+      })
+      .catch((reason) => {
+        if (!active) return;
+        setError(reason instanceof Error ? reason.message : '原文读取失败。');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [document?.documentId, document?.version, document?.digest, offset, session.dirty]);
+
+  // Draft undo/redo changes the shared session state without a textarea event.
+  useEffect(() => {
+    if (!windowView) return;
+    setDraft(session.values['source-window'] ?? sourceEditorText(windowView.text));
+  }, [session.values['source-window'], windowView]);
+
+  useEffect(() => {
+    const selection = focusRequest?.selection;
+    if (
+      !selection ||
+      !windowView ||
+      selection.documentId !== windowView.documentId ||
+      selection.version !== windowView.version ||
+      selection.digest !== windowView.digest ||
+      selection.startCharacter === undefined ||
+      selection.endCharacter === undefined
+    )
+      return;
+    if (selection.startCharacter < windowView.start || selection.endCharacter > windowView.next) {
+      setOffsets(selection.startCharacter === 0 ? [0] : [0, selection.startCharacter]);
+      return;
+    }
+    const raw = [...windowView.text];
+    const start = sourceEditorText(
+      raw.slice(0, selection.startCharacter - windowView.start).join('')
+    ).length;
+    const end = sourceEditorText(
+      raw.slice(0, selection.endCharacter - windowView.start).join('')
+    ).length;
+    inputRef.current?.focus();
+    inputRef.current?.setSelectionRange(start, end);
+  }, [focusRequest?.id, windowView]);
+
+  useEffect(() => {
+    if (
+      !locatePatch ||
+      !windowView ||
+      locatePatch.startCharacter < windowView.start ||
+      locatePatch.startCharacter > windowView.next
+    )
+      return;
+    const raw = [...windowView.text];
+    const start = sourceEditorText(
+      raw.slice(0, locatePatch.startCharacter - windowView.start).join('')
+    ).length;
+    const end = sourceEditorText(
+      raw.slice(0, Math.min(locatePatch.endCharacter, windowView.next) - windowView.start).join('')
+    ).length;
+    inputRef.current?.focus();
+    inputRef.current?.setSelectionRange(start, end);
+    setLocatePatch(undefined);
+  }, [locatePatch, windowView]);
+
+  const stale = Boolean(
+    windowView &&
+    document &&
+    (windowView.version !== document.version || windowView.digest !== document.digest)
+  );
+  const locked = Boolean(
+    session.busy || session.conflict || session.uncertain || session.awaitingRefresh
+  );
+  const proposalStale = Boolean(proposal && document && proposal.baseVersion !== document.version);
+  const focusProposalPatch = () => {
+    if (!activePatch) return;
+    setLocatePatch(activePatch);
+    if (
+      !windowView ||
+      activePatch.startCharacter < windowView.start ||
+      activePatch.startCharacter > windowView.next
+    )
+      setOffsets(activePatch.startCharacter === 0 ? [0] : [0, activePatch.startCharacter]);
+  };
+  const update = (value: string) => {
+    if (!windowView || locked) return;
+    try {
+      const patch = sourceWindowPatch(windowView.text, value, windowView.start);
+      setDraft(value);
+      session.stage('source-window', patch ? [patch] : [], value);
+      setError('');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '无法定位这处修改。');
+    }
+  };
+  const select = (start: number, end: number) => {
+    if (!windowView || session.dirty || locked) return;
+    const range = sourceTextSelection(windowView.text, windowView.start, start, end);
+    if (!range) {
+      setSelected(undefined);
+      onSelection?.({});
+      return;
+    }
+    const selection = {
+      startCharacter: range.startCharacter,
+      endCharacter: range.endCharacter,
+      label: `原文选区：${range.text.replace(/\s+/g, ' ').slice(0, 28)}`
+    };
+    setSelected(selection);
+    onSelection?.(selection);
+  };
+
+  return (
+    <section className="office-source-editor" aria-label="文档原文编辑区">
+      <header className="office-source-toolbar">
+        <div className="office-source-identity">
+          <TextCursorInput size={16} aria-hidden />
+          <strong>{document?.name ?? '源文件'}</strong>
+          <span>{windowView?.encoding.toUpperCase() ?? '原文'}</span>
+        </div>
+        <div className="office-source-actions">
+          {onReference ? (
+            <button
+              type="button"
+              onClick={() => selected && onReference(selected)}
+              disabled={locked || session.dirty || !selected}
+            >
+              <Link2 size={14} aria-hidden /> 引用选区
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => void session.undo()}
+            disabled={locked || !session.canUndo}
+          >
+            撤销
+          </button>
+          <button
+            type="button"
+            onClick={() => void session.redo()}
+            disabled={locked || !session.canRedo}
+          >
+            重做
+          </button>
+          <button
+            type="button"
+            className="is-primary"
+            onClick={() => void session.save()}
+            disabled={locked || stale || !session.dirty}
+          >
+            <Save size={14} aria-hidden /> 保存
+          </button>
+        </div>
+      </header>
+      <div className="office-source-window-status" role="status">
+        {windowView ? (
+          <>
+            <span>
+              字符 {windowView.start + 1}–{windowView.next} / {windowView.total}
+            </span>
+            <span>共 {windowView.lines} 行</span>
+            {selected && !session.dirty ? (
+              <span>
+                已选字符 {selected.startCharacter! + 1}–{selected.endCharacter} · 可引用
+              </span>
+            ) : null}
+            <span>{session.dirty ? '修改待保存' : '已保存'}</span>
+          </>
+        ) : (
+          <span>正在读取原文…</span>
+        )}
+      </div>
+      {stale ? (
+        <p className="office-source-warning" role="alert">
+          文档已有新版本，当前草稿仍保留。请核对后再保存。
+        </p>
+      ) : null}
+      {error ? (
+        <p className="office-source-warning" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {proposal ? (
+        <aside className="office-source-proposal" aria-label="原文 AI 修改建议">
+          <div className="office-source-proposal-heading">
+            <strong>AI 修改建议</strong>
+            <span>
+              {proposalIndex + 1} / {proposalTotal || 1}
+            </span>
+          </div>
+          {proposalStale ? (
+            <p role="alert">此建议基于旧版本，不能直接采纳。请重新选择范围。</p>
+          ) : null}
+          {proposalPatches.length ? (
+            <>
+              <div className="office-source-proposal-locate">
+                <button
+                  type="button"
+                  disabled={locked || session.dirty}
+                  onClick={focusProposalPatch}
+                >
+                  定位第 {proposalPatchIndex + 1} 处
+                </button>
+                {proposalPatches.length > 1 ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setProposalPatchIndex((value) => (value + 1) % proposalPatches.length)
+                    }
+                  >
+                    下一处
+                  </button>
+                ) : null}
+              </div>
+              <OfficeProposalChanges
+                before={document?.result?.inspect}
+                after={proposal.candidate}
+                stale={proposalStale}
+                activeSourcePatchIndex={proposalPatchIndex}
+              />
+            </>
+          ) : (
+            <p role="alert">候选内容缺少可核对的原文修改范围，暂不能采纳。</p>
+          )}
+          <div className="office-source-proposal-actions">
+            <button type="button" disabled={proposalIndex === 0} onClick={onPreviousProposal}>
+              上一条
+            </button>
+            <button
+              type="button"
+              disabled={proposalIndex >= proposalTotal - 1}
+              onClick={onNextProposal}
+            >
+              下一条
+            </button>
+            <button type="button" disabled={locked || session.dirty} onClick={onRejectProposal}>
+              拒绝
+            </button>
+            <button
+              type="button"
+              className="is-primary"
+              disabled={locked || session.dirty || proposalStale || !proposalPatches.length}
+              onClick={() => onConfirmProposal?.()}
+            >
+              {proposalPatches.length > 1 ? '采纳全部' : '采纳'}
+            </button>
+            {proposalPatches.length > 1 ? (
+              <button
+                type="button"
+                disabled={locked || session.dirty || proposalStale}
+                onClick={() => onConfirmProposal?.([proposalPatchIndex])}
+              >
+                仅采纳第 {proposalPatchIndex + 1} 处
+              </button>
+            ) : null}
+          </div>
+        </aside>
+      ) : null}
+      <textarea
+        ref={inputRef}
+        className="office-source-input"
+        aria-label="编辑文档原文"
+        value={draft}
+        spellCheck={false}
+        wrap="off"
+        readOnly={!windowView || loading || locked}
+        onSelect={(event) =>
+          select(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
+        }
+        onKeyUp={(event) =>
+          select(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
+        }
+        onMouseUp={(event) =>
+          select(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
+        }
+        onChange={(event) => update(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Tab' || event.metaKey || event.ctrlKey || event.altKey) return;
+          event.preventDefault();
+          const start = event.currentTarget.selectionStart;
+          const end = event.currentTarget.selectionEnd;
+          const input = event.currentTarget;
+          const next = `${draft.slice(0, start)}  ${draft.slice(end)}`;
+          update(next);
+          requestAnimationFrame(() => input.setSelectionRange(start + 2, start + 2));
+        }}
+      />
+      <footer className="office-source-pagination">
+        <span>{windowView?.partial ? '长文件按原文窗口分段读取与编辑' : '当前为原文最后一段'}</span>
+        <div>
+          <button
+            type="button"
+            aria-label="上一段原文"
+            disabled={locked || session.dirty || loading || offsets.length === 1}
+            onClick={() => setOffsets((previous) => previous.slice(0, -1))}
+          >
+            <ChevronLeft size={15} aria-hidden /> 上一段
+          </button>
+          <button
+            type="button"
+            aria-label="下一段原文"
+            disabled={locked || session.dirty || loading || !windowView || !windowView.partial}
+            onClick={() => windowView && setOffsets((previous) => [...previous, windowView.next])}
+          >
+            下一段 <ChevronRight size={15} aria-hidden />
+          </button>
+        </div>
+      </footer>
+    </section>
+  );
+}

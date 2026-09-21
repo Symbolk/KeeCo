@@ -1,0 +1,26 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../agent-runtime"
+    },
+    {
+      "path": "../contracts"
+    },
+    {
+      "path": "../secrets"
+    },
+    {
+      "path": "../usage"
+    },
+    {
+      "path": "../quota"
+    }
+  ]
+}

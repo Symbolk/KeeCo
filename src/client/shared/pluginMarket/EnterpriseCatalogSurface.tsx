@@ -1,0 +1,441 @@
+import { useEffect, useRef, useState } from 'react';
+import { Modal } from 'antd';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { pluginMarketApi, type PluginHubIntent } from '../api/pluginMarket';
+import { createClientIdempotencyKey } from '../api/idempotency';
+import { queryKeys } from '../hooks/queryKeys';
+import { catalogItemToDisplay, type PluginDisplayDocument } from './display';
+import { CommunityProductDetail, CommunityProductList } from './CommunityVisual';
+import { BundleImportForm } from './BundleImportForm';
+
+type CatalogProps = {
+  tenantId: string;
+  canManage?: boolean;
+  onOpen?: (document: PluginDisplayDocument) => void;
+};
+
+export function EnterpriseCatalogSurface(props: CatalogProps) {
+  return <EnterpriseCatalog key={props.tenantId} {...props} />;
+}
+
+function EnterpriseCatalog({ tenantId, canManage = false, onOpen }: CatalogProps) {
+  const queryClient = useQueryClient();
+  const [searchInput, setSearchInput] = useState('');
+  const [communityQuery, setCommunityQuery] = useState('');
+  const [sourceId, setSourceId] = useState('all');
+  const [selected, setSelected] = useState<PluginDisplayDocument | null>(null);
+  const [handoff, setHandoff] = useState(() => {
+    const query = new URLSearchParams(window.location.search);
+    return query.has('sourceId') && query.has('releaseId') && query.has('digest')
+      ? window.location.href
+      : '';
+  });
+  const [hubIntent, setHubIntent] = useState<PluginHubIntent | null>(null);
+  const [hubError, setHubError] = useState('');
+  const importController = useRef<AbortController | null>(null);
+  const importKeys = useRef(new Map<string, string>());
+  useEffect(() => () => importController.current?.abort(), []);
+  const catalogQuery = useInfiniteQuery({
+    queryKey: [...queryKeys.pluginMarket.catalog(tenantId), 'pages'],
+    initialPageParam: '',
+    queryFn: ({ signal, pageParam }) =>
+      pluginMarketApi.listEnterpriseCatalog({ cursor: pageParam || undefined }, signal),
+    getNextPageParam: (page) => page.nextCursor || undefined,
+    enabled: Boolean(tenantId)
+  });
+  const offersQuery = useQuery({
+    queryKey: queryKeys.pluginMarket.offers(tenantId, { pageSize: 200 }, ''),
+    queryFn: ({ signal }) => pluginMarketApi.listOffers({ pageSize: 200 }, signal),
+    enabled: Boolean(tenantId) && catalogQuery.isError
+  });
+  const communitySearch = useInfiniteQuery({
+    queryKey: [...queryKeys.pluginMarket.community(tenantId, communityQuery), 'pages', sourceId],
+    initialPageParam: '',
+    queryFn: ({ signal, pageParam }) =>
+      pluginMarketApi.searchCommunity(communityQuery, signal, pageParam || undefined, sourceId),
+    getNextPageParam: (page) => page.nextCursor || undefined,
+    enabled: Boolean(tenantId)
+  });
+  const sourcePolicies = useQuery({
+    queryKey: queryKeys.pluginMarket.sources(tenantId),
+    queryFn: ({ signal }) => pluginMarketApi.listPluginSources(signal),
+    enabled: Boolean(tenantId) && canManage
+  });
+  const localEntryLookup = useQuery({
+    queryKey: queryKeys.pluginMarket.catalogEntry(
+      tenantId,
+      selected?.product.sourceNamespace ?? '',
+      selected?.product.packageKey ?? ''
+    ),
+    queryFn: ({ signal }) =>
+      pluginMarketApi.findEnterpriseCatalogEntry(
+        selected!.product.sourceNamespace,
+        selected!.product.packageKey,
+        signal
+      ),
+    enabled: Boolean(tenantId && selected)
+  });
+  const updateSourcePolicy = useMutation({
+    mutationFn: (request: { sourceId: string; enabled: boolean; expectedRevision: number }) =>
+      pluginMarketApi.putPluginSourcePolicy(request),
+    onSuccess: () => {
+      setSelected(null);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarket.sources(tenantId) });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.pluginMarket.community(tenantId, communityQuery)
+      });
+    }
+  });
+  const importRelease = useMutation({
+    mutationFn: async (intent: { sourceId: string; releaseId: string; expectedDigest: string }) => {
+      const identity = JSON.stringify([intent.sourceId, intent.releaseId, intent.expectedDigest]);
+      let key = importKeys.current.get(identity);
+      if (!key) {
+        key = createClientIdempotencyKey('community-import');
+        importKeys.current.set(identity, key);
+      }
+      const controller = new AbortController();
+      importController.current = controller;
+      try {
+        return await pluginMarketApi.importRelease(
+          { ...intent, admit: true },
+          key,
+          controller.signal
+        );
+      } finally {
+        if (importController.current === controller) importController.current = null;
+      }
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarket.catalog(tenantId) });
+      if (selected) {
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.pluginMarket.catalogEntry(
+            tenantId,
+            selected.product.sourceNamespace,
+            selected.product.packageKey
+          )
+        });
+      }
+    }
+  });
+  const documents = (
+    catalogQuery.data?.pages.flatMap((page) => page.items) ??
+    (offersQuery.data?.items ?? []).map((item) => catalogItemToDisplay(item))
+  ).filter((document) => document?.product?.packageKey);
+  const communityDocuments = communitySearch.data?.pages.flatMap((page) => page.items) ?? [];
+  const sourceStatus = communitySearch.data?.pages[0]?.sourceStatus;
+  const failedSources = Array.from(
+    new Set(
+      communitySearch.data?.pages.flatMap(
+        (page) =>
+          page.sourceResults
+            ?.filter((source) => source.status === 'unavailable')
+            .map((source) => source.sourceId) ?? []
+      ) ?? []
+    )
+  );
+  const sourceOptions = Array.from(
+    new Set(['all', sourceId, ...(communitySearch.data?.pages[0]?.sources ?? [])])
+  );
+  const localEntry = localEntryLookup.data?.document;
+  const selectedImported = Boolean(
+    selected?.release &&
+    localEntry?.product.sourceNamespace === selected.product.sourceNamespace &&
+    localEntry.product.packageKey === selected.product.packageKey &&
+    localEntry.release?.releaseDigest === selected.release.releaseDigest
+  );
+  const loading = catalogQuery.isLoading || (catalogQuery.isError && offersQuery.isLoading);
+  const error = catalogQuery.isError && offersQuery.isError ? '企业目录暂时不可用' : null;
+
+  async function resolveHandoff() {
+    if (importRelease.isPending) return;
+    setHubIntent(null);
+    setHubError('');
+    importRelease.reset();
+    try {
+      const url = new URL(handoff);
+      if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password)
+        throw new Error();
+      const intent = await pluginMarketApi.resolveHubIntent({
+        sourceId: url.searchParams.get('sourceId') || '',
+        releaseId: url.searchParams.get('releaseId') || '',
+        digest: url.searchParams.get('digest') || ''
+      });
+      setHubIntent(intent);
+    } catch {
+      setHubError('交接链接无效或发行暂时不可用，请从社区重新获取链接。');
+    }
+  }
+
+  return (
+    <div className="lk-plugin">
+      {canManage && (
+        <BundleImportForm
+          onImported={() => {
+            void queryClient.invalidateQueries({
+              queryKey: queryKeys.pluginMarket.catalog(tenantId)
+            });
+          }}
+        />
+      )}
+      <CommunityProductList
+        documents={documents}
+        loading={loading}
+        error={error}
+        onRetry={() => {
+          void catalogQuery.refetch();
+          void offersQuery.refetch();
+        }}
+        onOpen={onOpen}
+      />
+      {catalogQuery.hasNextPage && (
+        <button
+          type="button"
+          disabled={catalogQuery.isFetchingNextPage}
+          onClick={() => void catalogQuery.fetchNextPage()}
+        >
+          {catalogQuery.isFetchingNextPage ? '正在加载' : '加载更多'}
+        </button>
+      )}
+      <section className="lk-community-search" aria-label="搜索社区">
+        <h2>搜索社区</h2>
+        <p>社区结果不会写入企业目录，引入后才会出现在上方。</p>
+        {canManage && sourcePolicies.data && sourcePolicies.data.items.length > 0 && (
+          <div className="lk-source-policies" aria-label="企业插件来源策略">
+            {sourcePolicies.data.items.map((policy) => (
+              <div key={policy.sourceId}>
+                <span>{policy.sourceId}</span>
+                <span>{policy.enabled ? '已开放' : '未开放'}</span>
+                <button
+                  type="button"
+                  disabled={updateSourcePolicy.isPending}
+                  onClick={() =>
+                    updateSourcePolicy.mutate({
+                      sourceId: policy.sourceId,
+                      enabled: !policy.enabled,
+                      expectedRevision: policy.revision
+                    })
+                  }
+                >
+                  {policy.enabled ? '停用来源' : '开放来源'}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {updateSourcePolicy.isError && <p role="alert">来源策略已变化，请刷新后重试。</p>}
+        {sourceOptions.length > 1 && (
+          <label className="lk-source-picker">
+            插件来源
+            <select
+              value={sourceId}
+              onChange={(event) => {
+                setSourceId(event.target.value);
+                setSelected(null);
+              }}
+            >
+              {sourceOptions.map((option) => (
+                <option key={option} value={option}>
+                  {option === 'all' ? '全部已开放来源' : option}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            setCommunityQuery(searchInput.trim());
+          }}
+        >
+          <label>
+            <span className="sr-only">社区搜索词</span>
+            <input
+              type="search"
+              value={searchInput}
+              placeholder="搜索社区插件"
+              onChange={(event) => setSearchInput(event.target.value)}
+            />
+          </label>
+          <button type="submit">搜索</button>
+        </form>
+        {sourceStatus === 'unconfigured' && <p>当前插件来源尚未配置，企业目录可独立使用。</p>}
+        {sourceStatus === 'disabled' && <p>当前插件来源尚未对本企业开放。</p>}
+        {(sourceStatus === 'unavailable' || communitySearch.isError) && (
+          <p role="status">社区搜索暂时不可用。</p>
+        )}
+        {failedSources.length > 0 && communityDocuments.length > 0 && (
+          <p role="status">
+            部分来源暂时不可用：{failedSources.join('、')}。已显示其他来源的结果。
+          </p>
+        )}
+        {(sourceStatus === 'ok' || sourceStatus === 'partial' || communityDocuments.length > 0) && (
+          <CommunityProductList
+            documents={communityDocuments}
+            loading={communitySearch.isLoading}
+            onOpen={(document) => {
+              if (importRelease.isPending) return;
+              importRelease.reset();
+              setSelected(document);
+            }}
+          />
+        )}
+        {communitySearch.hasNextPage && (
+          <button
+            type="button"
+            disabled={communitySearch.isFetchingNextPage}
+            onClick={() => void communitySearch.fetchNextPage()}
+          >
+            更多社区结果
+          </button>
+        )}
+      </section>
+      <section className="lk-community-search" aria-label="社区交接">
+        <h2>从社区交接</h2>
+        <p>粘贴社区交接链接，核对后引入企业目录。</p>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void resolveHandoff();
+          }}
+        >
+          <label>
+            <span className="sr-only">社区交接链接</span>
+            <input
+              type="url"
+              required
+              value={handoff}
+              placeholder="粘贴社区交接链接"
+              onChange={(event) => setHandoff(event.target.value)}
+            />
+          </label>
+          <button type="submit" disabled={importRelease.isPending}>
+            核对发行
+          </button>
+        </form>
+        {hubError && <p role="status">{hubError}</p>}
+        {hubIntent && (
+          <div>
+            <p>
+              {hubIntent.releaseId} ·{' '}
+              {hubIntent.sourceStatus === 'ok' ? '发行已核对' : '来源未配置或发行不可用'}
+            </p>
+            <button
+              type="button"
+              disabled={
+                hubIntent.sourceStatus !== 'ok' ||
+                importRelease.isPending ||
+                importRelease.isSuccess
+              }
+              onClick={() => importRelease.mutate(hubIntent)}
+            >
+              引入企业市场
+            </button>
+          </div>
+        )}
+      </section>
+      {importRelease.isPending && !selected && (
+        <p role="status">
+          正在下载并校验社区签名包…{' '}
+          <button type="button" onClick={() => importController.current?.abort()}>
+            取消请求
+          </button>
+        </p>
+      )}
+      {importRelease.isError && <p role="alert">引入失败，请确认目录管理权限并重新核对发行。</p>}
+      {importRelease.isSuccess && <p role="status">已引入企业目录，可从企业插件详情预检安装。</p>}
+      <Modal
+        open={Boolean(selected)}
+        title="社区插件详情"
+        footer={null}
+        width={1000}
+        onCancel={() => setSelected(null)}
+        destroyOnHidden
+      >
+        {selected && (
+          <div className="lk-plugin">
+            <CommunityProductDetail
+              document={{
+                ...selected,
+                actions: selected.actions
+                  .filter((action) => action.code !== 'view')
+                  .map((action) => ({
+                    ...action,
+                    executable:
+                      action.executable &&
+                      !(
+                        action.code === 'import' &&
+                        (importRelease.isPending ||
+                          importRelease.isSuccess ||
+                          Boolean(localEntry) ||
+                          localEntryLookup.isLoading ||
+                          localEntryLookup.isError)
+                      )
+                  }))
+              }}
+              onAction={(code) => {
+                if (
+                  code === 'import' &&
+                  selected.release &&
+                  !importRelease.isPending &&
+                  !importRelease.isSuccess &&
+                  !localEntry &&
+                  !localEntryLookup.isLoading &&
+                  !localEntryLookup.isError
+                ) {
+                  importRelease.mutate({
+                    sourceId: selected.release.sourceNamespace,
+                    releaseId: selected.release.releaseId,
+                    expectedDigest: selected.release.releaseDigest
+                  });
+                }
+              }}
+            >
+              <p>{selected.product.summary}</p>
+              {localEntryLookup.isLoading && <p role="status">正在核对企业目录…</p>}
+              {localEntryLookup.isError && (
+                <p role="alert">企业目录状态暂时无法核对，请稍后重试。</p>
+              )}
+              {localEntry && (
+                <p role="status">
+                  企业目录{localEntry.context.admission === 'admitted' ? '已批准版本' : '已有版本'}{' '}
+                  {localEntry.release?.version ?? '待准入'}。
+                  {onOpen && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelected(null);
+                        onOpen(localEntry);
+                      }}
+                    >
+                      查看企业条目
+                    </button>
+                  )}
+                </p>
+              )}
+              {localEntry && selected.release && !selectedImported && (
+                <p>
+                  社区版本 {selected.release.version}{' '}
+                  与企业目录当前版本不同；如需更新，请在企业条目中核对后申请。
+                </p>
+              )}
+              {importRelease.isPending && (
+                <p role="status">
+                  正在下载并校验社区签名包…{' '}
+                  <button type="button" onClick={() => importController.current?.abort()}>
+                    取消请求
+                  </button>
+                </p>
+              )}
+              {(importRelease.isSuccess || selectedImported) && (
+                <p role="status">已引入企业目录。</p>
+              )}
+              {importRelease.isError && <p role="alert">引入失败，请确认企业目录管理权限。</p>}
+            </CommunityProductDetail>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}

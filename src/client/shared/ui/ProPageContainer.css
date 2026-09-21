@@ -1,0 +1,60 @@
+.pro-page-container.ant-pro-page-container {
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  background: transparent;
+}
+
+/* Platform/tenant consoles: do not paint a second surface over the layout gutter. */
+.admin-page-container.ant-pro-page-container,
+.admin-page-container .ant-pro-grid-content,
+.admin-page-container .ant-pro-grid-content-children,
+.admin-page-container .ant-pro-page-container-children-container,
+.admin-page-container .ant-pro-page-container-children-content,
+.admin-page-container .ant-pro-page-container-warp,
+.admin-page-container .ant-page-header {
+  background: transparent !important;
+  box-shadow: none;
+}
+
+.pro-page-container .ant-pro-page-container-children-container,
+.pro-page-container .ant-pro-grid-content,
+.pro-page-container .ant-pro-grid-content-children,
+.pro-page-container .ant-pro-page-container-children-content {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+.pro-page-container .ant-page-header {
+  padding-inline: 0;
+  padding-block: 0 12px;
+  background: transparent;
+}
+
+.pro-page-container.admin-page-container .ant-page-header {
+  padding-block-end: 8px;
+}
+
+.pro-page-container
+  .ant-page-header:not(:has(.ant-page-header-heading-extra *)):not(:has(.ant-tabs)):not(
+    :has(.ant-page-header-footer *)
+  ),
+.pro-page-container .ant-page-header-heading:empty,
+.pro-page-container .ant-page-header-heading-left:empty {
+  display: none;
+}
+
+.pro-page-container .ant-page-header-heading {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pro-page-container .ant-page-header-heading-extra {
+  margin-inline-start: 0;
+  max-width: 100%;
+}

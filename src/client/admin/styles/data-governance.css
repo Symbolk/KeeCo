@@ -1,0 +1,212 @@
+/* Admin UI data and governance surfaces. */
+.admin-console-shell .tenant-data-page {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  width: 100%;
+}
+
+.admin-page-heading-surface {
+  padding: 2px 2px 0;
+}
+
+.admin-page-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  gap: 10px;
+}
+
+.admin-page-actions > .ant-space,
+.admin-page-actions > .ant-space-compact {
+  margin-left: auto;
+}
+
+.admin-page-heading-copy {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.admin-page-kicker.ant-typography {
+  color: var(--admin-ui-blue);
+  font-size: 12px;
+  font-weight: 820;
+  letter-spacing: 0;
+}
+
+.admin-console-shell .admin-data-card.panel {
+  border-color: var(--admin-color-border) !important;
+  box-shadow: 0 14px 36px rgba(23, 48, 96, 0.06);
+}
+
+.admin-console-shell .admin-data-card > .ant-card-head {
+  min-height: 54px;
+  padding: 0 16px;
+  background: linear-gradient(180deg, var(--admin-color-bg-container), #fbfdff);
+  border-bottom-color: #edf2fa;
+}
+
+.admin-console-shell .admin-data-card > .ant-card-head .ant-card-head-title {
+  color: var(--admin-ui-heading);
+  font-weight: 820;
+}
+
+.admin-console-shell .admin-data-card > .ant-card-body {
+  padding: 14px;
+}
+
+.admin-console-shell .admin-data-card .ant-card-extra .ant-space {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.admin-console-shell .app-table-query-form {
+  margin-bottom: 14px;
+  padding: 14px;
+  background: linear-gradient(180deg, #fbfdff, #f7fbff);
+  border-color: var(--admin-color-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88);
+}
+
+.admin-console-shell .app-table-query-grid {
+  grid-template-columns: repeat(4, minmax(168px, 1fr)) auto;
+  gap: 12px;
+}
+
+.admin-console-shell .app-table-query-form .ant-form-item-label > label {
+  color: var(--admin-color-text-secondary);
+  font-size: 12px;
+  font-weight: 760;
+}
+
+.admin-console-shell .app-table-query-actions .ant-btn {
+  height: 32px;
+  border-radius: 8px;
+}
+
+.admin-console-shell .app-data-table {
+  --table-header-bg: var(--tlaic-color-bg-fill, var(--admin-color-bg-fill));
+  --table-cell-bg: var(--tlaic-color-bg-container, var(--admin-color-bg-container));
+  --table-cell-bg-alt: var(--tlaic-color-bg-fill, var(--admin-color-bg-fill));
+  --table-cell-bg-hover: var(--tlaic-color-primary-soft, var(--admin-color-primary-soft));
+  --table-row-alt: color-mix(
+    in srgb,
+    var(--tlaic-color-primary, var(--admin-color-primary)) 4%,
+    transparent
+  );
+  --table-row-hover: color-mix(
+    in srgb,
+    var(--tlaic-color-primary, var(--admin-color-primary)) 10%,
+    var(--tlaic-color-bg-container, var(--admin-color-bg-container))
+  );
+  --table-grid: var(--tlaic-color-border, var(--admin-color-border));
+}
+
+.admin-console-shell .app-data-table .ant-table {
+  color: var(--admin-color-text-heading);
+}
+
+.admin-console-shell .app-data-table .ant-table-cell {
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+
+.admin-console-shell .app-data-table .ant-table-cell .ant-typography {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.admin-table-identity-cell {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.admin-table-identity-cell .ant-typography {
+  min-width: 0;
+}
+
+.admin-table-code-ellipsis {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
+.admin-console-shell .app-data-table .ant-table-container,
+.admin-console-shell .ant-table-wrapper:not(.app-data-table) .ant-table-container {
+  border-color: var(--admin-color-border);
+  border-radius: 8px;
+}
+
+.admin-console-shell .app-data-table .ant-table-thead > tr > th,
+.admin-console-shell .ant-table-wrapper:not(.app-data-table) .ant-table-thead > tr > th {
+  height: 46px;
+  padding: 11px 14px;
+  color: var(--admin-color-text-body);
+  font-size: 12px;
+  font-weight: 820;
+  background: var(--admin-color-bg-fill) !important;
+  border-bottom-color: var(--tlaic-color-split, var(--admin-color-split));
+}
+
+.admin-console-shell .app-data-table .ant-table-tbody > tr > td,
+.admin-console-shell .ant-table-wrapper:not(.app-data-table) .ant-table-tbody > tr > td {
+  padding: 12px 14px;
+  color: var(--admin-color-text-body);
+  border-bottom-color: var(--tlaic-color-split, var(--admin-color-split));
+}
+
+.admin-console-shell .app-data-table .ant-table-tbody > tr:hover > td,
+.admin-console-shell .ant-table-wrapper:not(.app-data-table) .ant-table-tbody > tr:hover > td {
+  background: color-mix(
+    in srgb,
+    var(--admin-color-primary) 10%,
+    var(--admin-color-bg-container)
+  ) !important;
+}
+
+.admin-console-shell .app-data-table .ant-btn-sm,
+.admin-console-shell .ant-table-wrapper .ant-btn-sm {
+  height: 28px;
+  padding-inline: 9px;
+  border-radius: 7px;
+}
+
+.admin-console-shell .app-data-table code,
+.admin-console-shell .ant-table-wrapper code {
+  color: #1f4d83;
+  background: #f5f9ff;
+  border: 1px solid var(--admin-color-border);
+  border-radius: 6px;
+}
+
+.admin-console-shell .admin-row-clickable td,
+.admin-console-shell .member-row-clickable td,
+.admin-console-shell .tenant-audit-page .app-data-table .ant-table-tbody > tr > td,
+.admin-console-shell .platform-audit-page .app-data-table .ant-table-tbody > tr > td {
+  cursor: pointer;
+}
+
+@container admin-content (max-width: 980px) {
+  .admin-console-shell .app-table-query-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-console-shell .app-table-query-actions {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+    padding-top: 0;
+  }
+
+  .admin-console-shell .app-table-query-actions .ant-space,
+  .admin-console-shell .app-table-query-actions .ant-btn {
+    width: 100%;
+  }
+}

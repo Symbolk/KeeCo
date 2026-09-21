@@ -1,0 +1,203 @@
+import { useEffect, useRef, useState } from 'react';
+import { invokeOffice, type OfficeDocument } from '../api/office';
+import { OfficeProposalChanges } from './OfficeProposalChanges';
+import './OfficeDocumentHistory.css';
+
+interface Props {
+  document: OfficeDocument;
+  dirty: boolean;
+  onClose: () => void;
+}
+type VersionPair = { before: number; after: number };
+type Comparison = {
+  key: string;
+  before?: OfficeDocument;
+  after?: OfficeDocument;
+  error?: string;
+};
+
+function latestPair(version: number): VersionPair {
+  return { before: Math.max(1, version - 1), after: version };
+}
+
+async function readRevision(document: OfficeDocument, version: number): Promise<OfficeDocument> {
+  const view = await invokeOffice('inspect', {
+    documentId: document.documentId,
+    targetVersion: version
+  });
+  if (
+    view.documentId !== document.documentId ||
+    view.version !== version ||
+    !/^[a-f0-9]{64}$/.test(view.digest) ||
+    !view.result?.inspect ||
+    (document.format && view.format !== document.format)
+  ) {
+    throw new Error('版本内容无法核对，请重新载入文档。');
+  }
+  return view;
+}
+
+/** Reads immutable revisions through the existing owner-scoped Office API.
+ * The editor and its drafts remain mounted; a comparison never accepts a
+ * historical inspect result into the editable session. */
+export function OfficeDocumentHistory(props: Props) {
+  return <OfficeRevisionComparison key={props.document.documentId} {...props} />;
+}
+
+function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
+  const [pair, setPair] = useState(() => latestPair(document.version));
+  const [beforeInput, setBeforeInput] = useState(String(pair.before));
+  const [afterInput, setAfterInput] = useState(String(pair.after));
+  const [formError, setFormError] = useState('');
+  const [retry, setRetry] = useState(0);
+  const [comparison, setComparison] = useState<Comparison>();
+  const beforeField = useRef<HTMLInputElement>(null);
+  const requestKey = `${document.documentId}:${document.format ?? ''}:${pair.before}:${pair.after}:${retry}`;
+  const visible = comparison?.key === requestKey ? comparison : undefined;
+  const hasHistory = document.version > 1;
+  const loading = hasHistory && !visible;
+
+  useEffect(() => beforeField.current?.focus(), []);
+  useEffect(() => {
+    if (!hasHistory) return;
+    if (pair.before === pair.after) {
+      const next = latestPair(document.version);
+      setPair(next);
+      setBeforeInput(String(next.before));
+      setAfterInput(String(next.after));
+      return;
+    }
+    let active = true;
+    void Promise.all([readRevision(document, pair.before), readRevision(document, pair.after)])
+      .then(([before, after]) => {
+        if (active) setComparison({ key: requestKey, before, after });
+      })
+      .catch(() => {
+        if (active) setComparison({ key: requestKey, error: '暂时无法读取这两个版本，请重试。' });
+      });
+    return () => {
+      active = false;
+    };
+  }, [document.documentId, document.format, hasHistory, pair.before, pair.after, requestKey]);
+
+  const compareLatest = () => {
+    const next = latestPair(document.version);
+    setBeforeInput(String(next.before));
+    setAfterInput(String(next.after));
+    setFormError('');
+    setPair(next);
+    setRetry((value) => value + 1);
+  };
+
+  return (
+    <section
+      className="office-document-history"
+      aria-label="文档版本对比"
+      aria-busy={loading}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.stopPropagation();
+          onClose();
+        }
+      }}
+    >
+      <header>
+        <div>
+          <strong>版本对比</strong>
+          <small>当前 v{document.version}</small>
+        </div>
+        <button type="button" onClick={onClose}>
+          收起版本对比
+        </button>
+      </header>
+      {hasHistory ? (
+        <>
+          <form
+            className="office-document-history-controls"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const before = Number(beforeInput),
+                after = Number(afterInput);
+              if (
+                !Number.isSafeInteger(before) ||
+                !Number.isSafeInteger(after) ||
+                before < 1 ||
+                after > document.version ||
+                before >= after
+              ) {
+                setFormError(`请选择 1 到 ${document.version} 之间的两个版本，原版本应更早。`);
+                return;
+              }
+              setFormError('');
+              setPair({ before, after });
+              setRetry((value) => value + 1);
+            }}
+          >
+            <label>
+              原版本
+              <input
+                ref={beforeField}
+                type="number"
+                min={1}
+                max={document.version - 1}
+                step={1}
+                required
+                value={beforeInput}
+                onChange={(event) => setBeforeInput(event.target.value)}
+              />
+            </label>
+            <span aria-hidden>→</span>
+            <label>
+              对照版本
+              <input
+                type="number"
+                min={2}
+                max={document.version}
+                step={1}
+                required
+                value={afterInput}
+                onChange={(event) => setAfterInput(event.target.value)}
+              />
+            </label>
+            <button type="submit">比较</button>
+            {pair.after < document.version ? (
+              <button type="button" onClick={compareLatest}>
+                比较最新两版
+              </button>
+            ) : null}
+          </form>
+          {formError ? <p role="alert">{formError}</p> : null}
+          {dirty ? <p>这里比较已保存的版本；正在编辑的修改仍保留在文档中。</p> : null}
+          {loading ? (
+            <p role="status">
+              正在读取 v{pair.before} 和 v{pair.after}…
+            </p>
+          ) : null}
+          {visible?.error ? (
+            <div role="alert">
+              <p>{visible.error}</p>
+              <button type="button" onClick={() => setRetry((value) => value + 1)}>
+                重试版本对比
+              </button>
+            </div>
+          ) : null}
+          {visible?.before && visible.after ? (
+            <div className="office-document-history-content">
+              <p>
+                已保存版本 v{visible.before.version} → v{visible.after.version}
+              </p>
+              <OfficeProposalChanges
+                before={visible.before.result?.inspect}
+                after={visible.after.result?.inspect}
+                stale={false}
+                purpose="version"
+              />
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <p>当前是第一个保存版本，后续修改保存后可在这里比较。</p>
+      )}
+    </section>
+  );
+}

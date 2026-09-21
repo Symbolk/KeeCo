@@ -1,0 +1,96 @@
+import { createInterface } from 'node:readline';
+import type { IdentityService } from '@keeco/identity';
+
+/**
+ * Bootstrap user management against the configured database. Credentials live
+ * only in PostgreSQL — never in YAML, logs or command output.
+ */
+export async function usersCommand(args: string[], service: IdentityService): Promise<void> {
+  const [action, ...rest] = args;
+  if (action === 'list') {
+    const users = await service.listUsers();
+    for (const user of users) {
+      console.log(
+        `${user.id}  ${user.email}  ${user.displayName}  ${user.status}  roles=${user.roles.join(',')}`
+      );
+    }
+    if (users.length === 0) console.log('(no users)');
+    return;
+  }
+  if (action === 'create') {
+    const flags = parseFlags(rest);
+    const email = flags.get('email');
+    const name = flags.get('name');
+    if (!email || !name) {
+      throw new Error(
+        'Usage: users create --email <email> --name <display name> [--password <password>] [--roles a,b]'
+      );
+    }
+    const password = flags.get('password') ?? (await promptPassword());
+    const roles = flags
+      .get('roles')
+      ?.split(',')
+      .map((role) => role.trim())
+      .filter(Boolean);
+    const user = await service.createUser({
+      email,
+      displayName: name,
+      password,
+      ...(roles && roles.length > 0 ? { roles } : {})
+    });
+    console.log(`created ${user.id} (${user.email})`);
+    return;
+  }
+  if (action === 'reset-password') {
+    const flags = parseFlags(rest);
+    const email = flags.get('email');
+    if (!email) {
+      throw new Error(
+        'Usage: users reset-password --email <email> [--password <password>]  (operator recovery; revokes all sessions)'
+      );
+    }
+    const password = flags.get('password') ?? (await promptPassword());
+    const result = await service.resetPassword({ email, newPassword: password });
+    if (!result.ok) throw new Error(`Reset failed: ${result.message}`);
+    console.log(`password reset for ${email} (${result.userId}); all sessions revoked`);
+    return;
+  }
+  throw new Error(
+    'Usage: users list | users create --email <email> --name <display name> | users reset-password --email <email>'
+  );
+}
+
+function parseFlags(args: string[]): Map<string, string> {
+  const flags = new Map<string, string>();
+  for (let index = 0; index < args.length; index += 2) {
+    const key = args[index];
+    const value = args[index + 1];
+    if (!key?.startsWith('--') || value === undefined || value.startsWith('--')) {
+      throw new Error('Invalid flags; each --flag needs a value');
+    }
+    flags.set(key.slice(2), value);
+  }
+  return flags;
+}
+
+/** Read a password without echoing it to the terminal. */
+function promptPassword(): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+    const writable = rl as unknown as { _writeToOutput?: (chunk: string) => void };
+    const original = writable._writeToOutput?.bind(rl);
+    if (writable._writeToOutput && original) {
+      writable._writeToOutput = (chunk: string) => {
+        // Echo nothing for typed characters; keep the prompt itself visible.
+        if (!chunk.startsWith('Password:')) return;
+        original(chunk);
+      };
+    }
+    rl.question('Password: ', (answer) => {
+      rl.close();
+      process.stdout.write('\n');
+      if (!answer) reject(new Error('Password must not be empty'));
+      else resolve(answer);
+    });
+  });
+}

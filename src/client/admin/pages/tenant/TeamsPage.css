@@ -1,0 +1,630 @@
+/*
+ * Teams workspace: fill the shell content viewport; left tree and right
+ * members each own an independent overflow scrollport.
+ */
+
+/* Lock ProLayout content scrollport when this page is mounted. */
+.admin-pro-layout-root .ant-layout-content.ant-pro-layout-content:has(.tenant-teams-page) {
+  display: flex !important;
+  flex-direction: column;
+  overflow: hidden !important;
+}
+
+.admin-pro-layout-content:has(.tenant-teams-page) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: 0;
+  height: 100%;
+  max-height: 100%;
+  overflow: hidden;
+}
+
+.tenant-teams-page.admin-page-container.ant-pro-page-container {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  max-height: 100%;
+  overflow: hidden;
+}
+
+.tenant-teams-page .ant-pro-grid-content,
+.tenant-teams-page .ant-pro-grid-content > .ant-pro-grid-content-children,
+.tenant-teams-page .ant-pro-page-container-children-container,
+.tenant-teams-page .ant-pro-page-container-children-content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  max-height: 100%;
+  overflow: hidden;
+}
+
+.tenant-teams-workspace {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  /* Explicit viewport budget so panes fill even if an intermediate wrapper breaks %. */
+  height: calc(100dvh - var(--admin-pro-header-height, 56px) - 44px);
+  max-height: calc(100dvh - var(--admin-pro-header-height, 56px) - 44px);
+  overflow: hidden;
+}
+
+.tenant-teams-layout {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 18%) minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  max-height: 100%;
+  overflow: hidden;
+}
+
+/* --- Left tree panel --- */
+
+.tenant-teams-tree-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  max-height: 100%;
+  padding: 14px 12px;
+  background: var(--admin-color-bg-container);
+  border: 1px solid var(--admin-color-border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.tenant-teams-tree-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tenant-teams-tree-title {
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.tenant-teams-tree-search {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.tenant-teams-tree-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.tenant-teams-tree-empty {
+  margin-block: 24px;
+}
+
+.tenant-teams-org-tree {
+  min-width: 0;
+  background: transparent;
+}
+
+.tenant-teams-org-tree .ant-tree-treenode {
+  padding: 2px 0;
+  align-items: center;
+}
+
+.tenant-teams-org-tree .ant-tree-node-content-wrapper {
+  min-width: 0;
+  padding-block: 6px;
+  padding-inline: 8px;
+  border-radius: 6px;
+  line-height: 1.45;
+}
+
+.tenant-teams-org-tree .ant-tree-iconEle {
+  width: 20px;
+  height: 20px;
+  line-height: 20px;
+  font-size: 15px;
+}
+
+.tenant-teams-org-tree .ant-tree-switcher {
+  width: 22px;
+  line-height: 32px;
+}
+
+.tenant-teams-tree-node-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.tenant-teams-tree-node-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--admin-color-text, rgba(0, 0, 0, 0.88));
+  font-size: 14px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tenant-teams-tree-node-meta {
+  flex: 0 0 auto;
+  font-size: 12px;
+}
+
+/* --- Right detail area --- */
+
+.tenant-teams-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  max-height: 100%;
+  overflow: hidden;
+}
+
+.tenant-teams-query-filter {
+  flex: 0 0 auto;
+  margin-bottom: 0;
+  padding: 12px 12px 0;
+  background: var(--admin-color-bg-container);
+  border: 1px solid var(--admin-color-border);
+  border-radius: 8px;
+}
+
+.tenant-teams-detail-scroll {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.tenant-teams-empty-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 160px;
+  padding: 24px;
+  background: var(--admin-color-bg-container);
+  border: 1px solid var(--admin-color-border);
+  border-radius: 8px;
+}
+
+.tenant-teams-empty-state--inline {
+  min-height: 120px;
+  border-style: dashed;
+}
+
+.tenant-teams-search-hint {
+  margin-bottom: 0;
+}
+
+.tenant-teams-member-table {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+/* --- Context strip --- */
+
+.tenant-teams-context-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--admin-color-bg-fill, var(--admin-color-bg-layout, #f5f7fa));
+  border: 1px solid var(--admin-color-border);
+  border-radius: 8px;
+}
+
+.tenant-teams-context-strip--unassigned {
+  gap: 4px;
+}
+
+.tenant-teams-context-info {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tenant-teams-context-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tenant-teams-context-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tenant-teams-context-icon {
+  flex: 0 0 auto;
+  color: var(--admin-color-primary, #7c3aed);
+  font-size: 18px;
+}
+
+.tenant-teams-context-desc .ant-descriptions-item-label {
+  white-space: nowrap;
+}
+
+.tenant-teams-context-actions {
+  padding-top: 4px;
+  border-top: 1px solid var(--admin-color-border);
+}
+
+.tenant-teams-context-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.tenant-teams-context-action-primary,
+.tenant-teams-context-action-danger {
+  min-width: 0;
+}
+
+.tenant-teams-context-action-danger {
+  margin-inline-start: auto;
+}
+
+.tenant-teams-context-danger-wrap {
+  display: inline-flex;
+}
+
+.tenant-teams-action-divider.ant-divider-vertical {
+  top: 0;
+  height: 1.4em;
+  margin-inline: 2px;
+}
+
+/* --- Member table --- */
+
+.tenant-teams-member-table .ant-table-thead > tr > th {
+  white-space: nowrap;
+}
+
+.tenant-teams-member-table .ant-table-cell {
+  vertical-align: middle;
+}
+
+/* --- Help popover --- */
+
+.tenant-team-help-trigger {
+  display: inline-grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  padding: 0;
+  color: var(--admin-color-text-secondary, #64748b);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  outline: none;
+  transition:
+    color 0.16s ease,
+    background 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.tenant-team-help-trigger:hover {
+  color: var(--admin-color-primary, #7c3aed);
+  background: color-mix(in srgb, var(--admin-color-primary, #7c3aed) 8%, transparent);
+}
+
+.tenant-team-help-trigger:focus-visible {
+  color: var(--admin-color-primary, #7c3aed);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--admin-color-primary, #7c3aed) 16%, transparent);
+}
+
+.tenant-team-help-popover-root .ant-popover-inner {
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--admin-color-border, #dfe8f6) 88%, #c7d7ef);
+  border-radius: 12px;
+  box-shadow:
+    0 8px 24px rgba(23, 48, 96, 0.08),
+    0 2px 8px rgba(23, 48, 96, 0.04);
+}
+
+.tenant-team-help-popover-root .ant-popover-inner-content {
+  padding: 0;
+}
+
+.tenant-team-help-popover {
+  width: min(380px, calc(100vw - 32px));
+  padding: 12px 16px;
+}
+
+.tenant-team-help-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.tenant-team-help-list li {
+  position: relative;
+  padding-left: 14px;
+  color: var(--admin-color-text-body, #334155);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.tenant-team-help-list li::before {
+  content: '';
+  position: absolute;
+  top: 0.62em;
+  left: 0;
+  width: 5px;
+  height: 5px;
+  background: color-mix(in srgb, var(--admin-color-primary, #7c3aed) 72%, #94a3b8);
+  border-radius: 999px;
+}
+
+/* --- Quota cells --- */
+
+.tenant-team-quota-cell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tenant-team-quota-edit {
+  flex: 0 0 24px;
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  color: var(--admin-ui-muted);
+}
+
+.tenant-team-quota-edit:hover {
+  color: var(--admin-ui-blue);
+  background: rgba(124, 58, 237, 0.08);
+}
+
+.tenant-team-quota-tags {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tenant-team-quota-tag.ant-tag {
+  margin-inline-end: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- Member cells --- */
+
+.tenant-org-member-name-cell {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tenant-org-member-icon {
+  margin-top: 3px;
+  color: #5b7c99;
+}
+
+.tenant-org-member-text {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.tenant-team-member-email {
+  display: inline-block;
+  max-width: 170px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tenant-team-member-usage-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tenant-team-member-usage-detail {
+  padding-inline: 0;
+  height: auto;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.tenant-team-table-icon {
+  flex: 0 0 auto;
+  color: var(--admin-ui-blue);
+  font-size: 14px;
+}
+
+.tenant-team-node-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--admin-ui-heading);
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tenant-team-node-actions {
+  flex: 0 0 auto;
+}
+
+.tenant-team-node-actions.tm-table-action-group {
+  flex-wrap: nowrap;
+  gap: 6px !important;
+}
+
+/* --- Drawers --- */
+
+.tenant-team-detail-drawer .ant-drawer-body {
+  padding: 16px;
+  background: var(--admin-color-bg-fill);
+}
+
+.tenant-team-detail-drawer-root .ant-drawer-content-wrapper {
+  max-width: calc(100vw - 32px);
+}
+
+.tenant-team-detail-drawer-title {
+  min-width: 0;
+}
+
+.tenant-team-detail-panel {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.tenant-team-detail-panel .panel.ant-card {
+  width: 100%;
+  min-width: 0;
+  border-color: var(--admin-color-border);
+  border-radius: 8px;
+  box-shadow: 0 8px 22px rgba(23, 48, 96, 0.05);
+}
+
+.tenant-team-detail-panel > .ant-space,
+.tenant-team-detail-panel > .usage-quota-page {
+  width: 100%;
+  min-width: 0;
+}
+
+.tenant-team-detail-panel > .ant-space > .ant-space-item,
+.tenant-team-detail-panel > .usage-quota-page > .ant-space-item {
+  width: 100%;
+  min-width: 0;
+}
+
+.tenant-team-detail-panel .ant-alert-content {
+  min-width: 0;
+}
+
+.tenant-team-detail-panel .ant-alert-message,
+.tenant-team-detail-panel .ant-alert-description {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* --- Dark mode --- */
+
+.theme-dark .tenant-team-help-trigger {
+  background: transparent;
+}
+
+.theme-dark .tenant-team-help-popover-root .ant-popover-inner {
+  background: var(--admin-color-bg-container);
+  border-color: var(--admin-color-border);
+}
+
+/* --- Responsive: stack panes, unlock shell scroll --- */
+
+@media (max-width: 991px) {
+  .admin-pro-layout-root .ant-layout-content.ant-pro-layout-content:has(.tenant-teams-page) {
+    display: block !important;
+    overflow: auto !important;
+  }
+
+  .admin-pro-layout-content:has(.tenant-teams-page) {
+    display: block;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .tenant-teams-page.admin-page-container.ant-pro-page-container,
+  .tenant-teams-page .ant-pro-grid-content,
+  .tenant-teams-page .ant-pro-grid-content > .ant-pro-grid-content-children,
+  .tenant-teams-page .ant-pro-page-container-children-container,
+  .tenant-teams-page .ant-pro-page-container-children-content,
+  .tenant-teams-workspace,
+  .tenant-teams-layout,
+  .tenant-teams-detail {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .tenant-teams-workspace {
+    height: auto;
+    max-height: none;
+  }
+
+  .tenant-teams-layout {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .tenant-teams-tree-panel {
+    height: auto;
+    max-height: 40vh;
+  }
+
+  .tenant-teams-detail-scroll {
+    overflow: visible;
+  }
+}
+
+@media (max-width: 720px) {
+  .tenant-team-detail-drawer-root .ant-drawer-content-wrapper {
+    max-width: 100vw;
+  }
+}
+
+/* Excel 导入拖拽区：图标与文案整体居中（与创建 Agent 页上传区一致）。 */
+.org-excel-upload .ant-upload-drag-container {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+
+.org-excel-upload p {
+  margin: 0;
+}

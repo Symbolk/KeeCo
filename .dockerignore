@@ -1,0 +1,49 @@
+# D01 whitelist: nothing enters the build context unless allowed below.
+# Operator configuration, local data and secrets (config/ of any name, .env at
+# any depth, local *.yaml/*.yml, keys, uploads, test artifacts, dependency
+# trees, VCS) stay out; only build inputs are allowed back in.
+
+# 1) Exclude everything at the repo root by default.
+*
+
+# 2) Root build inputs (npm ci + tsc -b + vite build).
+!package.json
+!package-lock.json
+!.npmrc
+!tsconfig.json
+!tsconfig.base.json
+
+# 3) Trees the build actually consumes.
+!apps
+!packages
+!src
+!vendor
+!public
+!migrations
+!deploy
+
+# 4) Hard exclusions inside the allowed trees (last match wins over the
+#    re-includes above). Nested env files, custom *.local.* config, dependency
+#    trees, build output, keys, uploads and test artifacts never enter.
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+**/*.local.yaml
+**/*.local.yml
+**/*.pem
+**/*.key
+**/*.p12
+**/*.crt
+**/*.log
+**/coverage
+**/test-results
+**/playwright-report
+**/uploads
+**/.uploads
+**/.claude
+**/.cursor
+# Deployment files that are not image inputs (compose orchestration stays out).
+deploy/compose.yaml
+deploy/edge

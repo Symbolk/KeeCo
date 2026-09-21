@@ -1,0 +1,76 @@
+@import '@linkeedeck/plugin-ui/style.css';
+
+.lk-plugin .lk-community-search {
+  margin-top: 36px;
+  padding-top: 28px;
+  border-top: 1px solid var(--lk-line);
+}
+
+.lk-plugin .lk-community-search h2 {
+  margin: 0 0 8px;
+  font-size: 1.15rem;
+}
+
+.lk-plugin .lk-community-search p {
+  margin: 0 0 14px;
+  color: var(--lk-muted);
+}
+
+.lk-plugin .lk-community-search input[type='search'] {
+  width: min(100%, 420px);
+  border: 1px solid var(--lk-line);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font: inherit;
+}
+
+.lk-plugin .lk-source-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  color: var(--lk-muted);
+}
+
+.lk-plugin .lk-source-picker select {
+  min-width: 160px;
+  max-width: 100%;
+  border: 1px solid var(--lk-line);
+  border-radius: 12px;
+  padding: 10px 14px;
+  background: var(--lk-card);
+  color: inherit;
+  font: inherit;
+}
+
+.lk-plugin .lk-source-policies {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.lk-plugin .lk-source-policies > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.lk-plugin[data-viewport='narrow'] .lk-layout,
+.lk-detail[data-viewport='narrow'] .lk-layout {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+
+.lk-plugin[data-viewport='narrow'] .lk-list,
+.lk-list[data-viewport='narrow'] {
+  grid-template-columns: 1fr;
+}
+
+.lk-plugin[data-viewport='narrow'] .lk-card,
+.lk-plugin[data-viewport='narrow'] .lk-card-button,
+.lk-list[data-viewport='narrow'] .lk-card,
+.lk-list[data-viewport='narrow'] .lk-card-button {
+  padding: 26px;
+}

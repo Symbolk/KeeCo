@@ -1,0 +1,404 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type {
+  AgentExecutionResultView,
+  AgentExecutionView,
+  ExecutionPluginCatalogView
+} from '@tlaic/shared/api';
+import type { ResolvedExperienceSurface } from '@tlaic/shared/agent';
+
+const succeededExecution: AgentExecutionView = {
+  id: 'execution-1',
+  tenantId: 'tenant-1',
+  agentId: 'agent-1',
+  runtimeRevisionId: 'runtime-revision-1',
+  runtimeAuthority: 'production',
+  runtimeRevisionDigest: 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+  agentPlanDigest: 'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+  triggerId: 'conversation-entry',
+  triggerKind: 'conversation',
+  runtimeSessionId: 'runtime-session-1',
+  conversationId: 'installation:installation-1',
+  status: 'succeeded',
+  deadline: '2026-07-30T08:10:00Z',
+  failureCode: '',
+  attemptCount: 1,
+  maxAttempts: 3,
+  version: 3,
+  createdAt: '2026-07-30T08:00:00Z',
+  updatedAt: '2026-07-30T08:00:02Z'
+};
+
+const executionResult: AgentExecutionResultView = {
+  executionId: 'execution-1',
+  payload: { answer: '执行完成' }
+};
+
+const chatSurface: ResolvedExperienceSurface = {
+  id: 'chat',
+  kind: 'chat',
+  title: '对话',
+  serviceName: '',
+  servicePath: '/',
+  presentation: 'chat_panel'
+};
+
+const hookState = vi.hoisted(() => ({
+  execution: undefined as AgentExecutionView | undefined,
+  result: undefined as AgentExecutionResultView | undefined,
+  plugins: undefined as ExecutionPluginCatalogView | undefined,
+  revisePlugins: vi.fn()
+}));
+
+vi.mock('@tlaic/shared/hooks', () => ({
+  useTriggerAgentExecution: () => ({
+    mutateAsync: vi.fn(),
+    data: undefined,
+    error: null,
+    isPending: false
+  }),
+  useAgentExecution: () => ({
+    data: hookState.execution,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useAgentExecutionResult: () => ({
+    data: hookState.result,
+    error: null,
+    isLoading: false,
+    refetch: vi.fn()
+  }),
+  useAgentExecutionPlugins: () => ({
+    data: hookState.plugins,
+    error: null
+  }),
+  useCancelAgentExecution: () => ({
+    mutateAsync: vi.fn(),
+    error: null,
+    isPending: false
+  }),
+  useReviseAgentExecutionPlugins: () => ({
+    mutateAsync: hookState.revisePlugins,
+    error: null,
+    isPending: false
+  })
+}));
+
+import { PlatformAgentRuntime } from './PlatformAgentRuntime';
+
+describe('PlatformAgentRuntime', () => {
+  afterEach(() => {
+    cleanup();
+    hookState.execution = undefined;
+    hookState.result = undefined;
+    hookState.plugins = undefined;
+    hookState.revisePlugins.mockReset();
+  });
+
+  it('shows product language for the exact execution plugin plan', () => {
+    hookState.execution = { ...succeededExecution, status: 'waiting' };
+    hookState.plugins = {
+      revision: 2,
+      revisionToken: 'opaque-revision-token',
+      items: [
+        {
+          id: 'customer-search',
+          contract: 'harness.tool.v1',
+          category: 'tool',
+          name: '客户资料',
+          summary: '查找已授权的客户资料',
+          providerName: '企业数据',
+          availability: 'ready',
+          configurationRequired: false,
+          configurationStatus: 'not_required',
+          selectable: true,
+          removable: false,
+          abilities: [
+            {
+              id: 'search',
+              kind: 'tool',
+              effect: 'read',
+              pendingTitle: '正在查找客户资料',
+              succeededTitle: '已找到客户资料'
+            }
+          ],
+          surfaces: ['table']
+        }
+      ],
+      availableItems: [
+        {
+          id: 'weekly-digest',
+          contract: 'harness.skill.v1',
+          category: 'skill',
+          name: '周报整理',
+          summary: '读取已发布的周报整理说明',
+          providerName: '技能库',
+          availability: 'ready',
+          configurationRequired: false,
+          configurationStatus: 'not_required',
+          selectable: true,
+          removable: false,
+          abilities: [{ id: 'load', kind: 'context' }],
+          surfaces: []
+        }
+      ]
+    };
+    render(
+      <PlatformAgentRuntime
+        title="测试智能体"
+        runtimeRevisionId="runtime-revision-1"
+        runtimeRevisionDigest="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        runtimeSessionId="runtime-session-1"
+        triggerId="conversation-entry"
+        triggerKind="conversation"
+        surface={chatSurface}
+      />
+    );
+
+    expect(screen.getByText('本次协作的插件插槽')).toBeTruthy();
+    expect(screen.getByText('客户资料')).toBeTruthy();
+    expect(screen.getByText('已找到客户资料')).toBeTruthy();
+    expect(screen.getByText('可用')).toBeTruthy();
+    expect(screen.getByText('待接入插件')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '插入本次协作' })).toBeTruthy();
+    expect(screen.queryByText('provider.mcp.v1')).toBeNull();
+  });
+
+  it('replaces a removable plugin atomically at a collaboration pause', async () => {
+    hookState.execution = { ...succeededExecution, status: 'waiting' };
+    hookState.revisePlugins.mockResolvedValue({});
+    hookState.plugins = {
+      revision: 7,
+      revisionToken: 'opaque-revision-token',
+      items: [
+        {
+          id: 'customer-search',
+          contract: 'harness.tool.v1',
+          category: 'tool',
+          name: '客户资料',
+          summary: '查找客户资料',
+          providerName: '企业数据',
+          availability: 'ready',
+          configurationRequired: false,
+          configurationStatus: 'not_required',
+          selectable: true,
+          removable: true,
+          abilities: [{ id: 'search', kind: 'tool' }],
+          surfaces: []
+        }
+      ],
+      availableItems: [
+        {
+          id: 'customer-search-plus',
+          contract: 'harness.tool.v1',
+          category: 'tool',
+          name: '客户资料增强版',
+          summary: '查找并核对客户资料',
+          providerName: '企业数据',
+          availability: 'ready',
+          configurationRequired: false,
+          configurationStatus: 'not_required',
+          selectable: true,
+          removable: false,
+          abilities: [{ id: 'search', kind: 'tool' }],
+          surfaces: []
+        }
+      ]
+    };
+    render(
+      <PlatformAgentRuntime
+        title="测试智能体"
+        runtimeRevisionId="runtime-revision-1"
+        runtimeRevisionDigest="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        runtimeSessionId="runtime-session-1"
+        triggerId="conversation-entry"
+        triggerKind="conversation"
+        surface={chatSurface}
+      />
+    );
+
+    const replacementSelect = screen.getByRole('combobox', { name: '替换客户资料' });
+    fireEvent.change(replacementSelect, { target: { value: 'customer-search-plus' } });
+
+    await waitFor(() =>
+      expect(hookState.revisePlugins).toHaveBeenCalledWith({
+        executionId: 'execution-1',
+        expectedRevision: 7,
+        revisionToken: 'opaque-revision-token',
+        attachPluginIds: ['customer-search-plus'],
+        detachPluginIds: ['customer-search']
+      })
+    );
+    expect(screen.getByRole('button', { name: '拔下客户资料' })).toBeTruthy();
+  });
+
+  it('shows an attached plugin whose runtime service is unavailable', () => {
+    hookState.execution = { ...succeededExecution, status: 'waiting' };
+    hookState.plugins = {
+      revision: 2,
+      revisionToken: 'opaque-revision-token',
+      items: [
+        {
+          id: 'customer-search',
+          contract: 'harness.tool.v1',
+          category: 'tool',
+          name: '客户资料',
+          summary: '查找已授权的客户资料',
+          providerName: '企业数据',
+          availability: 'unavailable',
+          configurationRequired: true,
+          configurationStatus: 'unconfigured',
+          selectable: false,
+          statusDetail: '该插件当前缺少可用的运行服务，请联系管理员完成配置。',
+          removable: false,
+          abilities: [{ id: 'search', kind: 'tool', effect: 'read' }],
+          surfaces: []
+        }
+      ],
+      availableItems: []
+    };
+    render(
+      <PlatformAgentRuntime
+        title="测试智能体"
+        runtimeRevisionId="runtime-revision-1"
+        runtimeRevisionDigest="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        runtimeSessionId="runtime-session-1"
+        triggerId="conversation-entry"
+        triggerKind="conversation"
+        surface={chatSurface}
+      />
+    );
+
+    expect(screen.getByText('未配置')).toBeTruthy();
+    expect(screen.getByText('该插件当前缺少可用的运行服务，请联系管理员完成配置。')).toBeTruthy();
+  });
+
+  it('explains that terminal executions cannot accept new plugins', () => {
+    hookState.execution = succeededExecution;
+    hookState.plugins = {
+      revision: 2,
+      revisionToken: 'opaque-revision-token',
+      items: [],
+      availableItems: [
+        {
+          id: 'weekly-digest',
+          contract: 'harness.skill.v1',
+          category: 'skill',
+          name: '周报整理',
+          summary: '读取已发布的周报整理说明',
+          providerName: '技能库',
+          availability: 'ready',
+          configurationRequired: false,
+          configurationStatus: 'not_required',
+          selectable: true,
+          removable: false,
+          abilities: [{ id: 'load', kind: 'context' }],
+          surfaces: []
+        }
+      ]
+    };
+    render(
+      <PlatformAgentRuntime
+        title="测试智能体"
+        runtimeRevisionId="runtime-revision-1"
+        runtimeRevisionDigest="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        runtimeSessionId="runtime-session-1"
+        triggerId="conversation-entry"
+        triggerKind="conversation"
+        surface={chatSurface}
+      />
+    );
+
+    expect(
+      (screen.getByRole('button', { name: '当前状态不可接入' }) as HTMLButtonElement).disabled
+    ).toBe(true);
+  });
+
+  it('explains unavailable plugins without offering a broken attachment', () => {
+    hookState.execution = succeededExecution;
+    hookState.plugins = {
+      revision: 2,
+      revisionToken: 'opaque-revision-token',
+      items: [],
+      availableItems: [
+        {
+          id: 'enterprise-hook',
+          contract: 'harness.tool.v1',
+          category: 'tool',
+          name: '企业策略检查',
+          summary: '在调用前执行策略检查',
+          providerName: '扩展中心',
+          availability: 'unavailable',
+          configurationRequired: true,
+          configurationStatus: 'unconfigured',
+          selectable: false,
+          statusDetail: '该插件需要管理员完成运行服务配置后才能接入。',
+          removable: false,
+          abilities: [{ id: 'before_tool', kind: 'event' }],
+          surfaces: []
+        }
+      ]
+    };
+    render(
+      <PlatformAgentRuntime
+        title="测试智能体"
+        runtimeRevisionId="runtime-revision-1"
+        runtimeRevisionDigest="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        runtimeSessionId="runtime-session-1"
+        triggerId="conversation-entry"
+        triggerKind="conversation"
+        surface={chatSurface}
+      />
+    );
+
+    expect(screen.getByText('企业策略检查')).toBeTruthy();
+    expect(screen.getByText('该插件需要管理员完成运行服务配置后才能接入。')).toBeTruthy();
+    expect(
+      (screen.getByRole('button', { name: '未配置 · 不可用' }) as HTMLButtonElement).disabled
+    ).toBe(true);
+  });
+
+  it('renders the decrypted terminal workflow result after execution succeeds', () => {
+    hookState.execution = succeededExecution;
+    hookState.result = executionResult;
+    render(
+      <PlatformAgentRuntime
+        title="测试智能体"
+        runtimeRevisionId="runtime-revision-1"
+        runtimeRevisionDigest="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        runtimeSessionId="runtime-session-1"
+        triggerId="conversation-entry"
+        triggerKind="conversation"
+        surface={chatSurface}
+      />
+    );
+
+    expect(screen.getByText('执行成功')).toBeTruthy();
+    expect(screen.getByText('执行结果')).toBeTruthy();
+    expect(screen.getByText('执行完成')).toBeTruthy();
+  });
+
+  it('renders dead letters as terminal failures instead of an in-progress execution', () => {
+    hookState.execution = {
+      ...succeededExecution,
+      id: 'execution-dead-letter',
+      status: 'dead_letter',
+      failureCode: 'processor_rejected'
+    };
+    render(
+      <PlatformAgentRuntime
+        title="测试智能体"
+        runtimeRevisionId="runtime-revision-1"
+        runtimeRevisionDigest="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        runtimeSessionId="runtime-session-1"
+        triggerId="conversation-entry"
+        triggerKind="conversation"
+        surface={chatSurface}
+      />
+    );
+
+    expect(screen.getByText('执行进入死信')).toBeTruthy();
+    expect(screen.getByText('processor_rejected')).toBeTruthy();
+    expect(screen.queryByText('执行中')).toBeNull();
+  });
+});

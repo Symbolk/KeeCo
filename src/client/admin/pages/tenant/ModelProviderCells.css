@@ -1,0 +1,72 @@
+.model-display-cell {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.model-display-cell .ant-typography {
+  min-width: 0;
+}
+
+.model-plugin-cell,
+.model-price-cell {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.model-plugin-cell .ant-space {
+  row-gap: 4px;
+}
+
+.model-price-row {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.model-price-row .ant-typography:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-provider-option-label {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  gap: 8px;
+}
+
+.admin-provider-option-label > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.admin-provider-reference-option {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: center;
+  max-width: 100%;
+  gap: 8px;
+}
+
+.admin-provider-reference-option > span:last-child {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.admin-provider-reference-option strong,
+.admin-provider-reference-option small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-provider-reference-option small {
+  color: var(--aurora-muted);
+  font-size: 12px;
+}

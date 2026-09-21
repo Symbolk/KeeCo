@@ -1,0 +1,101 @@
+.collaboration-member-workspace.collaboration-memory-tabbed:has(
+    > .collaboration-workspace-content
+  ) {
+  background: var(--app-surface, #fff);
+}
+
+.agent-home-page[data-workspace-view]
+  .collaboration-memory-tabbed
+  > .collaboration-workspace-content {
+  gap: 0;
+}
+
+.collaboration-memory-navigation,
+.collaboration-memory-page-heading,
+.collaboration-memory-page-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.collaboration-memory-navigation .app-page-tabs {
+  flex: 1;
+  min-width: 0;
+}
+
+.collaboration-memory-navigation .app-page-tabs.ant-tabs .ant-tabs-nav {
+  margin-bottom: 0;
+}
+
+.collaboration-memory-page-heading {
+  justify-content: space-between;
+  margin: 24px 0 20px;
+}
+
+.collaboration-memory-page-heading h2 {
+  margin: 0;
+  color: var(--app-heading);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.collaboration-memory-page-actions .ant-input-affix-wrapper {
+  width: 220px;
+}
+
+.collaboration-memory-documents,
+.collaboration-memory-traces {
+  display: grid;
+  gap: 24px;
+}
+
+.collaboration-memory-tabbed .agent-home-memory-editor-surface:not(.is-editing) {
+  max-height: none;
+  overflow: visible;
+}
+
+.collaboration-memory-save-status {
+  display: block;
+  margin-top: 10px;
+  color: var(--app-muted);
+  font-size: 12px;
+  text-align: right;
+}
+
+.collaboration-memory-tabbed .agent-home-memory-editor-surface[data-editable='false'] {
+  cursor: default;
+}
+
+.collaboration-memory-traces article {
+  padding: 0 0 20px;
+  border-bottom: 1px solid var(--app-border-soft);
+  color: var(--app-text);
+  line-height: 1.8;
+}
+
+.collaboration-memory-traces article header,
+.collaboration-memory-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.collaboration-memory-traces time {
+  color: var(--app-muted);
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .collaboration-memory-navigation {
+    gap: 8px;
+  }
+
+  .collaboration-memory-page-heading {
+    flex-wrap: wrap;
+  }
+
+  .collaboration-memory-page-actions .ant-input-affix-wrapper {
+    width: 180px;
+  }
+}

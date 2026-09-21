@@ -1,0 +1,130 @@
+.collaboration-inline-process {
+  min-width: 0;
+}
+.collaboration-inline-think {
+  margin: 8px 0;
+  color: var(--app-text-secondary, var(--app-muted, #64748b));
+  font-size: 13px;
+  line-height: 1.7;
+}
+.collaboration-inline-think > summary {
+  cursor: pointer;
+}
+.collaboration-inline-think > div {
+  margin-top: 6px;
+  padding-left: 12px;
+  border-left: 2px solid var(--app-border, #e2e8f0);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.collaboration-inline-process .collaboration-workflow-trace {
+  width: 100%;
+  max-height: 480px;
+}
+.collaboration-inline-think .is-streaming::after,
+.agent-home-assistant-reply.is-streaming::after {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 1em;
+  margin-left: 3px;
+  background: currentColor;
+  animation: collaboration-stream-caret 1s steps(2) infinite;
+}
+@keyframes collaboration-stream-caret {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .collaboration-inline-think .is-streaming::after,
+  .agent-home-assistant-reply.is-streaming::after {
+    animation: none;
+  }
+}
+
+/* Ordinary process entries share the full reply width without an outer card. */
+.collaboration-inline-process > .agent-invocation-trace {
+  width: 100%;
+  margin-block: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.collaboration-inline-process .collaboration-event-row {
+  min-height: 40px;
+}
+.collaboration-inline-process .collaboration-event-copy {
+  flex: 1 1 auto;
+}
+.collaboration-inline-process .collaboration-event-status {
+  flex: none;
+  margin-inline-start: 14px;
+}
+.collaboration-inline-process .collaboration-event-chevron {
+  margin-inline-start: 8px;
+  opacity: 0.7;
+}
+.collaboration-inline-think {
+  width: 100%;
+}
+.collaboration-inline-think > summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  list-style: none;
+  border-radius: 5px;
+}
+.collaboration-inline-think > summary::-webkit-details-marker {
+  display: none;
+}
+.collaboration-inline-think > summary > svg,
+.collaboration-inline-think > summary > span:not(.collaboration-inline-preview) {
+  flex: none;
+}
+.collaboration-inline-think > summary:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: 3px;
+}
+.collaboration-inline-preview {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--app-text-tertiary, var(--app-subtle));
+  font-size: 12px;
+}
+.collaboration-inline-chevron {
+  margin-inline-start: auto;
+  transition: transform 150ms ease;
+}
+.collaboration-inline-think[open] .collaboration-inline-preview {
+  display: none;
+}
+.collaboration-inline-think[open] .collaboration-inline-chevron {
+  transform: rotate(90deg);
+}
+.collaboration-inline-think > div {
+  max-height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding-block: 3px;
+}
+
+@media (max-width: 640px) {
+  .collaboration-inline-process > .agent-invocation-trace {
+    padding-inline: 2px;
+  }
+  .collaboration-inline-process .collaboration-event-status {
+    margin-inline-start: 6px;
+    font-size: 11px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .collaboration-inline-chevron {
+    transition: none;
+  }
+}

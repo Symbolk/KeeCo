@@ -1,0 +1,140 @@
+/**
+ * @keeco/quota — tenant/request throttling on top of a fixed-window
+ * rate primitive (P09). The package defines the port and the in-memory
+ * fallback; the multi-node backend is P08's Redis RateLimiter, which
+ * satisfies `RateWindow` structurally — no adapter, no hard dependency on
+ * the redis package from core quota logic.
+ */
+
+export interface RateWindowResult {
+  readonly allowed: boolean;
+  readonly remaining: number;
+  /** Epoch ms when the current window resets. */
+  readonly resetAtMs: number;
+}
+
+/**
+ * Fixed-window consume port. Structurally identical to P08's
+ * `RateLimiter.consume`; implementations must be atomic under concurrency
+ * (the Redis backend is, via its Lua script).
+ */
+export interface RateWindow {
+  consume(bucket: string, limit: number, windowMs: number): Promise<RateWindowResult>;
+}
+
+/** Tenant-scoped window factory — the exact shape P08's createRateLimiter returns. */
+export interface RateWindowFactory {
+  forTenant(tenantId: string): RateWindow;
+}
+
+/**
+ * Process-local window for single-node development and tests. NOT correct
+ * across replicas: each process counts independently, so multi-instance
+ * deployments must use the Redis-backed factory. Counters expire lazily on
+ * access (plus a bounded sweep) and never persist across restarts.
+ */
+export class InMemoryRateWindow implements RateWindow {
+  private readonly buckets = new Map<string, { count: number; resetAtMs: number }>();
+
+  constructor(private readonly now: () => number = () => Date.now()) {}
+
+  async consume(bucket: string, limit: number, windowMs: number): Promise<RateWindowResult> {
+    if (!Number.isInteger(limit) || limit < 1) {
+      throw new Error('quota limit must be a positive integer');
+    }
+    if (!Number.isInteger(windowMs) || windowMs < 1) {
+      throw new Error('quota window must be a positive ms');
+    }
+    const now = this.now();
+    let entry = this.buckets.get(bucket);
+    if (!entry || entry.resetAtMs <= now) {
+      entry = { count: 0, resetAtMs: now + windowMs };
+      this.buckets.set(bucket, entry);
+    }
+    entry.count += 1;
+    return {
+      allowed: entry.count <= limit,
+      remaining: Math.max(0, limit - entry.count),
+      resetAtMs: entry.resetAtMs
+    };
+  }
+}
+
+/** In-memory factory matching `createRateLimiter(...).forTenant` shape. */
+export function createInMemoryRateWindows(now: () => number = () => Date.now()): RateWindowFactory {
+  const windows = new Map<string, InMemoryRateWindow>();
+  return {
+    forTenant(tenantId: string): RateWindow {
+      let window = windows.get(tenantId);
+      if (!window) {
+        window = new InMemoryRateWindow(now);
+        windows.set(tenantId, window);
+      }
+      return window;
+    }
+  };
+}
+
+export interface QuotaRequest {
+  readonly tenantId: string;
+  /** Bucket subject inside the tenant, e.g. `model:chat` or `user:u1:rpm`. */
+  readonly subject: string;
+  readonly limit: number;
+  readonly windowMs: number;
+}
+
+export interface QuotaDecision extends RateWindowResult {
+  /** ms until the caller may retry; 0 when the request was allowed. */
+  readonly retryAfterMs: number;
+}
+
+export class QuotaExceededError extends Error {
+  readonly code = 'quota_exceeded' as const;
+  readonly retryAfterMs: number;
+  constructor(subject: string, retryAfterMs: number) {
+    super(`quota exceeded for ${subject}; retry in ${retryAfterMs}ms`);
+    this.name = 'QuotaExceededError';
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+/**
+ * Policy layer above the window primitive: composes tenant scoping with the
+ * caller's subject and turns raw results into decisions. Consuming is
+ * check-and-spend in one atomic step — there is no separate "peek then
+ * commit" path that could leak quota under races.
+ *
+ * Bucket encoding: subjects are free-form (`model:chat`, `user:u1`), but
+ * backends may restrict key characters (the Redis namespace forbids
+ * separators/globs). The guard therefore encodes subjects as base64url —
+ * deterministic, collision-free, and valid for every backend.
+ */
+export class QuotaGuard {
+  constructor(
+    private readonly windows: RateWindowFactory,
+    private readonly now: () => number = () => Date.now()
+  ) {}
+
+  static bucketFor(subject: string): string {
+    return `quota-${Buffer.from(subject, 'utf8').toString('base64url')}`;
+  }
+
+  async checkRequest(request: QuotaRequest): Promise<QuotaDecision> {
+    const result = await this.windows
+      .forTenant(request.tenantId)
+      .consume(QuotaGuard.bucketFor(request.subject), request.limit, request.windowMs);
+    return {
+      ...result,
+      retryAfterMs: result.allowed ? 0 : Math.max(0, result.resetAtMs - this.now())
+    };
+  }
+
+  /** Like checkRequest, but throws QuotaExceededError when denied. */
+  async enforceRequest(request: QuotaRequest): Promise<QuotaDecision> {
+    const decision = await this.checkRequest(request);
+    if (!decision.allowed) {
+      throw new QuotaExceededError(request.subject, decision.retryAfterMs);
+    }
+    return decision;
+  }
+}

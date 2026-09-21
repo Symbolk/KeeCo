@@ -1,0 +1,20 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "acme.tools.fixture",
+  "version": "1.2.0",
+  "description": "Fixture plugin covering every permitted manifest field.",
+  "author": {
+    "name": "Fixture Author",
+    "email": "author@example.com",
+    "url": "https://example.com"
+  },
+  "homepage": "https://docs.example.com/plugin",
+  "repository": "https://github.com/example/plugin",
+  "license": "MIT",
+  "keywords": ["fixture", "protocols"],
+  "extensions": {
+    "com.example.client": {
+      "setting": true
+    }
+  }
+}

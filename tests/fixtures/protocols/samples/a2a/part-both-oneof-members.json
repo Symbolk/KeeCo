@@ -1,0 +1,19 @@
+{
+  "jsonrpc": "2.0",
+  "id": "req-5",
+  "method": "SendMessage",
+  "params": {
+    "message": {
+      "messageId": "msg-10",
+      "role": "ROLE_USER",
+      "parts": [
+        {
+          "text": "Text member of the Part content oneof.",
+          "data": {
+            "alsoSet": true
+          }
+        }
+      ]
+    }
+  }
+}

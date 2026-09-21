@@ -1,0 +1,132 @@
+import { Check, RefreshCw } from 'lucide-react';
+import { useEffect, useRef, type KeyboardEvent } from 'react';
+import type { RuntimeModeCatalog, RuntimeModeItem, RuntimeModeView } from '../api/runtimeModes';
+import './RuntimeModeMenu.css';
+
+export interface RuntimeModeControl {
+  catalog?: RuntimeModeCatalog;
+  selected?: RuntimeModeView;
+  active?: RuntimeModeView;
+  loading?: boolean;
+  error?: string;
+  onSelect: (mode: RuntimeModeItem) => void;
+  onReset?: () => void;
+  onReload: () => void;
+}
+
+export function RuntimeModeMenu({
+  control,
+  query = '',
+  onClose,
+  autoFocus = false
+}: {
+  control: RuntimeModeControl;
+  query?: string;
+  onClose: () => void;
+  autoFocus?: boolean;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const refreshedOnOpen = useRef(false);
+  useEffect(() => {
+    if (!refreshedOnOpen.current) {
+      refreshedOnOpen.current = true;
+      if (!control.loading) control.onReload();
+    }
+  }, [control.loading, control.onReload]);
+  const items = (control.catalog?.items ?? []).filter((item) =>
+    `${item.name} ${item.summary} ${item.mechanism.name} ${item.mechanism.idea} 执行机制 模式`
+      .toLocaleLowerCase()
+      .includes(query.toLocaleLowerCase())
+  );
+  const defaultMode = control.catalog?.items.find(
+    (item) => item.id === control.catalog?.defaultId && item.available
+  );
+  useEffect(() => {
+    if (autoFocus) {
+      const selected = root.current?.querySelector<HTMLButtonElement>(
+        '[role="menuitemradio"][aria-checked="true"]'
+      );
+      (
+        selected ?? root.current?.querySelector<HTMLButtonElement>('[role="menuitemradio"]')
+      )?.focus();
+    }
+  }, [autoFocus]);
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const buttons = [
+      ...(root.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? [])
+    ];
+    if (!buttons.length) return;
+    event.preventDefault();
+    const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const next =
+      event.key === 'Home'
+        ? 0
+        : event.key === 'End'
+          ? buttons.length - 1
+          : (current + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
+    buttons[next]?.focus();
+  }
+  return (
+    <div className="runtime-mode-menu" ref={root} onKeyDown={onKeyDown}>
+      <div className="runtime-mode-heading">
+        <b>执行机制</b>
+        <button type="button" aria-label="刷新执行机制" onClick={control.onReload}>
+          <RefreshCw size={14} />
+        </button>
+      </div>
+      <p className="runtime-mode-hint">
+        {control.selected
+          ? `已选 ${control.selected.name} · `
+          : defaultMode
+            ? `默认 ${defaultMode.name} · `
+            : ''}
+        下次发送生效
+        {control.active ? ` · 当前运行：${control.active.name}` : ''}
+      </p>
+      {control.loading && !control.catalog ? <p role="status">正在加载执行机制…</p> : null}
+      {control.error ? <p role="alert">{control.error}</p> : null}
+      <div role="menu" aria-label="执行机制" className="runtime-mode-options">
+        {items.map((item) => {
+          const selected = item.id === (control.selected?.id ?? defaultMode?.id);
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={selected}
+              aria-disabled={!item.available}
+              className="runtime-mode-option"
+              title={item.summary}
+              onClick={() => {
+                if (item.available) {
+                  control.onSelect(item);
+                  onClose();
+                }
+              }}
+            >
+              <span className="runtime-mode-option-top">
+                <span className="runtime-mode-option-label">
+                  <b>{item.name}</b>
+                  {item.mechanism.name !== item.name ? <small>{item.mechanism.name}</small> : null}
+                </span>
+                {selected ? <Check size={15} aria-hidden /> : null}
+              </span>
+              <span className="runtime-mode-idea">{item.mechanism.idea}</span>
+              {!item.available ? (
+                <span className="runtime-mode-unavailable">{item.reason}</span>
+              ) : null}
+            </button>
+          );
+        })}
+        {!items.length && control.catalog ? <p>没有匹配的执行机制</p> : null}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "valid-server": {
+      "type": "stdio",
+      "command": "./bin/validator"
+    },
+    "invalid-server-unknown-field": {
+      "type": "streamable-http",
+      "url": "https://deploy.example.com/mcp",
+      "command": "./bin/also-spawned"
+    },
+    "invalid-server-unknown-type": {
+      "type": "websocket",
+      "url": "wss://deploy.example.com/mcp"
+    }
+  }
+}

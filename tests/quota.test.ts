@@ -1,0 +1,170 @@
+import { spawn, spawnSync } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { createServer } from 'node:net';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { RedisNamespace, connectRedis, createRateLimiter } from '@keeco/redis';
+import {
+  InMemoryRateWindow,
+  QuotaExceededError,
+  QuotaGuard,
+  createInMemoryRateWindows,
+  type RateWindowFactory
+} from '@keeco/quota';
+
+/**
+ * P09 batch 2: quota guard contract. The in-memory factory proves the policy
+ * semantics; the Redis factory (P08 RateLimiter, structurally a RateWindow)
+ * proves the multi-node path plugs in without an adapter and stays atomic
+ * under concurrency. Redis tests spawn a real redis-server like the P08
+ * suite and skip when the binary is absent.
+ */
+
+function quotaContract(name: string, make: () => Promise<RateWindowFactory>): void {
+  describe(`quota guard (${name})`, () => {
+    it('admits up to the limit inside one window, then denies with retryAfterMs', async () => {
+      const guard = new QuotaGuard(await make());
+      const req = { tenantId: 't1', subject: 'model:chat', limit: 2, windowMs: 10_000 };
+      expect(await guard.checkRequest(req)).toMatchObject({
+        allowed: true,
+        remaining: 1,
+        retryAfterMs: 0
+      });
+      expect(await guard.checkRequest(req)).toMatchObject({ allowed: true, remaining: 0 });
+      const denied = await guard.checkRequest(req);
+      expect(denied.allowed).toBe(false);
+      expect(denied.remaining).toBe(0);
+      expect(denied.retryAfterMs).toBeGreaterThan(0);
+      expect(denied.retryAfterMs).toBeLessThanOrEqual(10_000);
+    });
+
+    it('isolates tenants and subjects', async () => {
+      const guard = new QuotaGuard(await make());
+      const base = { limit: 1, windowMs: 10_000 };
+      await guard.checkRequest({ tenantId: 't1', subject: 'a', ...base });
+      expect((await guard.checkRequest({ tenantId: 't1', subject: 'a', ...base })).allowed).toBe(
+        false
+      );
+      expect((await guard.checkRequest({ tenantId: 't2', subject: 'a', ...base })).allowed).toBe(
+        true
+      );
+      expect((await guard.checkRequest({ tenantId: 't1', subject: 'b', ...base })).allowed).toBe(
+        true
+      );
+    });
+
+    it('enforceRequest throws QuotaExceededError with retryAfterMs when denied', async () => {
+      const guard = new QuotaGuard(await make());
+      const req = { tenantId: 't1', subject: 'strict', limit: 1, windowMs: 10_000 };
+      await guard.enforceRequest(req);
+      await expect(guard.enforceRequest(req)).rejects.toSatisfy(
+        (e: unknown) =>
+          e instanceof QuotaExceededError && e.code === 'quota_exceeded' && e.retryAfterMs > 0
+      );
+    });
+
+    it('spends exactly `limit` slots under a concurrent burst', async () => {
+      const guard = new QuotaGuard(await make());
+      const req = { tenantId: 't1', subject: 'burst', limit: 10, windowMs: 10_000 };
+      const results = await Promise.all(Array.from({ length: 25 }, () => guard.checkRequest(req)));
+      expect(results.filter((r) => r.allowed)).toHaveLength(10);
+    });
+  });
+}
+
+describe('in-memory rate window (unit)', () => {
+  it('expires windows and validates arguments', async () => {
+    let now = 1_000;
+    const window = new InMemoryRateWindow(() => now);
+    expect((await window.consume('b', 1, 500)).allowed).toBe(true);
+    expect((await window.consume('b', 1, 500)).allowed).toBe(false);
+    now += 501; // window expired: the bucket restarts
+    expect((await window.consume('b', 1, 500)).allowed).toBe(true);
+    await expect(window.consume('b', 0, 500)).rejects.toThrow(/positive integer/);
+    await expect(window.consume('b', 1, 0)).rejects.toThrow(/positive ms/);
+  });
+});
+
+quotaContract('in-memory', async () => createInMemoryRateWindows());
+
+const hasRedisServer = spawnSync('redis-server', ['--version'], { stdio: 'ignore' }).status === 0;
+const describeRedis = hasRedisServer ? describe : describe.skip;
+
+function freePort(): Promise<number> {
+  return new Promise((resolvePort, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        server.close(() => reject(new Error('no port')));
+        return;
+      }
+      server.close(() => resolvePort(address.port));
+    });
+  });
+}
+
+async function startRedis(port: number): Promise<ChildProcess> {
+  const child = spawn(
+    'redis-server',
+    ['--port', String(port), '--bind', '127.0.0.1', '--save', '', '--appendonly', 'no'],
+    { stdio: 'ignore' }
+  );
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    if (child.exitCode !== null)
+      throw new Error(`redis-server exited early with code ${child.exitCode}`);
+    try {
+      const connection = await connectRedis({
+        address: `127.0.0.1:${port}`,
+        connectTimeoutMs: 300
+      });
+      await connection.close();
+      return child;
+    } catch {
+      if (Date.now() > deadline) throw new Error('redis-server did not become ready');
+      await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+    }
+  }
+}
+
+function stopRedis(child: ChildProcess): Promise<void> {
+  return new Promise((resolveStop) => {
+    if (child.exitCode !== null) return resolveStop();
+    child.once('exit', () => resolveStop());
+    child.kill('SIGTERM');
+    setTimeout(() => {
+      if (child.exitCode === null) child.kill('SIGKILL');
+    }, 3_000).unref();
+  });
+}
+
+describeRedis('quota guard (spawned redis-server)', () => {
+  let factory: RateWindowFactory | null = null;
+  let teardown: (() => Promise<void>) | null = null;
+
+  beforeAll(async () => {
+    const port = await freePort();
+    const server = await startRedis(port);
+    const connection = await connectRedis({
+      address: `127.0.0.1:${port}`,
+      connectTimeoutMs: 1_000
+    });
+    teardown = async () => {
+      await connection.close();
+      await stopRedis(server);
+    };
+    // P08's RateLimiter structurally satisfies RateWindow: the contract suite
+    // runs against the production Redis path with zero adaptation code.
+    factory = createRateLimiter(connection, new RedisNamespace('keeco'));
+  });
+
+  afterAll(async () => {
+    await teardown?.();
+  });
+
+  quotaContract('redis', async () => {
+    if (!factory) throw new Error('redis factory was not initialized');
+    return factory;
+  });
+});

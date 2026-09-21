@@ -1,0 +1,178 @@
+import { App as AntdApp } from 'antd';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { AppSearch } from './AppSearch';
+
+const authMock = vi.hoisted(() => ({
+  status: 'authenticated',
+  requestLogin: vi.fn()
+}));
+
+const sharedMock = vi.hoisted(() => ({
+  useCollaborationRuns: vi.fn(),
+  useAaasMineAgents: vi.fn(),
+  useAaasDiscoverAgents: vi.fn(),
+  useSelfSkills: vi.fn(),
+  usePluginMarketOffers: vi.fn()
+}));
+
+vi.mock('@tlaic/shared/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tlaic/shared/auth')>();
+  return {
+    ...actual,
+    useAuth: () => ({
+      status: authMock.status,
+      user: authMock.status === 'authenticated' ? { name: 'Tester' } : null
+    }),
+    useAuthChallenge: () => ({
+      loginOpen: false,
+      requestLogin: authMock.requestLogin,
+      closeLogin: vi.fn()
+    })
+  };
+});
+
+vi.mock('@tlaic/shared/hooks', () => ({
+  useCollaborationRuns: (...args: unknown[]) => sharedMock.useCollaborationRuns(...args),
+  useAaasMineAgents: (...args: unknown[]) => sharedMock.useAaasMineAgents(...args),
+  useAaasDiscoverAgents: (...args: unknown[]) => sharedMock.useAaasDiscoverAgents(...args),
+  useSelfSkills: (...args: unknown[]) => sharedMock.useSelfSkills(...args),
+  usePluginMarketOffers: (...args: unknown[]) => sharedMock.usePluginMarketOffers(...args)
+}));
+
+function LocationProbe() {
+  const location = useLocation();
+  return <output data-testid="location">{location.pathname + location.search}</output>;
+}
+
+function renderSearch(open = true) {
+  const onOpen = vi.fn();
+  const onClose = vi.fn();
+  const view = render(
+    <AntdApp>
+      <MemoryRouter initialEntries={['/']}>
+        <AppSearch open={open} onOpen={onOpen} onClose={onClose} />
+        <Routes>
+          <Route path="*" element={<LocationProbe />} />
+        </Routes>
+      </MemoryRouter>
+    </AntdApp>
+  );
+  return { ...view, onOpen, onClose };
+}
+
+describe('AppSearch', () => {
+  beforeEach(() => {
+    authMock.status = 'authenticated';
+    authMock.requestLogin.mockReset();
+    sharedMock.useCollaborationRuns.mockReturnValue({
+      data: {
+        data: [
+          {
+            collaborationId: 'collaboration-1',
+            title: 'UUID格式及校验',
+            goal: { title: 'UUID格式及校验' }
+          }
+        ]
+      },
+      isLoading: false
+    });
+    sharedMock.useAaasMineAgents.mockReturnValue({
+      data: [{ id: 'agent-1', name: '周报助手', subtitle: '整理本周进展', description: '' }],
+      isLoading: false
+    });
+    sharedMock.useAaasDiscoverAgents.mockReturnValue({
+      data: [{ id: 'agent-2', name: '会议助理', subtitle: '', description: '整理纪要' }],
+      isLoading: false
+    });
+    sharedMock.useSelfSkills.mockReturnValue({
+      data: [{ id: 'skill-1', name: '周报摘要技能', description: '生成周报', key: 'ops.weekly' }],
+      isLoading: false
+    });
+    sharedMock.usePluginMarketOffers.mockReturnValue({
+      data: {
+        items: [
+          {
+            display: {
+              name: '飞书周报插件',
+              summary: '同步到飞书',
+              providerName: 'Platform',
+              icon: '',
+              abilities: ['周报'],
+              labels: {}
+            },
+            latestKnown: {
+              offerId: 'plugin-1',
+              revisionId: 'revision-1',
+              digest: `sha256:${'a'.repeat(64)}`
+            },
+            source: 'plugin',
+            kind: 'tool',
+            assemblyClass: 'execution_extension',
+            createdAt: '2026-08-26T00:00:00Z'
+          }
+        ],
+        nextCursor: ''
+      },
+      isLoading: false
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it('shows recent collaborations before a keyword is entered', () => {
+    renderSearch();
+
+    expect(screen.getByLabelText('搜索协作、智能体、技能或插件')).toBeTruthy();
+    expect(screen.getByText('最近协作')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /UUID格式及校验/ })).toBeTruthy();
+    expect(screen.queryByText('智能体')).toBeNull();
+  });
+
+  it('groups matching collaborations and marketplace items, then navigates', async () => {
+    const { onClose } = renderSearch();
+
+    fireEvent.change(screen.getByLabelText('搜索协作、智能体、技能或插件'), {
+      target: { value: '周报' }
+    });
+
+    expect(await screen.findByText('智能体')).toBeTruthy();
+    expect(screen.getByText('技能')).toBeTruthy();
+    expect(screen.getByText('插件')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /周报助手/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /周报摘要技能/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /飞书周报插件/ })).toBeTruthy();
+    expect(screen.queryByText('会议助理')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /周报助手/ }));
+    expect(onClose).toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getByTestId('location').textContent).toBe('/market/agents/launch?id=agent-1')
+    );
+  });
+
+  it('does not query marketplace data and asks the guest to sign in', () => {
+    authMock.status = 'unauthenticated';
+    renderSearch();
+
+    fireEvent.change(screen.getByLabelText('搜索协作、智能体、技能或插件'), {
+      target: { value: '周报' }
+    });
+
+    expect(screen.getByText('登录后搜索协作与集市内容')).toBeTruthy();
+    expect(screen.queryByText('周报助手')).toBeNull();
+    expect(sharedMock.useCollaborationRuns).toHaveBeenCalledWith(20, undefined, { enabled: false });
+    expect(sharedMock.useAaasMineAgents).toHaveBeenCalledWith('周报', { enabled: false });
+  });
+
+  it('opens from the command-or-control K shortcut', () => {
+    const { onOpen } = renderSearch(false);
+
+    fireEvent.keyDown(window, { key: 'k', metaKey: true });
+    expect(onOpen).toHaveBeenCalled();
+  });
+});

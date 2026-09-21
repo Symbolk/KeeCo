@@ -1,0 +1,645 @@
+import { randomUUID } from 'node:crypto';
+import type { Pool, QueryResultRow } from 'pg';
+import type {
+  GrantRecord,
+  ModelPreferenceRecord,
+  ModelRecord,
+  ProtocolCheckRecord,
+  ProviderRecord,
+  RouteRecord
+} from './types.js';
+import type { ListPage, ModelCatalogStore, ModelPatch, ProviderPatch, RoutePatch } from './port.js';
+
+const PROVIDER_COLUMNS =
+  'id, tenant_id, provider_key, name, base_url, credential_ref, rpm_limit, tpm_limit, status, owner_user_id, created_at, updated_at';
+const MODEL_COLUMNS =
+  'id, tenant_id, provider_id, owner_user_id, model_id, legacy_model_ids, upstream_model_id, upstream_model_name, base_model_name, display_name, model_vendor, model_types, model_features, protocol_capabilities, web_search_enabled, context_length, max_output_tokens, model_source, pricing, status, created_at, updated_at';
+const ROUTE_COLUMNS =
+  'id, tenant_id, model_catalog_id, provider_id, upstream_model_id, priority, weight, compliance_tags, protocol_capabilities, protocol, status, route_kind, created_at, updated_at';
+
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' && error !== null && (error as { code?: string }).code === '23505'
+  );
+}
+
+/**
+ * Placeholder bookkeeping against a shared params array so numbers can never
+ * drift from the values (the classic hand-numbered-SQL bug). `$?` in each part
+ * is substituted with the next slot when the fragment is joined.
+ */
+class Fragments {
+  private parts: string[] = [];
+  constructor(private readonly params: unknown[]) {}
+  add(part: string, param: unknown, cast = ''): void {
+    const slot = this.params.push(param);
+    this.parts.push(part.replace('$?', `$${slot}${cast}`));
+  }
+  join(sep: string): string {
+    return this.parts.join(sep);
+  }
+}
+
+/**
+ * PostgreSQL ModelCatalogStore. Every statement is tenant-scoped and resolves
+ * through the pool's search_path, so the keeco schema stays isolated from
+ * the co-tenant's legacy public tables (which this store never reads).
+ *
+ * Patch semantics follow the legacy nullable-patch contract: an absent or null
+ * field means "no change" (apiKey omission never touches the sealed credential).
+ */
+export class PgModelCatalogStore implements ModelCatalogStore {
+  constructor(private readonly pool: Pool) {}
+
+  async createProvider(
+    input: Omit<ProviderRecord, 'createdAt' | 'updatedAt'>
+  ): Promise<{ outcome: 'created'; provider: ProviderRecord } | { outcome: 'conflict' }> {
+    try {
+      const result = await this.pool.query(
+        `INSERT INTO model_providers (id, tenant_id, provider_key, name, base_url, credential_ref,
+            rpm_limit, tpm_limit, status, owner_user_id, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now(), now())
+         RETURNING ${PROVIDER_COLUMNS}`,
+        [
+          input.id,
+          input.tenantId,
+          input.providerKey,
+          input.name,
+          input.baseUrl,
+          input.credentialRef,
+          input.rpmLimit,
+          input.tpmLimit,
+          input.status,
+          input.ownerUserId
+        ]
+      );
+      return { outcome: 'created', provider: providerRow(result.rows[0]!) };
+    } catch (error) {
+      if (isUniqueViolation(error)) return { outcome: 'conflict' };
+      throw error;
+    }
+  }
+
+  async getProvider(tenantId: string, id: string): Promise<ProviderRecord | null> {
+    const result = await this.pool.query(
+      `SELECT ${PROVIDER_COLUMNS} FROM model_providers WHERE tenant_id=$1 AND id=$2 AND NOT deleted`,
+      [tenantId, id]
+    );
+    return result.rows[0] ? providerRow(result.rows[0]) : null;
+  }
+
+  async listProviders(
+    tenantId: string,
+    options: { ownerUserId?: string | null; page?: ListPage } = {}
+  ): Promise<ProviderRecord[]> {
+    const conditions: string[] = ['tenant_id=$1', 'NOT deleted'];
+    const params: unknown[] = [tenantId];
+    if (options.ownerUserId === null) conditions.push('owner_user_id IS NULL');
+    else if (options.ownerUserId !== undefined) {
+      conditions.push(`owner_user_id=$${params.push(options.ownerUserId)}`);
+    }
+    let paging = '';
+    if (options.page) {
+      const limit = params.push(options.page.limit);
+      const offset = params.push(options.page.offset);
+      paging = ` LIMIT $${limit} OFFSET $${offset}`;
+    }
+    const result = await this.pool.query(
+      `SELECT ${PROVIDER_COLUMNS} FROM model_providers WHERE ${conditions.join(' AND ')} ORDER BY created_at, id${paging}`,
+      params
+    );
+    return result.rows.map(providerRow);
+  }
+
+  async updateProvider(
+    tenantId: string,
+    id: string,
+    patch: ProviderPatch,
+    ownerUserId?: string | null
+  ): Promise<ProviderRecord | null> {
+    const params: unknown[] = [tenantId, id];
+    const sets = new Fragments(params);
+    const set = (name: string, value: unknown, cast = ''): void => {
+      sets.add(`${name}=COALESCE($?, ${name})`, value, cast);
+    };
+    set('name', patch.name ?? null);
+    set('base_url', patch.baseUrl ?? null);
+    set('credential_ref', patch.credentialRef ?? null, '::text');
+    set('rpm_limit', patch.rpmLimit ?? null, '::int');
+    set('tpm_limit', patch.tpmLimit ?? null, '::int');
+    set('status', patch.status ?? null, '::text');
+    let owner = '';
+    if (ownerUserId === null) owner = ' AND owner_user_id IS NULL';
+    else if (ownerUserId !== undefined) owner = ` AND owner_user_id=$${params.push(ownerUserId)}`;
+    const result = await this.pool.query(
+      `UPDATE model_providers SET ${sets.join(', ')}, updated_at=now()
+       WHERE tenant_id=$1 AND id=$2 AND NOT deleted${owner}
+       RETURNING ${PROVIDER_COLUMNS}`,
+      params
+    );
+    return result.rows[0] ? providerRow(result.rows[0]) : null;
+  }
+
+  async deleteProvider(
+    tenantId: string,
+    id: string,
+    ownerUserId?: string | null
+  ): Promise<'deleted' | 'missing'> {
+    let owner = '';
+    const params: unknown[] = [tenantId, id];
+    if (ownerUserId === null) owner = ' AND owner_user_id IS NULL';
+    else if (ownerUserId !== undefined) owner = ` AND owner_user_id=$${params.push(ownerUserId)}`;
+    const result = await this.pool.query(
+      `UPDATE model_providers SET deleted=true, updated_at=now()
+       WHERE tenant_id=$1 AND id=$2 AND NOT deleted${owner}`,
+      params
+    );
+    return result.rowCount ? 'deleted' : 'missing';
+  }
+
+  async createModel(
+    input: Omit<ModelRecord, 'createdAt' | 'updatedAt'>
+  ): Promise<{ outcome: 'created'; model: ModelRecord } | { outcome: 'conflict' }> {
+    try {
+      const result = await this.pool.query(
+        `INSERT INTO models (id, tenant_id, provider_id, owner_user_id, model_id, legacy_model_ids,
+            upstream_model_id, upstream_model_name, base_model_name, display_name, model_vendor,
+            model_types, model_features, protocol_capabilities, web_search_enabled, context_length,
+            max_output_tokens, model_source, pricing, status, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20, now(), now())
+         RETURNING ${MODEL_COLUMNS}`,
+        [
+          input.id,
+          input.tenantId,
+          input.providerId,
+          input.ownerUserId,
+          input.modelId,
+          [...input.legacyModelIds],
+          input.upstreamModelId,
+          input.upstreamModelName,
+          input.baseModelName,
+          input.displayName,
+          input.modelVendor,
+          [...input.modelTypes],
+          [...input.modelFeatures],
+          input.protocolCapabilities === null || input.protocolCapabilities === undefined
+            ? null
+            : JSON.stringify(input.protocolCapabilities),
+          input.webSearchEnabled,
+          input.contextLength,
+          input.maxOutputTokens,
+          input.modelSource,
+          input.pricing === null || input.pricing === undefined
+            ? null
+            : JSON.stringify(input.pricing),
+          input.status
+        ]
+      );
+      return { outcome: 'created', model: modelRow(result.rows[0]!) };
+    } catch (error) {
+      if (isUniqueViolation(error)) return { outcome: 'conflict' };
+      throw error;
+    }
+  }
+
+  async getModel(tenantId: string, id: string): Promise<ModelRecord | null> {
+    const result = await this.pool.query(
+      `SELECT ${MODEL_COLUMNS} FROM models WHERE tenant_id=$1 AND id=$2 AND NOT deleted`,
+      [tenantId, id]
+    );
+    return result.rows[0] ? modelRow(result.rows[0]) : null;
+  }
+
+  async findModelsByIdentifier(tenantId: string, identifier: string): Promise<ModelRecord[]> {
+    const result = await this.pool.query(
+      `SELECT ${MODEL_COLUMNS} FROM models
+       WHERE tenant_id=$1 AND NOT deleted
+         AND (lower(model_id)=lower($2) OR EXISTS(
+               SELECT 1 FROM unnest(legacy_model_ids) legacy WHERE lower(legacy)=lower($2)))`,
+      [tenantId, identifier]
+    );
+    return result.rows.map(modelRow);
+  }
+
+  async listModels(
+    tenantId: string,
+    options: {
+      ownerUserId?: string | null;
+      providerId?: string;
+      status?: string;
+      page?: ListPage;
+    } = {}
+  ): Promise<ModelRecord[]> {
+    const conditions: string[] = ['tenant_id=$1', 'NOT deleted'];
+    const params: unknown[] = [tenantId];
+    if (options.ownerUserId === null) conditions.push('owner_user_id IS NULL');
+    else if (options.ownerUserId !== undefined) {
+      conditions.push(`owner_user_id=$${params.push(options.ownerUserId)}`);
+    }
+    if (options.providerId) conditions.push(`provider_id=$${params.push(options.providerId)}`);
+    if (options.status) conditions.push(`status=$${params.push(options.status)}`);
+    let paging = '';
+    if (options.page) {
+      const limit = params.push(options.page.limit);
+      const offset = params.push(options.page.offset);
+      paging = ` LIMIT $${limit} OFFSET $${offset}`;
+    }
+    const result = await this.pool.query(
+      `SELECT ${MODEL_COLUMNS} FROM models WHERE ${conditions.join(' AND ')} ORDER BY created_at, id${paging}`,
+      params
+    );
+    return result.rows.map(modelRow);
+  }
+
+  async updateModel(
+    tenantId: string,
+    id: string,
+    patch: ModelPatch,
+    ownerUserId?: string | null
+  ): Promise<ModelRecord | null> {
+    const params: unknown[] = [tenantId, id];
+    const sets = new Fragments(params);
+    const set = (name: string, value: unknown, cast = ''): void => {
+      sets.add(`${name}=COALESCE($?, ${name})`, value, cast);
+    };
+    if (patch.providerId !== undefined) set('provider_id', patch.providerId);
+    if (patch.modelId !== undefined) set('model_id', patch.modelId);
+    if (patch.legacyModelIds !== undefined)
+      set('legacy_model_ids', [...patch.legacyModelIds], '::text[]');
+    if (patch.upstreamModelId !== undefined) set('upstream_model_id', patch.upstreamModelId);
+    if (patch.upstreamModelName !== undefined) set('upstream_model_name', patch.upstreamModelName);
+    if (patch.baseModelName !== undefined) set('base_model_name', patch.baseModelName);
+    if (patch.displayName !== undefined) set('display_name', patch.displayName);
+    if (patch.modelVendor !== undefined) set('model_vendor', patch.modelVendor);
+    if (patch.modelTypes !== undefined) set('model_types', [...patch.modelTypes], '::text[]');
+    if (patch.modelFeatures !== undefined)
+      set('model_features', [...patch.modelFeatures], '::text[]');
+    if (patch.protocolCapabilities !== undefined)
+      set('protocol_capabilities', JSON.stringify(patch.protocolCapabilities), '::jsonb');
+    if (patch.webSearchEnabled !== undefined)
+      set('web_search_enabled', patch.webSearchEnabled, '::boolean');
+    if (patch.contextLength !== undefined) set('context_length', patch.contextLength, '::bigint');
+    if (patch.maxOutputTokens !== undefined) set('max_output_tokens', patch.maxOutputTokens);
+    if (patch.modelSource !== undefined) set('model_source', patch.modelSource);
+    if (patch.pricing !== undefined) set('pricing', JSON.stringify(patch.pricing), '::jsonb');
+    if (patch.status !== undefined) set('status', patch.status);
+    let owner = '';
+    if (ownerUserId === null) owner = ' AND owner_user_id IS NULL';
+    else if (ownerUserId !== undefined) owner = ` AND owner_user_id=$${params.push(ownerUserId)}`;
+    const result = await this.pool.query(
+      `UPDATE models SET ${sets.join(', ')}, updated_at=now()
+       WHERE tenant_id=$1 AND id=$2 AND NOT deleted${owner}
+       RETURNING ${MODEL_COLUMNS}`,
+      params
+    );
+    return result.rows[0] ? modelRow(result.rows[0]) : null;
+  }
+
+  async deleteModel(
+    tenantId: string,
+    id: string,
+    ownerUserId?: string | null
+  ): Promise<'deleted' | 'missing'> {
+    let owner = '';
+    const params: unknown[] = [tenantId, id];
+    if (ownerUserId === null) owner = ' AND owner_user_id IS NULL';
+    else if (ownerUserId !== undefined) owner = ` AND owner_user_id=$${params.push(ownerUserId)}`;
+    const result = await this.pool.query(
+      `UPDATE models SET deleted=true, updated_at=now()
+       WHERE tenant_id=$1 AND id=$2 AND NOT deleted${owner}`,
+      params
+    );
+    return result.rowCount ? 'deleted' : 'missing';
+  }
+
+  async syncDefaultRoute(
+    input: Omit<RouteRecord, 'id' | 'createdAt' | 'updatedAt' | 'routeKind'>
+  ): Promise<RouteRecord> {
+    const result = await this.pool.query(
+      `INSERT INTO model_routes (id, tenant_id, model_catalog_id, provider_id, upstream_model_id,
+          priority, weight, compliance_tags, protocol_capabilities, protocol, status, route_kind,
+          created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'catalog_default', now(), now())
+       ON CONFLICT (tenant_id, model_catalog_id)
+         WHERE route_kind='catalog_default' AND NOT deleted DO UPDATE SET
+          provider_id=EXCLUDED.provider_id,
+          upstream_model_id=EXCLUDED.upstream_model_id,
+          priority=EXCLUDED.priority,
+          weight=EXCLUDED.weight,
+          compliance_tags=EXCLUDED.compliance_tags,
+          protocol_capabilities=EXCLUDED.protocol_capabilities,
+          protocol=EXCLUDED.protocol,
+          status=EXCLUDED.status,
+          updated_at=now()
+       RETURNING ${ROUTE_COLUMNS}`,
+      [
+        randomUUID(),
+        input.tenantId,
+        input.modelCatalogId,
+        input.providerId,
+        input.upstreamModelId,
+        input.priority,
+        input.weight,
+        [...input.complianceTags],
+        input.protocolCapabilities === null || input.protocolCapabilities === undefined
+          ? null
+          : JSON.stringify(input.protocolCapabilities),
+        input.protocol,
+        input.status
+      ]
+    );
+    return routeRow(result.rows[0]!);
+  }
+
+  async listRoutes(tenantId: string, modelCatalogId: string): Promise<RouteRecord[]> {
+    const result = await this.pool.query(
+      `SELECT ${ROUTE_COLUMNS} FROM model_routes
+       WHERE tenant_id=$1 AND model_catalog_id=$2 AND NOT deleted
+       ORDER BY priority DESC, route_kind, id`,
+      [tenantId, modelCatalogId]
+    );
+    return result.rows.map(routeRow);
+  }
+
+  async createManualRoute(
+    input: Omit<RouteRecord, 'id' | 'createdAt' | 'updatedAt' | 'routeKind'>
+  ): Promise<{ outcome: 'created'; route: RouteRecord } | { outcome: 'not-found' }> {
+    const model = await this.pool.query(
+      'SELECT 1 FROM models WHERE tenant_id=$1 AND id=$2 AND NOT deleted',
+      [input.tenantId, input.modelCatalogId]
+    );
+    if (!model.rowCount) return { outcome: 'not-found' };
+    const result = await this.pool.query(
+      `INSERT INTO model_routes (id, tenant_id, model_catalog_id, provider_id, upstream_model_id,
+          priority, weight, compliance_tags, protocol_capabilities, protocol, status, route_kind,
+          created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'manual', now(), now())
+       RETURNING ${ROUTE_COLUMNS}`,
+      [
+        randomUUID(),
+        input.tenantId,
+        input.modelCatalogId,
+        input.providerId,
+        input.upstreamModelId,
+        input.priority,
+        input.weight,
+        [...input.complianceTags],
+        input.protocolCapabilities === null || input.protocolCapabilities === undefined
+          ? null
+          : JSON.stringify(input.protocolCapabilities),
+        input.protocol,
+        input.status
+      ]
+    );
+    return { outcome: 'created', route: routeRow(result.rows[0]!) };
+  }
+
+  async updateRoute(
+    tenantId: string,
+    routeId: string,
+    patch: RoutePatch
+  ): Promise<RouteRecord | null> {
+    const params: unknown[] = [tenantId, routeId];
+    const sets = new Fragments(params);
+    const set = (name: string, value: unknown, cast = ''): void => {
+      sets.add(`${name}=COALESCE($?, ${name})`, value, cast);
+    };
+    if (patch.providerId !== undefined) set('provider_id', patch.providerId);
+    if (patch.upstreamModelId !== undefined) set('upstream_model_id', patch.upstreamModelId);
+    if (patch.priority !== undefined) set('priority', patch.priority);
+    if (patch.weight !== undefined) set('weight', patch.weight);
+    if (patch.complianceTags !== undefined)
+      set('compliance_tags', [...patch.complianceTags], '::text[]');
+    if (patch.protocolCapabilities !== undefined)
+      set('protocol_capabilities', JSON.stringify(patch.protocolCapabilities), '::jsonb');
+    if (patch.protocol !== undefined) set('protocol', patch.protocol);
+    if (patch.status !== undefined) set('status', patch.status);
+    const result = await this.pool.query(
+      `UPDATE model_routes SET ${sets.join(', ')}, updated_at=now()
+       WHERE tenant_id=$1 AND id=$2 AND NOT deleted
+       RETURNING ${ROUTE_COLUMNS}`,
+      params
+    );
+    return result.rows[0] ? routeRow(result.rows[0]) : null;
+  }
+
+  async deleteRoute(tenantId: string, routeId: string): Promise<'deleted' | 'missing'> {
+    const result = await this.pool.query(
+      `UPDATE model_routes SET deleted=true, updated_at=now()
+       WHERE tenant_id=$1 AND id=$2 AND NOT deleted`,
+      [tenantId, routeId]
+    );
+    return result.rowCount ? 'deleted' : 'missing';
+  }
+
+  async createGrant(
+    input: Omit<GrantRecord, 'createdAt'>
+  ): Promise<{ outcome: 'created'; grant: GrantRecord } | { outcome: 'conflict' }> {
+    try {
+      const result = await this.pool.query(
+        `INSERT INTO model_grants (id, tenant_id, model_catalog_id, scope, subject_id, status, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6, now())
+         RETURNING id, tenant_id, model_catalog_id, scope, subject_id, status, created_at`,
+        [input.id, input.tenantId, input.modelCatalogId, input.scope, input.subjectId, input.status]
+      );
+      return { outcome: 'created', grant: grantRow(result.rows[0]!) };
+    } catch (error) {
+      if (isUniqueViolation(error)) return { outcome: 'conflict' };
+      throw error;
+    }
+  }
+
+  async listGrants(tenantId: string): Promise<GrantRecord[]> {
+    const result = await this.pool.query(
+      `SELECT id, tenant_id, model_catalog_id, scope, subject_id, status, created_at
+       FROM model_grants WHERE tenant_id=$1 AND NOT deleted ORDER BY created_at, id`,
+      [tenantId]
+    );
+    return result.rows.map(grantRow);
+  }
+
+  async deleteGrant(tenantId: string, id: string): Promise<'deleted' | 'missing'> {
+    const result = await this.pool.query(
+      'UPDATE model_grants SET deleted=true WHERE tenant_id=$1 AND id=$2 AND NOT deleted',
+      [tenantId, id]
+    );
+    return result.rowCount ? 'deleted' : 'missing';
+  }
+
+  async appendProtocolCheck(
+    input: Omit<ProtocolCheckRecord, 'id' | 'createdAt'>
+  ): Promise<ProtocolCheckRecord> {
+    const result = await this.pool.query(
+      `INSERT INTO provider_protocol_checks (id, tenant_id, provider_id, actor_user_id, protocol,
+          status, endpoint_path, endpoint_exists, status_code, latency_ms, upstream_request_id, failure_kind, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now())
+       RETURNING id, tenant_id, provider_id, actor_user_id, protocol, status, endpoint_path,
+          endpoint_exists, status_code, latency_ms, upstream_request_id, failure_kind, created_at`,
+      [
+        randomUUID(),
+        input.tenantId,
+        input.providerId,
+        input.actorUserId,
+        input.protocol,
+        input.status,
+        input.endpointPath,
+        input.endpointExists,
+        input.statusCode,
+        input.latencyMs,
+        input.upstreamRequestId,
+        input.failureKind
+      ]
+    );
+    return checkRow(result.rows[0]!);
+  }
+
+  async listProtocolChecks(
+    tenantId: string,
+    providerId: string,
+    limit: number
+  ): Promise<ProtocolCheckRecord[]> {
+    const result = await this.pool.query(
+      `SELECT id, tenant_id, provider_id, actor_user_id, protocol, status, endpoint_path,
+          endpoint_exists, status_code, latency_ms, upstream_request_id, failure_kind, created_at
+       FROM provider_protocol_checks WHERE tenant_id=$1 AND provider_id=$2
+       ORDER BY created_at DESC LIMIT $3`,
+      [tenantId, providerId, limit]
+    );
+    return result.rows.map(checkRow);
+  }
+
+  async savePreference(
+    input: Omit<ModelPreferenceRecord, 'updatedAt'>
+  ): Promise<ModelPreferenceRecord> {
+    const result = await this.pool.query(
+      `INSERT INTO model_preferences (tenant_id, user_id, model_scope, default_model_id, default_model_name, updated_at)
+       VALUES ($1,$2,$3,$4,$5, now())
+       ON CONFLICT (tenant_id, user_id, model_scope) DO UPDATE SET
+         default_model_id=EXCLUDED.default_model_id,
+         default_model_name=EXCLUDED.default_model_name,
+         updated_at=now()
+       RETURNING tenant_id, user_id, model_scope, default_model_id, default_model_name, updated_at`,
+      [input.tenantId, input.userId, input.modelScope, input.defaultModelId, input.defaultModelName]
+    );
+    return preferenceRow(result.rows[0]!);
+  }
+
+  async getPreference(
+    tenantId: string,
+    userId: string,
+    modelScope: ModelPreferenceRecord['modelScope']
+  ): Promise<ModelPreferenceRecord | null> {
+    const result = await this.pool.query(
+      `SELECT tenant_id, user_id, model_scope, default_model_id, default_model_name, updated_at
+       FROM model_preferences WHERE tenant_id=$1 AND user_id=$2 AND model_scope=$3`,
+      [tenantId, userId, modelScope]
+    );
+    return result.rows[0] ? preferenceRow(result.rows[0]) : null;
+  }
+}
+
+function providerRow(row: QueryResultRow): ProviderRecord {
+  return {
+    id: String(row['id']),
+    tenantId: String(row['tenant_id']),
+    providerKey: String(row['provider_key']),
+    name: String(row['name']),
+    baseUrl: String(row['base_url']),
+    credentialRef: String(row['credential_ref']),
+    rpmLimit: row['rpm_limit'] === null ? null : Number(row['rpm_limit']),
+    tpmLimit: row['tpm_limit'] === null ? null : Number(row['tpm_limit']),
+    status: row['status'] as ProviderRecord['status'],
+    ownerUserId: row['owner_user_id'] === null ? null : String(row['owner_user_id']),
+    createdAt: new Date(row['created_at'] as string),
+    updatedAt: new Date(row['updated_at'] as string)
+  };
+}
+
+function modelRow(row: QueryResultRow): ModelRecord {
+  return {
+    id: String(row['id']),
+    tenantId: String(row['tenant_id']),
+    providerId: String(row['provider_id']),
+    ownerUserId: row['owner_user_id'] === null ? null : String(row['owner_user_id']),
+    modelId: String(row['model_id']),
+    legacyModelIds: (row['legacy_model_ids'] as string[]) ?? [],
+    upstreamModelId: String(row['upstream_model_id']),
+    upstreamModelName:
+      row['upstream_model_name'] === null ? null : String(row['upstream_model_name']),
+    baseModelName: row['base_model_name'] === null ? null : String(row['base_model_name']),
+    displayName: String(row['display_name']),
+    modelVendor: row['model_vendor'] === null ? null : String(row['model_vendor']),
+    modelTypes: (row['model_types'] as string[]) ?? [],
+    modelFeatures: (row['model_features'] as string[]) ?? [],
+    protocolCapabilities: row['protocol_capabilities'],
+    webSearchEnabled: Boolean(row['web_search_enabled']),
+    contextLength: row['context_length'] === null ? null : Number(row['context_length']),
+    maxOutputTokens: row['max_output_tokens'] === null ? null : Number(row['max_output_tokens']),
+    modelSource: row['model_source'] === null ? null : String(row['model_source']),
+    pricing: (row['pricing'] as Record<string, unknown> | null) ?? null,
+    status: row['status'] as ModelRecord['status'],
+    createdAt: new Date(row['created_at'] as string),
+    updatedAt: new Date(row['updated_at'] as string)
+  };
+}
+
+function routeRow(row: QueryResultRow): RouteRecord {
+  return {
+    id: String(row['id']),
+    tenantId: String(row['tenant_id']),
+    modelCatalogId: String(row['model_catalog_id']),
+    providerId: String(row['provider_id']),
+    upstreamModelId: String(row['upstream_model_id']),
+    priority: Number(row['priority']),
+    weight: Number(row['weight']),
+    complianceTags: (row['compliance_tags'] as string[]) ?? [],
+    protocolCapabilities: row['protocol_capabilities'],
+    protocol: row['protocol'] as RouteRecord['protocol'],
+    status: row['status'] as RouteRecord['status'],
+    routeKind: row['route_kind'] as RouteRecord['routeKind'],
+    createdAt: new Date(row['created_at'] as string),
+    updatedAt: new Date(row['updated_at'] as string)
+  };
+}
+
+function grantRow(row: QueryResultRow): GrantRecord {
+  return {
+    id: String(row['id']),
+    tenantId: String(row['tenant_id']),
+    modelCatalogId: String(row['model_catalog_id']),
+    scope: row['scope'] as GrantRecord['scope'],
+    subjectId: String(row['subject_id']),
+    status: String(row['status']),
+    createdAt: new Date(row['created_at'] as string)
+  };
+}
+
+function checkRow(row: QueryResultRow): ProtocolCheckRecord {
+  return {
+    id: String(row['id']),
+    tenantId: String(row['tenant_id']),
+    providerId: String(row['provider_id']),
+    actorUserId: row['actor_user_id'] === null ? null : String(row['actor_user_id']),
+    protocol: String(row['protocol']),
+    status: row['status'] as ProtocolCheckRecord['status'],
+    endpointPath: String(row['endpoint_path']),
+    endpointExists: row['endpoint_exists'] === null ? null : Boolean(row['endpoint_exists']),
+    statusCode: row['status_code'] === null ? null : Number(row['status_code']),
+    latencyMs: row['latency_ms'] === null ? null : Number(row['latency_ms']),
+    upstreamRequestId:
+      row['upstream_request_id'] === null ? null : String(row['upstream_request_id']),
+    failureKind: row['failure_kind'] === null ? null : String(row['failure_kind']),
+    createdAt: new Date(row['created_at'] as string)
+  };
+}
+
+function preferenceRow(row: QueryResultRow): ModelPreferenceRecord {
+  return {
+    tenantId: String(row['tenant_id']),
+    userId: String(row['user_id']),
+    modelScope: row['model_scope'] as ModelPreferenceRecord['modelScope'],
+    defaultModelId: String(row['default_model_id']),
+    defaultModelName: row['default_model_name'] === null ? null : String(row['default_model_name']),
+    updatedAt: new Date(row['updated_at'] as string)
+  };
+}

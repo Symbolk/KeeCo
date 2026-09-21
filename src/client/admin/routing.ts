@@ -1,0 +1,46 @@
+import { useSearchParams } from 'react-router-dom';
+
+export interface AdminRouteQuery {
+  tid?: string;
+  team?: string;
+  request?: string;
+  span?: string;
+  section?: string;
+  host?: string;
+}
+
+export function withRouteQuery(
+  path: string,
+  values: Record<string, string | undefined | null> = {}
+): string {
+  const separator = path.indexOf('?');
+  const pathname = separator >= 0 ? path.slice(0, separator) : path;
+  const params = new URLSearchParams(separator >= 0 ? path.slice(separator + 1) : '');
+  for (const [key, value] of Object.entries(values)) {
+    const normalized = value?.trim();
+    if (normalized) params.set(key, normalized);
+  }
+  const query = params.toString().replace(/\+/g, '%20');
+  return query ? `${pathname}?${query}` : pathname;
+}
+
+export function tenantRoute(
+  tenantId: string,
+  suffix = '',
+  values: Record<string, string | undefined | null> = {}
+): string {
+  const normalizedSuffix = suffix ? `/${suffix.replace(/^\/+/, '')}` : '';
+  return withRouteQuery(`/tenant${normalizedSuffix}`, { tid: tenantId, ...values });
+}
+
+export function useAdminRouteQuery(): Required<AdminRouteQuery> {
+  const [params] = useSearchParams();
+  return {
+    tid: params.get('tid')?.trim() || '',
+    team: params.get('team')?.trim() || '',
+    request: params.get('request')?.trim() || '',
+    span: params.get('span')?.trim() || '',
+    section: params.get('section')?.trim() || '',
+    host: params.get('host')?.trim() || ''
+  };
+}

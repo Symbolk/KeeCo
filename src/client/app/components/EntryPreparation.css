@@ -1,0 +1,82 @@
+.entry-preparation .ant-modal-title {
+  font-size: 19px;
+  line-height: 1.5;
+}
+.entry-preparation-goal {
+  margin: 18px 0;
+  padding: 12px 15px;
+  max-height: 132px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+  color: var(--app-text);
+  background: var(--app-bg, #f7f7f8);
+  border-radius: 12px;
+}
+.entry-preparation-target,
+.entry-preparation-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  padding: 17px;
+  border: 1px solid color-mix(in srgb, var(--app-primary) 20%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--app-primary) 4%, transparent);
+}
+.entry-preparation-icon,
+.entry-preparation-status > svg {
+  flex-shrink: 0;
+  color: var(--app-primary);
+}
+.entry-preparation-eyebrow {
+  color: var(--app-primary);
+  font-size: 12px;
+}
+.entry-preparation-target h3 {
+  margin: 4px 0 7px;
+  font-size: 16px;
+}
+.entry-preparation-target p,
+.entry-preparation-status p {
+  margin: 6px 0 0;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.entry-preparation-summary,
+.entry-preparation-note {
+  color: var(--app-muted);
+  font-size: 12px;
+}
+.entry-preparation-summary {
+  max-height: 110px;
+  overflow: auto;
+}
+.entry-preparation-note {
+  margin: 13px 2px 0;
+  line-height: 1.7;
+}
+.entry-preparation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+}
+.entry-preparation-actions > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.entry-preparation-spinner {
+  animation: entry-preparation-spin 1.5s linear infinite;
+}
+@keyframes entry-preparation-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .entry-preparation-spinner {
+    animation: none;
+  }
+}

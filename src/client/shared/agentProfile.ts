@@ -1,0 +1,47 @@
+import type { AaasAgentView } from './api';
+
+type AgentProfileSource = Partial<AaasAgentView>;
+
+export interface AgentEffectiveProfile {
+  name: string;
+  subtitle: string;
+  description: string;
+  tags: string[];
+  avatarUrl: string;
+}
+
+export function resolveAgentEffectiveProfile(
+  agent?: AgentProfileSource | null
+): AgentEffectiveProfile {
+  const tags = stringListFrom(agent?.tags);
+  const avatarUrl = textFrom(agent?.avatarUrl);
+
+  return {
+    name: textFrom(agent?.name, 'Agent'),
+    subtitle: textFrom(agent?.subtitle),
+    description: textFrom(agent?.description),
+    tags,
+    avatarUrl: avatarUrl
+  };
+}
+
+function textFrom(...values: unknown[]) {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) return value.trim();
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  }
+  return '';
+}
+
+function stringListFrom(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.map((item) => (typeof item === 'string' ? item.trim() : '')).filter(Boolean);
+  }
+  if (typeof value === 'string' && value.trim()) {
+    return value
+      .split(/[,\s，]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  return [];
+}

@@ -1,0 +1,109 @@
+.tm-search-input {
+  display: flex;
+  align-items: center;
+  width: min(100%, 430px);
+  min-width: 280px;
+  height: 44px;
+  padding: 0 6px 0 14px;
+  background: var(--tm-search-bg, #ffffff);
+  border: 1px solid var(--tm-search-border, #d9e3f2);
+  border-radius: 10px;
+  box-shadow: 0 8px 20px rgba(23, 48, 96, 0.04);
+  transition:
+    border-color 0.16s ease,
+    box-shadow 0.16s ease,
+    background 0.16s ease;
+}
+
+.tm-search-input:hover {
+  border-color: var(--tm-search-border-hover, #b9c9e2);
+}
+
+.tm-search-input:focus-within {
+  background: var(--tm-search-bg-active, #ffffff);
+  border-color: var(--tm-search-border-active, rgba(37, 99, 235, 0.58));
+  box-shadow:
+    0 0 0 3px rgba(37, 99, 235, 0.1),
+    0 10px 24px rgba(23, 48, 96, 0.06);
+}
+
+.tm-search-input-plain.ant-input-affix-wrapper {
+  width: 100%;
+  min-width: 0;
+}
+
+.tm-search-input-field.ant-input-affix-wrapper {
+  flex: 1 1 auto;
+  height: 40px;
+  min-width: 0;
+  padding: 0 4px 0 0;
+  color: var(--tm-search-text, #17233f);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.tm-search-input-field.ant-input-affix-wrapper-focused,
+.tm-search-input-field.ant-input-affix-wrapper:focus,
+.tm-search-input-field.ant-input-affix-wrapper:hover {
+  background: transparent;
+  box-shadow: none;
+}
+
+.tm-search-input-field .ant-input-suffix {
+  margin-inline-start: 4px;
+}
+
+.tm-search-input-field .ant-input {
+  min-width: 0;
+  color: var(--tm-search-text, #17233f);
+  font-size: 13px;
+  font-weight: 560;
+  background: transparent;
+}
+
+.tm-search-input-field .ant-input::placeholder {
+  color: var(--tm-search-placeholder, #9aa8bc);
+  font-weight: 520;
+}
+
+.tm-search-input-action {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  margin-left: 4px;
+  padding: 0 0 0 6px;
+  color: var(--tm-search-action, #5d718f);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-left: 1px solid var(--tm-search-action-divider, #e3ebf7);
+  border-radius: 0 7px 7px 0;
+  transition:
+    color 0.16s ease,
+    background 0.16s ease,
+    transform 0.16s ease;
+}
+
+.tm-search-input-action:hover {
+  color: var(--tm-search-action-hover, #2563eb);
+  background: var(--tm-search-action-bg-hover, #f3f7ff);
+}
+
+.tm-search-input-action:active {
+  transform: translateY(1px);
+}
+
+.tm-search-input-action:focus-visible {
+  outline: 2px solid rgba(37, 99, 235, 0.38);
+  outline-offset: 2px;
+}
+
+.tm-search-input-action:disabled {
+  color: #aab6c8;
+  cursor: not-allowed;
+  background: transparent;
+}

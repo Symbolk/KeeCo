@@ -1,0 +1,146 @@
+.tm-action-disabled-wrap {
+  display: inline-flex;
+  max-width: 100%;
+  cursor: not-allowed;
+}
+
+.tm-action-disabled-wrap > .ant-btn {
+  pointer-events: none;
+}
+
+.tm-high-impact-action-button.ant-btn-dangerous.ant-btn-default {
+  color: var(
+    --tlaic-color-danger-on-soft,
+    var(--admin-color-danger-on-soft, var(--admin-color-danger, #dc2626))
+  );
+  border-color: var(--tlaic-color-danger-border, var(--admin-color-danger, #dc2626));
+  background: var(--tlaic-color-bg-container, var(--admin-color-bg-container, #ffffff));
+}
+
+.tm-high-impact-action-button.ant-btn-dangerous.ant-btn-default:not(:disabled):not(
+    .ant-btn-disabled
+  ):hover {
+  color: var(--tlaic-color-danger-on-soft, var(--admin-color-danger-on-soft, #b91c1c));
+  border-color: var(--tlaic-color-danger, var(--admin-color-danger, #dc2626));
+  background: var(--tlaic-color-danger-soft, var(--admin-color-danger-soft));
+}
+
+.tm-high-impact-action-button.ant-btn-dangerous.ant-btn-primary {
+  color: #ffffff;
+  background: var(--tlaic-color-danger, var(--admin-color-danger, #dc2626));
+  border-color: var(--tlaic-color-danger, var(--admin-color-danger, #dc2626));
+  box-shadow: 0 6px 14px
+    color-mix(
+      in srgb,
+      var(--tlaic-color-danger, var(--admin-color-danger, #dc2626)) 22%,
+      transparent
+    );
+}
+
+.tm-high-impact-action-button.ant-btn-dangerous.ant-btn-primary:not(:disabled):not(
+    .ant-btn-disabled
+  ):hover {
+  color: #ffffff;
+  background: var(--tlaic-color-danger-hover, #b91c1c);
+  border-color: var(--tlaic-color-danger-hover, #b91c1c);
+}
+
+.tm-high-impact-action-button-warning.ant-btn {
+  color: var(--admin-color-warning, #d46b08);
+  border-color: color-mix(in srgb, var(--admin-color-warning, #fa8c16) 52%, #ffffff);
+}
+
+.tm-high-impact-action-button-warning.ant-btn:not(:disabled):hover,
+.tm-high-impact-action-button-warning.ant-btn:not(.ant-btn-disabled):hover {
+  color: var(--admin-color-warning, #d46b08);
+  border-color: var(--admin-color-warning, #fa8c16);
+  background: color-mix(in srgb, var(--admin-color-warning, #fa8c16) 9%, #ffffff);
+}
+
+.tm-high-impact-confirm {
+  display: grid;
+  gap: 14px;
+}
+
+.tm-high-impact-confirm-detail {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+
+.tm-high-impact-confirm-detail > div {
+  display: grid;
+  grid-template-columns: minmax(80px, 0.22fr) minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--admin-color-split, #e2e8f0);
+}
+
+.tm-high-impact-confirm-detail > div:last-child {
+  border-bottom: 0;
+}
+
+.tm-high-impact-confirm-detail dt {
+  color: var(--admin-color-text-secondary, #64748b);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.tm-high-impact-confirm-detail dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--admin-color-text-body, #334155);
+}
+
+.tm-high-impact-confirm-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.tm-high-impact-confirm-ok-warning.ant-btn-primary {
+  background: var(--admin-color-warning, #fa8c16);
+  border-color: var(--admin-color-warning, #fa8c16);
+  box-shadow: 0 6px 14px color-mix(in srgb, var(--admin-color-warning, #fa8c16) 22%, transparent);
+}
+
+.tm-high-impact-confirm-ok-warning.ant-btn-primary:not(:disabled):hover {
+  background: #d46b08;
+  border-color: #d46b08;
+}
+
+.tm-table-action-group {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  max-width: 100%;
+}
+
+.tm-table-action-group .ant-btn {
+  min-width: 0;
+}
+
+.tm-table-action-menu-label {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.tm-table-action-menu-label .ant-typography {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+@media (max-width: 640px) {
+  .tm-table-action-group {
+    flex-wrap: wrap;
+    gap: 6px !important;
+  }
+
+  .tm-high-impact-confirm-detail > div {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+}

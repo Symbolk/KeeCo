@@ -1,0 +1,298 @@
+import { App as AntdApp } from 'antd';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import AutomationPage from './AutomationPage';
+import type {
+  AutomationEnablementRequest,
+  AutomationTask,
+  AutomationTaskRequest
+} from '@tlaic/shared/api';
+
+// The page reads and writes automation tasks through the platform API. The
+// hook module is mocked with an in-memory tenant so the assertions describe
+// what the page sent, not how a store happens to be shaped.
+const tenant = {
+  tasks: [] as AutomationTask[],
+  created: [] as AutomationTaskRequest[],
+  updated: [] as { id: string; body: AutomationTaskRequest }[],
+  enablement: [] as AutomationEnablementRequest[],
+  enablementFailure: undefined as unknown,
+  deleted: [] as string[]
+};
+
+const refetchTasks = vi.fn();
+
+vi.mock('@tlaic/shared/hooks', () => ({
+  useAaasAgents: () => ({
+    data: [{ id: 'agent-existing', name: '验收执行智能体', status: 'enabled' }],
+    isLoading: false
+  }),
+  useSelfModels: () => ({ data: [], isLoading: false }),
+  useAutomationTasks: () => ({ data: tenant.tasks, isLoading: false, refetch: refetchTasks }),
+  useAutomationRuns: () => ({ data: [], isLoading: false }),
+  useCreateAutomationTask: () => ({
+    mutateAsync: async (body: AutomationTaskRequest) => {
+      tenant.created.push(body);
+      return body;
+    }
+  }),
+  useUpdateAutomationTask: () => ({
+    mutateAsync: async (variables: { id: string; body: AutomationTaskRequest }) => {
+      tenant.updated.push(variables);
+      return variables.body;
+    }
+  }),
+  useSetAutomationTaskEnabled: () => ({
+    mutateAsync: async (variables: AutomationEnablementRequest) => {
+      // Record the attempt even when it fails so assertions can describe
+      // exactly what the page sent.
+      tenant.enablement.push(variables);
+      if (tenant.enablementFailure !== undefined) {
+        throw tenant.enablementFailure;
+      }
+      return variables;
+    }
+  }),
+  useDeleteAutomationTask: () => ({
+    mutateAsync: async (id: string) => {
+      tenant.deleted.push(id);
+      return { deleted: true, id };
+    }
+  })
+}));
+
+function LocationProbe() {
+  const location = useLocation();
+  const initialPrompt = (location.state as { initialPrompt?: string } | null)?.initialPrompt;
+  return (
+    <output data-testid="location">
+      {location.pathname}
+      {location.search}
+      {initialPrompt ? `|${initialPrompt}` : ''}
+    </output>
+  );
+}
+
+function renderAutomation(initialEntry = '/automations') {
+  return render(
+    <AntdApp>
+      <MemoryRouter initialEntries={[initialEntry]}>
+        <Routes>
+          <Route path="/automations" element={<AutomationPage />} />
+          <Route path="/automations/new" element={<AutomationPage />} />
+          <Route path="/automations/edit" element={<AutomationPage />} />
+          <Route path="/" element={<LocationProbe />} />
+        </Routes>
+      </MemoryRouter>
+    </AntdApp>
+  );
+}
+
+function task(overrides: Partial<AutomationTask> = {}): AutomationTask {
+  return {
+    id: 'automation-daily',
+    tenantId: 'tenant-1',
+    name: '每日简报',
+    prompt: '整理今日工作重点与风险。',
+    agentId: 'agent-existing',
+    modelId: 'auto',
+    permission: 'auto_approve',
+    schedule: { kind: 'daily', time: '09:00', weekdays: [1, 2, 3, 4, 5], timezone: 'UTC' },
+    enabled: true,
+    source: 'manual',
+    createdAt: '2026-08-23T01:00:00.000Z',
+    updatedAt: '2026-08-23T01:00:00.000Z',
+    ...overrides
+  };
+}
+
+describe('AutomationPage interactions', () => {
+  beforeEach(() => {
+    tenant.tasks = [];
+    tenant.created = [];
+    tenant.updated = [];
+    tenant.enablement = [];
+    tenant.enablementFailure = undefined;
+    tenant.deleted = [];
+    refetchTasks.mockClear();
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn()
+      }))
+    );
+    vi.stubGlobal(
+      'ResizeObserver',
+      class ResizeObserverMock {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('opens the dedicated conversation page from suggestions', () => {
+    renderAutomation();
+    fireEvent.click(screen.getByRole('button', { name: /每日简报/ }));
+    expect(screen.getByTestId('location').textContent).toContain('/?purpose=automation');
+    expect(screen.getByTestId('location').textContent).toContain('每日工作简报自动化');
+  });
+
+  it('offers conversation and manual creation from the create menu', async () => {
+    const first = renderAutomation();
+
+    expect(screen.queryByRole('button', { name: '选择创建方式' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '创建' }));
+    const conversationOption = await screen.findByRole('menuitem', { name: /对话创建/ });
+    expect(screen.getByRole('menuitem', { name: /手动创建/ })).toBeTruthy();
+    fireEvent.click(conversationOption);
+    expect(screen.getByTestId('location').textContent).toBe('/?purpose=automation');
+
+    first.unmount();
+    renderAutomation();
+    fireEvent.click(screen.getByRole('button', { name: '创建' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /手动创建/ }));
+
+    expect(await screen.findByRole('dialog', { name: '手动创建自动化' })).toBeTruthy();
+  });
+
+  it('creates a task through the platform contract', async () => {
+    renderAutomation('/automations/new');
+
+    expect(screen.getByRole('dialog', { name: '手动创建自动化' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('任务名称'), {
+      target: { value: '每日待办摘要' }
+    });
+    fireEvent.change(screen.getByLabelText('任务描述'), {
+      target: { value: '每天整理优先级最高的待办事项。' }
+    });
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '执行智能体' }));
+    fireEvent.click((await screen.findAllByText('验收执行智能体')).at(-1)!);
+    fireEvent.click(screen.getByRole('button', { name: '创建任务' }));
+
+    await waitFor(() => {
+      expect(tenant.created).toHaveLength(1);
+    });
+    const [created] = tenant.created;
+    expect(created.name).toBe('每日待办摘要');
+    expect(created.permission).toBe('auto_approve');
+    expect(created.schedule.kind).toBe('weekly');
+    expect(created.schedule.weekdays).toEqual([1, 2, 3, 4, 5]);
+    // A recurring schedule is meaningless without the zone it is read in.
+    expect(created.schedule.timezone).toBeTruthy();
+  });
+
+  it('filters paused tasks and edits an existing task in the same modal', async () => {
+    tenant.tasks = [task(), task({ id: 'automation-weekly', name: '每周回顾', enabled: false })];
+    renderAutomation();
+
+    fireEvent.click(screen.getByRole('option', { name: '已暂停 1' }));
+    expect(screen.queryByRole('button', { name: '编辑 每日简报' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: '编辑 每周回顾' })).toHaveLength(2);
+
+    fireEvent.click(screen.getAllByRole('button', { name: '编辑 每周回顾' })[0]);
+    expect(screen.getByRole('dialog', { name: '编辑自动化' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('任务名称'), {
+      target: { value: '周五项目回顾' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+
+    await waitFor(() => {
+      expect(tenant.updated).toHaveLength(1);
+    });
+    expect(tenant.updated[0].id).toBe('automation-weekly');
+    expect(tenant.updated[0].body.name).toBe('周五项目回顾');
+    expect(tenant.updated[0].body.schedule).toMatchObject({
+      kind: 'weekly',
+      time: '09:00',
+      timezone: expect.any(String)
+    });
+  });
+
+  it('preserves an unbound paused draft when it is edited', async () => {
+    tenant.tasks = [
+      task({
+        id: 'automation-model-only',
+        name: '每天教我一句单词',
+        prompt: '每天教我一句单词',
+        agentId: undefined,
+        source: 'conversation',
+        enabled: false
+      })
+    ];
+    renderAutomation('/automations/edit?id=automation-model-only');
+
+    fireEvent.change(screen.getByLabelText('任务名称'), {
+      target: { value: '每天教我一句新单词' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+
+    await waitFor(() => {
+      expect(tenant.updated).toHaveLength(1);
+    });
+    // A paused draft can be completed later without silently assigning an agent.
+    expect(tenant.updated[0]).toMatchObject({
+      id: 'automation-model-only',
+      body: { agentId: undefined, source: 'agent_authored' }
+    });
+  });
+
+  it('does not silently rewrite a legacy task without an execution agent', async () => {
+    tenant.tasks = [task({ agentId: undefined })];
+    renderAutomation();
+    await screen.findAllByText('每日简报');
+    expect(tenant.updated).toHaveLength(0);
+  });
+  it('opens the editor instead of enabling an unbound task', async () => {
+    tenant.tasks = [task({ enabled: false, agentId: undefined })];
+    renderAutomation();
+    fireEvent.click(screen.getByRole('switch', { name: '开启 每日简报' }));
+    expect(await screen.findByRole('dialog', { name: '编辑自动化' })).toBeTruthy();
+    expect(tenant.enablement).toHaveLength(0);
+  });
+
+  it('explains a stale enablement as a refresh, never a raw error', async () => {
+    tenant.tasks = [task({ enabled: false, version: 3, definitionDigest: 'sha256:live' })];
+    tenant.enablementFailure = { body: { code: 'automation_definition_conflict' } };
+    renderAutomation('/automations');
+
+    fireEvent.click(screen.getByRole('switch', { name: '开启 每日简报' }));
+
+    // The toggle still echoes the row version and digest it was rendered
+    // from; the failure is surfaced in plain language and the list reloads.
+    expect(await screen.findByText('任务内容已有更新，请刷新后重试')).toBeTruthy();
+    await waitFor(() => {
+      expect(tenant.enablement[0]).toMatchObject({
+        id: 'automation-daily',
+        enabled: true,
+        expectedVersion: 3,
+        expectedDefinitionDigest: 'sha256:live'
+      });
+      expect(refetchTasks).toHaveBeenCalled();
+    });
+  });
+
+  it('pauses a task through the platform contract', async () => {
+    tenant.tasks = [task()];
+    renderAutomation();
+
+    fireEvent.click(screen.getByRole('switch', { name: '暂停 每日简报' }));
+
+    await waitFor(() => {
+      expect(tenant.enablement).toEqual([{ id: 'automation-daily', enabled: false }]);
+    });
+  });
+});

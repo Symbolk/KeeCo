@@ -1,0 +1,25 @@
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": {
+    "resultType": "input_required",
+    "requestState": "mcp:fixture:request-state:2",
+    "inputRequests": {
+      "eligitation-1": {
+        "method": "elicitation/create",
+        "params": {
+          "message": "Which city should the fixture query?",
+          "requestedSchema": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": ["city"]
+          }
+        }
+      }
+    }
+  }
+}

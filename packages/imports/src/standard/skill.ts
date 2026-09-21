@@ -1,0 +1,66 @@
+import { parseDocument } from 'yaml';
+import { contentDigest, decodeUtf8 } from '../formats/util.js';
+import { isObject } from './types.js';
+import type { StandardSkill } from './types.js';
+
+/** Explicit Agent Skills parser; unrelated to permissive legacy market formats. */
+export function parseAgentSkill(
+  bytes: Uint8Array,
+  directoryName: string,
+  path = `${directoryName}/SKILL.md`
+): StandardSkill {
+  const text = decodeUtf8(bytes);
+  if (text === null) throw new Error('SKILL.md must be UTF-8');
+  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/.exec(text);
+  if (!match) throw new Error('SKILL.md requires YAML frontmatter');
+  const doc = parseDocument(match[1]!, { uniqueKeys: true });
+  if (doc.errors.length || doc.warnings.length) throw new Error('Invalid SKILL.md YAML');
+  let metadata: unknown;
+  try {
+    metadata = doc.toJS({ maxAliasCount: 32 });
+  } catch {
+    throw new Error('Invalid SKILL.md YAML aliases');
+  }
+  if (!isObject(metadata)) throw new Error('Skill frontmatter must be a mapping');
+  const name = metadata['name'];
+  if (
+    typeof name !== 'string' ||
+    [...name].length > 64 ||
+    !/^[\p{Ll}\p{Lo}\p{Nd}]+(?:-[\p{Ll}\p{Lo}\p{Nd}]+)*$/u.test(name) ||
+    name !== directoryName
+  ) {
+    throw new Error('Skill name must match its directory and naming constraints');
+  }
+  const description = metadata['description'];
+  if (
+    typeof description !== 'string' ||
+    description.trim().length === 0 ||
+    [...description].length > 1024
+  )
+    throw new Error('Invalid skill description');
+  for (const key of ['license', 'compatibility', 'allowed-tools']) {
+    if (key in metadata && typeof metadata[key] !== 'string')
+      throw new Error(`Invalid skill ${key}`);
+  }
+  const compatibility = metadata['compatibility'];
+  if (
+    typeof compatibility === 'string' &&
+    (compatibility.length === 0 || [...compatibility].length > 500)
+  )
+    throw new Error('Invalid skill compatibility');
+  if (
+    'metadata' in metadata &&
+    (!isObject(metadata['metadata']) ||
+      Object.values(metadata['metadata']).some((v) => typeof v !== 'string'))
+  )
+    throw new Error('Skill metadata must map strings to strings');
+  return {
+    kind: 'agent-skill',
+    name,
+    path,
+    metadata,
+    body: match[2]!,
+    digest: contentDigest(bytes),
+    allowedTools: typeof metadata['allowed-tools'] === 'string' ? metadata['allowed-tools'] : null
+  };
+}

@@ -1,0 +1,672 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { ZodType } from 'zod';
+import type {
+  CatalogActor,
+  DiscoveredModel,
+  ModelCatalogService,
+  ModelView,
+  ProviderView
+} from '@keeco/model-gateway';
+import {
+  CatalogError,
+  discoverModelsSchema,
+  grantCreateSchema,
+  modelCreateSchema,
+  modelRouteCreateSchema,
+  modelRouteUpdateSchema,
+  modelUpdateSchema,
+  paginationQuery,
+  preferenceUpdateSchema,
+  providerCreateSchema,
+  providerUpdateSchema
+} from '@keeco/model-gateway';
+
+export interface ModelCatalogRouteOptions {
+  service: ModelCatalogService;
+  /**
+   * Actor resolution is P01/P00 territory (session/token identity → tenant +
+   * user + admin bit). Injected here so this file only trusts what the real
+   * auth layer asserts; dev wiring passes an explicit fixture.
+   */
+  resolveActor: (request: FastifyRequest) => CatalogActor | Promise<CatalogActor>;
+}
+
+interface QueryParams {
+  current?: string;
+  pageSize?: string;
+  [key: string]: string | undefined;
+}
+
+/** Legacy list envelope: bare {data} without paging params, paginated otherwise. */
+function envelope<T>(
+  rows: T[],
+  query: QueryParams
+): { data: T[] } | { data: T[]; pagination: unknown } {
+  const parsed = paginationQuery.safeParse({
+    current: query['current'] ?? 1,
+    pageSize: query['pageSize'] ?? 20
+  });
+  if (!parsed.success || (query['current'] === undefined && query['pageSize'] === undefined)) {
+    return { data: rows };
+  }
+  const { current, pageSize } = parsed.data;
+  const start = (current - 1) * pageSize;
+  return {
+    data: rows.slice(start, start + pageSize),
+    pagination: { current, pageSize, total: rows.length }
+  };
+}
+
+/**
+ * Legacy discovery envelope: items under both `data` and the `models` compat
+ * alias, plus the provider-discovery pagination block (single probe page).
+ */
+function discoveryPayload(models: readonly DiscoveredModel[]): {
+  data: unknown[];
+  models: unknown[];
+  pagination: {
+    pageSize: number;
+    pagesFetched: number;
+    modelsFetched: number;
+    total: number;
+    hasMore: boolean;
+    truncated: boolean;
+  };
+} {
+  const rows = models.map((model) => ({
+    id: model.upstreamModelId,
+    displayName: null,
+    ownedBy: model.ownedBy,
+    contextLength: null,
+    createdAt: null
+  }));
+  return {
+    data: rows,
+    models: rows,
+    pagination: {
+      pageSize: rows.length,
+      pagesFetched: 1,
+      modelsFetched: rows.length,
+      total: rows.length,
+      hasMore: false,
+      truncated: false
+    }
+  };
+}
+
+function sendCatalogError(error: unknown, request: FastifyRequest, reply: FastifyReply): boolean {
+  if (!(error instanceof CatalogError)) return false;
+  reply.code(error.httpStatus).send({
+    error: { code: error.code, message: error.message, requestId: request.id }
+  });
+  return true;
+}
+
+function invalidBody(request: FastifyRequest, reply: FastifyReply): FastifyReply {
+  return reply.code(400).send({
+    error: {
+      code: 'modelhub_invalid_request',
+      message: 'Request body failed validation',
+      requestId: request.id
+    }
+  });
+}
+
+function invalidQuery(request: FastifyRequest, reply: FastifyReply, name: string): FastifyReply {
+  return reply.code(400).send({
+    error: {
+      code: 'modelhub_invalid_request',
+      message: `Missing required query parameter: ${name}`,
+      requestId: request.id
+    }
+  });
+}
+
+/**
+ * Legacy update/delete calls address the row through the query string
+ * (`/update?id=…`, `/model-routes/update?routeId=…`) with the patch in the body.
+ */
+function requireQueryId(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  name: 'id' | 'routeId'
+): string | null {
+  const value = (request.query as QueryParams)[name];
+  if (!value) {
+    invalidQuery(request, reply, name);
+    return null;
+  }
+  return value;
+}
+
+/** Drop undefined keys so "absent" (not "explicit undefined") reaches the patch types. */
+type Compacted<T> = { [K in keyof T]?: Exclude<T[K], undefined> };
+function compact<T extends object>(value: T): Compacted<T> {
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (entry !== undefined) out[key] = entry;
+  }
+  return out as Compacted<T>;
+}
+
+function parseBody<T>(schema: ZodType<T>, request: FastifyRequest, reply: FastifyReply): T | null {
+  const parsed = schema.safeParse(request.body);
+  if (!parsed.success) {
+    invalidBody(request, reply);
+    return null;
+  }
+  return parsed.data;
+}
+
+/** providerCreateSchema → ProviderInput, dropping undefined optionals. */
+function providerInput(body: {
+  providerKey: string;
+  name: string;
+  baseUrl: string;
+  apiKey?: string | null | undefined;
+  rpmLimit?: number | null | undefined;
+  tpmLimit?: number | null | undefined;
+  status?: 'active' | 'disabled' | undefined;
+}) {
+  return {
+    providerKey: body.providerKey,
+    name: body.name,
+    baseUrl: body.baseUrl,
+    apiKey: body.apiKey ?? null,
+    rpmLimit: body.rpmLimit ?? null,
+    tpmLimit: body.tpmLimit ?? null,
+    ...(body.status !== undefined ? { status: body.status } : {})
+  };
+}
+
+function providerPatch(body: {
+  name?: string | undefined;
+  baseUrl?: string | undefined;
+  apiKey?: string | null | undefined;
+  rpmLimit?: number | null | undefined;
+  tpmLimit?: number | null | undefined;
+  status?: 'active' | 'disabled' | undefined;
+}) {
+  // JSON null and absent both mean "unchanged" (legacy Go pointer semantics).
+  return {
+    ...(body.name !== undefined ? { name: body.name } : {}),
+    ...(body.baseUrl !== undefined ? { baseUrl: body.baseUrl } : {}),
+    ...(body.apiKey != null ? { apiKey: body.apiKey } : {}),
+    ...(body.rpmLimit != null ? { rpmLimit: body.rpmLimit } : {}),
+    ...(body.tpmLimit != null ? { tpmLimit: body.tpmLimit } : {}),
+    ...(body.status !== undefined ? { status: body.status } : {})
+  };
+}
+
+function requireAdmin(actor: CatalogActor, request: FastifyRequest, reply: FastifyReply): boolean {
+  if (actor.admin) return true;
+  reply.code(403).send({
+    error: {
+      code: 'modelhub_unauthorized',
+      message: 'Tenant admin scope required',
+      requestId: request.id
+    }
+  });
+  return false;
+}
+
+// Body schemas for the query-addressed legacy calls: the row id rides in the
+// query string, so the body schemas drop it.
+const providerPatchSchema = providerUpdateSchema.omit({ id: true });
+const modelPatchSchema = modelUpdateSchema.omit({ id: true });
+const routePatchSchema = modelRouteUpdateSchema.omit({ id: true });
+const routeCreateBodySchema = modelRouteCreateSchema.omit({ modelCatalogId: true });
+
+/**
+ * Model catalog REST surface, paths and request shapes pinned to the legacy
+ * modelhub contract: /api/v1 (tenant admin), /api/self/v1 (user),
+ * /api/self/v1/maas (user-owned providers and models). Update/delete address
+ * rows via query ids; credential-bearing fields are write-only and every
+ * provider view is masked by the service layer.
+ */
+export function registerModelCatalogRoutes(
+  app: FastifyInstance,
+  options: ModelCatalogRouteOptions
+): void {
+  const { service, resolveActor } = options;
+
+  const actor = async (request: FastifyRequest): Promise<CatalogActor> => resolveActor(request);
+
+  const handle = async <T>(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    fn: () => Promise<T>
+  ): Promise<FastifyReply | T> => {
+    try {
+      return await fn();
+    } catch (error) {
+      if (sendCatalogError(error, request, reply)) return reply;
+      throw error;
+    }
+  };
+
+  // ---- /api/v1/model-providers (tenant admin, platform scope) ----
+
+  app.get('/api/v1/model-providers', async (request, reply) => {
+    const who = await actor(request);
+    if (!requireAdmin(who, request, reply)) return reply;
+    return handle(request, reply, async () => {
+      const rows = await service.listProviders(who, 'platform');
+      return envelope<ProviderView>(rows, request.query as QueryParams);
+    });
+  });
+
+  app.post('/api/v1/model-providers', async (request, reply) => {
+    const who = await actor(request);
+    if (!requireAdmin(who, request, reply)) return reply;
+    const body = parseBody(providerCreateSchema, request, reply);
+    if (!body) return reply;
+    return handle(request, reply, async () => {
+      const provider = await service.createProvider(who, providerInput(body));
+      return reply.code(201).send({ data: provider });
+    });
+  });
+
+  app.post('/api/v1/model-providers/update', async (request, reply) => {
+    const who = await actor(request);
+    if (!requireAdmin(who, request, reply)) return reply;
+    const id = requireQueryId(request, reply, 'id');
+    if (!id) return reply;
+    const body = parseBody(providerPatchSchema, request, reply);
+    if (!body) return reply;
+    return handle(request, reply, async () => {
+      const provider = await service.updateProvider(who, id, providerPatch(body));
+      return { data: provider };
+    });
+  });
+
+  app.post('/api/v1/model-providers/delete', async (request, reply) => {
+    const who = await actor(request);
+    if (!requireAdmin(who, request, reply)) return reply;
+    const id = requireQueryId(request, reply, 'id');
+    if (!id) return reply;
+    return handle(request, reply, async () => {
+      await service.deleteProvider(who, id);
+      return { data: { id, status: 'deleted' } };
+    });
+  });
+
+  app.post('/api/v1/model-providers/discover-models', async (request, reply) => {
+    const who = await actor(request);
+    if (!requireAdmin(who, request, reply)) return reply;
+    const body = parseBody(discoverModelsSchema, request, reply);
+    if (!body) return reply;
+    return handle(request, reply, async () => {
+      const models = await service.discoverModels(who, body.providerId);
+      return discoveryPayload(models);
+    });
+  });
+
+  app.post('/api/v1/model-providers/models/check', async (request, reply) => {
+    const who = await actor(request);
+    if (!requireAdmin(who, request, reply)) return reply;
+    const id = requireQueryId(request, reply, 'id');
+    if (!id) return reply;
+    return handle(request, reply, async () => {
+      const models = await service.discoverModels(who, id);
+      return discoveryPayload(models);
+    });
+  });
+
+  app.post('/api/v1/model-providers/protocols/check', async (request, reply) => {
+    const who = await actor(request);
+    if (!requireAdmin(who, request, reply)) return reply;
+    const query = request.query as QueryParams;
+    const id = query['id'];
+    const protocol = query['protocol'];
+    if (!id || !protocol) {
+      if (!id) return invalidQuery(request, reply, 'id');
+      return invalidQuery(request, reply, 'protocol');
+    }
+    return handle(request, reply, async () => {
+      const check = await service.checkProtocol(who, id, protocol);
+      return { data: check };
+    });
+  });
+
+  app.get('/api/v1/model-providers/protocol-checks', async (request, reply) => {
+    const who = await actor(request);
+    if (!requireAdmin(who, request, reply)) return reply;
+    const query = request.query as QueryParams;
+    const id = query['id'];
+    if (!id) return invalidQuery(request, reply, 'id');
+    return handle(request, reply, async () => {
+      const limit = Math.min(Math.max(Number(query['limit'] ?? 50) || 50, 1), 200);
+      const checks = await service.listProtocolChecks(who, id, limit);
+      return { data: checks };
+    });
+  });
+
+  // ---- /api/v1/models (tenant admin, platform catalog) ----
+
+  app.get('/api/v1/models', async (request, reply) => {
+    const who = await actor(request);
+    if (!requireAdmin(who, request, reply)) return reply;
+    const query = request.query as QueryParams;
+    return handle(request, reply, async () => {
+      const rows = await service.listModels(who, 'platform', {
+        ...(query['providerId'] !== undefined ? { providerId: query['providerId'] } : {}),
+        ...(query['status'] !== undefined ? { status: query['status'] } : {})
+      });
+      return envelope<ModelView>(rows, query);
+    });
+  });
+
+  app.post('/api/v1/models', async (request, reply) => {
+    const who = await actor(request);
+    if (!requireAdmin(who, request, reply)) return reply;
+    const body = parseBody(modelCreateSchema, request, reply);
+    if (!body) return reply;
+    return handle(request, reply, async () => {
+      const model = await service.createModel(who, {
+        providerId: body.providerId,
+        modelId: body.modelId,
+        legacyModelIds: body.legacyModelIds ?? [],
+        upstreamModelId: body.upstreamModelId,
+        upstreamModelName: body.upstreamModelName ?? null,
+        baseModelName: body.baseModelName ?? null,
+        displayName: body.displayName,
+        modelVendor: body.modelVendor ?? null,
+        modelTypes: body.modelTypes ?? [],
+        modelFeatures: body.modelFeatures ?? [],
+        protocolCapabilities: body.protocolCapabilities ?? null,
+        webSearchEnabled: body.webSearchEnabled ?? false,
+        contextLength: body.contextLength ?? null,
+        maxOutputTokens: body.maxOutputTokens ?? null,
+        modelSource: body.modelSource ?? null,
+        pricing: body.pricing ?? null,
+        ...(body.status !== undefined ? { status: body.status } : {}),
+        ...(body.protocol !== undefined ? { protocol: body.protocol } : {})
+      });
+      return reply.code(201).send({ data: model });
+    });
+  });
+
+  app.post('/api/v1/models/update', async (request, reply) => {
+    const who = await actor(request);
+    if (!requireAdmin(who, request, reply)) return reply;
+    const id = requireQueryId(request, reply, 'id');
+    if (!id) return reply;
+    const body = parseBody(modelPatchSchema, request, reply);
+    if (!body) return reply;
+    return handle(request, reply, async () => {
+      const model = await service.updateModel(who, id, compact(body));
+      return { data: model };
+    });
+  });
+
+  app.post('/api/v1/models/delete', async (request, reply) => {
+    const who = await actor(request);
+    if (!requireAdmin(who, request, reply)) return reply;
+    const id = requireQueryId(request, reply, 'id');
+    if (!id) return reply;
+    return handle(request, reply, async () => {
+      await service.deleteModel(who, id);
+      return { data: { id, status: 'deleted' } };
+    });
+  });
+
+  app.get('/api/v1/models/routes', async (request, reply) => {
+    const who = await actor(request);
+    if (!requireAdmin(who, request, reply)) return reply;
+    const id = requireQueryId(request, reply, 'id');
+    if (!id) return reply;
+    return handle(request, reply, async () => {
+      const routes = await service.listRoutes(who, id);
+      return { data: routes };
+    });
+  });
+
+  app.post('/api/v1/models/routes', async (request, reply) => {
+    const who = await actor(request);
+    if (!requireAdmin(who, request, reply)) return reply;
+    const id = requireQueryId(request, reply, 'id');
+    if (!id) return reply;
+    const body = parseBody(routeCreateBodySchema, request, reply);
+    if (!body) return reply;
+    return handle(request, reply, async () => {
+      const route = await service.createManualRoute(who, {
+        modelCatalogId: id,
+        providerId: body.providerId,
+        upstreamModelId: body.upstreamModelId,
+        ...(body.priority !== undefined ? { priority: body.priority } : {}),
+        ...(body.weight !== undefined ? { weight: body.weight } : {}),
+        complianceTags: body.complianceTags ?? [],
+        ...(body.protocol !== undefined ? { protocol: body.protocol } : {}),
+        ...(body.status !== undefined ? { status: body.status } : {})
+      });
+      return reply.code(201).send({ data: route });
+    });
+  });
+
+  // ---- /api/v1/model-routes ----
+
+  app.post('/api/v1/model-routes/update', async (request, reply) => {
+    const who = await actor(request);
+    if (!requireAdmin(who, request, reply)) return reply;
+    const routeId = requireQueryId(request, reply, 'routeId');
+    if (!routeId) return reply;
+    const body = parseBody(routePatchSchema, request, reply);
+    if (!body) return reply;
+    return handle(request, reply, async () => {
+      const route = await service.updateRoute(who, routeId, compact(body));
+      return { data: route };
+    });
+  });
+
+  app.post('/api/v1/model-routes/delete', async (request, reply) => {
+    const who = await actor(request);
+    if (!requireAdmin(who, request, reply)) return reply;
+    const routeId = requireQueryId(request, reply, 'routeId');
+    if (!routeId) return reply;
+    return handle(request, reply, async () => {
+      await service.deleteRoute(who, routeId);
+      return { data: { id: routeId, status: 'deleted' } };
+    });
+  });
+
+  // ---- /api/v1/model-grants ----
+
+  app.get('/api/v1/model-grants', async (request, reply) => {
+    const who = await actor(request);
+    if (!requireAdmin(who, request, reply)) return reply;
+    return handle(request, reply, async () => {
+      const grants = await service.listGrants(who);
+      return envelope(grants, request.query as QueryParams);
+    });
+  });
+
+  app.post('/api/v1/model-grants', async (request, reply) => {
+    const who = await actor(request);
+    if (!requireAdmin(who, request, reply)) return reply;
+    const body = parseBody(grantCreateSchema, request, reply);
+    if (!body) return reply;
+    return handle(request, reply, async () => {
+      const grant = await service.createGrant(who, {
+        modelCatalogId: body.modelCatalogId,
+        scope: body.scope,
+        subjectId: body.subjectId
+      });
+      return reply.code(201).send({ data: grant });
+    });
+  });
+
+  app.post('/api/v1/model-grants/delete', async (request, reply) => {
+    const who = await actor(request);
+    if (!requireAdmin(who, request, reply)) return reply;
+    const id = requireQueryId(request, reply, 'id');
+    if (!id) return reply;
+    return handle(request, reply, async () => {
+      await service.deleteGrant(who, id);
+      return { data: { id, status: 'deleted' } };
+    });
+  });
+
+  // ---- /api/self/v1 (user scope) ----
+
+  app.get('/api/self/v1/models', async (request, reply) => {
+    const who = await actor(request);
+    const query = request.query as QueryParams;
+    const view =
+      query['view'] === 'authoring' || query['view'] === 'execution' ? query['view'] : 'full';
+    return handle(request, reply, async () => {
+      const rows = await service.listModelsForUser(who, view);
+      return envelope<ModelView>(rows, query);
+    });
+  });
+
+  app.get('/api/self/v1/models/detail', async (request, reply) => {
+    const who = await actor(request);
+    const query = request.query as QueryParams;
+    const id = query['modelId'] ?? query['id'];
+    if (!id) return invalidQuery(request, reply, 'modelId');
+    return handle(request, reply, async () => {
+      const model = await service.getModel(who, id);
+      return { data: model };
+    });
+  });
+
+  // ---- /api/self/v1/maas/providers (user-owned providers) ----
+
+  app.get('/api/self/v1/maas/providers', async (request, reply) => {
+    const who = await actor(request);
+    return handle(request, reply, async () => {
+      const rows = await service.listProviders(who, 'own');
+      return envelope<ProviderView>(rows, request.query as QueryParams);
+    });
+  });
+
+  app.post('/api/self/v1/maas/providers', async (request, reply) => {
+    const who = await actor(request);
+    const body = parseBody(providerCreateSchema, request, reply);
+    if (!body) return reply;
+    return handle(request, reply, async () => {
+      const provider = await service.createProvider(who, providerInput(body));
+      return reply.code(201).send({ data: provider });
+    });
+  });
+
+  app.post('/api/self/v1/maas/providers/update', async (request, reply) => {
+    const who = await actor(request);
+    const id = requireQueryId(request, reply, 'id');
+    if (!id) return reply;
+    const body = parseBody(providerPatchSchema, request, reply);
+    if (!body) return reply;
+    return handle(request, reply, async () => {
+      const provider = await service.updateProvider(who, id, providerPatch(body));
+      return { data: provider };
+    });
+  });
+
+  app.post('/api/self/v1/maas/providers/delete', async (request, reply) => {
+    const who = await actor(request);
+    const id = requireQueryId(request, reply, 'id');
+    if (!id) return reply;
+    return handle(request, reply, async () => {
+      await service.deleteProvider(who, id);
+      return { data: { id, status: 'deleted' } };
+    });
+  });
+
+  app.post('/api/self/v1/maas/providers/discover-models', async (request, reply) => {
+    const who = await actor(request);
+    const body = parseBody(discoverModelsSchema, request, reply);
+    if (!body) return reply;
+    return handle(request, reply, async () => {
+      const models = await service.discoverModels(who, body.providerId);
+      return discoveryPayload(models);
+    });
+  });
+
+  // ---- /api/self/v1/maas/models (user-owned catalog rows) ----
+
+  app.get('/api/self/v1/maas/models', async (request, reply) => {
+    const who = await actor(request);
+    return handle(request, reply, async () => {
+      const rows = await service.listModels(who, 'own');
+      return envelope<ModelView>(rows, request.query as QueryParams);
+    });
+  });
+
+  app.post('/api/self/v1/maas/models', async (request, reply) => {
+    const who = await actor(request);
+    const body = parseBody(modelCreateSchema, request, reply);
+    if (!body) return reply;
+    return handle(request, reply, async () => {
+      const model = await service.createModel(who, {
+        providerId: body.providerId,
+        modelId: body.modelId,
+        legacyModelIds: body.legacyModelIds ?? [],
+        upstreamModelId: body.upstreamModelId,
+        upstreamModelName: body.upstreamModelName ?? null,
+        baseModelName: body.baseModelName ?? null,
+        displayName: body.displayName,
+        modelVendor: body.modelVendor ?? null,
+        modelTypes: body.modelTypes ?? [],
+        modelFeatures: body.modelFeatures ?? [],
+        protocolCapabilities: body.protocolCapabilities ?? null,
+        webSearchEnabled: body.webSearchEnabled ?? false,
+        contextLength: body.contextLength ?? null,
+        maxOutputTokens: body.maxOutputTokens ?? null,
+        modelSource: body.modelSource ?? null,
+        pricing: body.pricing ?? null,
+        ...(body.status !== undefined ? { status: body.status } : {}),
+        ...(body.protocol !== undefined ? { protocol: body.protocol } : {})
+      });
+      return reply.code(201).send({ data: model });
+    });
+  });
+
+  app.post('/api/self/v1/maas/models/update', async (request, reply) => {
+    const who = await actor(request);
+    const id = requireQueryId(request, reply, 'id');
+    if (!id) return reply;
+    const body = parseBody(modelPatchSchema, request, reply);
+    if (!body) return reply;
+    return handle(request, reply, async () => {
+      const model = await service.updateModel(who, id, compact(body));
+      return { data: model };
+    });
+  });
+
+  app.post('/api/self/v1/maas/models/delete', async (request, reply) => {
+    const who = await actor(request);
+    const id = requireQueryId(request, reply, 'id');
+    if (!id) return reply;
+    return handle(request, reply, async () => {
+      await service.deleteModel(who, id);
+      return { data: { id, status: 'deleted' } };
+    });
+  });
+
+  // ---- /api/self/v1/runtime/model-preference ----
+
+  app.post('/api/self/v1/runtime/model-preference/update', async (request, reply) => {
+    const who = await actor(request);
+    const body = parseBody(preferenceUpdateSchema, request, reply);
+    if (!body) return reply;
+    return handle(request, reply, async () => {
+      const preference = await service.savePreference(who, {
+        modelScope: body.modelScope,
+        defaultModelId: body.defaultModelId,
+        defaultModelName: body.defaultModelName ?? null
+      });
+      return { data: preference };
+    });
+  });
+
+  app.get('/api/self/v1/runtime/model-preference', async (request, reply) => {
+    const who = await actor(request);
+    const query = request.query as QueryParams;
+    const modelScope = query['modelScope'] === 'tenant' ? 'tenant' : 'personal';
+    return handle(request, reply, async () => {
+      const preference = await service.getPreference(who, modelScope);
+      return { data: preference };
+    });
+  });
+}

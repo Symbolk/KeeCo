@@ -1,0 +1,187 @@
+import { Check, ChevronRight, Circle, FileCheck2, Layers, LoaderCircle } from 'lucide-react';
+import { useState } from 'react';
+import {
+  officeLatestGenerationPage,
+  type OfficeGeneration,
+  type OfficeGenerationPage
+} from './officeGeneration';
+import { officeSlideLayoutLabels } from './OfficePptAdvancedTools';
+import './OfficeGenerationProgress.css';
+
+export function OfficeGenerationProgress({
+  generation,
+  pageIndex,
+  running = false,
+  failed = false,
+  compact = false,
+  onEditOutline,
+  onOpenPage
+}: {
+  generation: OfficeGeneration;
+  pageIndex?: number;
+  running?: boolean;
+  failed?: boolean;
+  compact?: boolean;
+  onEditOutline?: () => void;
+  onOpenPage?: (page: OfficeGenerationPage, index: number) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const unit = generation.format === 'xlsx' ? '工作表' : '页';
+  const genericUnit = generation.format === 'xlsx' ? '工作表' : '页面';
+  const pages = generation.pages.map((page, index) => ({ page, index }));
+  const currentIndex = pageIndex
+    ? pageIndex - 1
+    : (officeLatestGenerationPage(generation)?.index ?? 0);
+  return (
+    <section
+      className={`office-generation${compact ? ' is-compact' : ''}`}
+      aria-label="逐页生成过程"
+      data-format={generation.format}
+    >
+      <header>
+        <Layers size={16} aria-hidden />
+        <strong title={generation.title}>{generation.title}</strong>
+        <span>
+          {generation.completedPages} / {generation.pages.length} {unit}
+        </span>
+        {onEditOutline ? (
+          <button type="button" className="office-generation-edit" onClick={onEditOutline}>
+            编辑大纲
+          </button>
+        ) : null}
+        {compact ? (
+          <button
+            type="button"
+            className="office-generation-toggle"
+            aria-label={expanded ? '收起逐页进度' : '展开逐页进度'}
+            aria-expanded={expanded}
+            onClick={() => setExpanded((value) => !value)}
+          >
+            <ChevronRight size={14} />
+          </button>
+        ) : null}
+      </header>
+      <p className="office-generation-purpose">
+        大纲 · {generation.pages.length} {unit}
+        {generation.templateName ? ` · 模板：${generation.templateName}` : ''}
+      </p>
+      <div
+        className="office-generation-meter"
+        role="progressbar"
+        aria-label="已保存的页面"
+        aria-valuemin={0}
+        aria-valuemax={Math.max(1, generation.pages.length)}
+        aria-valuenow={generation.completedPages}
+      >
+        <span
+          style={{
+            width: `${(generation.completedPages / Math.max(1, generation.pages.length)) * 100}%`
+          }}
+        />
+      </div>
+      {!pages.length ? (
+        <p className="office-generation-purpose">大纲中暂无内容页，可编辑大纲后继续生成。</p>
+      ) : null}
+      {running ? (
+        <p className="office-generation-purpose" role="status">
+          <LoaderCircle size={12} className="is-spinning" aria-hidden />{' '}
+          {pageIndex && pages[pageIndex - 1]
+            ? `正在生成第 ${pageIndex} ${unit}：${pages[pageIndex - 1].page.title}`
+            : `正在生成${genericUnit}…`}
+        </p>
+      ) : null}
+      {failed ? (
+        <p className="office-generation-purpose" role="status">
+          本次生成未完成，已保存内容保留，可以重新生成。
+        </p>
+      ) : null}
+      <ol className="office-generation-pages" hidden={compact && !expanded}>
+        {pages.map(({ page, index }) => {
+          const active = running && pageIndex !== undefined && index === pageIndex - 1;
+          const interrupted = failed && pageIndex !== undefined && index === pageIndex - 1;
+          return (
+            <li
+              key={`${generation.id}:${index}`}
+              data-state={active ? 'running' : interrupted ? 'failed' : page.status}
+            >
+              <details open={(!compact && index === currentIndex) || active || interrupted}>
+                <summary aria-label={`第 ${index + 1} ${unit}：${page.title}`}>
+                  <span className="office-generation-page-number" aria-hidden>
+                    {String(index + 1).padStart(2, '0')}
+                  </span>
+                  <span className="office-generation-page-title">
+                    <span className="office-generation-page-heading">{page.title}</span>
+                    <small className="office-generation-page-purpose">{page.purpose}</small>
+                    {page.templateSheetName || page.templatePage || page.layout ? (
+                      <span className="office-generation-page-meta">
+                        {page.templateSheetName ? (
+                          <small>工作表模板：{page.templateSheetName}</small>
+                        ) : null}
+                        {page.templatePage ? <small>模板第 {page.templatePage} 页</small> : null}
+                        {page.layout ? (
+                          <small>版式：{officeSlideLayoutLabels[page.layout] ?? page.layout}</small>
+                        ) : null}
+                      </span>
+                    ) : null}
+                  </span>
+                  <small className="office-generation-page-status">
+                    {page.status === 'completed' ? (
+                      <Check size={12} aria-hidden />
+                    ) : active ? (
+                      <LoaderCircle size={12} className="is-spinning" aria-hidden />
+                    ) : null}
+                    {page.status === 'completed'
+                      ? '已保存'
+                      : active
+                        ? '正在生成'
+                        : interrupted
+                          ? '生成未完成'
+                          : '待生成'}
+                  </small>
+                  <ChevronRight size={13} className="office-generation-chevron" aria-hidden />
+                </summary>
+                {page.steps?.length ? (
+                  <ol
+                    className="office-generation-steps"
+                    aria-label={`第 ${index + 1} ${unit}的详细过程`}
+                  >
+                    {page.steps
+                      .filter((step) => step.key !== 'validation')
+                      .map((step) => (
+                        <li key={step.key}>
+                          {step.completed ? (
+                            <Check size={12} aria-hidden />
+                          ) : (
+                            <Circle size={12} aria-hidden />
+                          )}
+                          <div>
+                            <strong>{step.key === 'commit' ? '更新当前文档' : step.label}</strong>
+                            <p>{step.key === 'commit' ? '本页已保存，可继续编辑' : step.detail}</p>
+                          </div>
+                        </li>
+                      ))}
+                  </ol>
+                ) : null}
+                {interrupted ? (
+                  <p className="office-generation-page-error" role="status">
+                    本页尚未完成，已经保存的页面仍然保留；调整本页后可继续生成。
+                  </p>
+                ) : null}
+                {page.status === 'completed' && onOpenPage ? (
+                  <button
+                    type="button"
+                    className="office-generation-open"
+                    onClick={() => onOpenPage(page, index)}
+                  >
+                    <FileCheck2 size={14} />
+                    打开第 {index + 1} {unit}
+                  </button>
+                ) : null}
+              </details>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}

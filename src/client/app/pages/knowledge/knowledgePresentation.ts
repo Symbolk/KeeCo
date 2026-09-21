@@ -1,0 +1,104 @@
+import type {
+  KnowledgeBaseKind,
+  KnowledgeBaseStatus,
+  KnowledgeDocumentStatus,
+  KnowledgeScope,
+  KnowledgeVisibility
+} from '@tlaic/shared/api';
+
+export const knowledgeKindLabels: Record<KnowledgeBaseKind, string> = {
+  vector: '向量',
+  fulltext: '全文'
+};
+
+export function knowledgeKindLabel(kind: string): string {
+  return knowledgeKindLabels[kind as KnowledgeBaseKind] ?? kind;
+}
+
+export const knowledgeScopeLabels: Record<KnowledgeScope, string> = {
+  self: '个人知识库',
+  tenant: '企业知识库'
+};
+
+export const visibilityLabels: Record<KnowledgeVisibility, string> = {
+  tenant: '企业共享',
+  private: '个人私有'
+};
+
+export const baseStatusLabels: Record<KnowledgeBaseStatus, string> = {
+  ready: '就绪',
+  provisioning: '配置中',
+  failed: '失败',
+  disabled: '已停用'
+};
+
+export const baseStatusTagColors: Record<KnowledgeBaseStatus, string> = {
+  ready: 'green',
+  provisioning: 'gold',
+  failed: 'red',
+  disabled: 'default'
+};
+
+export const documentStatusLabels: Record<KnowledgeDocumentStatus, string> = {
+  uploading: '上传中',
+  uploaded: '已上传',
+  parsing: '解析中',
+  indexed: '已索引',
+  failed: '失败',
+  deleted: '已删除'
+};
+
+export const documentStatusTagColors: Record<KnowledgeDocumentStatus, string> = {
+  uploading: 'default',
+  uploaded: 'blue',
+  parsing: 'gold',
+  indexed: 'green',
+  failed: 'red',
+  deleted: 'default'
+};
+
+/** Mirrors the backend upload MIME whitelist (transport/http handler). */
+export const allowedDocumentMimeTypes = [
+  'text/plain',
+  'text/markdown',
+  'text/html',
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/json'
+];
+
+export const maximumUploadBytes = 30 * 1024 * 1024;
+
+const friendlyDocumentTypes: Record<string, string> = {
+  'text/plain': 'TXT',
+  'text/markdown': 'Markdown',
+  'text/html': 'HTML',
+  'application/pdf': 'PDF',
+  'application/msword': 'Word',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'Word',
+  'application/vnd.ms-excel': 'Excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'Excel',
+  'application/vnd.ms-powerpoint': 'PPT',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'PPT',
+  'application/json': 'JSON'
+};
+
+export function documentTypeLabel(mimeType: string): string {
+  return friendlyDocumentTypes[mimeType] ?? mimeType;
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export const workflowUsageSourceLabels: Record<string, string> = {
+  input: '节点输入引用',
+  binding: '插件绑定引用'
+};

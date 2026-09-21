@@ -1,0 +1,264 @@
+import type {
+  ExecutionCommand,
+  ExecutionReceipt,
+  RunBudget,
+  RunStatus,
+  SideEffect
+} from '@keeco/contracts';
+import type {
+  AttemptRecord,
+  CallKind,
+  CallRecord,
+  CheckpointRecord,
+  RunFailureCode,
+  RunRecord,
+  TaskRecord
+} from '../domain/state.js';
+import { canTransitionRun } from '../domain/state.js';
+import type { ExecutionBinding, ExecutionPrincipal } from '../execution/binding.js';
+import type { AcceptedRunHistory } from '../execution/history.js';
+
+/**
+ * Persistence port for the authoritative run ledger. Every mutating operation
+ * is a single transaction: call intent and outbox entry, receipt application
+ * and event append, barrier restoration and generation bump all commit or
+ * roll back together. Implementations must not rely on process memory as the
+ * source of truth (no cross-copy coordination through Cordis events either).
+ */
+
+export interface RunScope {
+  tenantId: string;
+  workspaceId: string;
+}
+
+export interface SubmitRunInput extends RunScope {
+  runId: string;
+  taskId: string;
+  authority: string;
+  idempotencyKey: string;
+  idempotencyDigest: string;
+  prompt: string;
+  tools: string[];
+  budget: RunBudget;
+  /** Server-resolved execution binding; persisted in the same insert (E01). */
+  binding: ExecutionBinding | null;
+  /**
+   * E01 H1: the submitting principal, persisted with the run so history
+   * ownership can be revalidated at every later read (never re-derived from
+   * a transport cache).
+   */
+  principal: ExecutionPrincipal | null;
+  /**
+   * E01 H1: the server-VALIDATED prior-run references accepted with this
+   * submission. Persisted in the same row; covered by the idempotency digest.
+   */
+  history: AcceptedRunHistory | null;
+  now: Date;
+}
+
+export type SubmitOutcome =
+  | { outcome: 'created'; run: RunRecord }
+  | { outcome: 'duplicate'; run: RunRecord }
+  | { outcome: 'conflict'; run: RunRecord };
+
+export interface CreateCallInput {
+  callId: string;
+  runId: string;
+  kind: CallKind;
+  capabilityId: string;
+  capabilityVersion: string;
+  input: Record<string, unknown>;
+  idempotencyKey: string;
+  sideEffect: SideEffect;
+  deadlineAt: Date | null;
+  now: Date;
+}
+
+export type CreateCallResult =
+  | { outcome: 'created'; call: CallRecord }
+  | {
+      outcome: 'rejected';
+      reason: 'run-missing' | 'run-not-active' | 'barrier-active' | 'budget' | 'duplicate';
+    };
+
+export interface DriverPatch {
+  driverState?: unknown;
+  status?: RunStatus;
+  output?: string | null;
+  failure?: { code: RunFailureCode; message: string } | null;
+  barrier?: { active: boolean; reason: string | null; targetCheckpointId: string | null };
+  event?: { type: string; payload: Record<string, unknown> };
+}
+
+export interface DispatchClaim {
+  command: ExecutionCommand;
+  attempt: AttemptRecord;
+  call: CallRecord;
+  run: RunRecord;
+}
+
+export type ApplyReceiptResult =
+  | {
+      result: 'settled';
+      call: CallRecord;
+      run: RunRecord;
+      /** True when the run was in canceling and the last in-flight attempt just settled. */
+      runFinalized: boolean;
+    }
+  | { result: 'duplicate'; attempt: AttemptRecord }
+  | {
+      result: 'archived';
+      attempt: AttemptRecord;
+      reason: 'stale-generation' | 'call-inactive' | 'attempt-settled';
+      call: CallRecord;
+    };
+
+export type CancelResult =
+  | { outcome: 'canceled'; run: RunRecord }
+  | { outcome: 'canceling'; run: RunRecord }
+  | { outcome: 'rejected'; reason: 'run-missing' | 'terminal' };
+
+export type RewindResult =
+  | { outcome: 'rewound'; run: RunRecord; checkpoint: CheckpointRecord }
+  | {
+      outcome: 'rejected';
+      reason:
+        'run-missing' | 'terminal' | 'barrier-active' | 'checkpoint-missing' | 'checkpoint-foreign';
+    };
+
+export type RecoveryAction =
+  | { action: 're-dispatched'; runId: string; callId: string }
+  | { action: 'call-failed'; runId: string; callId: string; code: string }
+  | { action: 'run-failed'; runId: string; code: RunFailureCode; message: string }
+  | { action: 'run-canceled'; runId: string }
+  | { action: 'skipped'; runId: string };
+
+export interface RunEventRow {
+  runId: string;
+  eventSeq: number;
+  eventId: string;
+  type: string;
+  occurredAt: Date;
+  payload: Record<string, unknown>;
+}
+
+export interface EventsPage {
+  events: RunEventRow[];
+  /** Cursor = last delivered event sequence (0 when the page is empty). */
+  cursor: number;
+  head: number;
+  gap: boolean;
+  snapshotRequired: boolean;
+}
+
+export interface RunStore {
+  submitRun(input: SubmitRunInput): Promise<SubmitOutcome>;
+
+  getRun(runId: string): Promise<RunRecord | null>;
+
+  /**
+   * E01 H1 — exact (scope, idempotencyKey) lookup. The crash-window recovery
+   * read (a submit that committed before its protocol binding did): finding
+   * the existing run must never depend on a length-limited list scan.
+   */
+  getRunByIdempotency(scope: RunScope, idempotencyKey: string): Promise<RunRecord | null>;
+
+  listRuns(
+    scope: RunScope,
+    options: { limit: number; afterCreatedAt?: Date; afterRunId?: string }
+  ): Promise<RunRecord[]>;
+
+  getTask(taskId: string): Promise<TaskRecord | null>;
+
+  /**
+   * Optimistic driver write: applies the patch only while the stored
+   * driverVersion still equals expectedVersion, validating status transitions
+   * with the pure domain rules. Returns null when the version moved.
+   */
+  advanceDriver(
+    runId: string,
+    expectedVersion: number,
+    patch: DriverPatch,
+    now: Date
+  ): Promise<RunRecord | null>;
+
+  saveCheckpoint(input: {
+    id: string;
+    runId: string;
+    generation: number;
+    state: unknown;
+    reason: string;
+    now: Date;
+  }): Promise<CheckpointRecord>;
+
+  getCheckpoint(checkpointId: string): Promise<CheckpointRecord | null>;
+
+  /** Checkpoints of a run, oldest first — the rewind target menu. */
+  listCheckpoints(runId: string, limit?: number): Promise<CheckpointRecord[]>;
+
+  createCall(input: CreateCallInput): Promise<CreateCallResult>;
+
+  listCalls(runId: string, statuses?: CallRecord['status'][]): Promise<CallRecord[]>;
+
+  /**
+   * Atomically claims the next dispatchable outbox entry and opens an attempt.
+   * `selectTarget` chooses the execution target for the claimed call inside
+   * the claim transaction (E01): the chosen id is what the attempt row and
+   * the command carry, so attempt.targetId always names the real target.
+   * Returning null records 'unassigned' — the caller refuses the call with
+   * zero execution. Absent selector defaults to the local-trusted target.
+   */
+  claimDispatch(input: {
+    workerId: string;
+    leaseTtlMs: number;
+    now: Date;
+    selectTarget?: (info: { call: CallRecord; run: RunRecord }) => {
+      id: string;
+      kind: 'local-trusted' | 'sandbox' | 'remote-device';
+    } | null;
+  }): Promise<DispatchClaim | null>;
+
+  /**
+   * F2 rule: a receipt settles its attempt, but only the current lease
+   * generation on an active call advances run state. Everything else is
+   * archived as fact without advancing.
+   */
+  applyReceipt(input: {
+    attemptId: string;
+    receipt: ExecutionReceipt;
+    authorization?: { subject: string };
+    now: Date;
+  }): Promise<ApplyReceiptResult>;
+
+  cancelRun(runId: string, now: Date): Promise<CancelResult>;
+
+  /**
+   * F3 rule: run-level rewind barrier. Bumps the lease generation, voids
+   * in-flight work of the old branch and restores the checkpointed driver
+   * state in one transaction.
+   */
+  rewindRun(runId: string, checkpointId: string, now: Date): Promise<RewindResult>;
+
+  /** Lease/deadline recovery scan. Unknown external effects are never retried. */
+  recoverExpired(input: { now: Date; limit: number }): Promise<RecoveryAction[]>;
+
+  /**
+   * Active (non-terminal) run ids, oldest first. The restart adoption scan:
+   * a process that died between ledger writes leaves pending or stalled
+   * running runs behind, and recovery resumes them purely from the ledger.
+   */
+  listActiveRunIds(limit: number): Promise<string[]>;
+
+  appendEvent(
+    runId: string,
+    event: { type: string; payload: Record<string, unknown> },
+    now: Date
+  ): Promise<RunEventRow>;
+
+  listEvents(runId: string, afterSequence: number, limit: number): Promise<EventsPage>;
+}
+
+/** Shared validation used by both store implementations. */
+export function assertTransition(from: RunStatus, to: RunStatus): void {
+  if (!canTransitionRun(from, to)) throw new Error(`Illegal run transition ${from} -> ${to}`);
+}

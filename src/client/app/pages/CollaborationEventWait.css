@@ -1,0 +1,130 @@
+.collaboration-event-wait {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+  margin: 10px 0;
+  padding: 8px 0;
+  border: 0;
+  border-radius: 0;
+  color: var(--app-text-secondary, var(--app-muted));
+  background: transparent;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.collaboration-event-wait > svg {
+  flex: 0 0 auto;
+  margin-top: 3px;
+}
+.collaboration-event-wait-copy {
+  display: grid;
+  flex: 1 1 180px;
+  min-width: 0;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+.collaboration-event-wait-copy strong {
+  color: var(--app-text);
+  font-weight: 600;
+}
+.collaboration-event-wait-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.collaboration-event-wait-heading time {
+  color: var(--app-text-tertiary, var(--app-subtle));
+  font-size: 11px;
+  white-space: nowrap;
+}
+.collaboration-event-wait-copy p {
+  margin: 5px 0 0;
+}
+.collaboration-event-wait-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.collaboration-event-wait-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 40px;
+  padding: 3px 8px;
+  border: 1px solid var(--app-border);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--app-text-secondary, var(--app-muted));
+  cursor: pointer;
+}
+.collaboration-event-wait-actions button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.collaboration-event-wait-actions button:focus-visible,
+.collaboration-wait-trace summary:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: 2px;
+}
+.collaboration-wait-trace {
+  min-width: 0;
+  margin: 12px 16px;
+}
+.collaboration-wait-trace h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.collaboration-wait-trace ol {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.collaboration-wait-trace details {
+  padding: 10px 12px;
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+}
+.collaboration-wait-trace summary {
+  cursor: pointer;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.collaboration-wait-trace summary time {
+  display: inline;
+  margin-inline-start: 8px;
+  color: var(--app-text-tertiary, var(--app-subtle));
+  font-size: 11px;
+}
+.collaboration-wait-trace p {
+  font-size: 12px;
+  color: var(--app-text-secondary, var(--app-muted));
+}
+.collaboration-wait-trace dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 12px;
+  font-size: 12px;
+}
+.collaboration-wait-trace dt {
+  color: var(--app-text-tertiary, var(--app-subtle));
+}
+.collaboration-wait-trace dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .collaboration-event-wait-actions {
+    flex-basis: 100%;
+    padding-left: 26px;
+  }
+  .collaboration-event-wait-actions button {
+    min-height: 44px;
+  }
+}

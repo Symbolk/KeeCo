@@ -1,0 +1,684 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { Pool } from 'pg';
+import { loadConfig } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
+import { SecretsBox, generateMasterKey } from '@keeco/secrets';
+import {
+  CatalogError,
+  InMemoryModelCatalogStore,
+  ModelCatalogService,
+  PgModelCatalogStore,
+  ProviderCredentialResolver,
+  ProviderProbe,
+  TenantScopeModelAccessPolicy,
+  createDatabaseModelClient,
+  maskApiKey,
+  resolveAuthorizedModel,
+  type CatalogActor,
+  type ModelCatalogStore
+} from '@keeco/model-gateway';
+
+/**
+ * P03 contract suite. Runs against the in-memory store and, when
+ * .local/test-database.yaml exists, the PostgreSQL store over migration 0006.
+ * Plaintext key material must never appear in views, records, or error text —
+ * the CANARY assertions enforce that end to end.
+ */
+
+const GO_KEY = 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=';
+// Sealed by the legacy Go box under GO_KEY (pinned vector from tests/secrets.test.ts).
+const GO_LEGACY_PROVIDER_KEY = {
+  ciphertext: 'yMnKy8zNzs/Q0dLT9LT4tMPi6f23SFJ0BMQMQ5s7DzBveyDV2jAoKxGiy8QWNsFtgkt9',
+  plaintext: 'linkeedeck-compat-probe'
+};
+const CANARY = 'sk-live-do-not-leak-1234';
+
+const ADMIN_T1: CatalogActor = { tenantId: 't1', userId: 'admin-1', admin: true };
+const USER_A: CatalogActor = { tenantId: 't1', userId: 'user-a', admin: false };
+const USER_B: CatalogActor = { tenantId: 't1', userId: 'user-b', admin: false };
+const ADMIN_T2: CatalogActor = { tenantId: 't2', userId: 'admin-2', admin: true };
+
+interface Harness {
+  store: ModelCatalogStore;
+  service: ModelCatalogService;
+  credentials: ProviderCredentialResolver;
+  box: SecretsBox;
+  fakeFetch: { impl: typeof fetch };
+}
+
+function harness(store: ModelCatalogStore, box = new SecretsBox({ masterKey: GO_KEY })): Harness {
+  const credentials = new ProviderCredentialResolver(box);
+  const fakeFetch = { impl: fetch as typeof fetch };
+  const probe = new ProviderProbe({
+    store,
+    credentials,
+    fetchImpl: ((input: string | URL | Request, init?: RequestInit) =>
+      fakeFetch.impl(input, init)) as typeof fetch
+  });
+  const policy = new TenantScopeModelAccessPolicy(store);
+  const service = new ModelCatalogService(store, credentials, probe, policy);
+  return { store, service, credentials, box, fakeFetch };
+}
+
+const json = (status: number, body: unknown): Response =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+async function seedPlatformModel(
+  service: ModelCatalogService,
+  overrides: { modelId?: string; legacyModelIds?: string[]; apiKey?: string } = {}
+): Promise<{ providerId: string; modelId: string }> {
+  const provider = await service.createProvider(ADMIN_T1, {
+    providerKey: 'openai-main',
+    name: 'OpenAI',
+    baseUrl: 'https://provider.example.com/v1',
+    apiKey: overrides.apiKey ?? 'sk-test-abcdef1234',
+    rpmLimit: null,
+    tpmLimit: null
+  });
+  const model = await service.createModel(ADMIN_T1, {
+    providerId: provider.id,
+    modelId: overrides.modelId ?? 'gpt-pro',
+    legacyModelIds: overrides.legacyModelIds ?? ['gpt-4-legacy'],
+    upstreamModelId: 'gpt-pro-upstream',
+    displayName: 'GPT Pro',
+    protocol: 'openai.chat'
+  });
+  return { providerId: provider.id, modelId: model.id };
+}
+
+function catalogContract(
+  name: string,
+  makeStore: () => Promise<ModelCatalogStore>,
+  cleanup?: () => Promise<void>
+): void {
+  describe(name, () => {
+    let h: Harness;
+    beforeEach(async () => {
+      await cleanup?.();
+      h = harness(await makeStore());
+    });
+
+    it('masks credentials in every provider view (plaintext and ciphertext absent)', async () => {
+      const provider = await h.service.createProvider(ADMIN_T1, {
+        providerKey: 'openai-main',
+        name: 'OpenAI',
+        baseUrl: 'https://provider.example.com/v1',
+        apiKey: CANARY,
+        rpmLimit: 600,
+        tpmLimit: null
+      });
+      expect(provider.hasCredential).toBe(true);
+      expect(provider.credentialStatus).toBe('ok');
+      expect(provider.apiKeyPreview).toBe('sk***34');
+      const serialized = JSON.stringify(provider);
+      expect(serialized).not.toContain(CANARY);
+      expect(serialized).not.toContain('credentialRef');
+      const listed = await h.service.listProviders(ADMIN_T1, 'platform');
+      expect(JSON.stringify(listed)).not.toContain(CANARY);
+      expect(maskApiKey('ab')).toBe('**');
+      expect(maskApiKey('abcd')).toBe('****');
+      expect(maskApiKey('abcde')).toBe('ab***de');
+    });
+
+    it('keeps the stored credential when an update omits apiKey, reseals when present', async () => {
+      const provider = await h.service.createProvider(ADMIN_T1, {
+        providerKey: 'openai-main',
+        name: 'OpenAI',
+        baseUrl: 'https://provider.example.com/v1',
+        apiKey: 'sk-first-key-0001',
+        rpmLimit: null,
+        tpmLimit: null
+      });
+      const renamed = await h.service.updateProvider(ADMIN_T1, provider.id, { name: 'Renamed' });
+      expect(renamed.apiKeyPreview).toBe('sk***01');
+      const rotated = await h.service.updateProvider(ADMIN_T1, provider.id, {
+        apiKey: 'sk-second-key-0002'
+      });
+      expect(rotated.apiKeyPreview).toBe('sk***02');
+    });
+
+    it('rejects duplicate provider keys per scope but allows them across scopes', async () => {
+      await seedPlatformModel(h.service);
+      await expect(
+        h.service.createProvider(ADMIN_T1, {
+          providerKey: 'openai-main',
+          name: 'Duplicate',
+          baseUrl: 'https://other.example.com/v1',
+          apiKey: 'sk-other',
+          rpmLimit: null,
+          tpmLimit: null
+        })
+      ).rejects.toMatchObject({ code: 'modelhub_conflict' });
+      // Same key is fine for a different owner (MaaS) and a different tenant.
+      const own = await h.service.createProvider(USER_A, {
+        providerKey: 'openai-main',
+        name: 'My own',
+        baseUrl: 'https://mine.example.com/v1',
+        apiKey: 'sk-mine',
+        rpmLimit: null,
+        tpmLimit: null
+      });
+      expect(own.ownerUserId).toBe('user-a');
+      await expect(
+        h.service.createProvider(ADMIN_T2, {
+          providerKey: 'openai-main',
+          name: 'T2',
+          baseUrl: 'https://t2.example.com/v1',
+          apiKey: 'sk-t2',
+          rpmLimit: null,
+          tpmLimit: null
+        })
+      ).resolves.toMatchObject({ ownerUserId: null });
+    });
+
+    it('isolates tenants: t2 cannot read, update, or delete t1 rows', async () => {
+      const seeded = await seedPlatformModel(h.service);
+      await expect(h.service.getProvider(ADMIN_T2, seeded.providerId)).rejects.toMatchObject({
+        code: 'modelhub_not_found'
+      });
+      await expect(
+        h.service.updateProvider(ADMIN_T2, seeded.providerId, { name: 'Hijack' })
+      ).rejects.toMatchObject({ code: 'modelhub_not_found' });
+      await expect(h.service.deleteProvider(ADMIN_T2, seeded.providerId)).rejects.toMatchObject({
+        code: 'modelhub_not_found'
+      });
+      await expect(h.service.listModels(ADMIN_T2, 'platform')).resolves.toHaveLength(0);
+    });
+
+    it('scopes ownership: other users and platform scope cannot touch a private provider', async () => {
+      const own = await h.service.createProvider(USER_A, {
+        providerKey: 'mine',
+        name: 'Mine',
+        baseUrl: 'https://mine.example.com/v1',
+        apiKey: 'sk-mine',
+        rpmLimit: null,
+        tpmLimit: null
+      });
+      await expect(h.service.getProvider(USER_B, own.id)).rejects.toMatchObject({
+        code: 'modelhub_not_found'
+      });
+      await expect(h.service.deleteProvider(USER_B, own.id)).rejects.toMatchObject({
+        code: 'modelhub_not_found'
+      });
+      // Platform scope (admin default) addresses owner IS NULL rows only.
+      await expect(
+        h.service.updateProvider(ADMIN_T1, own.id, { name: 'Nope' })
+      ).rejects.toMatchObject({ code: 'modelhub_not_found' });
+    });
+
+    it('resolves identifiers case-insensitively through model_id and legacy ids', async () => {
+      const seeded = await seedPlatformModel(h.service);
+      const policy = new TenantScopeModelAccessPolicy(h.store);
+      const byPublic = await resolveAuthorizedModel(
+        h.store,
+        policy,
+        { tenantId: 't1', userId: 'user-a' },
+        'GPT-PRO'
+      );
+      expect(byPublic.model.id).toBe(seeded.modelId);
+      const byLegacy = await resolveAuthorizedModel(
+        h.store,
+        policy,
+        { tenantId: 't1', userId: 'user-b' },
+        'gpt-4-legacy'
+      );
+      expect(byLegacy.model.id).toBe(seeded.modelId);
+      await expect(
+        resolveAuthorizedModel(h.store, policy, { tenantId: 't1', userId: 'user-a' }, 'missing')
+      ).rejects.toMatchObject({ code: 'modelhub_not_found' });
+      await expect(
+        resolveAuthorizedModel(h.store, policy, { tenantId: 't2', userId: 'user-a' }, 'gpt-pro')
+      ).rejects.toMatchObject({ code: 'modelhub_not_found' });
+    });
+
+    it('prefers the highest-priority enabled route and falls back when it is disabled', async () => {
+      const seeded = await seedPlatformModel(h.service);
+      const failover = await h.service.createProvider(ADMIN_T1, {
+        providerKey: 'failover',
+        name: 'Failover',
+        baseUrl: 'https://failover.example.com/v1',
+        apiKey: 'sk-failover-99',
+        rpmLimit: null,
+        tpmLimit: null
+      });
+      const manual = await h.service.createManualRoute(ADMIN_T1, {
+        modelCatalogId: seeded.modelId,
+        providerId: failover.id,
+        upstreamModelId: 'failover-upstream',
+        priority: 200,
+        weight: 100,
+        complianceTags: ['eu']
+      });
+      const policy = new TenantScopeModelAccessPolicy(h.store);
+      const first = await resolveAuthorizedModel(
+        h.store,
+        policy,
+        {
+          tenantId: 't1',
+          userId: 'user-a'
+        },
+        'gpt-pro'
+      );
+      expect(first.route.id).toBe(manual.id);
+      expect(first.provider.providerKey).toBe('failover');
+      await h.service.updateRoute(ADMIN_T1, manual.id, { status: 'disabled' });
+      const fallback = await resolveAuthorizedModel(
+        h.store,
+        policy,
+        {
+          tenantId: 't1',
+          userId: 'user-a'
+        },
+        'gpt-pro'
+      );
+      expect(fallback.route.routeKind).toBe('catalog_default');
+    });
+
+    it('fails closed with typed errors when no usable route exists', async () => {
+      const seeded = await seedPlatformModel(h.service);
+      const provider = await h.store.getProvider('t1', seeded.providerId);
+      await h.store.updateProvider('t1', seeded.providerId, { status: 'disabled' });
+      const policy = new TenantScopeModelAccessPolicy(h.store);
+      await expect(
+        resolveAuthorizedModel(h.store, policy, { tenantId: 't1', userId: 'user-a' }, 'gpt-pro')
+      ).rejects.toMatchObject({ code: 'model_route_unavailable' });
+      await h.store.updateProvider('t1', seeded.providerId, { status: 'active' });
+      await h.store.deleteRoute('t1', (await h.store.listRoutes('t1', seeded.modelId))[0]!.id);
+      await expect(
+        resolveAuthorizedModel(h.store, policy, { tenantId: 't1', userId: 'user-a' }, 'gpt-pro')
+      ).rejects.toMatchObject({ code: 'model_route_unavailable' });
+      expect(provider?.credentialRef).toBeTruthy();
+    });
+
+    it('gates private models to their owner, opens them via grants, recloses on revoke', async () => {
+      const ownProvider = await h.service.createProvider(USER_A, {
+        providerKey: 'mine',
+        name: 'Mine',
+        baseUrl: 'https://mine.example.com/v1',
+        apiKey: 'sk-mine-0009',
+        rpmLimit: null,
+        tpmLimit: null
+      });
+      const ownModel = await h.service.createModel(USER_A, {
+        providerId: ownProvider.id,
+        modelId: 'private-pro',
+        legacyModelIds: [],
+        upstreamModelId: 'private-pro-upstream',
+        displayName: 'Private Pro',
+        protocol: 'openai.chat'
+      });
+      const policy = new TenantScopeModelAccessPolicy(h.store);
+      const principalB = { tenantId: 't1', userId: 'user-b' };
+      await expect(
+        resolveAuthorizedModel(h.store, policy, principalB, 'private-pro')
+      ).rejects.toMatchObject({ code: 'model_not_authorized' });
+      const grant = await h.service.createGrant(ADMIN_T1, {
+        modelCatalogId: ownModel.id,
+        scope: 'user',
+        subjectId: 'user-b'
+      });
+      const granted = await resolveAuthorizedModel(h.store, policy, principalB, 'private-pro');
+      expect(granted.model.ownerUserId).toBe('user-a');
+      await expect(h.service.listGrants(USER_A)).rejects.toMatchObject({
+        code: 'modelhub_unauthorized'
+      });
+      await h.service.deleteGrant(ADMIN_T1, grant.id);
+      await expect(
+        resolveAuthorizedModel(h.store, policy, principalB, 'private-pro')
+      ).rejects.toMatchObject({ code: 'model_not_authorized' });
+    });
+
+    it('filters the self-facing views: authoring own, execution authorized', async () => {
+      await seedPlatformModel(h.service);
+      const ownProvider = await h.service.createProvider(USER_A, {
+        providerKey: 'mine',
+        name: 'Mine',
+        baseUrl: 'https://mine.example.com/v1',
+        apiKey: 'sk-mine',
+        rpmLimit: null,
+        tpmLimit: null
+      });
+      const ownModel = await h.service.createModel(USER_A, {
+        providerId: ownProvider.id,
+        modelId: 'private-a',
+        legacyModelIds: [],
+        upstreamModelId: 'private-a-upstream',
+        displayName: 'Private A',
+        protocol: 'openai.chat'
+      });
+      // User B cannot see A's provider, so B brings their own.
+      const bProvider = await h.service.createProvider(USER_B, {
+        providerKey: 'theirs',
+        name: 'Theirs',
+        baseUrl: 'https://theirs.example.com/v1',
+        apiKey: 'sk-theirs',
+        rpmLimit: null,
+        tpmLimit: null
+      });
+      await h.service.createModel(USER_B, {
+        providerId: bProvider.id,
+        modelId: 'private-b',
+        legacyModelIds: [],
+        upstreamModelId: 'private-b-upstream',
+        displayName: 'Private B',
+        protocol: 'openai.chat'
+      });
+      const authoring = await h.service.listModelsForUser(USER_A, 'authoring');
+      expect(authoring.map((m) => m.modelId)).toEqual(['private-a']);
+      const execution = await h.service.listModelsForUser(USER_A, 'execution');
+      expect(execution.map((m) => m.modelId).sort()).toEqual(['gpt-pro', 'private-a']);
+      const full = await h.service.listModelsForUser(USER_A, 'full');
+      expect(full.map((m) => m.modelId).sort()).toEqual(['gpt-pro', 'private-a']);
+      expect(ownModel.ownerUserId).toBe('user-a');
+    });
+
+    it('records protocol-check evidence with sanitized failures', async () => {
+      const seeded = await seedPlatformModel(h.service, { apiKey: 'sk-probe-key-0007' });
+      h.fakeFetch.impl = (async () =>
+        json(200, {
+          id: 'cmpl-probe',
+          choices: [
+            { index: 0, message: { role: 'assistant', content: 'pong' }, finish_reason: 'stop' }
+          ]
+        })) as typeof fetch;
+      const passed = await h.service.checkProtocol(ADMIN_T1, seeded.providerId, 'openai.chat');
+      expect(passed.status).toBe('passed');
+      expect(passed.endpointExists).toBe(true);
+      expect(passed.statusCode).toBe(200);
+      expect(passed.failureKind).toBeNull();
+      expect(passed.endpointPath).toBe('/v1/chat/completions');
+
+      const canaryBody = `{"error":"internal ${CANARY} details"}`;
+      h.fakeFetch.impl = (async () =>
+        new Response(canaryBody, {
+          status: 500,
+          headers: { 'content-type': 'application/json' }
+        })) as typeof fetch;
+      const upstream = await h.service.checkProtocol(ADMIN_T1, seeded.providerId, 'openai.chat');
+      expect(upstream.status).toBe('failed');
+      expect(upstream.failureKind).toBe('upstream_error');
+      expect(upstream.endpointExists).toBe(true);
+      expect(JSON.stringify(upstream)).not.toContain(CANARY);
+
+      h.fakeFetch.impl = (async () =>
+        new Response('{"error":"no auth"}', { status: 401 })) as typeof fetch;
+      const auth = await h.service.checkProtocol(ADMIN_T1, seeded.providerId, 'openai.chat');
+      expect(auth.failureKind).toBe('auth_rejected');
+
+      h.fakeFetch.impl = (async () => new Response('', { status: 404 })) as typeof fetch;
+      const missing = await h.service.checkProtocol(ADMIN_T1, seeded.providerId, 'openai.chat');
+      expect(missing.failureKind).toBe('endpoint_missing');
+      expect(missing.endpointExists).toBe(false);
+
+      h.fakeFetch.impl = (async () => {
+        throw new Error(`socket hangup after ${CANARY}`);
+      }) as typeof fetch;
+      const network = await h.service.checkProtocol(ADMIN_T1, seeded.providerId, 'openai.chat');
+      expect(network.failureKind).toBe('network_error');
+      expect(network.statusCode).toBeNull();
+      expect(JSON.stringify(network)).not.toContain(CANARY);
+
+      const history = await h.service.listProtocolChecks(ADMIN_T1, seeded.providerId, 10);
+      expect(history).toHaveLength(5);
+      await expect(
+        h.service.checkProtocol(ADMIN_T1, seeded.providerId, 'mqtt.raw')
+      ).rejects.toMatchObject({ code: 'modelhub_protocol_unsupported' });
+    });
+
+    it('discovers upstream models without leaking response bodies on failure', async () => {
+      const seeded = await seedPlatformModel(h.service, { apiKey: 'sk-disco-0008' });
+      h.fakeFetch.impl = (async () =>
+        json(200, {
+          data: [{ id: 'm-1', owned_by: 'org' }, { id: 'm-2' }, { nope: true }, 'junk']
+        })) as typeof fetch;
+      const found = await h.service.discoverModels(ADMIN_T1, seeded.providerId);
+      expect(found).toEqual([
+        { upstreamModelId: 'm-1', ownedBy: 'org' },
+        { upstreamModelId: 'm-2', ownedBy: null }
+      ]);
+      h.fakeFetch.impl = (async () =>
+        new Response(`{"oops":"${CANARY}"}`, { status: 503 })) as typeof fetch;
+      const failure = await h.service.discoverModels(ADMIN_T1, seeded.providerId).catch((e) => e);
+      expect(failure).toBeInstanceOf(CatalogError);
+      expect(failure.code).toBe('modelhub_unavailable');
+      expect(String(failure.message)).not.toContain(CANARY);
+    });
+
+    it('opens legacy Go-sealed credentials and fails tampered ones without leaking plaintext', async () => {
+      const provider = await h.service.createProvider(ADMIN_T1, {
+        providerKey: 'legacy',
+        name: 'Legacy row',
+        baseUrl: 'https://legacy.example.com/v1',
+        apiKey: 'sk-fresh-0003',
+        rpmLimit: null,
+        tpmLimit: null
+      });
+      // Swap the stored credential for one sealed by the old Go deployment.
+      await h.store.updateProvider('t1', provider.id, {
+        credentialRef: GO_LEGACY_PROVIDER_KEY.ciphertext
+      });
+      const restored = await h.service.getProvider(ADMIN_T1, provider.id);
+      expect(restored.credentialStatus).toBe('ok');
+      expect(restored.apiKeyPreview).toBe('li***be');
+
+      const blob = Buffer.from(GO_LEGACY_PROVIDER_KEY.ciphertext, 'base64');
+      blob[blob.length - 1]! ^= 0xff;
+      await h.store.updateProvider('t1', provider.id, {
+        credentialRef: blob.toString('base64')
+      });
+      const tampered = await h.service.getProvider(ADMIN_T1, provider.id);
+      expect(tampered.credentialStatus).toBe('unavailable');
+      expect(tampered.apiKeyPreview).toBeNull();
+      const stored = await h.store.getProvider('t1', provider.id);
+      // resolve() throws synchronously on a sealed-but-unopenable row — capture both paths.
+      const error: unknown = await Promise.resolve()
+        .then(() => h.credentials.resolve(stored!))
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(CatalogError);
+      expect((error as CatalogError).code).toBe('modelhub_credential_unavailable');
+      expect(String((error as Error).message)).not.toContain(GO_LEGACY_PROVIDER_KEY.plaintext);
+    });
+
+    it('re-encrypts under rotation without losing old rows', async () => {
+      const oldKey = generateMasterKey();
+      // Same store, credentials sealed by a box keyed with the outgoing key.
+      const sealedH = harness(h.store, new SecretsBox({ masterKey: oldKey }));
+      const provider = await sealedH.service.createProvider(ADMIN_T1, {
+        providerKey: 'rotate',
+        name: 'Rotate',
+        baseUrl: 'https://rotate.example.com/v1',
+        apiKey: CANARY,
+        rpmLimit: null,
+        tpmLimit: null
+      });
+      const record = await h.store.getProvider('t1', provider.id);
+      // Rotation window: new active key, old key kept as previous.
+      const rotated = new SecretsBox({
+        masterKey: generateMasterKey(),
+        previousMasterKeys: [oldKey]
+      });
+      expect(rotated.sealedByActiveKey(record!.credentialRef)).toBe(false);
+      const rotatedCredentials = new ProviderCredentialResolver(rotated);
+      expect(rotatedCredentials.describe(record!)).toMatchObject({
+        hasCredential: true,
+        credentialStatus: 'ok'
+      });
+      const reencrypted = rotatedCredentials.reencrypt(record!.credentialRef);
+      expect(reencrypted).not.toBe(record!.credentialRef);
+      expect(rotated.sealedByActiveKey(reencrypted)).toBe(true);
+      // The re-encrypted value decrypts to the same plaintext under the new box.
+      expect(rotated.decrypt(reencrypted)).toBe(CANARY);
+    });
+
+    it('binds DatabaseModelClient to authorized bindings with per-call credential resolution', async () => {
+      const seeded = await seedPlatformModel(h.service, { apiKey: 'sk-call-0005' });
+      const calls: { url: string; auth: string | null; body: unknown }[] = [];
+      h.fakeFetch.impl = (async (_input: string | URL | Request, init?: RequestInit) => {
+        const headers = new Headers(init?.headers);
+        calls.push({
+          url: String(_input),
+          auth: headers.get('authorization'),
+          body: init?.body ? JSON.parse(String(init.body)) : null
+        });
+        return json(200, {
+          id: 'cmpl-db',
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content: 'db model says hi' },
+              finish_reason: 'stop'
+            }
+          ]
+        });
+      }) as typeof fetch;
+      // Runtime adapters speak to the global fetch, not the probe's injected one.
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = h.fakeFetch.impl;
+      try {
+        const client = createDatabaseModelClient({
+          store: h.store,
+          policy: new TenantScopeModelAccessPolicy(h.store),
+          credentials: h.credentials,
+          principal: { tenantId: 't1', userId: 'user-a' },
+          identifier: 'gpt-pro'
+        });
+        const response = await client.generate({
+          transcript: [{ role: 'user', content: 'hello' }],
+          tools: []
+        });
+        expect(response.content).toBe('db model says hi');
+        expect(calls).toHaveLength(1);
+        expect(calls[0]!.url).toBe('https://provider.example.com/v1/chat/completions');
+        expect(calls[0]!.auth).toBe('Bearer sk-call-0005');
+        expect((calls[0]!.body as { model: string }).model).toBe('gpt-pro-upstream');
+
+        // A credential rotation between calls is picked up without rebuilding.
+        await h.service.updateProvider(ADMIN_T1, seeded.providerId, { apiKey: 'sk-call-0006' });
+        await client.generate({ transcript: [{ role: 'user', content: 'again' }], tools: [] });
+        expect(calls[1]!.auth).toBe('Bearer sk-call-0006');
+
+        // Route flips apply on the next call too.
+        const failover = await h.service.createProvider(ADMIN_T1, {
+          providerKey: 'failover',
+          name: 'Failover',
+          baseUrl: 'https://failover.example.com/v1',
+          apiKey: 'sk-fail-0007',
+          rpmLimit: null,
+          tpmLimit: null
+        });
+        await h.service.createManualRoute(ADMIN_T1, {
+          modelCatalogId: seeded.modelId,
+          providerId: failover.id,
+          upstreamModelId: 'failover-upstream',
+          priority: 300,
+          weight: 100,
+          complianceTags: []
+        });
+        await client.generate({ transcript: [{ role: 'user', content: 'third' }], tools: [] });
+        expect(calls[2]!.url).toBe('https://failover.example.com/v1/chat/completions');
+        expect((calls[2]!.body as { model: string }).model).toBe('failover-upstream');
+
+        // Authorization is enforced per call: another user's private model fails closed.
+        const ownProvider = await h.service.createProvider(USER_A, {
+          providerKey: 'mine',
+          name: 'Mine',
+          baseUrl: 'https://mine.example.com/v1',
+          apiKey: 'sk-mine',
+          rpmLimit: null,
+          tpmLimit: null
+        });
+        await h.service.createModel(USER_A, {
+          providerId: ownProvider.id,
+          modelId: 'private-a',
+          legacyModelIds: [],
+          upstreamModelId: 'private-a-upstream',
+          displayName: 'Private A',
+          protocol: 'openai.chat'
+        });
+        const denied = createDatabaseModelClient({
+          store: h.store,
+          policy: new TenantScopeModelAccessPolicy(h.store),
+          credentials: h.credentials,
+          principal: { tenantId: 't1', userId: 'user-b' },
+          identifier: 'private-a'
+        });
+        await expect(
+          denied.generate({ transcript: [{ role: 'user', content: 'nope' }], tools: [] })
+        ).rejects.toMatchObject({ code: 'model_not_authorized' });
+        // And nothing sensitive leaked into the outgoing call log surface.
+        expect(JSON.stringify(calls)).not.toContain(CANARY);
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    });
+
+    it('validates preferences against authorization and round-trips them', async () => {
+      await seedPlatformModel(h.service);
+      const saved = await h.service.savePreference(USER_A, {
+        modelScope: 'personal',
+        defaultModelId: 'gpt-pro'
+      });
+      expect(saved.defaultModelId).toBe('gpt-pro');
+      const read = await h.service.getPreference(USER_A, 'personal');
+      expect(read?.defaultModelName).toBeNull();
+
+      const ownProvider = await h.service.createProvider(USER_A, {
+        providerKey: 'mine',
+        name: 'Mine',
+        baseUrl: 'https://mine.example.com/v1',
+        apiKey: 'sk-mine',
+        rpmLimit: null,
+        tpmLimit: null
+      });
+      const ownModel = await h.service.createModel(USER_A, {
+        providerId: ownProvider.id,
+        modelId: 'private-a',
+        legacyModelIds: [],
+        upstreamModelId: 'private-a-upstream',
+        displayName: 'Private A',
+        protocol: 'openai.chat'
+      });
+      await expect(
+        h.service.savePreference(USER_B, { modelScope: 'personal', defaultModelId: 'private-a' })
+      ).rejects.toMatchObject({ code: 'model_not_authorized' });
+      await h.service.savePreference(USER_A, {
+        modelScope: 'tenant',
+        defaultModelId: 'private-a',
+        defaultModelName: 'Private A'
+      });
+      const tenantWide = await h.service.getPreference(USER_A, 'tenant');
+      expect(tenantWide?.defaultModelName).toBe('Private A');
+      expect(ownModel.ownerUserId).toBe('user-a');
+    });
+  });
+}
+
+catalogContract('model catalog (in-memory)', async () => new InMemoryModelCatalogStore());
+
+const databaseConfig = resolve('.local/test-database.yaml');
+if (existsSync(databaseConfig)) {
+  catalogContract(
+    'model catalog (PostgreSQL)',
+    async () => {
+      const config = await loadConfig(databaseConfig);
+      if (!config.database) throw new Error('Integration database is not configured');
+      const pool: Pool = createPool(config.database, () => {});
+      await migrate(pool, resolve('migrations'));
+      return new PgModelCatalogStore(pool);
+    },
+    async () => {
+      const config = await loadConfig(databaseConfig);
+      if (!config.database) return;
+      const pool = createPool(config.database, () => {});
+      try {
+        await pool.query(
+          'TRUNCATE model_providers, models, model_routes, model_grants, provider_protocol_checks, model_preferences'
+        );
+      } finally {
+        await pool.end();
+      }
+    }
+  );
+}

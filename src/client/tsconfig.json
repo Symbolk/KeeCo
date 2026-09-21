@@ -1,0 +1,42 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "useDefineForClassFields": true,
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "allowJs": false,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "strict": true,
+    "forceConsistentCasingInFileNames": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "paths": {
+      "@tlaic/shared": ["./shared/index.ts"],
+      "@tlaic/shared/agent": ["./shared/agent/index.ts"],
+      "@tlaic/shared/agent-lifecycle": ["./shared/agentLifecycle/index.ts"],
+      "@tlaic/shared/api": ["./shared/api/index.ts"],
+      "@tlaic/shared/api/runtime": ["./shared/api/runtime/index.ts"],
+      "@tlaic/shared/auth": ["./shared/auth/index.ts"],
+      "@tlaic/shared/auth/core": ["./shared/auth/core/index.ts"],
+      "@tlaic/shared/branding": ["./shared/branding/index.ts"],
+      "@tlaic/shared/branding/provider": ["./shared/branding/provider/index.ts"],
+      "@tlaic/shared/domain": ["./shared/domain/index.ts"],
+      "@tlaic/shared/domain/i18n": ["./shared/domain/i18n/index.ts"],
+      "@tlaic/shared/hooks": ["./shared/hooks/index.ts"],
+      "@tlaic/shared/sandbox": ["./shared/sandbox/index.ts"],
+      "@tlaic/shared/shell": ["./shared/shell/index.ts"],
+      "@tlaic/shared/telemetry": ["./shared/telemetry/index.ts"],
+      "@tlaic/shared/theme": ["./shared/theme/index.ts"],
+      "@tlaic/shared/ui": ["./shared/ui/index.ts"],
+      "@tlaic/shared/ui/errors": ["./shared/ui/errors/index.ts"],
+      "@tlaic/shared/*": ["./shared/*"]
+    }
+  },
+  "include": ["app", "admin", "shared", "vite.config.ts", "vitest.config.ts", "apiProxyTarget.ts"]
+}

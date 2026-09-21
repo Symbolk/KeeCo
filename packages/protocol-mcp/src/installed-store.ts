@@ -1,0 +1,158 @@
+import type { Pool } from 'pg';
+import type { StandardResourceContext } from '@keeco/plugin-platform';
+import type { InvocationContext, McpProfile, McpTool } from './types.js';
+
+export type InstalledMcpPrincipal = InvocationContext['principal'];
+
+/**
+ * Operator approval of one installed MCP component's outbound connection. The
+ * bundle's declared URL/headers are NEVER the approval: the operator supplies
+ * endpoint, resolved addresses, tool allow-list and outbound credential, and
+ * the row is bound to the artifact bytes the configuration was derived from.
+ */
+export interface InstalledMcpApproval {
+  id: string;
+  tenantId: string;
+  /** Monotonic; every re-approval or revocation bumps it so a bound revision can be fenced. */
+  revision: number;
+  principal: InstalledMcpPrincipal;
+  installationId: string;
+  componentId: string;
+  packageDigest: string;
+  configDigest: string;
+  artifactId: string;
+  artifactDigest: string;
+  artifactBytes: number;
+  url: string;
+  addresses: string[];
+  allowPrivateNetwork: boolean;
+  profile: McpProfile;
+  tools: string[];
+  /** SecretsBox ciphertext of the header map; AAD binds scope/installation/component/origin/revision. */
+  sealedHeaders: string;
+  status: 'approved' | 'revoked';
+  createdAt: string;
+  updatedAt: string;
+}
+export type InstalledMcpApprovalView = Omit<InstalledMcpApproval, 'sealedHeaders'>;
+
+/**
+ * Durable owner binding for one platform acquisition key.
+ *
+ * - `preparing`: activation/resume in flight; only the private catalog probe may use it.
+ * - `ready`: live in the owning process; consumer calls re-authorize per invocation.
+ * - `failed`: activation failed; the platform must release before any retry.
+ * - `suspended`: the owning process confirmed all owned IO closed at shutdown; another
+ *   process may resume it after re-verifying the platform binding.
+ * - `releasing`: persistent fence; late acquire/resume are refused while IO is confirmed closed.
+ * - `released`: tombstone; the acquisition key can never be reused.
+ */
+export type InstalledMcpBindingState =
+  'preparing' | 'ready' | 'failed' | 'suspended' | 'releasing' | 'released';
+export interface InstalledMcpBinding {
+  id: string;
+  tenantId: string;
+  acquisitionKey: string;
+  /** Digest of the actor-free resource binding (tenant, installation, revision, control, component, assets). */
+  fingerprint: string;
+  context: StandardResourceContext;
+  ownerId: string;
+  packageKey: string | null;
+  approvalId: string | null;
+  approvalRevision: number | null;
+  state: InstalledMcpBindingState;
+  tools: McpTool[];
+  failure: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface InstalledMcpState {
+  approvals: InstalledMcpApproval[];
+  bindings: InstalledMcpBinding[];
+}
+export interface InstalledMcpStore {
+  readonly durability: 'memory' | 'postgres';
+  /** Synchronous mutation under one tenant-scoped durable transaction; throwing rolls back. */
+  transact<T>(tenantId: string, mutate: (state: InstalledMcpState) => T): Promise<T>;
+  /** Startup index of cleanly suspended bindings (ids only); resume re-verifies each one. */
+  listSuspended(): Promise<{ tenantId: string; id: string }[]>;
+}
+export class InMemoryInstalledMcpStore implements InstalledMcpStore {
+  readonly durability = 'memory' as const;
+  private readonly states = new Map<string, InstalledMcpState>();
+  async transact<T>(tenantId: string, mutate: (state: InstalledMcpState) => T): Promise<T> {
+    // mutate is synchronous, so a tenant mutation is atomic exactly like the PG row lock.
+    const state = structuredClone(this.states.get(tenantId) ?? { approvals: [], bindings: [] });
+    const result = structuredClone(mutate(state));
+    this.states.set(tenantId, structuredClone(state));
+    return result;
+  }
+  async listSuspended(): Promise<{ tenantId: string; id: string }[]> {
+    const rows: { tenantId: string; id: string }[] = [];
+    for (const [tenantId, state] of this.states)
+      for (const binding of state.bindings)
+        if (binding.state === 'suspended') rows.push({ tenantId, id: binding.id });
+    return rows;
+  }
+  /** Test/inspection only: a defensive copy of the persisted tenant partition. */
+  snapshot(tenantId: string): InstalledMcpState {
+    return structuredClone(this.states.get(tenantId) ?? { approvals: [], bindings: [] });
+  }
+}
+const TABLES = [
+  ['mcp_installed_approvals', 'approvals'],
+  ['mcp_installed_bindings', 'bindings']
+] as const;
+/** Borrowed pool with the application's configured search_path; never closes the pool. */
+export class PgInstalledMcpStore implements InstalledMcpStore {
+  readonly durability = 'postgres' as const;
+  constructor(private readonly pool: Pool) {}
+  async listSuspended(): Promise<{ tenantId: string; id: string }[]> {
+    const result = await this.pool.query<{ tenant_id: string; id: string }>(
+      "SELECT tenant_id, id FROM mcp_installed_bindings WHERE facts->>'state'='suspended' ORDER BY tenant_id, id"
+    );
+    return result.rows.map((row) => ({ tenantId: row.tenant_id, id: row.id }));
+  }
+  async transact<T>(tenantId: string, mutate: (state: InstalledMcpState) => T): Promise<T> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        'INSERT INTO mcp_installed_tenants (tenant_id) VALUES ($1) ON CONFLICT DO NOTHING',
+        [tenantId]
+      );
+      await client.query(
+        'SELECT tenant_id FROM mcp_installed_tenants WHERE tenant_id=$1 FOR UPDATE',
+        [tenantId]
+      );
+      const state: InstalledMcpState = { approvals: [], bindings: [] };
+      for (const [table, key] of TABLES) {
+        const rows = await client.query<{ facts: unknown }>(
+          `SELECT facts FROM ${table} WHERE tenant_id=$1 ORDER BY id`,
+          [tenantId]
+        );
+        Object.assign(state, { [key]: rows.rows.map((row) => row.facts) });
+      }
+      const before = structuredClone(state);
+      const result = mutate(state);
+      for (const [table, key] of TABLES)
+        for (const row of state[key]) {
+          if (row.tenantId !== tenantId) throw new Error('MCP installed row left its tenant');
+          const previous = before[key].find((old) => old.id === row.id);
+          if (previous && JSON.stringify(previous) === JSON.stringify(row)) continue;
+          const written = await client.query(
+            `INSERT INTO ${table} (id,tenant_id,facts) VALUES ($1,$2,$3::jsonb) ON CONFLICT(id) DO UPDATE SET facts=EXCLUDED.facts WHERE ${table}.tenant_id=EXCLUDED.tenant_id`,
+            [row.id, tenantId, JSON.stringify(row)]
+          );
+          if (written.rowCount !== 1) throw new Error('MCP installed tenant collision');
+        }
+      await client.query('COMMIT');
+      return structuredClone(result);
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+}

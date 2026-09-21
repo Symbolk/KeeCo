@@ -1,0 +1,20 @@
+@import 'tailwindcss';
+@import '../shared/auth/LoginPage.css';
+
+@import './shells/AppFoundation.css';
+@import './components/ModelApiName.css';
+@import './pages/MaasPage.css';
+@import './pages/CodingAgentPage.css';
+@import './pages/CoreModulePage.css';
+@import './pages/SkillsHubPage.css';
+@import './shells/AppWorkspace.css';
+@import './pages/UsagePage.css';
+@import './pages/AgentPage.css';
+@import './pages/AutomationPage.css';
+@import './styles/design-overrides.css';
+@import './shells/AppConsoleNavigation.css';
+@import './shells/AppWorkspaceAlignment.css';
+@import './pages/ProfilePage.css';
+@import './shells/ShellSettings.css';
+@import '../admin/styles/form-controls.css';
+@import '../shared/ui/optionControls.css';

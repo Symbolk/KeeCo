@@ -1,0 +1,217 @@
+.office-source-editor {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--app-surface, #fff);
+}
+
+.office-source-proposal {
+  position: absolute;
+  z-index: 5;
+  top: 108px;
+  right: 20px;
+  box-sizing: border-box;
+  width: min(380px, 43%);
+  max-height: calc(100% - 168px);
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--app-primary, #6250c9) 28%, #e7eaf0);
+  border-radius: 12px;
+  background: var(--app-surface, #fff);
+  box-shadow: 0 14px 38px rgb(30 36 70 / 14%);
+  font-size: 12px;
+}
+
+.office-source-proposal-heading,
+.office-source-proposal-locate,
+.office-source-proposal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.office-source-proposal-heading {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--app-border-soft, #e7eaf0);
+}
+
+.office-source-proposal-heading strong {
+  font-size: 13px;
+}
+.office-source-proposal-heading span {
+  color: var(--app-text-secondary, #667085);
+}
+.office-source-proposal-locate {
+  justify-content: flex-start;
+  padding: 10px 0;
+}
+.office-source-proposal-actions {
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.office-source-proposal button {
+  padding: 5px 8px;
+  border: 1px solid var(--app-border-soft, #dfe5ec);
+  border-radius: 7px;
+  background: var(--app-surface, #fff);
+  color: var(--app-text, #273142);
+  cursor: pointer;
+  font: inherit;
+}
+.office-source-proposal button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.office-source-proposal button.is-primary {
+  border-color: var(--app-primary, #6250c9);
+  background: var(--app-primary, #6250c9);
+  color: white;
+}
+.office-source-proposal .office-proposal-diff {
+  display: grid;
+  gap: 8px;
+}
+.office-source-proposal .office-proposal-change {
+  padding: 9px;
+  border: 1px solid var(--app-border-soft, #e7eaf0);
+  border-radius: 8px;
+  background: var(--app-surface-soft, #f8f9fb);
+}
+.office-source-proposal .office-proposal-change.is-active-source-patch {
+  border-color: var(--app-primary, #6250c9);
+  background: color-mix(in srgb, var(--app-primary, #6250c9) 6%, #fff);
+}
+.office-source-current-marker {
+  float: right;
+  color: var(--app-primary, #6250c9);
+  font-weight: 600;
+}
+.office-source-proposal .office-proposal-change pre {
+  max-height: 150px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.office-source-editor:has(.office-source-proposal) .office-source-input {
+  margin-right: min(400px, 45%);
+}
+
+@media (max-width: 800px) {
+  .office-source-proposal {
+    position: static;
+    width: auto;
+    max-height: 240px;
+    margin: 8px 12px;
+  }
+  .office-source-editor:has(.office-source-proposal) .office-source-input {
+    margin-right: 0;
+  }
+}
+
+.office-source-toolbar,
+.office-source-pagination,
+.office-source-window-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--app-border-soft, #e7eaf0);
+}
+
+.office-source-identity,
+.office-source-actions,
+.office-source-pagination > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.office-source-identity {
+  min-width: 0;
+  color: var(--app-text, #273142);
+}
+.office-source-identity strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.office-source-identity span {
+  flex: none;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: var(--app-surface-soft, #f4f6f9);
+  color: var(--app-text-secondary, #667085);
+  font-size: 10px;
+}
+.office-source-actions button,
+.office-source-pagination button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 9px;
+  border: 1px solid var(--app-border-soft, #dfe5ec);
+  border-radius: 7px;
+  background: var(--app-surface, #fff);
+  color: var(--app-text, #273142);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.office-source-actions button:disabled,
+.office-source-pagination button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.office-source-actions .is-primary {
+  border-color: var(--app-primary, #6250c9);
+  color: white;
+  background: var(--app-primary, #6250c9);
+}
+.office-source-window-status {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  color: var(--app-text-secondary, #667085);
+  background: var(--app-surface-soft, #f8f9fb);
+  font-size: 11px;
+}
+.office-source-warning {
+  margin: 0;
+  padding: 9px 16px;
+  color: var(--app-danger, #a63636);
+  background: #fff4f2;
+  font-size: 12px;
+}
+.office-source-input {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  min-height: 180px;
+  resize: none;
+  padding: 18px 22px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--app-text, #273142);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.65;
+  tab-size: 2;
+}
+.office-source-input:focus-visible {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--app-primary, #6250c9) 28%, transparent);
+}
+.office-source-pagination {
+  flex-wrap: wrap;
+  border-top: 1px solid var(--app-border-soft, #e7eaf0);
+  border-bottom: 0;
+  color: var(--app-text-secondary, #667085);
+  font-size: 11px;
+}

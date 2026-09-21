@@ -1,0 +1,284 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { invokeOffice, type OfficeDocument } from '../api/office';
+import { OfficeSourceEditor } from './OfficeSourceEditor';
+import type { OfficeSession } from './useOfficeSession';
+
+vi.mock('../api/office', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/office')>()),
+  invokeOffice: vi.fn()
+}));
+
+afterEach(cleanup);
+
+function view(start: number, text: string, total: number): OfficeDocument {
+  return {
+    documentId: 'source-1',
+    version: 4,
+    digest: 'a'.repeat(64),
+    name: 'report.md',
+    format: 'markdown',
+    result: {
+      inspect: {
+        kind: 'markdown',
+        encoding: 'utf-8',
+        text,
+        startCharacter: start,
+        nextCharacter: start + [...text].length,
+        characterCount: total,
+        lineCount: 2,
+        partial: start + [...text].length < total
+      }
+    }
+  };
+}
+
+function session(document: OfficeDocument, overrides: Partial<OfficeSession> = {}): OfficeSession {
+  return {
+    document,
+    busy: '',
+    conflict: false,
+    uncertain: false,
+    awaitingRefresh: false,
+    dirty: false,
+    canUndo: false,
+    canRedo: false,
+    values: {},
+    stage: vi.fn(),
+    save: vi.fn(async () => true),
+    undo: vi.fn(async () => true),
+    redo: vi.fn(async () => true),
+    ...overrides
+  } as unknown as OfficeSession;
+}
+
+it('stages a precise original-source patch while keeping CRLF out of the textarea', async () => {
+  const stage = vi.fn();
+  const save = vi.fn(async () => true);
+  render(<OfficeSourceEditor session={session(view(0, 'one\r\ntwo', 8), { stage, save })} />);
+  const input = (await screen.findByRole('textbox', {
+    name: '编辑文档原文'
+  })) as HTMLTextAreaElement;
+  await waitFor(() => expect(input.value).toBe('one\ntwo'));
+  fireEvent.change(input, { target: { value: 'one\nthree' } });
+  expect(stage).toHaveBeenLastCalledWith(
+    'source-window',
+    [
+      {
+        type: 'patchSourceRange',
+        startCharacter: 6,
+        endCharacter: 8,
+        expectedText: 'wo',
+        replacement: 'hree'
+      }
+    ],
+    'one\nthree'
+  );
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('turns a textarea selection into a source-bound AI reference', async () => {
+  const onSelection = vi.fn();
+  const onReference = vi.fn();
+  render(
+    <OfficeSourceEditor
+      session={session(view(0, 'one\r\ntwo', 8))}
+      onSelection={onSelection}
+      onReference={onReference}
+    />
+  );
+  const input = (await screen.findByRole('textbox', {
+    name: '编辑文档原文'
+  })) as HTMLTextAreaElement;
+  await waitFor(() => expect(input.value).toBe('one\ntwo'));
+  input.setSelectionRange(4, 7);
+  fireEvent.select(input);
+  const selection = { startCharacter: 5, endCharacter: 8, label: '原文选区：two' };
+  expect(onSelection).toHaveBeenLastCalledWith(selection);
+  fireEvent.click(screen.getByRole('button', { name: '引用选区' }));
+  expect(onReference).toHaveBeenCalledWith(selection);
+});
+
+it('reviews a source proposal beside the text and locates its exact patch', async () => {
+  const onConfirmProposal = vi.fn();
+  const onRejectProposal = vi.fn();
+  const document = view(0, 'one\r\ntwo', 8);
+  const proposal = {
+    proposalId: 'proposal-a',
+    baseVersion: 4,
+    proposalDigest: 'b'.repeat(64),
+    status: 'pending' as const,
+    candidate: {
+      kind: 'markdown' as const,
+      commands: [
+        {
+          type: 'patchSourceRange',
+          startCharacter: 5,
+          endCharacter: 8,
+          expectedText: 'two',
+          replacement: 'three'
+        }
+      ]
+    }
+  };
+  const { rerender } = render(
+    <OfficeSourceEditor
+      session={session(document)}
+      proposal={proposal}
+      proposalTotal={1}
+      onConfirmProposal={onConfirmProposal}
+      onRejectProposal={onRejectProposal}
+    />
+  );
+  const input = (await screen.findByRole('textbox', {
+    name: '编辑文档原文'
+  })) as HTMLTextAreaElement;
+  await waitFor(() => expect(input.value).toBe('one\ntwo'));
+  const review = screen.getByRole('complementary', { name: '原文 AI 修改建议' });
+  expect(review.textContent).toContain('two');
+  expect(review.textContent).toContain('three');
+  fireEvent.click(screen.getByRole('button', { name: '定位第 1 处' }));
+  await waitFor(() => expect([input.selectionStart, input.selectionEnd]).toEqual([4, 7]));
+  fireEvent.click(screen.getByRole('button', { name: '采纳' }));
+  expect(onConfirmProposal).toHaveBeenCalledOnce();
+  rerender(
+    <OfficeSourceEditor
+      session={session(document)}
+      proposal={{ ...proposal, baseVersion: 3 }}
+      proposalTotal={1}
+      onConfirmProposal={onConfirmProposal}
+      onRejectProposal={onRejectProposal}
+    />
+  );
+  expect(screen.getByRole('button', { name: '采纳' }).hasAttribute('disabled')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '拒绝' }));
+  expect(onRejectProposal).toHaveBeenCalledOnce();
+});
+
+it('sends only the selected patch index for partial proposal acceptance', async () => {
+  const onConfirmProposal = vi.fn();
+  render(
+    <OfficeSourceEditor
+      session={session(view(0, 'one two', 7))}
+      proposal={{
+        proposalId: 'proposal-multiple',
+        baseVersion: 4,
+        proposalDigest: 'b'.repeat(64),
+        status: 'pending',
+        candidate: {
+          kind: 'markdown',
+          commands: [
+            {
+              type: 'patchSourceRange',
+              startCharacter: 0,
+              endCharacter: 3,
+              expectedText: 'one',
+              replacement: 'first'
+            },
+            {
+              type: 'patchSourceRange',
+              startCharacter: 4,
+              endCharacter: 7,
+              expectedText: 'two',
+              replacement: 'second'
+            }
+          ]
+        }
+      }}
+      proposalTotal={1}
+      onConfirmProposal={onConfirmProposal}
+    />
+  );
+  await waitFor(() =>
+    expect(
+      (screen.getByRole('textbox', { name: '编辑文档原文' }) as HTMLTextAreaElement).value
+    ).toBe('one two')
+  );
+  expect(document.querySelector('.is-active-source-patch')?.textContent).toContain('one');
+  fireEvent.click(screen.getByRole('button', { name: '下一处' }));
+  expect(document.querySelector('.is-active-source-patch')?.textContent).toContain('two');
+  fireEvent.click(screen.getByRole('button', { name: '仅采纳第 2 处' }));
+  expect(onConfirmProposal).toHaveBeenCalledWith([1]);
+  fireEvent.click(screen.getByRole('button', { name: '采纳全部' }));
+  expect(onConfirmProposal).toHaveBeenLastCalledWith();
+});
+
+it('reads a later source window against the current immutable version', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue(view(5, 'world', 10));
+  render(<OfficeSourceEditor session={session(view(0, 'hello', 10))} />);
+  const next = await screen.findByRole('button', { name: '下一段原文' });
+  fireEvent.click(next);
+  await waitFor(() =>
+    expect(
+      (screen.getByRole('textbox', { name: '编辑文档原文' }) as HTMLTextAreaElement).value
+    ).toBe('world')
+  );
+  expect(invokeOffice).toHaveBeenCalledWith('inspect', {
+    documentId: 'source-1',
+    targetVersion: 4,
+    sourceOffset: 5
+  });
+  fireEvent.click(screen.getByRole('button', { name: '上一段原文' }));
+  await waitFor(() =>
+    expect(
+      (screen.getByRole('textbox', { name: '编辑文档原文' }) as HTMLTextAreaElement).value
+    ).toBe('hello')
+  );
+});
+
+it('opens a distant source window when locating a proposal patch', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue(view(20, 'older text', 30));
+  render(
+    <OfficeSourceEditor
+      session={session(view(0, 'first page', 30))}
+      proposal={{
+        proposalId: 'proposal-distant',
+        baseVersion: 4,
+        proposalDigest: 'b'.repeat(64),
+        status: 'pending',
+        candidate: {
+          kind: 'markdown',
+          commands: [
+            {
+              type: 'patchSourceRange',
+              startCharacter: 20,
+              endCharacter: 25,
+              expectedText: 'older',
+              replacement: 'newer'
+            }
+          ]
+        }
+      }}
+      proposalTotal={1}
+    />
+  );
+  const input = (await screen.findByRole('textbox', {
+    name: '编辑文档原文'
+  })) as HTMLTextAreaElement;
+  await waitFor(() => expect(input.value).toBe('first page'));
+  fireEvent.click(screen.getByRole('button', { name: '定位第 1 处' }));
+  await waitFor(() => expect(input.value).toBe('older text'));
+  expect(invokeOffice).toHaveBeenCalledWith('inspect', {
+    documentId: 'source-1',
+    targetVersion: 4,
+    sourceOffset: 20
+  });
+  await waitFor(() => expect([input.selectionStart, input.selectionEnd]).toEqual([0, 5]));
+});
+
+it('updates the textarea after shared-session draft undo', async () => {
+  const document = view(0, 'original', 8);
+  const { rerender } = render(<OfficeSourceEditor session={session(document)} />);
+  const input = (await screen.findByRole('textbox', {
+    name: '编辑文档原文'
+  })) as HTMLTextAreaElement;
+  await waitFor(() => expect(input.value).toBe('original'));
+  rerender(
+    <OfficeSourceEditor
+      session={session(document, { dirty: true, values: { 'source-window': 'changed' } })}
+    />
+  );
+  await waitFor(() => expect(input.value).toBe('changed'));
+  rerender(<OfficeSourceEditor session={session(document, { values: {} })} />);
+  await waitFor(() => expect(input.value).toBe('original'));
+});

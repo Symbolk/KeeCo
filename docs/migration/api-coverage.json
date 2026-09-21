@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T13:10:27.363Z",
+  "updatedAt": "2026-09-21T13:15:10.790Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -971,9 +971,20 @@
         "locator": "apps/api/src/ops.ts:85",
         "route": "GET /api/center/v1/ops/capacity-scheduling"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "f62ba919f90dcbe361f67e6a764d8e93fbe21839f137da752e3dcd9931a85512",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [
         "no-test-locator-found"
       ],
@@ -1003,9 +1014,20 @@
         "locator": "apps/api/src/ops.ts:170",
         "route": "POST /api/center/v1/ops/capacity-scheduling/actions"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "f62ba919f90dcbe361f67e6a764d8e93fbe21839f137da752e3dcd9931a85512",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [
         "no-test-locator-found"
       ],
@@ -1035,9 +1057,20 @@
         "locator": "apps/api/src/ops.ts:60",
         "route": "GET /api/center/v1/ops/instances-runtime"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "f62ba919f90dcbe361f67e6a764d8e93fbe21839f137da752e3dcd9931a85512",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [
         "no-test-locator-found"
       ],
@@ -1067,9 +1100,20 @@
         "locator": "apps/api/src/ops.ts:101",
         "route": "GET /api/center/v1/ops/observability-alerts"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "f62ba919f90dcbe361f67e6a764d8e93fbe21839f137da752e3dcd9931a85512",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [
         "no-test-locator-found"
       ],
@@ -1099,9 +1143,20 @@
         "locator": "apps/api/src/ops.ts:114",
         "route": "GET /api/center/v1/ops/runtime-events"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "f62ba919f90dcbe361f67e6a764d8e93fbe21839f137da752e3dcd9931a85512",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [
         "no-test-locator-found"
       ],
@@ -1131,9 +1186,20 @@
         "locator": "apps/api/src/ops.ts:171",
         "route": "POST /api/center/v1/ops/runtime-events/actions"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "f62ba919f90dcbe361f67e6a764d8e93fbe21839f137da752e3dcd9931a85512",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [
         "no-test-locator-found"
       ],
@@ -1163,9 +1229,20 @@
         "locator": "apps/api/src/ops.ts:126",
         "route": "GET /api/center/v1/ops/service-monitor"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "f62ba919f90dcbe361f67e6a764d8e93fbe21839f137da752e3dcd9931a85512",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [
         "no-test-locator-found"
       ],
@@ -1691,9 +1768,20 @@
         "locator": "apps/api/src/tenants.ts:112",
         "route": "GET /api/center/v1/tenants"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "ee5467458f047db9e562eb29f46d6d7b76ca54da742cc11118452ef0b2c104fa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [
         "no-test-locator-found"
       ],
@@ -1723,9 +1811,20 @@
         "locator": "apps/api/src/tenants.ts:121",
         "route": "POST /api/center/v1/tenants"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "ee5467458f047db9e562eb29f46d6d7b76ca54da742cc11118452ef0b2c104fa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [
         "no-test-locator-found"
       ],
@@ -1755,9 +1854,20 @@
         "locator": "apps/api/src/tenants.ts:224",
         "route": "GET /api/center/v1/tenants/governance-config"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "ee5467458f047db9e562eb29f46d6d7b76ca54da742cc11118452ef0b2c104fa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [
         "no-test-locator-found"
       ],
@@ -1787,9 +1897,20 @@
         "locator": "apps/api/src/tenants.ts:242",
         "route": "POST /api/center/v1/tenants/governance-config/update"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "ee5467458f047db9e562eb29f46d6d7b76ca54da742cc11118452ef0b2c104fa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [
         "no-test-locator-found"
       ],
@@ -1819,9 +1940,20 @@
         "locator": "apps/api/src/tenants.ts:297",
         "route": "GET /api/center/v1/tenants/quota"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "ee5467458f047db9e562eb29f46d6d7b76ca54da742cc11118452ef0b2c104fa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [
         "no-test-locator-found"
       ],
@@ -1851,9 +1983,20 @@
         "locator": "apps/api/src/tenants.ts:323",
         "route": "POST /api/center/v1/tenants/quota/update"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "ee5467458f047db9e562eb29f46d6d7b76ca54da742cc11118452ef0b2c104fa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [
         "no-test-locator-found"
       ],
@@ -1883,9 +2026,20 @@
         "locator": "apps/api/src/tenants.ts:201",
         "route": "POST /api/center/v1/tenants/suspend"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "ee5467458f047db9e562eb29f46d6d7b76ca54da742cc11118452ef0b2c104fa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [
         "no-test-locator-found"
       ],
@@ -1915,9 +2069,20 @@
         "locator": "apps/api/src/tenants.ts:145",
         "route": "POST /api/center/v1/tenants/update"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "ee5467458f047db9e562eb29f46d6d7b76ca54da742cc11118452ef0b2c104fa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [
         "no-test-locator-found"
       ],
@@ -8374,7 +8539,9 @@
       "status": "accepted",
       "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": [
+        "file-bytes"
+      ],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:363 → apps/api/src/skill.ts:362); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -8382,8 +8549,7 @@
         ],
         "note": "P19 batch 7 live acceptance: digest-verified upload then read by digest"
       },
-      "unsupportedDecision": null,
-      "needsView": []
+      "unsupportedDecision": null
     },
     {
       "key": "GET /api/self/v1/skill/detail",
@@ -11810,7 +11976,9 @@
       "status": "accepted",
       "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": [
+        "multipart-upload"
+      ],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:534 → apps/api/src/knowledge.ts:510); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -11818,8 +11986,7 @@
           "multipart-upload"
         ]
       },
-      "unsupportedDecision": null,
-      "needsView": []
+      "unsupportedDecision": null
     },
     {
       "key": "POST /api/v1/knowledge/documents/delete",
@@ -13326,11 +13493,16 @@
           "anchor": "/api/v1/model-specs"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenant-mirrors.ts:120",
+        "route": "GET /api/v1/model-specs"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -13695,11 +13867,16 @@
           "anchor": "/api/v1/observability/alerts/actions"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenant-mirrors.ts:108",
+        "route": "POST /api/v1/observability/alerts/actions"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -13722,11 +13899,16 @@
           "anchor": "/api/v1/observability/notification-channels/upsert"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenant-mirrors.ts:113",
+        "route": "POST /api/v1/observability/notification-channels/upsert"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -13749,11 +13931,16 @@
           "anchor": "/api/v1/observability/summary"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenant-mirrors.ts:103",
+        "route": "GET /api/v1/observability/summary"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -13776,11 +13963,16 @@
           "anchor": "/capacity-scheduling"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenant-mirrors.ts:43",
+        "route": "GET /api/v1/ops/capacity-scheduling"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -13803,11 +13995,16 @@
           "anchor": "/capacity-scheduling/actions"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenant-mirrors.ts:48",
+        "route": "POST /api/v1/ops/capacity-scheduling/actions"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -13830,11 +14027,16 @@
           "anchor": "/api/center/v1/ops"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenant-mirrors.ts:38",
+        "route": "GET /api/v1/ops/instances-runtime"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -13857,11 +14059,16 @@
           "anchor": "/observability-alerts"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenant-mirrors.ts:53",
+        "route": "GET /api/v1/ops/observability-alerts"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -13884,11 +14091,16 @@
           "anchor": "/api/center/v1/ops"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenant-mirrors.ts:58",
+        "route": "GET /api/v1/ops/runtime-events"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -13911,11 +14123,16 @@
           "anchor": "/runtime-events/actions"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenant-mirrors.ts:63",
+        "route": "POST /api/v1/ops/runtime-events/actions"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -13938,11 +14155,16 @@
           "anchor": "/api/center/v1/ops"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenant-mirrors.ts:68",
+        "route": "GET /api/v1/ops/service-monitor"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -14519,10 +14741,20 @@
             "outcome": "pass",
             "exitCode": 0
           }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [
         "acceptance-stale"
@@ -16060,10 +16292,20 @@
             "outcome": "pass",
             "exitCode": 0
           }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [
         "acceptance-stale"
@@ -16147,10 +16389,20 @@
             "outcome": "pass",
             "exitCode": 0
           }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [
         "acceptance-stale"
@@ -16194,10 +16446,20 @@
             "outcome": "pass",
             "exitCode": 0
           }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [
         "acceptance-stale"
@@ -16241,10 +16503,20 @@
             "outcome": "pass",
             "exitCode": 0
           }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [
         "acceptance-stale"
@@ -16633,10 +16905,20 @@
             "outcome": "pass",
             "exitCode": 0
           }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [
         "acceptance-stale"
@@ -17034,11 +17316,16 @@
           "anchor": "/api/center/v1"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenant-mirrors.ts:76",
+        "route": "GET /api/v1/sandboxes"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -17061,11 +17348,16 @@
           "anchor": "/sandboxes/detail"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenant-mirrors.ts:81",
+        "route": "GET /api/v1/sandboxes/detail"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -17088,11 +17380,16 @@
           "anchor": "/sandboxes/diagnose"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenant-mirrors.ts:86",
+        "route": "POST /api/v1/sandboxes/diagnose"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -17115,11 +17412,16 @@
           "anchor": "/sandboxes/fleet/dry-run"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenant-mirrors.ts:91",
+        "route": "POST /api/v1/sandboxes/fleet/dry-run"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -17142,11 +17444,16 @@
           "anchor": "/sandboxes/repair/preview"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/tenant-mirrors.ts:96",
+        "route": "POST /api/v1/sandboxes/repair/preview"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -17931,7 +18238,10 @@
       "status": "accepted",
       "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": [
+        "multipart-upload",
+        "file-bytes"
+      ],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:354 → apps/api/src/skill.ts:353); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -17940,8 +18250,7 @@
         ],
         "note": "frontend uploads raw bytes with Content-Type (src/client/shared/api/endpoints.ts:558 rawBody, no multipart in the contract); P19 batch 7 live acceptance verified the content-addressed upload with sha256 digest round-trip"
       },
-      "unsupportedDecision": null,
-      "needsView": []
+      "unsupportedDecision": null
     },
     {
       "key": "GET /api/v1/skill/assets/detail",
@@ -17987,7 +18296,9 @@
       "status": "accepted",
       "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": [
+        "file-bytes"
+      ],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:355 → apps/api/src/skill.ts:354); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -17995,8 +18306,7 @@
         ],
         "note": "P19 batch 7 live acceptance: digest-verified upload then read by digest"
       },
-      "unsupportedDecision": null,
-      "needsView": []
+      "unsupportedDecision": null
     },
     {
       "key": "POST /api/v1/skill/delete",
@@ -20662,19 +20972,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:1809"
+      "locator": "apps/api/src/app.ts:1811"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:1820"
+      "locator": "apps/api/src/app.ts:1822"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:3011"
+      "locator": "apps/api/src/app.ts:3025"
     },
     {
       "method": "POST",

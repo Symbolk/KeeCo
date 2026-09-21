@@ -157,6 +157,7 @@ import { registerRuntimeExecRoutes } from './runtime-executions.js';
 import { registerSandboxRoutes } from './sandboxes.js';
 import { registerAgentConvRoutes } from './agent-conversations.js';
 import { registerLongtailRoutes } from './longtail.js';
+import { registerTenantMirrorRoutes } from './tenant-mirrors.js';
 import { registerSkillRoutes } from './skill.js';
 import {
   MemoryWorkbenchService,
@@ -455,6 +456,7 @@ export async function buildApp(
     '/api/v1/agent-center/grants',
     '/api/v1/models/protocol-route-graph',
     '/api/v1/org/import',
+    '/api/v1/observability',
     '/api/center/v1/auth/change-password',
     '/api/v1/models',
     '/api/v1/model-providers',
@@ -1955,6 +1957,18 @@ export async function buildApp(
     // Long-tail: grants, protocol route graph, org import.
     if (pool) {
       registerLongtailRoutes(app, {
+        pool,
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          return principal
+            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+            : null;
+        }
+      });
+    }
+    // Tenant-surface mirrors of center endpoints.
+    if (pool) {
+      registerTenantMirrorRoutes(app, {
         pool,
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;

@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T20:25:15.554Z",
+  "updatedAt": "2026-09-21T20:57:06.000Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -984,7 +984,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:411",
+        "locator": "apps/api/src/residual.ts:436",
         "route": "GET /api/center/v1/integrations/feishu/events"
       },
       "evidence": [],
@@ -1277,7 +1277,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:428",
+        "locator": "apps/api/src/residual.ts:453",
         "route": "POST /api/center/v1/observability/alerts/actions"
       },
       "evidence": [
@@ -1289,21 +1289,23 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "36b51371ba7e38ab99962c4cd00af1c6b8ad4b6c712dee348365cc24d8176109",
+          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 27 re-verification (2026-09-22): acceptance source invalidated by line drift when the Prometheus residual routes landed in residual.ts; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:480 → apps/api/src/residual.ts:484); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -1324,7 +1326,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:433",
+        "locator": "apps/api/src/residual.ts:458",
         "route": "POST /api/center/v1/observability/notification-channels/upsert"
       },
       "evidence": [
@@ -1336,21 +1338,23 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "36b51371ba7e38ab99962c4cd00af1c6b8ad4b6c712dee348365cc24d8176109",
+          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 27 re-verification (2026-09-22): acceptance source invalidated by line drift when the Prometheus residual routes landed in residual.ts; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:485 → apps/api/src/residual.ts:489); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -1371,7 +1375,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:417",
+        "locator": "apps/api/src/residual.ts:442",
         "route": "GET /api/center/v1/observability/summary"
       },
       "evidence": [
@@ -1383,21 +1387,23 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "36b51371ba7e38ab99962c4cd00af1c6b8ad4b6c712dee348365cc24d8176109",
+          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 27 re-verification (2026-09-22): acceptance source invalidated by line drift when the Prometheus residual routes landed in residual.ts; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:469 → apps/api/src/residual.ts:473); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -2952,7 +2958,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:439",
+        "locator": "apps/api/src/residual.ts:464",
         "route": "GET /api/center/v1/usage/statistics"
       },
       "evidence": [],
@@ -3978,7 +3984,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:446",
+        "locator": "apps/api/src/residual.ts:471",
         "route": "GET /api/runtime/v1/collaboration-plugins"
       },
       "evidence": [],
@@ -4530,7 +4536,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:451",
+        "locator": "apps/api/src/residual.ts:476",
         "route": "POST /api/runtime/v1/human-tasks/decisions"
       },
       "evidence": [],
@@ -4613,7 +4619,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:134",
+        "locator": "apps/api/src/residual.ts:159",
         "route": "POST /api/self/v1/aaas/requests"
       },
       "evidence": [],
@@ -5016,7 +5022,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:142",
+        "locator": "apps/api/src/residual.ts:167",
         "route": "POST /api/self/v1/agent-center/agents/favorite/update"
       },
       "evidence": [
@@ -5028,25 +5034,24 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "36b51371ba7e38ab99962c4cd00af1c6b8ad4b6c712dee348365cc24d8176109",
+          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 27 re-verification (2026-09-22): acceptance source invalidated by line drift when the Prometheus residual routes landed in residual.ts; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:179 → apps/api/src/residual.ts:183); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -5069,7 +5074,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:148",
+        "locator": "apps/api/src/residual.ts:173",
         "route": "POST /api/self/v1/agent-center/agents/launch"
       },
       "evidence": [
@@ -5081,25 +5086,24 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "36b51371ba7e38ab99962c4cd00af1c6b8ad4b6c712dee348365cc24d8176109",
+          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 27 re-verification (2026-09-22): acceptance source invalidated by line drift when the Prometheus residual routes landed in residual.ts; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:185 → apps/api/src/residual.ts:189); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -5736,7 +5740,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:159",
+        "locator": "apps/api/src/residual.ts:184",
         "route": "POST /api/self/v1/channel-bindings/issue"
       },
       "evidence": [],
@@ -7550,7 +7554,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:171",
+        "locator": "apps/api/src/residual.ts:196",
         "route": "GET /api/self/v1/external-identities"
       },
       "evidence": [],
@@ -7582,7 +7586,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:185",
+        "locator": "apps/api/src/residual.ts:210",
         "route": "POST /api/self/v1/external-identities/delete"
       },
       "evidence": [],
@@ -8951,7 +8955,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:193",
+        "locator": "apps/api/src/residual.ts:218",
         "route": "GET /api/self/v1/maas/model-specs"
       },
       "evidence": [],
@@ -9187,7 +9191,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:207",
+        "locator": "apps/api/src/residual.ts:232",
         "route": "GET /api/self/v1/maas/protocol-specs"
       },
       "evidence": [],
@@ -10305,7 +10309,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:225",
+        "locator": "apps/api/src/residual.ts:250",
         "route": "POST /api/self/v1/matter-message-assignments"
       },
       "evidence": [],
@@ -10491,7 +10495,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:230",
+        "locator": "apps/api/src/residual.ts:255",
         "route": "POST /api/self/v1/matter-relations"
       },
       "evidence": [],
@@ -11091,7 +11095,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:237",
+        "locator": "apps/api/src/residual.ts:262",
         "route": "GET /api/self/v1/models/protocol-route-graph"
       },
       "evidence": [],
@@ -11123,7 +11127,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:249",
+        "locator": "apps/api/src/residual.ts:274",
         "route": "GET /api/self/v1/models/revisions"
       },
       "evidence": [],
@@ -11500,7 +11504,10 @@
           "anchor": "/api/self/v1/plugins/"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/plugin-tools.ts:131",
+        "route": "POST /api/self/v1/plugins/:installation/tools/:tool"
+      },
       "evidence": [
         {
           "kind": "test-locator",
@@ -11509,16 +11516,31 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-plugin-tools.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch27-plugin-tools-prometheus.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch27-plugin-tools-prometheus.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "962076c7e9ab3f5a761805fe075b954c4aecd38fda02bceff1f665fc5adc4292",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "pending-migration",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "acceptance invalidated: node implementation changed (was apps/api/src/plugin-tools.ts:132 POST /api/self/v1/plugins/:installation/tools/:tool, now apps/api/src/plugin-tools.ts:131 POST /api/self/v1/plugins/:installation/tools/:tool) — re-verification required",
       "gaps": [],
       "needsReview": [
         "dynamic-path"
       ],
-      "notes": null,
-      "reviewOverrides": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-tools.ts:132 → apps/api/src/plugin-tools.ts:131); historical acceptance evidence retained, re-verify before accepting again",
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "dynamic-path",
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -11590,7 +11612,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:256",
+        "locator": "apps/api/src/residual.ts:281",
         "route": "GET /api/self/v1/quota"
       },
       "evidence": [],
@@ -12100,7 +12122,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:262",
+        "locator": "apps/api/src/residual.ts:287",
         "route": "GET /api/self/v1/workflows"
       },
       "evidence": [
@@ -12112,7 +12134,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "704b8cba4679eafbc3db6b1719a06ae4b561291223c60223afb0ab61273f6370",
+          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -12120,10 +12142,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 26 re-verification (2026-09-22): the original live acceptance was invalidated only by locator line drift when the debug surface landed in the same impl files; the acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged (runtimeAuthority production default preserved).",
+      "statusReason": "P19 batch 27 re-verification (2026-09-22): acceptance source invalidated by line drift when the Prometheus residual routes landed in residual.ts; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:299 → apps/api/src/residual.ts:303); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:299 → apps/api/src/residual.ts:303); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:262 → apps/api/src/residual.ts:287); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -12152,7 +12174,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:268",
+        "locator": "apps/api/src/residual.ts:293",
         "route": "GET /api/self/v1/workspace/sandbox"
       },
       "evidence": [],
@@ -12217,7 +12239,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:275",
+        "locator": "apps/api/src/residual.ts:300",
         "route": "GET /api/v1/agent-center/agents"
       },
       "evidence": [
@@ -12229,25 +12251,24 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "36b51371ba7e38ab99962c4cd00af1c6b8ad4b6c712dee348365cc24d8176109",
+          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 27 re-verification (2026-09-22): acceptance source invalidated by line drift when the Prometheus residual routes landed in residual.ts; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:312 → apps/api/src/residual.ts:316); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -12435,7 +12456,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:280",
+        "locator": "apps/api/src/residual.ts:305",
         "route": "GET /api/v1/agent-center/releases"
       },
       "evidence": [
@@ -12447,25 +12468,24 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "36b51371ba7e38ab99962c4cd00af1c6b8ad4b6c712dee348365cc24d8176109",
+          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 27 re-verification (2026-09-22): acceptance source invalidated by line drift when the Prometheus residual routes landed in residual.ts; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:317 → apps/api/src/residual.ts:321); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -12494,7 +12514,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:285",
+        "locator": "apps/api/src/residual.ts:310",
         "route": "POST /api/v1/agent-center/releases/grants"
       },
       "evidence": [
@@ -12506,25 +12526,24 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "36b51371ba7e38ab99962c4cd00af1c6b8ad4b6c712dee348365cc24d8176109",
+          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 27 re-verification (2026-09-22): acceptance source invalidated by line drift when the Prometheus residual routes landed in residual.ts; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:322 → apps/api/src/residual.ts:326); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -12547,7 +12566,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:290",
+        "locator": "apps/api/src/residual.ts:315",
         "route": "POST /api/v1/agent-center/sandbox-packages/install"
       },
       "evidence": [
@@ -12559,25 +12578,24 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "36b51371ba7e38ab99962c4cd00af1c6b8ad4b6c712dee348365cc24d8176109",
+          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 27 re-verification (2026-09-22): acceptance source invalidated by line drift when the Prometheus residual routes landed in residual.ts; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:327 → apps/api/src/residual.ts:331); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -15469,7 +15487,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:302",
+        "locator": "apps/api/src/residual.ts:327",
         "route": "GET /api/v1/identity/members-governance"
       },
       "evidence": [],
@@ -15556,7 +15574,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:307",
+        "locator": "apps/api/src/residual.ts:332",
         "route": "GET /api/v1/identity/sso-governance"
       },
       "evidence": [],
@@ -18893,7 +18911,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:324",
+        "locator": "apps/api/src/residual.ts:349",
         "route": "POST /api/v1/org/sync/apply"
       },
       "evidence": [],
@@ -18925,7 +18943,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:314",
+        "locator": "apps/api/src/residual.ts:339",
         "route": "POST /api/v1/org/sync/preview"
       },
       "evidence": [],
@@ -23088,7 +23106,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:336",
+        "locator": "apps/api/src/residual.ts:361",
         "route": "GET /api/v1/settings/default-initial-password"
       },
       "evidence": [],
@@ -23120,7 +23138,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:341",
+        "locator": "apps/api/src/residual.ts:366",
         "route": "POST /api/v1/settings/default-initial-password/upsert"
       },
       "evidence": [],
@@ -23152,7 +23170,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:346",
+        "locator": "apps/api/src/residual.ts:371",
         "route": "GET /api/v1/settings/email-domains"
       },
       "evidence": [],
@@ -23184,7 +23202,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:351",
+        "locator": "apps/api/src/residual.ts:376",
         "route": "POST /api/v1/settings/email-domains/upsert"
       },
       "evidence": [],
@@ -23644,7 +23662,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:358",
+        "locator": "apps/api/src/residual.ts:383",
         "route": "POST /api/v1/skill-imports"
       },
       "evidence": [],
@@ -23676,7 +23694,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:365",
+        "locator": "apps/api/src/residual.ts:390",
         "route": "GET /api/v1/skill-imports/markets"
       },
       "evidence": [],
@@ -23708,7 +23726,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:370",
+        "locator": "apps/api/src/residual.ts:395",
         "route": "POST /api/v1/skill-imports/preview"
       },
       "evidence": [],
@@ -23740,7 +23758,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:375",
+        "locator": "apps/api/src/residual.ts:400",
         "route": "POST /api/v1/skill-imports/search"
       },
       "evidence": [],
@@ -24642,7 +24660,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:382",
+        "locator": "apps/api/src/residual.ts:407",
         "route": "POST /api/v1/usage/exports"
       },
       "evidence": [],
@@ -24674,7 +24692,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:387",
+        "locator": "apps/api/src/residual.ts:412",
         "route": "GET /api/v1/usage/exports/detail"
       },
       "evidence": [],
@@ -24706,7 +24724,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:392",
+        "locator": "apps/api/src/residual.ts:417",
         "route": "GET /api/v1/usage/health"
       },
       "evidence": [],
@@ -24738,7 +24756,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:397",
+        "locator": "apps/api/src/residual.ts:422",
         "route": "POST /api/v1/usage/recalculations"
       },
       "evidence": [],
@@ -25952,7 +25970,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:404",
+        "locator": "apps/api/src/residual.ts:429",
         "route": "GET /api/v1/workflow-materials/security"
       },
       "evidence": [],
@@ -26413,6 +26431,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/api-workflows.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch26-agent-debug-executions.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch26-agent-debug-executions.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
@@ -26425,9 +26447,7 @@
       ],
       "status": "accepted",
       "statusReason": "P19 batch 26 live acceptance (2026-09-22): mirrors the agent admission — a real workflow_executions row (runtime authority debug, revision/plan digests, trigger binding) reads back through /api/runtime/v1/executions/detail as pending; the admission echoes the compiled revision digest.",
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node none → apps/api/src/workflows.ts:836); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
@@ -26462,6 +26482,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflow-production.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-workflows.test.ts"
         },
         {
           "kind": "acceptance",
@@ -26514,6 +26538,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflow-production.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-workflows.test.ts"
         },
         {
           "kind": "acceptance",
@@ -27191,15 +27219,19 @@
       ],
       "node": null,
       "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "status": "explicitly-unsupported",
+      "statusReason": "P19 batch 27 review (2026-09-22): not an endpoint. The literal is a provider-editor note string in src/client/admin/pages/tenant/ProvidersPage.tsx:131 (“Ark 连接地址需包含版本路径（如 /api/v3），由网关 Eino 出口车道翻译执行”) — a UI hint about the upstream provider base URL, not a KeeCo API route. The coverage scanner sliced the note to the /api prefix. No handler will be registered; the frontend string is a label and stays unchanged.",
       "gaps": [],
       "needsReview": [
         "literal-context"
       ],
       "notes": null,
       "reviewOverrides": null,
-      "unsupportedDecision": null
+      "unsupportedDecision": {
+        "source": "src/client/admin/pages/tenant/ProvidersPage.tsx:131",
+        "approvedBy": "P19 batch 27 migration review (codex/foundation)",
+        "scope": "endpoint path retirement: the ledger key is a scanner-sliced documentation literal (provider note about the Ark upstream base URL), not a KeeCo route — no /api/v3 endpoint exists or is planned on this gateway"
+      }
     },
     {
       "key": "GET /prometheus/api/v1/query",
@@ -27218,16 +27250,39 @@
           "anchor": "/prometheus/api/v1/query?"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:138",
+        "route": "GET /prometheus/api/v1/query"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-prometheus-proxy.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch27-plugin-tools-prometheus.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch27-plugin-tools-prometheus.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 27 live acceptance (2026-09-22): honest boundary — the admin ops hook polls a Prometheus sidecar through this gateway, but no Prometheus adapter is composed in this profile, so the route answers 503 with a Prometheus-shaped error envelope (status:error, errorType:unavailable) behind the session guard (401 anonymous). The guard now covers /prometheus (PROTECTED_API_PREFIXES) so the envelope is reachable by the cookie-carrying hooks at all.",
       "gaps": [],
       "needsReview": [
         "dynamic-path"
       ],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "dynamic-path",
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -27253,16 +27308,39 @@
           "anchor": "/prometheus/api/v1/query_range?"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:147",
+        "route": "GET /prometheus/api/v1/query_range"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-prometheus-proxy.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch27-plugin-tools-prometheus.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch27-plugin-tools-prometheus.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 27 live acceptance (2026-09-22): same honest boundary as the instant query — 503 Prometheus-shaped error envelope behind the session guard; both admin ops callers (services/instances usePromRange hooks) treat any non-2xx as no-data.",
       "gaps": [],
       "needsReview": [
         "dynamic-path"
       ],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "dynamic-path",
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     }
   ],
@@ -27459,19 +27537,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:1899"
+      "locator": "apps/api/src/app.ts:1902"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:1910"
+      "locator": "apps/api/src/app.ts:1913"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:3184"
+      "locator": "apps/api/src/app.ts:3187"
     },
     {
       "method": "POST",

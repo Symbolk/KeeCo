@@ -556,7 +556,10 @@ export async function buildApp(
     '/api/v1/build-environment',
     '/api/v1/runtime-package-images',
     '/api/v1/monitor',
-    '/api/v1/mcp'
+    '/api/v1/mcp',
+    // Prometheus query proxy (admin ops hooks poll it with the session
+    // cookie; the residual 503 envelope is only reachable behind the guard).
+    '/prometheus'
   ];
   /**
    * Tenant-scoped permission judgment at the resource boundary (P01 round-23

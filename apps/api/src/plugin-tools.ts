@@ -88,108 +88,108 @@ export function registerPluginToolRoutes(
 ): void {
   const { invoker } = options;
 
-  void app.register(
-    async (scope) => {
-      scope.addHook('onRequest', async (_request, reply) => {
-        void reply.header('cache-control', 'no-store');
-      });
+  void app.register(async (scope) => {
+    scope.addHook('onRequest', async (_request, reply) => {
+      void reply.header('cache-control', 'no-store');
+    });
 
-      // Legacy decode: the body is JSON regardless of content type; parse
-      // failures and oversize bodies answer invalid_request.
-      const parseJsonBody = (
-        _request: unknown,
-        payload: NodeJS.ReadableStream,
-        done: (error: Error | null, body?: unknown) => void
-      ): void => {
-        const chunks: Buffer[] = [];
-        payload.on('data', (chunk: Buffer) => chunks.push(chunk));
-        payload.on('error', (error: Error) => {
-          done(error);
-        });
-        payload.on('end', () => {
-          try {
-            done(null, JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown);
-          } catch {
-            done(Object.assign(new Error('invalid JSON body'), { statusCode: 400 }));
-          }
-        });
-      };
-      scope.addContentTypeParser('*', parseJsonBody);
-      scope.addContentTypeParser('text/plain', parseJsonBody);
-      scope.setErrorHandler((error, _request, reply) => {
-        const statusCode = (error as { statusCode?: number }).statusCode;
-        if (statusCode === 400 || statusCode === 413 || statusCode === 415) {
+    // Legacy decode: the body is JSON regardless of content type; parse
+    // failures and oversize bodies answer invalid_request.
+    const parseJsonBody = (
+      _request: unknown,
+      payload: NodeJS.ReadableStream,
+      done: (error: Error | null, body?: unknown) => void
+    ): void => {
+      const chunks: Buffer[] = [];
+      payload.on('data', (chunk: Buffer) => chunks.push(chunk));
+      payload.on('error', (error: Error) => {
+        done(error);
+      });
+      payload.on('end', () => {
+        try {
+          done(null, JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown);
+        } catch {
+          done(Object.assign(new Error('invalid JSON body'), { statusCode: 400 }));
+        }
+      });
+    };
+    scope.addContentTypeParser('*', parseJsonBody);
+    scope.addContentTypeParser('text/plain', parseJsonBody);
+    scope.setErrorHandler((error, _request, reply) => {
+      const statusCode = (error as { statusCode?: number }).statusCode;
+      if (statusCode === 400 || statusCode === 413 || statusCode === 415) {
+        writePluginToolFailure(reply, 400, 'invalid_request');
+        return;
+      }
+      scope.log.error({ err: error }, 'plugin tool route failed');
+      writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');
+    });
+
+    // Full literal path (no register prefix): the coverage scanner and the
+    // migration ledger only see literal route paths, so the contract must
+    // be declared where it is served.
+    scope.post(
+      '/api/self/v1/plugins/:installation/tools/:tool',
+      { bodyLimit: MAX_PLUGIN_TOOL_REQUEST_BYTES },
+      async (request: FastifyRequest, reply: FastifyReply) => {
+        const principal = request.sessionPrincipal;
+        if (!principal || principal.user.tenantId === '' || principal.user.id === '') {
+          writePluginToolFailure(reply, 401, 'unauthorized');
+          return;
+        }
+        const params = request.params as { installation: string; tool: string };
+        if (
+          !validPluginToolPathValue(params.installation) ||
+          !validPluginToolPathValue(params.tool)
+        ) {
+          writePluginToolFailure(reply, 404, 'plugin_tool_not_found');
+          return;
+        }
+        if (invoker === null) {
+          writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');
+          return;
+        }
+        const body = request.body;
+        if (
+          !isPlainInputEnvelope(body) ||
+          body['input'] === undefined ||
+          body['input'] === null ||
+          typeof body['input'] !== 'object' ||
+          Array.isArray(body['input'])
+        ) {
           writePluginToolFailure(reply, 400, 'invalid_request');
           return;
         }
-        scope.log.error({ err: error }, 'plugin tool route failed');
-        writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');
-      });
-
-      scope.post(
-        '/:installation/tools/:tool',
-        { bodyLimit: MAX_PLUGIN_TOOL_REQUEST_BYTES },
-        async (request: FastifyRequest, reply: FastifyReply) => {
-          const principal = request.sessionPrincipal;
-          if (!principal || principal.user.tenantId === '' || principal.user.id === '') {
-            writePluginToolFailure(reply, 401, 'unauthorized');
-            return;
-          }
-          const params = request.params as { installation: string; tool: string };
-          if (
-            !validPluginToolPathValue(params.installation) ||
-            !validPluginToolPathValue(params.tool)
-          ) {
-            writePluginToolFailure(reply, 404, 'plugin_tool_not_found');
-            return;
-          }
-          if (invoker === null) {
+        const idempotencyHeader = request.headers['idempotency-key'];
+        try {
+          const payload = await invoker.invokePluginTool({
+            tenantId: principal.user.tenantId,
+            actorUserId: principal.user.id,
+            installationId: params.installation,
+            toolName: params.tool,
+            idempotencyKey: typeof idempotencyHeader === 'string' ? idempotencyHeader : '',
+            input: body['input'] as Record<string, unknown>
+          });
+          if (payload === undefined) {
             writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');
             return;
           }
-          const body = request.body;
+          await reply.send(payload);
+        } catch (error) {
           if (
-            !isPlainInputEnvelope(body) ||
-            body['input'] === undefined ||
-            body['input'] === null ||
-            typeof body['input'] !== 'object' ||
-            Array.isArray(body['input'])
+            error instanceof PluginToolFailure &&
+            error.status >= 400 &&
+            error.status <= 599 &&
+            error.code !== ''
           ) {
-            writePluginToolFailure(reply, 400, 'invalid_request');
+            writePluginToolFailure(reply, error.status, error.code);
             return;
           }
-          const idempotencyHeader = request.headers['idempotency-key'];
-          try {
-            const payload = await invoker.invokePluginTool({
-              tenantId: principal.user.tenantId,
-              actorUserId: principal.user.id,
-              installationId: params.installation,
-              toolName: params.tool,
-              idempotencyKey: typeof idempotencyHeader === 'string' ? idempotencyHeader : '',
-              input: body['input'] as Record<string, unknown>
-            });
-            if (payload === undefined) {
-              writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');
-              return;
-            }
-            await reply.send(payload);
-          } catch (error) {
-            if (
-              error instanceof PluginToolFailure &&
-              error.status >= 400 &&
-              error.status <= 599 &&
-              error.code !== ''
-            ) {
-              writePluginToolFailure(reply, error.status, error.code);
-              return;
-            }
-            writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');
-          }
+          writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');
         }
-      );
-    },
-    { prefix: '/api/self/v1/plugins' }
-  );
+      }
+    );
+  });
 }
 
 /** Legacy strict decode: the only allowed field is `input`. */

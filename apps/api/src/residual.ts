@@ -130,6 +130,31 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     return reply.send({ resolved: false, reason: 'no-entry-composed' });
   });
 
+  // ==================== prometheus proxy ====================
+  // The admin ops pages poll a Prometheus sidecar through this gateway. No
+  // Prometheus adapter is composed in this profile, so both query routes
+  // answer an honest Prometheus-shaped error envelope (the hooks treat any
+  // non-2xx as "no data").
+  app.get('/prometheus/api/v1/query', async (request, reply) => {
+    await auth(request, reply);
+    if (reply.sent) return reply;
+    return reply.code(503).send({
+      status: 'error',
+      errorType: 'unavailable',
+      error: 'Prometheus query requires the Prometheus sidecar adapter, which is not composed.'
+    });
+  });
+  app.get('/prometheus/api/v1/query_range', async (request, reply) => {
+    await auth(request, reply);
+    if (reply.sent) return reply;
+    return reply.code(503).send({
+      status: 'error',
+      errorType: 'unavailable',
+      error:
+        'Prometheus query_range requires the Prometheus sidecar adapter, which is not composed.'
+    });
+  });
+
   // ==================== misc self surface ====================
   app.post('/api/self/v1/aaas/requests', async (request, reply) => {
     await auth(request, reply);

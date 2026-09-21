@@ -12725,10 +12725,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-plugin-market-full.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch3-market-flows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> KEECO_P19_SEED_SQL=<local dev container connection> node scripts/acceptance/p19-live-batch3-market-flows.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "eeb71daacffa78fb44b638e06dba80f87248bf64d39759995d4b17a822809989",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 3 live business-flow acceptance (2026-09-21): seeded offer/policy producer rows, then import+admit → catalog → install plan → selection preview/publish (binding generation 1) → bound detail → composition digests → installable listing, all against the assembled stack via scripts/acceptance/p19-live-batch3-market-flows.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -13160,10 +13170,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-plugin-market-full.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch3-market-flows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> KEECO_P19_SEED_SQL=<local dev container connection> node scripts/acceptance/p19-live-batch3-market-flows.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "c4cb3d066d2058822724cd6b0cf374c973492474f56bed6273b1a0c0818a04cd",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 3 live business-flow acceptance (2026-09-21): seeded offer/policy producer rows, then import+admit → catalog → install plan → selection preview/publish (binding generation 1) → bound detail → composition digests → installable listing, all against the assembled stack via scripts/acceptance/p19-live-batch3-market-flows.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -14311,10 +14331,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-plugin-market-full.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch3-market-flows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> KEECO_P19_SEED_SQL=<local dev container connection> node scripts/acceptance/p19-live-batch3-market-flows.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "eeb71daacffa78fb44b638e06dba80f87248bf64d39759995d4b17a822809989",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 3 live business-flow acceptance (2026-09-21): seeded offer/policy producer rows, then import+admit → catalog → install plan → selection preview/publish (binding generation 1) → bound detail → composition digests → installable listing, all against the assembled stack via scripts/acceptance/p19-live-batch3-market-flows.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -14431,10 +14461,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-plugin-market-full.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch3-market-flows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> KEECO_P19_SEED_SQL=<local dev container connection> node scripts/acceptance/p19-live-batch3-market-flows.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "eeb71daacffa78fb44b638e06dba80f87248bf64d39759995d4b17a822809989",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 3 live business-flow acceptance (2026-09-21): seeded offer/policy producer rows, then import+admit → catalog → install plan → selection preview/publish (binding generation 1) → bound detail → composition digests → installable listing, all against the assembled stack via scripts/acceptance/p19-live-batch3-market-flows.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,

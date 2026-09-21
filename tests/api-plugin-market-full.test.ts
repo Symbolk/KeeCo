@@ -479,6 +479,55 @@ describePg('plugin market full surface (PostgreSQL + session identity)', () => {
         '/api/v1/plugin-market/installations/operations/detail?operationHandle=abc'
       );
       expect(runtimeOp.status).toBe(503);
+      // Deterministic lifecycle branches (literal coverage + behavior).
+      const uninstallsCall = await call('POST', '/api/v1/plugin-market/uninstalls', {
+        operationHandle: 'op-none'
+      });
+      expect(uninstallsCall.status).toBe(404);
+      const rollbackCall = await call('POST', '/api/v1/plugin-market/rollback-previews', {
+        operationHandle: 'op-none'
+      });
+      expect(rollbackCall.status).toBe(404);
+      const changeCall = await call('POST', '/api/v1/plugin-market/change-previews', {
+        operationHandle: 'op-none',
+        releaseDigest: `sha256:${'0'.repeat(64)}`
+      });
+      expect(changeCall.status).toBe(404);
+      const observeCall = await call('POST', '/api/v1/plugin-market/remote-deployments/observe', {
+        operationHandle: 'op-none'
+      });
+      expect(observeCall.status).toBe(404);
+      const packageDetailCall = await call(
+        'GET',
+        '/api/v1/plugin-market/packages/detail?installationHandle=inst-x'
+      );
+      expect(packageDetailCall.status).toBe(503);
+      expect(packageDetailCall.body['code']).toBe('plugin_runtime_not_configured');
+      const retirementCall = await call('POST', '/api/v1/plugin-market/installations/retirements', {
+        installationHandle: 'inst-x',
+        expectedControlDigest: `sha256:${'0'.repeat(64)}`
+      });
+      expect(retirementCall.status).toBe(503);
+      expect(retirementCall.body['code']).toBe('plugin_installation_retirement_unavailable');
+      const eventsCall = await call(
+        'GET',
+        '/api/v1/plugin-market/installations/operations/events?operationHandle=abc&after=0'
+      );
+      expect(eventsCall.status).toBe(503);
+      expect(eventsCall.body['code']).toBe('plugin_installation_operation_unavailable');
+      const revocationCall = await call('POST', '/api/v1/plugin-market/activations/revocations', {
+        leaseHandle: 'lease-x',
+        expectedRecordDigest: `sha256:${'0'.repeat(64)}`,
+        reason: 'test'
+      });
+      expect(revocationCall.status).toBe(503);
+      expect(revocationCall.body['code']).toBe('plugin_activation_operation_unavailable');
+      const activationDetailCall = await call(
+        'GET',
+        '/api/v1/plugin-market/activations/operations/detail?operationHandle=abc'
+      );
+      expect(activationDetailCall.status).toBe(503);
+      expect(activationDetailCall.body['code']).toBe('plugin_activation_operation_unavailable');
       const bundle = await call(
         'POST',
         '/api/v1/plugin-market/bundle-imports?admit=false',

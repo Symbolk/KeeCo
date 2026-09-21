@@ -275,3 +275,22 @@ M01a 已交付 table/tool/writer/file-source 四份机器可读账本、cutover-
 - 仍开放（承接上轮）：ToB/ToC 预备（Q1–Q3 未确认）；ACP PG；
   跨进程 `acp-host-grant`；P14-5c 六格式；P15/P17/P18、P19 剩余批次、
   P21c/d、P23/P24/P25e。
+
+## 2026-09-22 校正（第三十二轮，P19 batch 13）
+
+- P19 batch 13 完成：workflows 编排/生产面 21 条真机验收晋级，账本
+  261 → 282 accepted。脚本 `scripts/acceptance/p19-live-batch13-workflows.mjs`
+  双跑 exit 0；详见
+  [2026-09-21-p19-round1.md](../verification/2026-09-21-p19-round1.md)
+  第十三轮节。链路要点：准入控制器要求候选实际 requiredSuites 全
+  passed（含平台内置 spec-canonical），approved 决策同步铸造
+  revision，发布只收准入铸造的 revision。
+- 期间并行会话完成 P19 batch 10（admin/settings +44）、batch 11
+  （OAuth 登录面 +16，含 session mint 修复）、batch 12（model-catalog
+  写面 +25，含 mock provider 真发现/真协议检查）。
+- 门禁：check-api-coverage 0 errors（282 accepted / 223
+  implemented-unverified / 29 pending-migration / 2 partial）；
+  boundaries-api-coverage 31/31 绿；新脚本 prettier/eslint 通过。
+- 仍开放（承接上轮）：ToB/ToC 预备（Q1–Q3 未确认）；ACP PG；
+  跨进程 `acp-host-grant`；P14-5c 六格式；P15/P17/P18、P19 剩余批次
+  （约 223 条 implemented-unverified）、P21c/d、P23/P24/P25e。

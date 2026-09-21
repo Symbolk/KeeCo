@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T16:00:34.151Z",
+  "updatedAt": "2026-09-21T16:22:15Z",
   "source": {
     "frontendScan": ["src/client/shared", "src/client/app", "src/client/admin"],
     "nodeScan": "apps/api/src",
@@ -9181,10 +9181,21 @@
         "locator": "apps/api/src/residual.ts:299",
         "route": "GET /api/self/v1/workflows"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "36b51371ba7e38ab99962c4cd00af1c6b8ad4b6c712dee348365cc24d8176109",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 13 live acceptance (2026-09-22): workflows authoring/production surface verified over the assembled stack — create/idempotent replay, draft and editor CAS, candidate → validation → admission (mints revision) → release → revocations, debug snapshot compile, import envelope — scripts/acceptance/p19-live-batch13-workflows.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -20973,10 +20984,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflows.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "039e96a3713347ebc18b85c96f815af3aeff1e35043ca6cd36f23536108450b8",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 13 live acceptance (2026-09-22): workflows authoring/production surface verified over the assembled stack — create/idempotent replay, draft and editor CAS, candidate → validation → admission (mints revision) → release → revocations, debug snapshot compile, import envelope — scripts/acceptance/p19-live-batch13-workflows.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21053,10 +21074,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflows.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "039e96a3713347ebc18b85c96f815af3aeff1e35043ca6cd36f23536108450b8",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 13 live acceptance (2026-09-22): workflows authoring/production surface verified over the assembled stack — create/idempotent replay, draft and editor CAS, candidate → validation → admission (mints revision) → release → revocations, debug snapshot compile, import envelope — scripts/acceptance/p19-live-batch13-workflows.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21088,10 +21119,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflow-production.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "039e96a3713347ebc18b85c96f815af3aeff1e35043ca6cd36f23536108450b8",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 13 live acceptance (2026-09-22): workflows authoring/production surface verified over the assembled stack — create/idempotent replay, draft and editor CAS, candidate → validation → admission (mints revision) → release → revocations, debug snapshot compile, import envelope — scripts/acceptance/p19-live-batch13-workflows.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21123,10 +21164,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflow-production.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "039e96a3713347ebc18b85c96f815af3aeff1e35043ca6cd36f23536108450b8",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 13 live acceptance (2026-09-22): workflows authoring/production surface verified over the assembled stack — create/idempotent replay, draft and editor CAS, candidate → validation → admission (mints revision) → release → revocations, debug snapshot compile, import envelope — scripts/acceptance/p19-live-batch13-workflows.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21158,10 +21209,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflow-production.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "039e96a3713347ebc18b85c96f815af3aeff1e35043ca6cd36f23536108450b8",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 13 live acceptance (2026-09-22): workflows authoring/production surface verified over the assembled stack — create/idempotent replay, draft and editor CAS, candidate → validation → admission (mints revision) → release → revocations, debug snapshot compile, import envelope — scripts/acceptance/p19-live-batch13-workflows.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21193,10 +21254,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflow-production.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "039e96a3713347ebc18b85c96f815af3aeff1e35043ca6cd36f23536108450b8",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 13 live acceptance (2026-09-22): workflows authoring/production surface verified over the assembled stack — create/idempotent replay, draft and editor CAS, candidate → validation → admission (mints revision) → release → revocations, debug snapshot compile, import envelope — scripts/acceptance/p19-live-batch13-workflows.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21255,10 +21326,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflow-production.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "039e96a3713347ebc18b85c96f815af3aeff1e35043ca6cd36f23536108450b8",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 13 live acceptance (2026-09-22): workflows authoring/production surface verified over the assembled stack — create/idempotent replay, draft and editor CAS, candidate → validation → admission (mints revision) → release → revocations, debug snapshot compile, import envelope — scripts/acceptance/p19-live-batch13-workflows.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21290,10 +21371,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflow-production.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "039e96a3713347ebc18b85c96f815af3aeff1e35043ca6cd36f23536108450b8",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 13 live acceptance (2026-09-22): workflows authoring/production surface verified over the assembled stack — create/idempotent replay, draft and editor CAS, candidate → validation → admission (mints revision) → release → revocations, debug snapshot compile, import envelope — scripts/acceptance/p19-live-batch13-workflows.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21325,10 +21416,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflows.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "039e96a3713347ebc18b85c96f815af3aeff1e35043ca6cd36f23536108450b8",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 13 live acceptance (2026-09-22): workflows authoring/production surface verified over the assembled stack — create/idempotent replay, draft and editor CAS, candidate → validation → admission (mints revision) → release → revocations, debug snapshot compile, import envelope — scripts/acceptance/p19-live-batch13-workflows.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21364,10 +21465,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflows.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "039e96a3713347ebc18b85c96f815af3aeff1e35043ca6cd36f23536108450b8",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 13 live acceptance (2026-09-22): workflows authoring/production surface verified over the assembled stack — create/idempotent replay, draft and editor CAS, candidate → validation → admission (mints revision) → release → revocations, debug snapshot compile, import envelope — scripts/acceptance/p19-live-batch13-workflows.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21403,10 +21514,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflows.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "039e96a3713347ebc18b85c96f815af3aeff1e35043ca6cd36f23536108450b8",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 13 live acceptance (2026-09-22): workflows authoring/production surface verified over the assembled stack — create/idempotent replay, draft and editor CAS, candidate → validation → admission (mints revision) → release → revocations, debug snapshot compile, import envelope — scripts/acceptance/p19-live-batch13-workflows.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21438,10 +21559,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflows.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "039e96a3713347ebc18b85c96f815af3aeff1e35043ca6cd36f23536108450b8",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 13 live acceptance (2026-09-22): workflows authoring/production surface verified over the assembled stack — create/idempotent replay, draft and editor CAS, candidate → validation → admission (mints revision) → release → revocations, debug snapshot compile, import envelope — scripts/acceptance/p19-live-batch13-workflows.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21473,10 +21604,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflows.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "039e96a3713347ebc18b85c96f815af3aeff1e35043ca6cd36f23536108450b8",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 13 live acceptance (2026-09-22): workflows authoring/production surface verified over the assembled stack — create/idempotent replay, draft and editor CAS, candidate → validation → admission (mints revision) → release → revocations, debug snapshot compile, import envelope — scripts/acceptance/p19-live-batch13-workflows.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21508,10 +21649,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflows.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "039e96a3713347ebc18b85c96f815af3aeff1e35043ca6cd36f23536108450b8",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 13 live acceptance (2026-09-22): workflows authoring/production surface verified over the assembled stack — create/idempotent replay, draft and editor CAS, candidate → validation → admission (mints revision) → release → revocations, debug snapshot compile, import envelope — scripts/acceptance/p19-live-batch13-workflows.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21543,10 +21694,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflow-production.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "039e96a3713347ebc18b85c96f815af3aeff1e35043ca6cd36f23536108450b8",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 13 live acceptance (2026-09-22): workflows authoring/production surface verified over the assembled stack — create/idempotent replay, draft and editor CAS, candidate → validation → admission (mints revision) → release → revocations, debug snapshot compile, import envelope — scripts/acceptance/p19-live-batch13-workflows.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21578,10 +21739,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflow-production.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "039e96a3713347ebc18b85c96f815af3aeff1e35043ca6cd36f23536108450b8",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 13 live acceptance (2026-09-22): workflows authoring/production surface verified over the assembled stack — create/idempotent replay, draft and editor CAS, candidate → validation → admission (mints revision) → release → revocations, debug snapshot compile, import envelope — scripts/acceptance/p19-live-batch13-workflows.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21613,10 +21784,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflow-production.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "039e96a3713347ebc18b85c96f815af3aeff1e35043ca6cd36f23536108450b8",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 13 live acceptance (2026-09-22): workflows authoring/production surface verified over the assembled stack — create/idempotent replay, draft and editor CAS, candidate → validation → admission (mints revision) → release → revocations, debug snapshot compile, import envelope — scripts/acceptance/p19-live-batch13-workflows.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21648,10 +21829,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflows.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "039e96a3713347ebc18b85c96f815af3aeff1e35043ca6cd36f23536108450b8",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 13 live acceptance (2026-09-22): workflows authoring/production surface verified over the assembled stack — create/idempotent replay, draft and editor CAS, candidate → validation → admission (mints revision) → release → revocations, debug snapshot compile, import envelope — scripts/acceptance/p19-live-batch13-workflows.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21683,10 +21874,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflows.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "039e96a3713347ebc18b85c96f815af3aeff1e35043ca6cd36f23536108450b8",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 13 live acceptance (2026-09-22): workflows authoring/production surface verified over the assembled stack — create/idempotent replay, draft and editor CAS, candidate → validation → admission (mints revision) → release → revocations, debug snapshot compile, import envelope — scripts/acceptance/p19-live-batch13-workflows.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -21718,10 +21919,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflow-production.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "039e96a3713347ebc18b85c96f815af3aeff1e35043ca6cd36f23536108450b8",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 13 live acceptance (2026-09-22): workflows authoring/production surface verified over the assembled stack — create/idempotent replay, draft and editor CAS, candidate → validation → admission (mints revision) → release → revocations, debug snapshot compile, import envelope — scripts/acceptance/p19-live-batch13-workflows.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,

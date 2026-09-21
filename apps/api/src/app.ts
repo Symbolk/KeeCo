@@ -152,6 +152,7 @@ import { registerLoginHostRoutes } from './login-hosts.js';
 import { registerOAuthAuthRoutes } from './oauth-auth.js';
 import { registerTenantRoutes } from './tenants.js';
 import { registerSelfGatewayRoutes } from './self-gateway.js';
+import { registerOpsRoutes } from './ops.js';
 import { registerSkillRoutes } from './skill.js';
 import {
   MemoryWorkbenchService,
@@ -443,6 +444,7 @@ export async function buildApp(
     '/api/center/v1/auth/logout',
     '/api/center/v1/tenants',
     '/api/self/v1/gateway',
+    '/api/center/v1/ops',
     '/api/center/v1/auth/change-password',
     '/api/v1/models',
     '/api/v1/model-providers',
@@ -1891,6 +1893,21 @@ export async function buildApp(
           : null;
       }
     });
+    // Operations console: honest runtime projections from the ledger,
+    // capacity envelope, and monitor diagnostics.
+    if (pool) {
+      registerOpsRoutes(app, {
+        pool,
+        authorize: async (actor, permission) =>
+          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          return principal
+            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+            : null;
+        }
+      });
+    }
     }
     registerAuthRoutes(app, {
       identity,

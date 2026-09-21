@@ -122,6 +122,7 @@ import {
   OutboundDispatcher,
   OutboundRunCompletion,
   OutboundService,
+  PgChannelCredentialsReader,
   PgOutboundStore,
   PgRunCompletionRouteStore,
   RunCompletionReconciler,
@@ -137,6 +138,7 @@ import {
   type RunOutcomeReader
 } from '@keeco/channels';
 import { registerChannelRoutes } from './channels.js';
+import { createFeishuChannelAdapter } from './channels-feishu.js';
 import { registerChannelHostRoutes, type ChannelHostBinder } from './channel-host.js';
 import { DocumentHostAttachments } from './document-attachments.js';
 import { registerDocumentHostRoutes } from './document-host.js';
@@ -905,7 +907,18 @@ export async function buildApp(
   // batch-5 evaluation); identity resolution and conversation/runtime
   // bridging stay unwired ports until P01/P12 land — admission fails bounded,
   // never faked.
-  const channelRegistry = new ChannelRegistry(options.channelAdapters ?? []);
+  //
+  // Production profile (P19 batch 34): the feishu adapter IS composed on the
+  // database credentials plane (0070) — signature-verified ingress and the
+  // real url_verification challenge echo. With no credential row the decoder
+  // fails closed (channel_event_credentials → 503 channel_event_unavailable),
+  // so registering the adapter never widens the admitted set. The test seam
+  // (options.channelAdapters) takes precedence unchanged.
+  const channelCredentialsReader = pool ? new PgChannelCredentialsReader(pool) : null;
+  const productionChannelAdapters = channelCredentialsReader
+    ? [createFeishuChannelAdapter({ credentials: channelCredentialsReader })]
+    : [];
+  const channelRegistry = new ChannelRegistry(options.channelAdapters ?? productionChannelAdapters);
   const channelCipher: OutboundCipher | null = secretsBox
     ? {
         seal: (plaintext, aad) =>

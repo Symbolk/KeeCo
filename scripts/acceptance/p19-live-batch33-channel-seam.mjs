@@ -3,11 +3,15 @@
 // pipeline (PG limiter, completion routes, outbox) and host callbacks are
 // composed; provider decoder/sender plugins are the legacy-Go migration
 // seam (P15 batch 5 evaluation) and are NOT composed in this profile.
-// This script proves the honest boundary chain that fact creates:
 //
-//   POST /integrations/:provider/events — unknown provider AND registered
-//     route without an adapter both answer 404 channel_not_registered
-//     BEFORE any decode side effect (empty/oversized bodies included).
+// UPDATED (batch 34): the feishu decoder adapter IS now composed on the
+// database credentials plane (migration 0070), still with no legacy
+// identity/conversation wiring. The honest boundary chain this proves:
+//
+//   POST /integrations/:provider/events — unknown provider answers 404
+//     channel_not_registered BEFORE any decode side effect; the registered
+//     feishu adapter with NO credential row fails closed 503
+//     channel_event_unavailable (empty/oversized bodies included).
 //   GET  /integrations/events?provider= — 404 without a registered verifier.
 //   POST body over the legacy 1MB bound — 400 INVALID_REQUEST.
 //   GET  /api/center/v1/integrations/feishu/bot-link — 503 (batch 31).
@@ -51,17 +55,31 @@ async function rawCall(method, path, headers, body) {
   return { status: response.status, json };
 }
 
-// The registration check runs BEFORE body validation: an empty body against
-// the registered-but-adapterless feishu route must still be 404
-// channel_not_registered, never a decode error.
-for (const [label, path, body] of [
-  ['unknown provider', '/integrations/bogus/events', JSON.stringify({ x: 1 })],
-  ['feishu without adapter', '/integrations/feishu/events', JSON.stringify({ x: 1 })],
-  ['feishu empty body', '/integrations/feishu/events', '']
+// Registration runs BEFORE body validation, and body validation BEFORE
+// credential resolution: an empty body against the registered feishu
+// adapter answers 400 invalid_channel_event at the surface; a valid body
+// with no credential row fails closed 503 channel_event_unavailable —
+// never a decode error or a guessed credential.
+for (const [label, path, body, expectedStatus, expectedCode] of [
+  [
+    'unknown provider',
+    '/integrations/bogus/events',
+    JSON.stringify({ x: 1 }),
+    404,
+    'channel_not_registered'
+  ],
+  [
+    'feishu without credentials',
+    '/integrations/feishu/events',
+    JSON.stringify({ x: 1 }),
+    503,
+    'channel_event_unavailable'
+  ],
+  ['feishu empty body', '/integrations/feishu/events', '', 400, 'invalid_channel_event']
 ]) {
   const response = await rawCall('POST', path, { 'content-type': 'application/json' }, body);
   check(
-    response.status === 404 && response.json?.['error']?.['code'] === 'channel_not_registered',
+    response.status === expectedStatus && response.json?.['error']?.['code'] === expectedCode,
     `${label}: ${response.status} ${JSON.stringify(response.json).slice(0, 160)}`
   );
 }
@@ -91,4 +109,6 @@ if (failures > 0) {
   console.error(`batch 33: ${failures} failure(s)`);
   process.exit(1);
 }
-console.log('batch 33: channel seam boundaries all held (no adapter composed, nothing faked)');
+console.log(
+  'batch 33: channel seam boundaries all held (unknown provider 404, credential-less feishu 503, nothing faked)'
+);

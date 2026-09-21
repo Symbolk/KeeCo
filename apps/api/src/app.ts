@@ -495,6 +495,8 @@ export async function buildApp(
     '/api/self/v1/collaboration-usage',
     '/api/self/v1/collaboration-memory/update',
     '/api/self/v1/matter-impact',
+    '/api/self/v1/matter-goal-bindings',
+    '/api/self/v1/matter-reentry',
     '/api/self/v1/matter-message-assignments',
     '/api/self/v1/matter/update',
     '/api/self/v1/matter-relations',

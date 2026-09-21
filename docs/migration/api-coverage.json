@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T16:51:01.106Z",
+  "updatedAt": "2026-09-21T17:06:07.789Z",
   "source": {
     "frontendScan": ["src/client/shared", "src/client/app", "src/client/admin"],
     "nodeScan": "apps/api/src",
@@ -136,7 +136,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 11 live acceptance (2026-09-21): real OAuth round trip against a locally spun mock IdP — authorize redirect with client_id/state, code exchange, seeded external-identity binding, session minted through the identity service and proven by calling a guarded route with the returned cookie; honest boundaries (unbound 403, missing identity 502, failed exchange 502, disabled providers 503, SMTP 503) and the empty/503 sandbox fleet projections — scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs (two runs, exit 0); PG integration tests/api-oauth-sandboxes.test.ts",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
@@ -370,7 +370,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 11 live acceptance (2026-09-21): real OAuth round trip against a locally spun mock IdP — authorize redirect with client_id/state, code exchange, seeded external-identity binding, session minted through the identity service and proven by calling a guarded route with the returned cookie; honest boundaries (unbound 403, missing identity 502, failed exchange 502, disabled providers 503, SMTP 503) and the empty/503 sandbox fleet projections — scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs (two runs, exit 0); PG integration tests/api-oauth-sandboxes.test.ts",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
@@ -608,7 +608,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 11 live acceptance (2026-09-21): real OAuth round trip against a locally spun mock IdP — authorize redirect with client_id/state, code exchange, seeded external-identity binding, session minted through the identity service and proven by calling a guarded route with the returned cookie; honest boundaries (unbound 403, missing identity 502, failed exchange 502, disabled providers 503, SMTP 503) and the empty/503 sandbox fleet projections — scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs (two runs, exit 0); PG integration tests/api-oauth-sandboxes.test.ts",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
@@ -749,7 +749,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": ["file-bytes"],
       "notes": "file-bytes review resolved by batch 14: real PNG bytes (magic-byte sniffed) uploaded via the raw route and deleted (204), round-trip verified live.",
       "reviewOverrides": {
         "resolvedFlags": ["file-bytes", "literal-context", "multipart-upload"]
@@ -796,7 +796,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": ["file-bytes"],
       "notes": "file-bytes review resolved by batch 14: real PNG bytes (magic-byte sniffed) uploaded via the raw route and deleted (204), round-trip verified live.",
       "reviewOverrides": {
         "resolvedFlags": ["file-bytes", "literal-context", "multipart-upload"]
@@ -1178,11 +1178,21 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenant-mirrors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "36b51371ba7e38ab99962c4cd00af1c6b8ad4b6c712dee348365cc24d8176109",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "status": "accepted",
+      "statusReason": "P19 batch 19 live acceptance (2026-09-22): tenant-mirror and center observability surfaces verified over the assembled stack (session-guard whitelist gap for /api/v1/ops, /api/v1/sandboxes, /api/center/v1/observability fixed in app.ts); sandbox fleet pair is the documented bounded 404/503 — scripts/acceptance/p19-live-batch19-mirrors.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1213,11 +1223,21 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenant-mirrors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "36b51371ba7e38ab99962c4cd00af1c6b8ad4b6c712dee348365cc24d8176109",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "status": "accepted",
+      "statusReason": "P19 batch 19 live acceptance (2026-09-22): tenant-mirror and center observability surfaces verified over the assembled stack (session-guard whitelist gap for /api/v1/ops, /api/v1/sandboxes, /api/center/v1/observability fixed in app.ts); sandbox fleet pair is the documented bounded 404/503 — scripts/acceptance/p19-live-batch19-mirrors.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1248,11 +1268,21 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenant-mirrors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "36b51371ba7e38ab99962c4cd00af1c6b8ad4b6c712dee348365cc24d8176109",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "status": "accepted",
+      "statusReason": "P19 batch 19 live acceptance (2026-09-22): tenant-mirror and center observability surfaces verified over the assembled stack (session-guard whitelist gap for /api/v1/ops, /api/v1/sandboxes, /api/center/v1/observability fixed in app.ts); sandbox fleet pair is the documented bounded 404/503 — scripts/acceptance/p19-live-batch19-mirrors.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -4074,7 +4104,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": ["multipart-upload"],
       "notes": "multipart-upload review resolved by batch 14: real FormData file upload (text/plain content), sha256 content digest asserted on the response and byte-identical download read back.",
       "reviewOverrides": {
         "resolvedFlags": ["multipart-upload", "literal-context", "file-bytes"]
@@ -4178,7 +4208,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": ["file-bytes"],
       "notes": "file-bytes review resolved by batch 14: downloaded bytes asserted byte-identical to the uploaded content with the text/plain content type.",
       "reviewOverrides": {
         "resolvedFlags": ["file-bytes", "literal-context", "multipart-upload"]
@@ -5330,14 +5360,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -5365,14 +5407,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -5400,14 +5454,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -6747,7 +6813,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
@@ -6793,7 +6859,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
@@ -6986,7 +7052,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
@@ -7158,7 +7224,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
@@ -7495,7 +7561,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 15 live acceptance (2026-09-22): knowledge self-surface aliases verified end to end over the assembled stack with the embedded engine — scripts/acceptance/p19-live-batch15-knowledge-self.mjs (two runs, exit 0)",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": ["multipart-upload"],
       "notes": "multipart-upload resolved 2026-09-22: the upload IS multipart by contract; verified live in P19 batch 15 with a real FormData file upload (201).",
       "reviewOverrides": {
         "resolvedFlags": ["multipart-upload", "literal-context", "file-bytes"]
@@ -8441,14 +8507,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -8476,14 +8554,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -8511,14 +8601,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -8546,14 +8648,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -8581,14 +8695,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -8616,14 +8742,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -8647,13 +8785,30 @@
         "locator": "apps/api/src/longtail.ts:38",
         "route": "GET /api/self/v1/matter-goal-bindings"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9e24405392e29096fc813cfbd2c07b9542474846d8e266346c74e111a7cc87aa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -8677,13 +8832,30 @@
         "locator": "apps/api/src/longtail.ts:57",
         "route": "POST /api/self/v1/matter-goal-bindings"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9e24405392e29096fc813cfbd2c07b9542474846d8e266346c74e111a7cc87aa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -8707,13 +8879,30 @@
         "locator": "apps/api/src/longtail.ts:78",
         "route": "POST /api/self/v1/matter-goal-bindings/remove"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9e24405392e29096fc813cfbd2c07b9542474846d8e266346c74e111a7cc87aa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -8737,13 +8926,30 @@
         "locator": "apps/api/src/longtail.ts:92",
         "route": "POST /api/self/v1/matter-goal-bindings/revise"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9e24405392e29096fc813cfbd2c07b9542474846d8e266346c74e111a7cc87aa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -8798,14 +9004,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -8833,14 +9051,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -8868,14 +9098,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -8903,14 +9145,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -8938,14 +9192,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9026,13 +9292,30 @@
         "locator": "apps/api/src/longtail.ts:101",
         "route": "GET /api/self/v1/matter-reentry"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9e24405392e29096fc813cfbd2c07b9542474846d8e266346c74e111a7cc87aa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9055,13 +9338,30 @@
         "locator": "apps/api/src/longtail.ts:112",
         "route": "GET /api/self/v1/matter-reentry/viewed"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": ["literal-context"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9e24405392e29096fc813cfbd2c07b9542474846d8e266346c74e111a7cc87aa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "gaps": [],
+      "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9085,13 +9385,30 @@
         "locator": "apps/api/src/longtail.ts:118",
         "route": "POST /api/self/v1/matter-reentry/viewed"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9e24405392e29096fc813cfbd2c07b9542474846d8e266346c74e111a7cc87aa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9196,14 +9513,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9231,14 +9560,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9266,14 +9607,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9332,14 +9685,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9414,14 +9779,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9449,14 +9826,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10163,7 +10552,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": ["file-bytes"],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:363 → apps/api/src/skill.ts:362); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["file-bytes", "literal-context", "multipart-upload"],
@@ -13954,7 +14343,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": ["multipart-upload"],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:534 → apps/api/src/knowledge.ts:510); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["acceptance-stale", "multipart-upload", "literal-context", "file-bytes"]
@@ -15845,13 +16234,30 @@
         "locator": "apps/api/src/longtail.ts:176",
         "route": "GET /api/v1/models/protocol-route-graph"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9e24405392e29096fc813cfbd2c07b9542474846d8e266346c74e111a7cc87aa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -15875,13 +16281,30 @@
         "locator": "apps/api/src/longtail.ts:187",
         "route": "POST /api/v1/models/protocol-route-graph/upsert"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9e24405392e29096fc813cfbd2c07b9542474846d8e266346c74e111a7cc87aa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -15905,13 +16328,30 @@
         "locator": "apps/api/src/longtail.ts:199",
         "route": "POST /api/v1/models/protocol-route-graph/verify"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9e24405392e29096fc813cfbd2c07b9542474846d8e266346c74e111a7cc87aa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -16080,11 +16520,21 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenant-mirrors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "705ad21f6adef3faa092ae8589cb8feca1a5a400496feadf0dbe9fcea6596cc9",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "status": "accepted",
+      "statusReason": "P19 batch 19 live acceptance (2026-09-22): tenant-mirror and center observability surfaces verified over the assembled stack (session-guard whitelist gap for /api/v1/ops, /api/v1/sandboxes, /api/center/v1/observability fixed in app.ts); sandbox fleet pair is the documented bounded 404/503 — scripts/acceptance/p19-live-batch19-mirrors.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -16115,11 +16565,21 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenant-mirrors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "705ad21f6adef3faa092ae8589cb8feca1a5a400496feadf0dbe9fcea6596cc9",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "status": "accepted",
+      "statusReason": "P19 batch 19 live acceptance (2026-09-22): tenant-mirror and center observability surfaces verified over the assembled stack (session-guard whitelist gap for /api/v1/ops, /api/v1/sandboxes, /api/center/v1/observability fixed in app.ts); sandbox fleet pair is the documented bounded 404/503 — scripts/acceptance/p19-live-batch19-mirrors.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -16150,11 +16610,21 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenant-mirrors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "705ad21f6adef3faa092ae8589cb8feca1a5a400496feadf0dbe9fcea6596cc9",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "status": "accepted",
+      "statusReason": "P19 batch 19 live acceptance (2026-09-22): tenant-mirror and center observability surfaces verified over the assembled stack (session-guard whitelist gap for /api/v1/ops, /api/v1/sandboxes, /api/center/v1/observability fixed in app.ts); sandbox fleet pair is the documented bounded 404/503 — scripts/acceptance/p19-live-batch19-mirrors.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -16185,11 +16655,21 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenant-mirrors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "705ad21f6adef3faa092ae8589cb8feca1a5a400496feadf0dbe9fcea6596cc9",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "status": "accepted",
+      "statusReason": "P19 batch 19 live acceptance (2026-09-22): tenant-mirror and center observability surfaces verified over the assembled stack (session-guard whitelist gap for /api/v1/ops, /api/v1/sandboxes, /api/center/v1/observability fixed in app.ts); sandbox fleet pair is the documented bounded 404/503 — scripts/acceptance/p19-live-batch19-mirrors.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -16220,11 +16700,21 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenant-mirrors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "705ad21f6adef3faa092ae8589cb8feca1a5a400496feadf0dbe9fcea6596cc9",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "status": "accepted",
+      "statusReason": "P19 batch 19 live acceptance (2026-09-22): tenant-mirror and center observability surfaces verified over the assembled stack (session-guard whitelist gap for /api/v1/ops, /api/v1/sandboxes, /api/center/v1/observability fixed in app.ts); sandbox fleet pair is the documented bounded 404/503 — scripts/acceptance/p19-live-batch19-mirrors.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -16255,11 +16745,21 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenant-mirrors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "705ad21f6adef3faa092ae8589cb8feca1a5a400496feadf0dbe9fcea6596cc9",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "status": "accepted",
+      "statusReason": "P19 batch 19 live acceptance (2026-09-22): tenant-mirror and center observability surfaces verified over the assembled stack (session-guard whitelist gap for /api/v1/ops, /api/v1/sandboxes, /api/center/v1/observability fixed in app.ts); sandbox fleet pair is the documented bounded 404/503 — scripts/acceptance/p19-live-batch19-mirrors.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -16290,11 +16790,21 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenant-mirrors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "705ad21f6adef3faa092ae8589cb8feca1a5a400496feadf0dbe9fcea6596cc9",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "status": "accepted",
+      "statusReason": "P19 batch 19 live acceptance (2026-09-22): tenant-mirror and center observability surfaces verified over the assembled stack (session-guard whitelist gap for /api/v1/ops, /api/v1/sandboxes, /api/center/v1/observability fixed in app.ts); sandbox fleet pair is the documented bounded 404/503 — scripts/acceptance/p19-live-batch19-mirrors.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -16325,11 +16835,21 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenant-mirrors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "705ad21f6adef3faa092ae8589cb8feca1a5a400496feadf0dbe9fcea6596cc9",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "status": "accepted",
+      "statusReason": "P19 batch 19 live acceptance (2026-09-22): tenant-mirror and center observability surfaces verified over the assembled stack (session-guard whitelist gap for /api/v1/ops, /api/v1/sandboxes, /api/center/v1/observability fixed in app.ts); sandbox fleet pair is the documented bounded 404/503 — scripts/acceptance/p19-live-batch19-mirrors.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -16360,11 +16880,21 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenant-mirrors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "705ad21f6adef3faa092ae8589cb8feca1a5a400496feadf0dbe9fcea6596cc9",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "status": "accepted",
+      "statusReason": "P19 batch 19 live acceptance (2026-09-22): tenant-mirror and center observability surfaces verified over the assembled stack (session-guard whitelist gap for /api/v1/ops, /api/v1/sandboxes, /api/center/v1/observability fixed in app.ts); sandbox fleet pair is the documented bounded 404/503 — scripts/acceptance/p19-live-batch19-mirrors.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -16395,11 +16925,21 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenant-mirrors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "705ad21f6adef3faa092ae8589cb8feca1a5a400496feadf0dbe9fcea6596cc9",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "status": "accepted",
+      "statusReason": "P19 batch 19 live acceptance (2026-09-22): tenant-mirror and center observability surfaces verified over the assembled stack (session-guard whitelist gap for /api/v1/ops, /api/v1/sandboxes, /api/center/v1/observability fixed in app.ts); sandbox fleet pair is the documented bounded 404/503 — scripts/acceptance/p19-live-batch19-mirrors.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -16426,13 +16966,30 @@
         "locator": "apps/api/src/longtail.ts:227",
         "route": "POST /api/v1/org/import/apply"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": ["multipart-upload"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9e24405392e29096fc813cfbd2c07b9542474846d8e266346c74e111a7cc87aa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "gaps": [],
+      "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["multipart-upload", "literal-context", "file-bytes"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -16456,13 +17013,30 @@
         "locator": "apps/api/src/longtail.ts:214",
         "route": "POST /api/v1/org/import/preview"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": ["multipart-upload"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9e24405392e29096fc813cfbd2c07b9542474846d8e266346c74e111a7cc87aa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "gaps": [],
+      "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["multipart-upload", "literal-context", "file-bytes"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -16486,13 +17060,30 @@
         "locator": "apps/api/src/longtail.ts:206",
         "route": "GET /api/v1/org/import/template"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9e24405392e29096fc813cfbd2c07b9542474846d8e266346c74e111a7cc87aa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -19737,11 +20328,21 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenant-mirrors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "705ad21f6adef3faa092ae8589cb8feca1a5a400496feadf0dbe9fcea6596cc9",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "status": "accepted",
+      "statusReason": "P19 batch 19 live acceptance (2026-09-22): tenant-mirror and center observability surfaces verified over the assembled stack (session-guard whitelist gap for /api/v1/ops, /api/v1/sandboxes, /api/center/v1/observability fixed in app.ts); sandbox fleet pair is the documented bounded 404/503 — scripts/acceptance/p19-live-batch19-mirrors.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -19772,11 +20373,21 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenant-mirrors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "705ad21f6adef3faa092ae8589cb8feca1a5a400496feadf0dbe9fcea6596cc9",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "status": "accepted",
+      "statusReason": "P19 batch 19 live acceptance (2026-09-22): tenant-mirror and center observability surfaces verified over the assembled stack (session-guard whitelist gap for /api/v1/ops, /api/v1/sandboxes, /api/center/v1/observability fixed in app.ts); sandbox fleet pair is the documented bounded 404/503 — scripts/acceptance/p19-live-batch19-mirrors.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -19807,11 +20418,21 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenant-mirrors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "705ad21f6adef3faa092ae8589cb8feca1a5a400496feadf0dbe9fcea6596cc9",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "status": "accepted",
+      "statusReason": "P19 batch 19 live acceptance (2026-09-22): tenant-mirror and center observability surfaces verified over the assembled stack (session-guard whitelist gap for /api/v1/ops, /api/v1/sandboxes, /api/center/v1/observability fixed in app.ts); sandbox fleet pair is the documented bounded 404/503 — scripts/acceptance/p19-live-batch19-mirrors.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -19842,11 +20463,21 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenant-mirrors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "705ad21f6adef3faa092ae8589cb8feca1a5a400496feadf0dbe9fcea6596cc9",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "status": "accepted",
+      "statusReason": "P19 batch 19 live acceptance (2026-09-22): tenant-mirror and center observability surfaces verified over the assembled stack (session-guard whitelist gap for /api/v1/ops, /api/v1/sandboxes, /api/center/v1/observability fixed in app.ts); sandbox fleet pair is the documented bounded 404/503 — scripts/acceptance/p19-live-batch19-mirrors.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -19877,11 +20508,21 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenant-mirrors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "705ad21f6adef3faa092ae8589cb8feca1a5a400496feadf0dbe9fcea6596cc9",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "status": "accepted",
+      "statusReason": "P19 batch 19 live acceptance (2026-09-22): tenant-mirror and center observability surfaces verified over the assembled stack (session-guard whitelist gap for /api/v1/ops, /api/v1/sandboxes, /api/center/v1/observability fixed in app.ts); sandbox fleet pair is the documented bounded 404/503 — scripts/acceptance/p19-live-batch19-mirrors.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -20801,7 +21442,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": ["multipart-upload", "file-bytes"],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:354 → apps/api/src/skill.ts:353); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["multipart-upload", "file-bytes", "literal-context"],
@@ -20853,7 +21494,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": ["file-bytes"],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:355 → apps/api/src/skill.ts:354); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["file-bytes", "literal-context", "multipart-upload"],
@@ -24163,19 +24804,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:1865"
+      "locator": "apps/api/src/app.ts:1871"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:1876"
+      "locator": "apps/api/src/app.ts:1882"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:3119"
+      "locator": "apps/api/src/app.ts:3125"
     },
     {
       "method": "POST",

@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T12:35:44.182Z",
+  "updatedAt": "2026-09-21T12:42:28.195Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -5204,11 +5204,16 @@
           "anchor": "/api/self/v1/gateway/api-keys"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/self-gateway.ts:48",
+        "route": "GET /api/self/v1/gateway/api-keys"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5231,11 +5236,16 @@
           "anchor": "/api/self/v1/gateway/api-keys"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/self-gateway.ts:72",
+        "route": "POST /api/self/v1/gateway/api-keys"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5264,11 +5274,16 @@
           "anchor": "/api/self/v1/gateway/api-keys/delete"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/self-gateway.ts:99",
+        "route": "POST /api/self/v1/gateway/api-keys/delete"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5290,11 +5305,16 @@
           "group": "literal:property"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/self-gateway.ts:217",
+        "route": "GET /api/self/v1/gateway/chat/completions"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [
         "literal-context"
       ],
@@ -5325,11 +5345,16 @@
           "anchor": "/api/self/v1/gateway/chat/completions"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/self-gateway.ts:131",
+        "route": "POST /api/self/v1/gateway/chat/completions"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5352,11 +5377,16 @@
           "anchor": "/api/self/v1/gateway/models"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/self-gateway.ts:115",
+        "route": "GET /api/self/v1/gateway/models"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -20263,19 +20293,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:1795"
+      "locator": "apps/api/src/app.ts:1797"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:1806"
+      "locator": "apps/api/src/app.ts:1808"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:2911"
+      "locator": "apps/api/src/app.ts:2935"
     },
     {
       "method": "POST",

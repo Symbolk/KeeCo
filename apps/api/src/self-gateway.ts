@@ -1,0 +1,225 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { Pool, QueryResultRow } from 'pg';
+import type { GatewayKeyService } from '@keeco/model-gateway';
+
+/**
+ * Self-service MaaS gateway — the session-authenticated inference surface
+ * the frontend calls with the browser cookie. Three groups:
+ *
+ * - API key management: the user's own gateway keys (list, create, delete)
+ *   through the existing GatewayKeyService.
+ * - Model listing: the OpenAI-compatible model list from the database model
+ *   catalog the tenant is authorized to use.
+ * - Inference endpoints: chat/completions proxies through the database
+ *   model dispatch client (resolve → authorize → provider HTTP call →
+ *   meter). The anthropic/responses protocol variants and the GET history
+ *   reads answer honest 503 until those adapters compose.
+ */
+
+export interface SelfGatewayRouteOptions {
+  pool: Pool;
+  keys: GatewayKeyService | null;
+  /** The database model dispatch client from the composition root. */
+  modelClient: { id: string; generate(request: unknown): Promise<unknown> } | null;
+  /** Authorized model identifiers for the tenant (from the model catalog). */
+  listAuthorizedModels: (tenantId: string) => Promise<Array<{ id: string; name: string }>>;
+  resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
+}
+
+export function registerSelfGatewayRoutes(
+  app: FastifyInstance,
+  options: SelfGatewayRouteOptions
+): void {
+  const { pool, keys, modelClient, listAuthorizedModels, resolveActor } = options;
+
+  const requireActor = async (
+    request: FastifyRequest,
+    reply: FastifyReply
+  ): Promise<{ tenantId: string; userId: string } | null> => {
+    const actor = resolveActor(request);
+    if (!actor) {
+      reply.code(401).send({ error: { code: 'authentication_required', message: 'Authentication is required.' } });
+      return null;
+    }
+    return actor;
+  };
+
+  // ---- API key management ----
+  app.get('/api/self/v1/gateway/api-keys', async (request, reply) => {
+    const actor = await requireActor(request, reply);
+    if (!actor) return reply;
+    if (!keys) {
+      return reply.code(503).send({ error: { code: 'gateway_unavailable', message: 'Gateway key management is unavailable.' } });
+    }
+    const rows = await pool.query<QueryResultRow>(
+      `SELECT id, name, token_preview, status, created_at, updated_at FROM gateway_api_keys
+       WHERE tenant_id = $1 AND (service_account_id IS NULL OR service_account_id = '') AND status <> 'revoked'
+       ORDER BY created_at DESC`,
+      [actor.tenantId]
+    );
+    return reply.send({
+      data: rows.rows.map((row) => ({
+        id: row['id'],
+        name: row['name'],
+        keyPreview: row['token_preview'],
+        status: row['status'],
+        createdAt: new Date(String(row['created_at'])).toISOString(),
+        updatedAt: new Date(String(row['updated_at'])).toISOString()
+      }))
+    });
+  });
+
+  app.post('/api/self/v1/gateway/api-keys', async (request, reply) => {
+    const actor = await requireActor(request, reply);
+    if (!actor) return reply;
+    if (!keys) {
+      return reply.code(503).send({ error: { code: 'gateway_unavailable', message: 'Gateway key management is unavailable.' } });
+    }
+    const body = (request.body ?? {}) as { name?: string };
+    const name = String(body['name'] ?? '').trim();
+    if (name === '') {
+      return reply.code(400).send({ error: { code: 'invalid_request', message: 'name is required.' } });
+    }
+    const created = await keys.create({
+      tenantId: actor.tenantId,
+      name,
+      userId: actor.userId,
+      scopes: {}
+    });
+    return reply.code(201).send({
+      id: created.key.id,
+      name: created.key.name,
+      keyPreview: created.key.tokenPreview,
+      status: created.key.status,
+      token: created.token,
+      createdAt: new Date().toISOString()
+    });
+  });
+
+  app.post('/api/self/v1/gateway/api-keys/delete', async (request, reply) => {
+    const actor = await requireActor(request, reply);
+    if (!actor) return reply;
+    if (!keys) {
+      return reply.code(503).send({ error: { code: 'gateway_unavailable', message: 'Gateway key management is unavailable.' } });
+    }
+    const body = (request.body ?? {}) as { id?: string };
+    const id = String(body['id'] ?? '').trim();
+    if (id === '') {
+      return reply.code(400).send({ error: { code: 'invalid_request', message: 'id is required.' } });
+    }
+    const revoked = await keys.revoke(actor.tenantId, id);
+    return reply.send({ id: revoked.id, status: revoked.status });
+  });
+
+  // ---- model listing (OpenAI-compatible shape) ----
+  app.get('/api/self/v1/gateway/models', async (request, reply) => {
+    const actor = await requireActor(request, reply);
+    if (!actor) return reply;
+    const models = await listAuthorizedModels(actor.tenantId);
+    return reply.send({
+      object: 'list',
+      data: models.map((m) => ({
+        id: m.id,
+        object: 'model',
+        owned_by: 'keeco',
+        created: 0
+      }))
+    });
+  });
+
+  // ---- inference: chat/completions ----
+  app.post('/api/self/v1/gateway/chat/completions', async (request, reply) => {
+    const actor = await requireActor(request, reply);
+    if (!actor) return reply;
+    if (!modelClient) {
+      return reply.code(503).send({ error: { code: 'model_dispatch_unavailable', message: 'The database model dispatch client is not composed.' } });
+    }
+    const body = (request.body ?? {}) as {
+      model?: string;
+      messages?: Array<{ role: string; content: string }>;
+      stream?: boolean;
+    };
+    const model = String(body['model'] ?? '').trim();
+    if (model === '') {
+      return reply.status(400).send({ error: { code: 'invalid_request', message: 'model is required.' } });
+    }
+    const messages = body['messages'] ?? [];
+    if (!Array.isArray(messages) || messages.length === 0) {
+      return reply.status(400).send({ error: { code: 'invalid_request', message: 'messages must be a non-empty array.' } });
+    }
+    // Map the OpenAI wire shape to the runtime's transcript format, execute
+    // through the dispatch client, and map back. Non-streaming only here;
+    // SSE assembly composes with the streaming adapter set.
+    const transcript = messages.map((msg) => ({
+      role: msg.role === 'assistant' ? 'assistant' : msg.role === 'system' ? 'system' : 'user',
+      content: [{ type: 'text', text: String(msg.content ?? '') }]
+    }));
+    try {
+      const response = (await modelClient.generate({
+        transcript,
+        tools: [],
+        stream: false,
+        invocation: {
+          tenantId: actor.tenantId,
+          principal: { kind: 'user', id: actor.userId },
+          modelIdentifier: model,
+          purpose: 'self-gateway-chat'
+        }
+      })) as {
+        content?: string;
+        usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
+      };
+      return reply.send({
+        id: `chatcmpl_${Date.now().toString(36)}`,
+        object: 'chat.completion',
+        created: Math.floor(Date.now() / 1000),
+        model,
+        choices: [
+          {
+            index: 0,
+            message: { role: 'assistant', content: response.content ?? '' },
+            finish_reason: 'stop'
+          }
+        ],
+        usage: {
+          prompt_tokens: response.usage?.promptTokens ?? 0,
+          completion_tokens: response.usage?.completionTokens ?? 0,
+          total_tokens: response.usage?.totalTokens ?? 0
+        }
+      });
+    } catch (error) {
+      return reply.code(502).send({
+        error: {
+          code: 'model_dispatch_failed',
+          message: `The model dispatch failed: ${error instanceof Error ? error.message : 'unknown'}`
+        }
+      });
+    }
+  });
+
+  // ---- honest boundaries for uncomposed protocol surfaces ----
+  for (const [path, description] of [
+    ['/api/self/v1/gateway', 'self gateway overview'],
+    ['/api/self/v1/gateway/anthropic/messages', 'anthropic-protocol inference'],
+    ['/api/self/v1/gateway/responses', 'responses-protocol inference']
+  ] as const) {
+    app.get(path, async (_request, reply) => {
+      return reply.code(503).send({
+        error: {
+          code: 'gateway_protocol_unavailable',
+          message: `The ${description} surface requires protocol adapters not yet composed.`
+        }
+      });
+    });
+  }
+
+  // GET chat/completions (history read) — honest boundary
+  app.get('/api/self/v1/gateway/chat/completions', async (_request, reply) => {
+    return reply.code(503).send({
+      error: {
+        code: 'gateway_history_unavailable',
+        message: 'Chat completion history reads require the usage tracing projection; not yet composed.'
+      }
+    });
+  });
+}

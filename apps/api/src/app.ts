@@ -151,6 +151,7 @@ import { registerEnterpriseAuthRoutes } from './enterprise-auth.js';
 import { registerLoginHostRoutes } from './login-hosts.js';
 import { registerOAuthAuthRoutes } from './oauth-auth.js';
 import { registerTenantRoutes } from './tenants.js';
+import { registerSelfGatewayRoutes } from './self-gateway.js';
 import { registerSkillRoutes } from './skill.js';
 import {
   MemoryWorkbenchService,
@@ -441,6 +442,7 @@ export async function buildApp(
     '/api/center/v1/settings/login-hosts',
     '/api/center/v1/auth/logout',
     '/api/center/v1/tenants',
+    '/api/self/v1/gateway',
     '/api/center/v1/auth/change-password',
     '/api/v1/models',
     '/api/v1/model-providers',
@@ -1867,6 +1869,28 @@ export async function buildApp(
             : null;
         }
       });
+    // Self-service MaaS gateway: session-authenticated API key management,
+    // model listing, and inference proxying through the dispatch client.
+    registerSelfGatewayRoutes(app, {
+      pool: pool!,
+      keys: gatewayKeys,
+      modelClient: databaseModelClient,
+      listAuthorizedModels: async (tenantId) => {
+        if (!catalogStore) return [];
+        try {
+          const models = await catalogStore.listModels(tenantId);
+          return models.map((m) => ({ id: m.id, name: m.displayName ?? m.id }));
+        } catch {
+          return [];
+        }
+      },
+      resolveActor: (request) => {
+        const principal = request.sessionPrincipal;
+        return principal
+          ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+          : null;
+      }
+    });
     }
     registerAuthRoutes(app, {
       identity,

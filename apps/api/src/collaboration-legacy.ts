@@ -198,6 +198,105 @@ export function registerCollaborationLegacyRoutes(
     return { data: participants.map(toCollaboratorView) };
   });
 
+  // POST /api/self/v1/collaborators → add a collaborator (legacy wire shape)
+  app.post('/api/self/v1/collaborators', async (request, reply) => {
+    const principal = await principalOf(request, reply);
+    if (guard && !principal) return reply;
+    const body = (request.body ?? {}) as Record<string, string | undefined>;
+    const collaborationId = text(body['collaborationId']);
+    const principalType = text(body['principalType']);
+    const principalId = text(body['principalId']);
+    const role = text(body['role']);
+    const scope = text(body['scope']);
+    const scopeId = text(body['scopeId']) || '';
+    const reason = text(body['reason']) || '';
+    if (!collaborationId || !principalId)
+      return flatError(
+        reply,
+        request,
+        400,
+        'invalid_request',
+        'collaborationId and principalId are required'
+      );
+    if (!(await service.getCollaboration(collaborationId)))
+      return flatError(reply, request, 404, 'collaboration_not_found', 'no such collaboration');
+    const actorType: 'human' | 'agent' | 'service' = 'human';
+    const actorId = principal ? principal.user.id : '';
+    const result = await service.addParticipant({
+      collaborationId,
+      principalType: principalType === 'agent' ? 'agent' : 'human',
+      principalId,
+      role: (['owner', 'coordinator', 'contributor', 'reviewer', 'observer'].includes(role)
+        ? role
+        : 'contributor') as ParticipantRecord['role'],
+      participantScope: (['collaboration', 'plan', 'task'].includes(scope)
+        ? scope
+        : 'collaboration') as ParticipantRecord['participantScope'],
+      actorType,
+      actorId,
+      ...(reason !== '' ? { reason } : {})
+    });
+    if (result.outcome === 'rejected')
+      return flatError(reply, request, 403, 'participant_refused', result.reason);
+    void scopeId;
+    return reply.code(201).send({ collaborator: toCollaboratorView(result.participant) });
+  });
+
+  // POST /api/self/v1/collaborators/join → the session user joins as contributor
+  app.post('/api/self/v1/collaborators/join', async (request, reply) => {
+    const principal = await principalOf(request, reply);
+    if (guard && !principal) return reply;
+    const body = (request.body ?? {}) as Record<string, string | undefined>;
+    const collaborationId = text(body['collaborationId']);
+    if (!collaborationId)
+      return flatError(reply, request, 400, 'invalid_request', 'collaborationId is required');
+    if (!(await service.getCollaboration(collaborationId)))
+      return flatError(reply, request, 404, 'collaboration_not_found', 'no such collaboration');
+    const result = await service.addParticipant({
+      collaborationId,
+      principalType: 'human',
+      principalId: principal ? principal.user.id : '',
+      role: 'contributor',
+      participantScope: 'collaboration',
+      actorType: 'human',
+      actorId: principal ? principal.user.id : ''
+    });
+    if (result.outcome === 'rejected')
+      return flatError(reply, request, 403, 'participant_refused', result.reason);
+    return reply.code(201).send({ collaborator: toCollaboratorView(result.participant) });
+  });
+
+  // POST /api/self/v1/collaborators/remove → mark a collaborator removed
+  app.post('/api/self/v1/collaborators/remove', async (request, reply) => {
+    const principal = await principalOf(request, reply);
+    if (guard && !principal) return reply;
+    const body = (request.body ?? {}) as Record<string, string | undefined>;
+    const collaborationId = text(body['collaborationId']);
+    const principalType = text(body['principalType']);
+    const principalId = text(body['principalId']);
+    if (!collaborationId || !principalId)
+      return flatError(
+        reply,
+        request,
+        400,
+        'invalid_request',
+        'collaborationId and principalId are required'
+      );
+    if (!(await service.getCollaboration(collaborationId)))
+      return flatError(reply, request, 404, 'collaboration_not_found', 'no such collaboration');
+    const removed = await service.removeParticipant({
+      collaborationId,
+      principalType: principalType === 'agent' ? 'agent' : 'human',
+      principalId,
+      actorType: 'human',
+      actorId: principal ? principal.user.id : '',
+      now: new Date()
+    });
+    if (!removed)
+      return flatError(reply, request, 404, 'participant_not_found', 'no such active participant');
+    return reply.send({ collaborator: toCollaboratorView(removed) });
+  });
+
   // GET /api/self/v1/collaboration-threads?collaborationId → main thread view
   app.get('/api/self/v1/collaboration-threads', async (request, reply) => {
     const principal = await principalOf(request, reply);

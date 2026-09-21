@@ -234,6 +234,27 @@ export class InMemoryCollaborationStore implements CollaborationStore {
     return { outcome: 'added', participant: structuredClone(participant) };
   }
 
+  async removeParticipant(input: {
+    collaborationId: string;
+    principalType: 'human' | 'agent' | 'service';
+    principalId: string;
+    actorType: 'human' | 'agent' | 'service';
+    actorId: string;
+    now: Date;
+  }): Promise<import('./domain.js').ParticipantRecord | null> {
+    const record = [...this.participants.values()].find(
+      (p) =>
+        p.collaborationId === input.collaborationId &&
+        p.principalType === input.principalType &&
+        p.principalId === input.principalId &&
+        p.status !== 'removed'
+    );
+    if (!record) return null;
+    record.status = 'removed';
+    record.updatedAt = input.now;
+    return record;
+  }
+
   async listParticipants(collaborationId: string): Promise<ParticipantRecord[]> {
     return [...this.participants.values()]
       .filter((participant) => participant.collaborationId === collaborationId)

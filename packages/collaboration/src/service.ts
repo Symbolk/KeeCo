@@ -240,6 +240,17 @@ export class CollaborationService {
     return result;
   }
 
+  async removeParticipant(input: {
+    collaborationId: string;
+    principalType: 'human' | 'agent' | 'service';
+    principalId: string;
+    actorType: 'human' | 'agent' | 'service';
+    actorId: string;
+    now: Date;
+  }): Promise<import('./domain.js').ParticipantRecord | null> {
+    return this.store.removeParticipant(input);
+  }
+
   async listParticipants(collaborationId: string): Promise<ParticipantRecord[]> {
     return this.store.listParticipants(collaborationId);
   }

@@ -242,7 +242,7 @@ export class PgCollaborationStore implements CollaborationStore {
           input.now
         ]
       );
-      const owner = await client.query<ParticipantRow>(
+      const owner = await client.query<CollabRow>(
         `INSERT INTO collaboration_participants
            (id, collaboration_id, principal_type, principal_id, role, participant_scope, status, added_by, reason, created_at, updated_at)
          VALUES ($1, $2, 'human', $3, 'owner', 'collaboration', 'active', $3, NULL, $4, $4) RETURNING *`,
@@ -409,6 +409,40 @@ export class PgCollaborationStore implements CollaborationStore {
         );
       }
       return { outcome: 'added', participant };
+    });
+  }
+
+  async removeParticipant(input: {
+    collaborationId: string;
+    principalType: 'human' | 'agent' | 'service';
+    principalId: string;
+    actorType: 'human' | 'agent' | 'service';
+    actorId: string;
+    now: Date;
+  }): Promise<ParticipantRecord | null> {
+    return this.transaction(async (client) => {
+      const result = await client.query<ParticipantRow>(
+        `UPDATE collaboration_participants
+         SET status = 'removed', updated_at = $4
+         WHERE collaboration_id = $1 AND principal_type = $2 AND principal_id = $3
+           AND status <> 'removed'
+         RETURNING *`,
+        [input.collaborationId, input.principalType, input.principalId, input.now]
+      );
+      const row = result.rows[0];
+      if (!row) return null;
+      await this.emit(
+        client,
+        input.collaborationId,
+        'participant.removed',
+        {
+          principalType: input.principalType,
+          principalId: input.principalId,
+          removedBy: { type: input.actorType, id: input.actorId }
+        },
+        input.now
+      );
+      return toParticipant(row);
     });
   }
 

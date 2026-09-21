@@ -73,6 +73,15 @@ export interface CollaborationStore {
     options: { limit: number; afterCreatedAt?: Date; afterId?: string }
   ): Promise<CollaborationRecord[]>;
 
+  removeParticipant(input: {
+    collaborationId: string;
+    principalType: 'human' | 'agent' | 'service';
+    principalId: string;
+    actorType: 'human' | 'agent' | 'service';
+    actorId: string;
+    now: Date;
+  }): Promise<ParticipantRecord | null>;
+
   addParticipant(
     input: AddParticipantInput & { participantId: string; now: Date }
   ): Promise<AddParticipantResult>;

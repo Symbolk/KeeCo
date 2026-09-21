@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T12:58:36.263Z",
+  "updatedAt": "2026-09-21T13:02:27.530Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -97,11 +97,16 @@
           "group": "literal:other"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/oauth-auth.ts:197",
+        "route": "GET /api/center/v1/auth/dingtalk/authorize"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [
         "literal-context"
       ],
@@ -126,11 +131,16 @@
           "anchor": "/api/center/v1/auth/dingtalk/callback"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/oauth-auth.ts:199",
+        "route": "POST /api/center/v1/auth/dingtalk/callback"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -153,11 +163,16 @@
           "anchor": "/api/center/v1/auth/dingtalk/config"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/oauth-auth.ts:198",
+        "route": "GET /api/center/v1/auth/dingtalk/config"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -181,7 +196,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/oauth-auth.ts:267",
+        "locator": "apps/api/src/oauth-auth.ts:205",
         "route": "POST /api/center/v1/auth/email-otp/send"
       },
       "evidence": [],
@@ -213,7 +228,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/oauth-auth.ts:277",
+        "locator": "apps/api/src/oauth-auth.ts:215",
         "route": "POST /api/center/v1/auth/email-otp/verify"
       },
       "evidence": [],
@@ -243,11 +258,16 @@
           "group": "literal:other"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/oauth-auth.ts:194",
+        "route": "GET /api/center/v1/auth/feishu/authorize"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [
         "literal-context"
       ],
@@ -272,11 +292,16 @@
           "anchor": "/api/center/v1/auth/feishu/callback"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/oauth-auth.ts:196",
+        "route": "POST /api/center/v1/auth/feishu/callback"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -299,11 +324,16 @@
           "anchor": "/api/center/v1/auth/feishu/config"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/oauth-auth.ts:195",
+        "route": "GET /api/center/v1/auth/feishu/config"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -327,7 +357,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/oauth-auth.ts:288",
+        "locator": "apps/api/src/oauth-auth.ts:226",
         "route": "POST /api/center/v1/auth/forgot-password"
       },
       "evidence": [],
@@ -406,11 +436,16 @@
           "group": "literal:other"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/oauth-auth.ts:200",
+        "route": "GET /api/center/v1/auth/wecom/authorize"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [
         "literal-context"
       ],
@@ -435,11 +470,16 @@
           "anchor": "/api/center/v1/auth/wecom/callback"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/oauth-auth.ts:201",
+        "route": "POST /api/center/v1/auth/wecom/callback"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -8244,7 +8284,9 @@
       "status": "accepted",
       "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": [
+        "file-bytes"
+      ],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:363 → apps/api/src/skill.ts:362); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -11664,7 +11706,9 @@
       "status": "accepted",
       "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": [
+        "multipart-upload"
+      ],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:534 → apps/api/src/knowledge.ts:510); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -17754,7 +17798,10 @@
       "status": "accepted",
       "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": [
+        "multipart-upload",
+        "file-bytes"
+      ],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:354 → apps/api/src/skill.ts:353); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -17809,7 +17856,9 @@
       "status": "accepted",
       "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": [
+        "file-bytes"
+      ],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:355 → apps/api/src/skill.ts:354); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [

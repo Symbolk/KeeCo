@@ -114,4 +114,84 @@ describePg('workflow executions surface (PostgreSQL)', () => {
       expect(response.json().error.code).toBe(code);
     }
   });
+
+  it('serves the agent executions chain with plugin pins and terminal cancel', async () => {
+    const fileConfig = await loadConfig(databaseConfig);
+    if (!fileConfig.database) throw new Error('Integration database is not configured');
+    const pool: Pool = createPool(fileConfig.database, () => {});
+    cleanup.push(() => pool.end());
+    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+
+    const app: FastifyInstance = Fastify({ logger: false });
+    registerRuntimeExecRoutes(app, {
+      pool,
+      authorize: async () => true,
+      resolveActor: () => ({ tenantId: 'local', userId: 'usr-exec-test' })
+    });
+    cleanup.push(() => app.close());
+    await app.ready();
+
+    const runId = randomBytes(4).toString('hex');
+    const started = await app.inject({
+      method: 'POST',
+      url: '/api/runtime/v1/agent-executions',
+      payload: { agentId: `ag_it_${runId}`, triggerKind: 'manual' }
+    });
+    expect(started.statusCode).toBe(201);
+    const executionId = started.json().id as string;
+    expect(executionId).toMatch(/^aexec_/);
+
+    const detail = await app.inject({
+      url: `/api/runtime/v1/agent-executions/detail?executionID=${executionId}`
+    });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json().agentId).toBe(`ag_it_${runId}`);
+    expect(
+      (
+        await app.inject({
+          url: '/api/runtime/v1/agent-executions/detail?executionID=aexec_absent_it'
+        })
+      ).statusCode
+    ).toBe(404);
+
+    const observation = await app.inject({
+      url: `/api/runtime/v1/agent-executions/observation?executionID=${executionId}`
+    });
+    expect(observation.statusCode).toBe(200);
+    expect(observation.json().execution.id).toBe(executionId);
+
+    const result = await app.inject({
+      url: `/api/runtime/v1/agent-executions/result?executionID=${executionId}`
+    });
+    expect(result.statusCode).toBe(200);
+    expect(result.json()).toMatchObject({ executionId, status: 'pending' });
+
+    const pin = await app.inject({
+      method: 'POST',
+      url: '/api/runtime/v1/agent-executions/plugins/revisions',
+      payload: { executionID: executionId, pluginKey: `it-plugin-${runId}`, revision: 'rev-1' }
+    });
+    expect(pin.statusCode).toBe(200);
+    const pins = await app.inject({
+      url: `/api/runtime/v1/agent-executions/plugins?executionID=${executionId}`
+    });
+    expect(pins.statusCode).toBe(200);
+    expect(
+      (pins.json().plugins as { key: string; revision: string }[]).some(
+        (p) => p.key === `it-plugin-${runId}` && p.revision === 'rev-1'
+      )
+    ).toBe(true);
+
+    const cancelled = await app.inject({
+      method: 'POST',
+      url: `/api/runtime/v1/agent-executions/cancel?executionID=${executionId}`
+    });
+    expect(cancelled.statusCode).toBe(200);
+    expect(cancelled.json().status).toBe('cancelled');
+    const cancelAgain = await app.inject({
+      method: 'POST',
+      url: `/api/runtime/v1/agent-executions/cancel?executionID=${executionId}`
+    });
+    expect(cancelAgain.statusCode).toBe(404);
+  });
 });

@@ -329,3 +329,16 @@ M01a 已交付 table/tool/writer/file-source 四份机器可读账本、cutover-
 - 仍开放（承接上轮）：ToB/ToC 预备（Q1–Q3 未确认）；ACP PG；
   跨进程 `acp-host-grant`；P14-5c；P15/P17/P18、P19 剩余批次、
   P21c/d、P23/P24/P25e。
+
+## 2026-09-22 校正（第三十六轮，P19 batch 18）
+
+- P19 batch 18 完成：agent executions + self 会话面 14 条独立复验（双跑
+  exit 0）；该 14 条并行会话在途批次已先行晋级（359 accepted），本轮
+  贡献为复验证据 + 两个 PG 集成测试（agent-conversations 新建，
+  runtime-executions 增 agent-executions 用例）。账本 json 含其在途
+  晋级，按惯例留它的提交携带。详见
+  [2026-09-21-p19-round1.md](../verification/2026-09-21-p19-round1.md)
+  第十八轮节。
+- 仍开放（承接上轮）：ToB/ToC 预备（Q1–Q3 未确认）；ACP PG；
+  跨进程 `acp-host-grant`；P14-5c；P15/P17/P18、P19 剩余批次、
+  P21c/d、P23/P24/P25e。

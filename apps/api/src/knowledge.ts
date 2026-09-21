@@ -191,19 +191,19 @@ export function registerKnowledgeRoutes(
     return service;
   };
 
-  const register = (root: string, scope: 'tenant' | 'self'): void => {
-    app.post(`${root}/query`, async (request, reply) => {
+  const onQuery = (surface: 'tenant' | 'self') => async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const actor = await actorOf(request);
         const limit = parseLimit((request.query as { limit?: string }).limit);
-        const items = await requireService().list(actor, scope, limit);
+        const items = await requireService().list(actor, surface, limit);
         return reply.send({ data: items.map(toBaseWire) });
       } catch (error) {
         return sendError(error, request, reply);
       }
-    });
+    };
 
-    app.post(`${root}/get`, async (request, reply) => {
+  const onGet =
+    (_surface: 'tenant' | 'self') => async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const actor = await actorOf(request);
         const id = (request.query as { id?: string }).id ?? '';
@@ -211,9 +211,10 @@ export function registerKnowledgeRoutes(
       } catch (error) {
         return sendError(error, request, reply);
       }
-    });
+    };
 
-    app.post(root, { bodyLimit: MAX_REQUEST_BYTES }, async (request, reply) => {
+  const onCreate =
+    (_surface: 'tenant' | 'self') => async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const actor = await actorOf(request);
         const body = (request.body ?? {}) as {
@@ -237,9 +238,10 @@ export function registerKnowledgeRoutes(
       } catch (error) {
         return sendError(error, request, reply);
       }
-    });
+    };
 
-    app.post(`${root}/update`, { bodyLimit: MAX_REQUEST_BYTES }, async (request, reply) => {
+  const onUpdate =
+    (_surface: 'tenant' | 'self') => async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const actor = await actorOf(request);
         const id = (request.query as { id?: string }).id ?? '';
@@ -263,9 +265,10 @@ export function registerKnowledgeRoutes(
       } catch (error) {
         return sendError(error, request, reply);
       }
-    });
+    };
 
-    app.post(`${root}/delete`, async (request, reply) => {
+  const onRemove =
+    (_surface: 'tenant' | 'self') => async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const actor = await actorOf(request);
         const id = (request.query as { id?: string }).id ?? '';
@@ -274,11 +277,11 @@ export function registerKnowledgeRoutes(
       } catch (error) {
         return sendError(error, request, reply);
       }
-    });
+    };
+  // ---- documents ----
 
-    // ---- documents ----
-
-    app.post(`${root}/documents/query`, async (request, reply) => {
+  const onDocumentsQuery =
+    (_surface: 'tenant' | 'self') => async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const actor = await actorOf(request);
         const query = request.query as { knowledgeBaseId?: string; limit?: string };
@@ -292,9 +295,10 @@ export function registerKnowledgeRoutes(
       } catch (error) {
         return sendError(error, request, reply);
       }
-    });
+    };
 
-    app.post(`${root}/documents/get`, async (request, reply) => {
+  const onDocumentsGet =
+    (_surface: 'tenant' | 'self') => async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const actor = await actorOf(request);
         const id = (request.query as { id?: string }).id ?? '';
@@ -302,9 +306,10 @@ export function registerKnowledgeRoutes(
       } catch (error) {
         return sendError(error, request, reply);
       }
-    });
+    };
 
-    app.post(`${root}/documents`, async (request, reply) => {
+  const onDocumentsCreate =
+    (_surface: 'tenant' | 'self') => async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const actor = await actorOf(request);
         const raw = request.body;
@@ -349,9 +354,10 @@ export function registerKnowledgeRoutes(
       } catch (error) {
         return sendError(error, request, reply);
       }
-    });
+    };
 
-    app.post(`${root}/documents/refresh`, async (request, reply) => {
+  const onDocumentsRefresh =
+    (_surface: 'tenant' | 'self') => async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const actor = await actorOf(request);
         const id = (request.query as { id?: string }).id ?? '';
@@ -359,9 +365,10 @@ export function registerKnowledgeRoutes(
       } catch (error) {
         return sendError(error, request, reply);
       }
-    });
+    };
 
-    app.post(`${root}/documents/delete`, async (request, reply) => {
+  const onDocumentsDelete =
+    (_surface: 'tenant' | 'self') => async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const actor = await actorOf(request);
         const id = (request.query as { id?: string }).id ?? '';
@@ -370,11 +377,11 @@ export function registerKnowledgeRoutes(
       } catch (error) {
         return sendError(error, request, reply);
       }
-    });
+    };
+  // ---- chunks ----
 
-    // ---- chunks ----
-
-    app.post(`${root}/chunks/query`, async (request, reply) => {
+  const onChunksQuery =
+    (_surface: 'tenant' | 'self') => async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const actor = await actorOf(request);
         const query = request.query as {
@@ -395,9 +402,10 @@ export function registerKnowledgeRoutes(
       } catch (error) {
         return sendError(error, request, reply);
       }
-    });
+    };
 
-    app.post(`${root}/chunks`, { bodyLimit: MAX_REQUEST_BYTES }, async (request, reply) => {
+  const onChunksCreate =
+    (_surface: 'tenant' | 'self') => async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const actor = await actorOf(request);
         const query = request.query as { knowledgeBaseId?: string; documentId?: string };
@@ -412,9 +420,10 @@ export function registerKnowledgeRoutes(
       } catch (error) {
         return sendError(error, request, reply);
       }
-    });
+    };
 
-    app.post(`${root}/chunks/update`, { bodyLimit: MAX_REQUEST_BYTES }, async (request, reply) => {
+  const onChunksUpdate =
+    (_surface: 'tenant' | 'self') => async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const actor = await actorOf(request);
         const query = request.query as {
@@ -434,9 +443,10 @@ export function registerKnowledgeRoutes(
       } catch (error) {
         return sendError(error, request, reply);
       }
-    });
+    };
 
-    app.post(`${root}/chunks/delete`, async (request, reply) => {
+  const onChunksDelete =
+    (_surface: 'tenant' | 'self') => async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const actor = await actorOf(request);
         const query = request.query as {
@@ -454,43 +464,41 @@ export function registerKnowledgeRoutes(
       } catch (error) {
         return sendError(error, request, reply);
       }
-    });
+    };
 
-    // ---- retrieval & usage ----
+  // ---- retrieval & usage ----
 
-    app.post(
-      `${root}/retrieval/query`,
-      { bodyLimit: MAX_REQUEST_BYTES },
-      async (request, reply) => {
-        try {
-          const actor = await actorOf(request);
-          const knowledgeBaseId =
-            (request.query as { knowledgeBaseId?: string }).knowledgeBaseId ?? '';
-          const body = (request.body ?? {}) as {
-            query?: string;
-            topK?: number;
-            filter?: Record<string, unknown>;
-          };
-          const results = await requireService().retrieve(actor, knowledgeBaseId, {
-            query: typeof body.query === 'string' ? body.query : '',
-            topK: typeof body.topK === 'number' ? body.topK : 0,
-            filter: body.filter ?? {}
-          });
-          return reply.send({
-            data: results.map((result) => ({
-              text: result.text,
-              score: result.score,
-              sourceRef: result.sourceRef,
-              metadata: result.metadata
-            }))
-          });
-        } catch (error) {
-          return sendError(error, request, reply);
-        }
+  const onRetrievalQuery =
+    (_surface: 'tenant' | 'self') => async (request: FastifyRequest, reply: FastifyReply) => {
+      try {
+        const actor = await actorOf(request);
+        const knowledgeBaseId =
+          (request.query as { knowledgeBaseId?: string }).knowledgeBaseId ?? '';
+        const body = (request.body ?? {}) as {
+          query?: string;
+          topK?: number;
+          filter?: Record<string, unknown>;
+        };
+        const results = await requireService().retrieve(actor, knowledgeBaseId, {
+          query: typeof body.query === 'string' ? body.query : '',
+          topK: typeof body.topK === 'number' ? body.topK : 0,
+          filter: body.filter ?? {}
+        });
+        return reply.send({
+          data: results.map((result) => ({
+            text: result.text,
+            score: result.score,
+            sourceRef: result.sourceRef,
+            metadata: result.metadata
+          }))
+        });
+      } catch (error) {
+        return sendError(error, request, reply);
       }
-    );
+    };
 
-    app.post(`${root}/workflow-usage`, async (request, reply) => {
+  const onWorkflowUsage =
+    (_surface: 'tenant' | 'self') => async (request: FastifyRequest, reply: FastifyReply) => {
       try {
         const actor = await actorOf(request);
         const knowledgeBaseId =
@@ -507,9 +515,58 @@ export function registerKnowledgeRoutes(
       } catch (error) {
         return sendError(error, request, reply);
       }
-    });
-  };
+    };
 
-  register('/api/v1/knowledge', 'tenant');
-  register('/api/self/v1/knowledge', 'self');
+  app.post('/api/v1/knowledge/query', onQuery('tenant'));
+  app.post('/api/self/v1/knowledge/query', onQuery('self'));
+  app.post('/api/v1/knowledge/get', onGet('tenant'));
+  app.post('/api/self/v1/knowledge/get', onGet('self'));
+  app.post('/api/v1/knowledge', { bodyLimit: MAX_REQUEST_BYTES }, onCreate('tenant'));
+  app.post('/api/self/v1/knowledge', { bodyLimit: MAX_REQUEST_BYTES }, onCreate('self'));
+  app.post('/api/v1/knowledge/update', { bodyLimit: MAX_REQUEST_BYTES }, onUpdate('tenant'));
+  app.post('/api/self/v1/knowledge/update', { bodyLimit: MAX_REQUEST_BYTES }, onUpdate('self'));
+  app.post('/api/v1/knowledge/delete', onRemove('tenant'));
+  app.post('/api/self/v1/knowledge/delete', onRemove('self'));
+  app.post('/api/v1/knowledge/documents/query', onDocumentsQuery('tenant'));
+  app.post('/api/self/v1/knowledge/documents/query', onDocumentsQuery('self'));
+  app.post('/api/v1/knowledge/documents/get', onDocumentsGet('tenant'));
+  app.post('/api/self/v1/knowledge/documents/get', onDocumentsGet('self'));
+  app.post('/api/v1/knowledge/documents', onDocumentsCreate('tenant'));
+  app.post('/api/self/v1/knowledge/documents', onDocumentsCreate('self'));
+  app.post('/api/v1/knowledge/documents/refresh', onDocumentsRefresh('tenant'));
+  app.post('/api/self/v1/knowledge/documents/refresh', onDocumentsRefresh('self'));
+  app.post('/api/v1/knowledge/documents/delete', onDocumentsDelete('tenant'));
+  app.post('/api/self/v1/knowledge/documents/delete', onDocumentsDelete('self'));
+  app.post('/api/v1/knowledge/chunks/query', onChunksQuery('tenant'));
+  app.post('/api/self/v1/knowledge/chunks/query', onChunksQuery('self'));
+  app.post('/api/v1/knowledge/chunks', { bodyLimit: MAX_REQUEST_BYTES }, onChunksCreate('tenant'));
+  app.post(
+    '/api/self/v1/knowledge/chunks',
+    { bodyLimit: MAX_REQUEST_BYTES },
+    onChunksCreate('self')
+  );
+  app.post(
+    '/api/v1/knowledge/chunks/update',
+    { bodyLimit: MAX_REQUEST_BYTES },
+    onChunksUpdate('tenant')
+  );
+  app.post(
+    '/api/self/v1/knowledge/chunks/update',
+    { bodyLimit: MAX_REQUEST_BYTES },
+    onChunksUpdate('self')
+  );
+  app.post('/api/v1/knowledge/chunks/delete', onChunksDelete('tenant'));
+  app.post('/api/self/v1/knowledge/chunks/delete', onChunksDelete('self'));
+  app.post(
+    '/api/v1/knowledge/retrieval/query',
+    { bodyLimit: MAX_REQUEST_BYTES },
+    onRetrievalQuery('tenant')
+  );
+  app.post(
+    '/api/self/v1/knowledge/retrieval/query',
+    { bodyLimit: MAX_REQUEST_BYTES },
+    onRetrievalQuery('self')
+  );
+  app.post('/api/v1/knowledge/workflow-usage', onWorkflowUsage('tenant'));
+  app.post('/api/self/v1/knowledge/workflow-usage', onWorkflowUsage('self'));
 }

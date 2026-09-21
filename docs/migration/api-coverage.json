@@ -2,7 +2,11 @@
   "ledgerVersion": 1,
   "updatedAt": "2026-09-20T11:46:52.247Z",
   "source": {
-    "frontendScan": ["src/client/shared", "src/client/app", "src/client/admin"],
+    "frontendScan": [
+      "src/client/shared",
+      "src/client/app",
+      "src/client/admin"
+    ],
     "nodeScan": "apps/api/src",
     "testScan": "tests",
     "legacyBackendSource": {
@@ -98,7 +102,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["literal-context"],
+      "needsReview": [
+        "literal-context"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -232,7 +238,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["literal-context"],
+      "needsReview": [
+        "literal-context"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -388,7 +396,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["literal-context"],
+      "needsReview": [
+        "literal-context"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -485,7 +495,9 @@
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["file-bytes"],
+      "needsReview": [
+        "file-bytes"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -520,7 +532,9 @@
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["file-bytes"],
+      "needsReview": [
+        "file-bytes"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -616,7 +630,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["literal-context"],
+      "needsReview": [
+        "literal-context"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -1748,7 +1764,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["literal-context"],
+      "needsReview": [
+        "literal-context"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -1774,7 +1792,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["literal-context"],
+      "needsReview": [
+        "literal-context"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -1800,7 +1820,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["literal-context"],
+      "needsReview": [
+        "literal-context"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -1826,7 +1848,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["literal-context"],
+      "needsReview": [
+        "literal-context"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -1885,7 +1909,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["literal-context"],
+      "needsReview": [
+        "literal-context"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -1938,7 +1964,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["literal-context"],
+      "needsReview": [
+        "literal-context"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -1964,7 +1992,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["literal-context"],
+      "needsReview": [
+        "literal-context"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -2091,7 +2121,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["beacon"],
+      "needsReview": [
+        "beacon"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -2685,7 +2717,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["multipart-upload"],
+      "needsReview": [
+        "multipart-upload"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -2745,7 +2779,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["file-bytes"],
+      "needsReview": [
+        "file-bytes"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -3264,8 +3300,14 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": ["literal-context", "ws-protocol", "ws-from-node-route"],
+      "gaps": [
+        "no-test-locator-found"
+      ],
+      "needsReview": [
+        "literal-context",
+        "ws-protocol",
+        "ws-from-node-route"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -3403,7 +3445,9 @@
       "gaps": [
         "ws-acceptance-pending: 协议矩阵与验收口径见 docs/migration/collaboration-ws-protocol.md"
       ],
-      "needsReview": ["ws-protocol"],
+      "needsReview": [
+        "ws-protocol"
+      ],
       "notes": "Node 已注册 websocket 路由（apps/api/src/collaboration-ws.ts），行为验收未完成",
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -3662,8 +3706,13 @@
       ],
       "status": "pending-migration",
       "statusReason": null,
-      "gaps": ["node registers POST but frontend uses GET"],
-      "needsReview": ["literal-context", "node-method-mismatch"],
+      "gaps": [
+        "node registers POST but frontend uses GET"
+      ],
+      "needsReview": [
+        "literal-context",
+        "node-method-mismatch"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -4037,7 +4086,11 @@
       "gaps": [
         "ws-acceptance-pending: 协议矩阵与验收口径见 docs/migration/collaboration-ws-protocol.md"
       ],
-      "needsReview": ["literal-context", "ws-protocol", "ws-from-node-route"],
+      "needsReview": [
+        "literal-context",
+        "ws-protocol",
+        "ws-from-node-route"
+      ],
       "notes": "Node 已注册 websocket 路由（apps/api/src/collaboration-ws.ts），行为验收未完成",
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -4210,8 +4263,12 @@
       ],
       "status": "pending-migration",
       "statusReason": null,
-      "gaps": ["node registers GET but frontend uses POST"],
-      "needsReview": ["node-method-mismatch"],
+      "gaps": [
+        "node registers GET but frontend uses POST"
+      ],
+      "needsReview": [
+        "node-method-mismatch"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -4304,8 +4361,12 @@
       ],
       "status": "pending-migration",
       "statusReason": null,
-      "gaps": ["node registers GET but frontend uses POST"],
-      "needsReview": ["node-method-mismatch"],
+      "gaps": [
+        "node registers GET but frontend uses POST"
+      ],
+      "needsReview": [
+        "node-method-mismatch"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -4806,7 +4867,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["literal-context"],
+      "needsReview": [
+        "literal-context"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -4832,7 +4895,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["literal-context"],
+      "needsReview": [
+        "literal-context"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -4945,7 +5010,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["literal-context"],
+      "needsReview": [
+        "literal-context"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -5031,7 +5098,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["literal-context"],
+      "needsReview": [
+        "literal-context"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -5057,7 +5126,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["literal-context"],
+      "needsReview": [
+        "literal-context"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -5079,14 +5150,32 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:525",
+        "route": "POST /api/self/v1/knowledge"
+      },
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21): base CRUD, multipart document upload + refresh + read-back, chunk pipeline on a real document, embedded-engine retrieval, workflow usage, self-surface round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:526 → apps/api/src/knowledge.ts:525); historical acceptance evidence retained, re-verify before accepting again",
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -5106,11 +5195,16 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:543",
+        "route": "POST /api/self/v1/knowledge/chunks"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5133,11 +5227,16 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:559",
+        "route": "POST /api/self/v1/knowledge/chunks/delete"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5160,11 +5259,16 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:541",
+        "route": "POST /api/self/v1/knowledge/chunks/query"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5187,11 +5291,16 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:553",
+        "route": "POST /api/self/v1/knowledge/chunks/update"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5214,14 +5323,32 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:529",
+        "route": "POST /api/self/v1/knowledge/delete"
+      },
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21): base CRUD, multipart document upload + refresh + read-back, chunk pipeline on a real document, embedded-engine retrieval, workflow usage, self-surface round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:530 → apps/api/src/knowledge.ts:529); historical acceptance evidence retained, re-verify before accepting again",
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -5241,12 +5368,19 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:535",
+        "route": "POST /api/self/v1/knowledge/documents"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
-      "needsReview": ["multipart-upload"],
+      "gaps": [
+        "no-test-locator-found"
+      ],
+      "needsReview": [
+        "multipart-upload"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -5268,11 +5402,16 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:539",
+        "route": "POST /api/self/v1/knowledge/documents/delete"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5295,11 +5434,16 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:533",
+        "route": "POST /api/self/v1/knowledge/documents/get"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5322,11 +5466,16 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:531",
+        "route": "POST /api/self/v1/knowledge/documents/query"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5349,11 +5498,16 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:537",
+        "route": "POST /api/self/v1/knowledge/documents/refresh"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5376,11 +5530,16 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:523",
+        "route": "POST /api/self/v1/knowledge/get"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5403,19 +5562,36 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:521",
+        "route": "POST /api/self/v1/knowledge/query"
+      },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-knowledge.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "pending-migration",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21): base CRUD, multipart document upload + refresh + read-back, chunk pipeline on a real document, embedded-engine retrieval, workflow usage, self-surface round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:522 → apps/api/src/knowledge.ts:521); historical acceptance evidence retained, re-verify before accepting again",
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -5435,11 +5611,16 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:565",
+        "route": "POST /api/self/v1/knowledge/retrieval/query"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5462,11 +5643,16 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:527",
+        "route": "POST /api/self/v1/knowledge/update"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5489,11 +5675,16 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:571",
+        "route": "POST /api/self/v1/knowledge/workflow-usage"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5815,7 +6006,9 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5845,7 +6038,9 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5875,7 +6070,9 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6503,7 +6700,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["literal-context"],
+      "needsReview": [
+        "literal-context"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -6737,8 +6936,13 @@
       ],
       "status": "pending-migration",
       "statusReason": null,
-      "gaps": ["node registers POST but frontend uses GET"],
-      "needsReview": ["literal-context", "node-method-mismatch"],
+      "gaps": [
+        "node registers POST but frontend uses GET"
+      ],
+      "needsReview": [
+        "literal-context",
+        "node-method-mismatch"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -7336,7 +7540,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["dynamic-path"],
+      "needsReview": [
+        "dynamic-path"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -7497,7 +7703,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["file-bytes"],
+      "needsReview": [
+        "file-bytes"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -7744,7 +7952,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["literal-context"],
+      "needsReview": [
+        "literal-context"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -10034,19 +10244,36 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:524",
+        "route": "POST /api/v1/knowledge"
+      },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-knowledge.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "pending-migration",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21): base CRUD, multipart document upload + refresh + read-back, chunk pipeline on a real document, embedded-engine retrieval, workflow usage, self-surface round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:525 → apps/api/src/knowledge.ts:524); historical acceptance evidence retained, re-verify before accepting again",
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10066,19 +10293,36 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:542",
+        "route": "POST /api/v1/knowledge/chunks"
+      },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-knowledge.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "pending-migration",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21): base CRUD, multipart document upload + refresh + read-back, chunk pipeline on a real document, embedded-engine retrieval, workflow usage, self-surface round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:543 → apps/api/src/knowledge.ts:542); historical acceptance evidence retained, re-verify before accepting again",
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10098,19 +10342,36 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:558",
+        "route": "POST /api/v1/knowledge/chunks/delete"
+      },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-knowledge.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "pending-migration",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21): base CRUD, multipart document upload + refresh + read-back, chunk pipeline on a real document, embedded-engine retrieval, workflow usage, self-surface round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:559 → apps/api/src/knowledge.ts:558); historical acceptance evidence retained, re-verify before accepting again",
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10130,19 +10391,36 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:540",
+        "route": "POST /api/v1/knowledge/chunks/query"
+      },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-knowledge.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "pending-migration",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21): base CRUD, multipart document upload + refresh + read-back, chunk pipeline on a real document, embedded-engine retrieval, workflow usage, self-surface round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:541 → apps/api/src/knowledge.ts:540); historical acceptance evidence retained, re-verify before accepting again",
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10162,19 +10440,36 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:548",
+        "route": "POST /api/v1/knowledge/chunks/update"
+      },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-knowledge.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "pending-migration",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21): base CRUD, multipart document upload + refresh + read-back, chunk pipeline on a real document, embedded-engine retrieval, workflow usage, self-surface round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:549 → apps/api/src/knowledge.ts:548); historical acceptance evidence retained, re-verify before accepting again",
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10194,14 +10489,32 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:528",
+        "route": "POST /api/v1/knowledge/delete"
+      },
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21): base CRUD, multipart document upload + refresh + read-back, chunk pipeline on a real document, embedded-engine retrieval, workflow usage, self-surface round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:529 → apps/api/src/knowledge.ts:528); historical acceptance evidence retained, re-verify before accepting again",
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10221,19 +10534,36 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:534",
+        "route": "POST /api/v1/knowledge/documents"
+      },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-knowledge.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "pending-migration",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21): base CRUD, multipart document upload + refresh + read-back, chunk pipeline on a real document, embedded-engine retrieval, workflow usage, self-surface round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": ["multipart-upload"],
+      "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10253,14 +10583,32 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:538",
+        "route": "POST /api/v1/knowledge/documents/delete"
+      },
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21): base CRUD, multipart document upload + refresh + read-back, chunk pipeline on a real document, embedded-engine retrieval, workflow usage, self-surface round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:539 → apps/api/src/knowledge.ts:538); historical acceptance evidence retained, re-verify before accepting again",
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10280,14 +10628,32 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:532",
+        "route": "POST /api/v1/knowledge/documents/get"
+      },
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21): base CRUD, multipart document upload + refresh + read-back, chunk pipeline on a real document, embedded-engine retrieval, workflow usage, self-surface round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:533 → apps/api/src/knowledge.ts:532); historical acceptance evidence retained, re-verify before accepting again",
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10307,19 +10673,36 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:530",
+        "route": "POST /api/v1/knowledge/documents/query"
+      },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-knowledge.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "pending-migration",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21): base CRUD, multipart document upload + refresh + read-back, chunk pipeline on a real document, embedded-engine retrieval, workflow usage, self-surface round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:531 → apps/api/src/knowledge.ts:530); historical acceptance evidence retained, re-verify before accepting again",
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10339,19 +10722,36 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:536",
+        "route": "POST /api/v1/knowledge/documents/refresh"
+      },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-knowledge.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "pending-migration",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21): base CRUD, multipart document upload + refresh + read-back, chunk pipeline on a real document, embedded-engine retrieval, workflow usage, self-surface round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:537 → apps/api/src/knowledge.ts:536); historical acceptance evidence retained, re-verify before accepting again",
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10371,19 +10771,36 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:522",
+        "route": "POST /api/v1/knowledge/get"
+      },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-knowledge.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "pending-migration",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21): base CRUD, multipart document upload + refresh + read-back, chunk pipeline on a real document, embedded-engine retrieval, workflow usage, self-surface round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:523 → apps/api/src/knowledge.ts:522); historical acceptance evidence retained, re-verify before accepting again",
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10403,19 +10820,36 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:520",
+        "route": "POST /api/v1/knowledge/query"
+      },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-knowledge.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "pending-migration",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21): base CRUD, multipart document upload + refresh + read-back, chunk pipeline on a real document, embedded-engine retrieval, workflow usage, self-surface round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:521 → apps/api/src/knowledge.ts:520); historical acceptance evidence retained, re-verify before accepting again",
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10435,19 +10869,36 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:560",
+        "route": "POST /api/v1/knowledge/retrieval/query"
+      },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-knowledge.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "pending-migration",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21): base CRUD, multipart document upload + refresh + read-back, chunk pipeline on a real document, embedded-engine retrieval, workflow usage, self-surface round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:561 → apps/api/src/knowledge.ts:560); historical acceptance evidence retained, re-verify before accepting again",
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10467,14 +10918,32 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:526",
+        "route": "POST /api/v1/knowledge/update"
+      },
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21): base CRUD, multipart document upload + refresh + read-back, chunk pipeline on a real document, embedded-engine retrieval, workflow usage, self-surface round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:527 → apps/api/src/knowledge.ts:526); historical acceptance evidence retained, re-verify before accepting again",
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10494,19 +10963,36 @@
           "anchor": "/api/self/v1/knowledge"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/knowledge.ts:570",
+        "route": "POST /api/v1/knowledge/workflow-usage"
+      },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-knowledge.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "pending-migration",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21): base CRUD, multipart document upload + refresh + read-back, chunk pipeline on a real document, embedded-engine retrieval, workflow usage, self-surface round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:571 → apps/api/src/knowledge.ts:570); historical acceptance evidence retained, re-verify before accepting again",
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "acceptance-stale"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10765,7 +11251,9 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -11060,7 +11548,9 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -11194,7 +11684,9 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -11399,7 +11891,9 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -11429,7 +11923,9 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -11598,7 +12094,9 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -11779,7 +12277,9 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -12077,7 +12577,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["multipart-upload"],
+      "needsReview": [
+        "multipart-upload"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -12104,7 +12606,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["multipart-upload"],
+      "needsReview": [
+        "multipart-upload"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -12395,7 +12899,9 @@
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["file-bytes"],
+      "needsReview": [
+        "file-bytes"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -13481,7 +13987,9 @@
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["dynamic-path"],
+      "needsReview": [
+        "dynamic-path"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -14950,7 +15458,9 @@
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["multipart-upload"],
+      "needsReview": [
+        "multipart-upload"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -15875,7 +16385,10 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["multipart-upload", "file-bytes"],
+      "needsReview": [
+        "multipart-upload",
+        "file-bytes"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -15902,7 +16415,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["file-bytes"],
+      "needsReview": [
+        "file-bytes"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -17997,7 +18512,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["literal-context"],
+      "needsReview": [
+        "literal-context"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -18024,7 +18541,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["dynamic-path"],
+      "needsReview": [
+        "dynamic-path"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -18057,7 +18576,9 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["dynamic-path"],
+      "needsReview": [
+        "dynamic-path"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -18080,7 +18601,9 @@
       "gaps": [
         "legacy-disposition-required: 旧结论（api-inventory.md WS 清单第 5 条“前端无调用点、按遗留面处理”）仅为待核历史——“无前端调用点”与禁用公告都不是退役批准，需产品/架构给出可审阅处置决定后才能改状态"
       ],
-      "needsReview": ["legacy-disposition-required"],
+      "needsReview": [
+        "legacy-disposition-required"
+      ],
       "notes": "登记以防丢失；处置决定须记入 unsupportedDecision{source,approvedBy,scope} 后才允许 explicitly-unsupported",
       "reviewOverrides": null,
       "origin": "docs/migration/api-inventory.md",
@@ -18102,7 +18625,9 @@
       "gaps": [
         "deployment-served: 由 Edge/部署层提供，vite 开发代理见 src/client/vite.config.ts:126"
       ],
-      "needsReview": ["deployment-served"],
+      "needsReview": [
+        "deployment-served"
+      ],
       "notes": "树内无浏览器调用点（部署注入）；不属于 apps/api，须由部署域验收",
       "reviewOverrides": null,
       "origin": "src/client/vite.config.ts",
@@ -18124,7 +18649,9 @@
       "gaps": [
         "deployment-served: 文档站点挂载路径（vite 代理 src/client/vite.config.ts:125），由部署/文档域提供——部署归属不等于产品不支持，须由部署/文档域确认处置"
       ],
-      "needsReview": ["deployment-served"],
+      "needsReview": [
+        "deployment-served"
+      ],
       "notes": "登记以防丢失；非 apps/api 契约，处置归部署/文档域",
       "reviewOverrides": null,
       "origin": "src/client/vite.config.ts",
@@ -18146,7 +18673,9 @@
       "gaps": [
         "non-caller-candidate: src/client/admin/pages/tenant/agents/components/SandboxManifestDeclarationTab.tsx:50 的 /healthz 是沙箱清单声明中的容器健康探针路径（数据字段，非浏览器请求）——非调用候选须与产品不支持区分，处置归沙箱/部署域"
       ],
-      "needsReview": ["non-caller-candidate"],
+      "needsReview": [
+        "non-caller-candidate"
+      ],
       "notes": "登记以防丢失；静态托管另有 /healthz 健康检查期望（api-inventory §4），两者都待部署域确认",
       "reviewOverrides": null,
       "origin": "src/client/admin/pages/tenant/agents/components/SandboxManifestDeclarationTab.tsx",

@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T12:03:03.358Z",
+  "updatedAt": "2026-09-21T12:13:09.131Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -2745,11 +2745,16 @@
           "anchor": "/api/self/v1/agent-attachments"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/agent-attachments.ts:127",
+        "route": "POST /api/self/v1/agent-attachments"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [
         "multipart-upload"
       ],
@@ -2774,11 +2779,16 @@
           "anchor": "/api/self/v1/agent-attachments/detail"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/agent-attachments.ts:174",
+        "route": "GET /api/self/v1/agent-attachments/detail"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -2808,7 +2818,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:56",
+        "locator": "apps/api/src/agent-attachments.ts:245",
         "route": "GET /api/self/v1/agent-attachments/download"
       },
       "evidence": [
@@ -2844,11 +2854,16 @@
           "anchor": "/api/self/v1/agent-attachments/parse/retry"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/agent-attachments.ts:228",
+        "route": "POST /api/self/v1/agent-attachments/parse/retry"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -2871,11 +2886,16 @@
           "anchor": "/api/self/v1/agent-attachments/text"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/agent-attachments.ts:198",
+        "route": "GET /api/self/v1/agent-attachments/text"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -4108,7 +4128,7 @@
         }
       ],
       "status": "implemented-unverified",
-      "statusReason": "acceptance invalidated: node implementation changed (was apps/api/src/collaboration-legacy.ts:300 GET /api/self/v1/collaboration-runs, now apps/api/src/collaboration-legacy.ts:399 GET /api/self/v1/collaboration-runs) — re-verification required",
+      "statusReason": null,
       "gaps": [],
       "needsReview": [
         "acceptance-stale"
@@ -7947,7 +7967,12 @@
         "file-bytes"
       ],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:363 → apps/api/src/skill.ts:362); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "file-bytes"
+        ],
+        "note": "P19 batch 7 live acceptance: digest-verified upload then read by digest"
+      },
       "unsupportedDecision": null
     },
     {
@@ -17424,7 +17449,13 @@
         "file-bytes"
       ],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:354 → apps/api/src/skill.ts:353); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "multipart-upload",
+          "file-bytes"
+        ],
+        "note": "frontend uploads raw bytes with Content-Type (src/client/shared/api/endpoints.ts:558 rawBody, no multipart in the contract); P19 batch 7 live acceptance verified the content-addressed upload with sha256 digest round-trip"
+      },
       "unsupportedDecision": null
     },
     {
@@ -17475,7 +17506,12 @@
         "file-bytes"
       ],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:355 → apps/api/src/skill.ts:354); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "file-bytes"
+        ],
+        "note": "P19 batch 7 live acceptance: digest-verified upload then read by digest"
+      },
       "unsupportedDecision": null
     },
     {

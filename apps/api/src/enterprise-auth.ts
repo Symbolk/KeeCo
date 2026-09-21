@@ -191,9 +191,7 @@ export function registerEnterpriseAuthRoutes(
           enabled,
           str('corpId') ?? '',
           str('clientId') ?? '',
-          clientSecret !== null && clientSecret !== ''
-            ? box.encrypt(clientSecret, new TextEncoder().encode('enterprise-auth-secret'))
-            : null,
+          sealedSecret,
           str('redirectUri') ?? '',
           str('scope') ?? '',
           str('authUrl') ?? '',

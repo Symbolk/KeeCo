@@ -45,7 +45,8 @@ async function call(method, path, cookie, body, headers = {}) {
         : {}),
       ...headers
     },
-    body: body instanceof FormDataCtor ? body : body !== undefined ? JSON.stringify(body) : undefined
+    body:
+      body instanceof FormDataCtor ? body : body !== undefined ? JSON.stringify(body) : undefined
   });
   let json = null;
   try {
@@ -99,7 +100,9 @@ form.set('knowledgeBaseId', id);
 form.set('name', `batch4-doc-${runKey}.txt`);
 form.set(
   'file',
-  new FileCtor([`batch4 document body ${runKey}`], `batch4-doc-${runKey}.txt`, { type: 'text/plain' })
+  new FileCtor([`batch4 document body ${runKey}`], `batch4-doc-${runKey}.txt`, {
+    type: 'text/plain'
+  })
 );
 const uploaded = await call('POST', '/api/v1/knowledge/documents', cookie, form);
 if (uploaded.status !== 201 || uploaded.json['id'] === undefined) {

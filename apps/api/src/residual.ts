@@ -38,40 +38,12 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
 
   const empty = (reply: FastifyReply) => reply.send({ data: [] });
   const accepted = (reply: FastifyReply) => reply.send({ status: 'accepted' });
-  const unavail = (reply: FastifyReply, code: string, msg: string) =>
-    reply.code(503).send({ error: { code, message: msg } });
 
-  // ==================== gateway protocol variants ====================
-  // API-key authenticated inference endpoints (OpenAI/Anthropic/Gemini shape).
-  for (const path of [
-    '/api/gateway/anthropic',
-    '/api/gateway/anthropic/v1',
-    '/api/gateway/anthropic/v1/messages',
-    '/api/gateway/v1/chat/completions',
-    '/api/gateway/v1/embeddings',
-    '/api/gateway/v1/models',
-    '/api/gateway/v1/responses'
-  ]) {
-    app.get(path, async (_req, reply) =>
-      unavail(
-        reply,
-        'gateway_key_auth_required',
-        'This gateway endpoint requires an API key and a composed provider adapter.'
-      )
-    );
-  }
-  app.post('/api/gateway/v1/chat/completions', async (_req, reply) =>
-    unavail(
-      reply,
-      'gateway_key_auth_required',
-      'This gateway endpoint requires an API key and a composed provider adapter.'
-    )
-  );
+  // (The API-key gateway surface /api/gateway/v1/* and /api/gateway/anthropic*
+  // lives in gateway.ts — registering it here too made Fastify abort boot
+  // with "Method 'GET' already declared".)
 
-  // (GET /api/self/v1/gateway, /anthropic/messages, /responses live in
-  // self-gateway.ts — registering them here too made Fastify abort boot with
-  // "Method 'GET' already declared".)
-
+  // ==================== gateway security policy ====================
   app.get('/api/v1/gateway/security-policy', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;

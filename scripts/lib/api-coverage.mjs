@@ -117,7 +117,12 @@ function normalizePath(cooked, expressions) {
   // dynamic only when a substitution survives the root-slice as a path/query param
   const dynamic = markerRe.test(pathOnly) || new RegExp(MARK + '\\d+' + MARK).test(query);
   const display = pathOnly.replace(markerRe, (_, n) => `{${named[Number(n)] ?? 'param'}}`);
-  const match = pathOnly.replace(new RegExp(MARK + '(\\d+)' + MARK, 'g'), '{}');
+  const match = pathOnly
+    .replace(new RegExp(MARK + '(\\d+)' + MARK, 'g'), '{}')
+    // Brace params with a colon-action suffix erase the whole segment
+    // (`/models/{model}:generateContent` is one URL segment — the action
+    // rides inside it — so it matches a single `:param` node segment).
+    .replace(/\{[^{}]+\}(?::[A-Za-z][A-Za-z0-9_]*)?(?=\/|$)/g, '{}');
   const queryNorm = query.replace(new RegExp(MARK + '\\d+' + MARK, 'g'), '{}');
   return {
     display: display.replace(/\/+$/, '') || display,

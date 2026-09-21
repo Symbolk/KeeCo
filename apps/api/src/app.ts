@@ -153,6 +153,7 @@ import { registerLoginHostRoutes } from './login-hosts.js';
 import { registerOAuthAuthRoutes } from './oauth-auth.js';
 import { registerTenantRoutes } from './tenants.js';
 import { registerSelfGatewayRoutes } from './self-gateway.js';
+import { registerGatewayRoutes } from './gateway.js';
 import { registerOpsRoutes } from './ops.js';
 import { registerRuntimeExecRoutes } from './runtime-executions.js';
 import { registerSandboxRoutes } from './sandboxes.js';
@@ -1964,6 +1965,22 @@ export async function buildApp(
           return principal
             ? { tenantId: principal.user.tenantId, userId: principal.user.id }
             : null;
+        }
+      });
+      // API-key gateway: the OpenAI-compatible surface external coding agents
+      // call with a Bearer gateway key. Same verified resolution underneath
+      // as the self gateway; uncomposed protocol variants answer honest 503.
+      registerGatewayRoutes(app, {
+        keys: gatewayKeys,
+        modelCall: sessionModelCall,
+        listAuthorizedModels: async (tenantId) => {
+          if (!catalogStore) return [];
+          try {
+            const models = await catalogStore.listModels(tenantId);
+            return models.map((m) => ({ id: m.id, name: m.displayName ?? m.id }));
+          } catch {
+            return [];
+          }
         }
       });
       // Operations console: honest runtime projections from the ledger,

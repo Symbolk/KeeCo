@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T12:13:09.131Z",
+  "updatedAt": "2026-09-21T12:13:48.524Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -4391,20 +4391,20 @@
         },
         {
           "kind": "acceptance",
-          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
-          "sourceDigest": "a6a2ad226db55649abcd89f7868b551d8f5587ce1ba672a4afb3ce97d1f987b1",
+          "ref": "scripts/acceptance/p19-live-batch1.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           },
-          "ref": "scripts/acceptance/p19-live-batch1.mjs"
+          "sourceDigest": "3819b3a71403c1ca3c0ce746d91eed4cc2f6130ae2ef8f55bb26ac0bb19b427f"
         }
       ],
       "status": "accepted",
       "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "re-verified live 2026-09-21 (batch 1 rerun, exit 0) after the unified-surface refactor changed the implementation source; the earlier acceptance evidence carried a stale source digest and was superseded",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },

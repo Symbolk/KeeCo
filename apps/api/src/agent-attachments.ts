@@ -25,7 +25,6 @@ const ERROR_STATUS: Record<string, number> = {
   document_not_found: 404
 };
 
-const MAX_UPLOAD_BYTES = 30 << 20;
 const TEXT_MEDIA_PREFIXES = ['text/'];
 const TEXT_MEDIA_TYPES = new Set(['application/json']);
 

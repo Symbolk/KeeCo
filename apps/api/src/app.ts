@@ -158,6 +158,7 @@ import { registerSandboxRoutes } from './sandboxes.js';
 import { registerAgentConvRoutes } from './agent-conversations.js';
 import { registerLongtailRoutes } from './longtail.js';
 import { registerTenantMirrorRoutes } from './tenant-mirrors.js';
+import { registerAdminRoutes } from './admin-surfaces.js';
 import { registerSkillRoutes } from './skill.js';
 import {
   MemoryWorkbenchService,
@@ -456,6 +457,13 @@ export async function buildApp(
     '/api/v1/agent-center/grants',
     '/api/v1/models/protocol-route-graph',
     '/api/v1/org/import',
+    '/api/v1/users',
+    '/api/v1/teams',
+    '/api/v1/quota',
+    '/api/v1/billing',
+    '/api/v1/audit',
+    '/api/v1/login-events',
+    '/api/v1/protocol-specs',
     '/api/v1/observability',
     '/api/center/v1/auth/change-password',
     '/api/v1/models',
@@ -1970,6 +1978,21 @@ export async function buildApp(
     if (pool) {
       registerTenantMirrorRoutes(app, {
         pool,
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          return principal
+            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+            : null;
+        }
+      });
+    }
+    // Admin surfaces: users, teams, quota, billing, audit, login events.
+    if (pool) {
+      registerAdminRoutes(app, {
+        pool,
+        identity,
+        authorize: async (actor, permission) =>
+          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;
           return principal

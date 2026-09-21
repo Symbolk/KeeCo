@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T13:15:10.790Z",
+  "updatedAt": "2026-09-21T13:18:28.995Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -36,11 +36,16 @@
           "anchor": "/api/center/v1/audit"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:290",
+        "route": "GET /api/center/v1/audit"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -10826,11 +10831,16 @@
           "anchor": "/api/v1/audit"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:284",
+        "route": "GET /api/v1/audit"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -11296,11 +11306,16 @@
           "anchor": "/api/v1/billing/calibrations"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:263",
+        "route": "GET /api/v1/billing/calibrations"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -11323,11 +11338,16 @@
           "anchor": "/api/v1/billing/exchange-rates"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:253",
+        "route": "GET /api/v1/billing/exchange-rates"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -11350,11 +11370,16 @@
           "anchor": "/api/v1/billing/exchange-rates/sync"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:258",
+        "route": "POST /api/v1/billing/exchange-rates/sync"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -11377,11 +11402,16 @@
           "anchor": "/api/v1/billing/provider-bills"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:268",
+        "route": "GET /api/v1/billing/provider-bills"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -11404,11 +11434,16 @@
           "anchor": "/api/v1/billing/provider-bills"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:277",
+        "route": "POST /api/v1/billing/provider-bills"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -12412,11 +12447,16 @@
           "anchor": "/api/v1/login-events"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:296",
+        "route": "GET /api/v1/login-events"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -16933,11 +16973,16 @@
           "anchor": "/api/v1/protocol-specs"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:306",
+        "route": "GET /api/v1/protocol-specs"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -16960,11 +17005,16 @@
           "anchor": "/api/v1/quota"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:215",
+        "route": "GET /api/v1/quota"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -16987,11 +17037,16 @@
           "anchor": "/api/v1/quota/actions"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:225",
+        "route": "POST /api/v1/quota/actions"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -17014,11 +17069,16 @@
           "anchor": "/api/v1/quota/policies/upsert"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:230",
+        "route": "POST /api/v1/quota/policies/upsert"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -17041,11 +17101,16 @@
           "anchor": "/api/v1/quota/risks"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:241",
+        "route": "GET /api/v1/quota/risks"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -17068,11 +17133,16 @@
           "anchor": "/api/v1/quota/update"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:220",
+        "route": "POST /api/v1/quota/update"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -17095,11 +17165,16 @@
           "anchor": "/api/v1/quota/usage/reset"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:246",
+        "route": "POST /api/v1/quota/usage/reset"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -18685,11 +18760,16 @@
           "anchor": "/api/v1/teams"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:146",
+        "route": "GET /api/v1/teams"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -18712,11 +18792,16 @@
           "anchor": "/api/v1/teams"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:159",
+        "route": "POST /api/v1/teams"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -18739,11 +18824,16 @@
           "anchor": "/api/v1/teams/delete"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:185",
+        "route": "POST /api/v1/teams/delete"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -18766,11 +18856,16 @@
           "anchor": "/api/v1/teams/members"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:194",
+        "route": "POST /api/v1/teams/members"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -18793,11 +18888,16 @@
           "anchor": "/api/v1/teams/members/delete"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:206",
+        "route": "POST /api/v1/teams/members/delete"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -18820,11 +18920,16 @@
           "anchor": "/api/v1/teams/update"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:173",
+        "route": "POST /api/v1/teams/update"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -19184,11 +19289,16 @@
           "anchor": "/api/v1/users"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:44",
+        "route": "GET /api/v1/users"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -19211,11 +19321,16 @@
           "anchor": "/api/v1/users"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:57",
+        "route": "POST /api/v1/users"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -19238,11 +19353,16 @@
           "anchor": "/api/v1/users/clear-login-failures"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:115",
+        "route": "POST /api/v1/users/clear-login-failures"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -19265,11 +19385,16 @@
           "anchor": "/api/v1/users/deactivation-impact"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:121",
+        "route": "GET /api/v1/users/deactivation-impact"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -19292,11 +19417,16 @@
           "anchor": "/api/v1/users/delete"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:75",
+        "route": "POST /api/v1/users/delete"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -19319,11 +19449,16 @@
           "anchor": "/api/v1/users/delivery"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:109",
+        "route": "GET /api/v1/users/delivery"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -19346,11 +19481,16 @@
           "anchor": "/api/v1/users/external-identities"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:127",
+        "route": "GET /api/v1/users/external-identities"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -19373,11 +19513,16 @@
           "anchor": "/api/v1/users/external-identities/delete"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:137",
+        "route": "POST /api/v1/users/external-identities/delete"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -19400,11 +19545,16 @@
           "anchor": "/api/v1/users/import"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:103",
+        "route": "POST /api/v1/users/import"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -19427,11 +19577,16 @@
           "anchor": "/api/v1/users/reset-password"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:96",
+        "route": "POST /api/v1/users/reset-password"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -19454,11 +19609,16 @@
           "anchor": "/api/v1/users/restore"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:89",
+        "route": "POST /api/v1/users/restore"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -19520,11 +19680,16 @@
           "anchor": "/api/v1/users/suspend"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/admin-surfaces.ts:82",
+        "route": "POST /api/v1/users/suspend"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -20921,19 +21086,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:1811"
+      "locator": "apps/api/src/app.ts:1819"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:1822"
+      "locator": "apps/api/src/app.ts:1830"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:3025"
+      "locator": "apps/api/src/app.ts:3048"
     },
     {
       "method": "POST",

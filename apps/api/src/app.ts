@@ -230,6 +230,12 @@ import { registerServiceAccountRoutes } from './service-accounts.js';
 import { registerStandardPluginRoutes } from './standard-plugin-import.js';
 import { defineA2AProductionPlugin, defineSecretsBoxPeerCredentials } from './a2a.js';
 import { registerA2APeersRoutes } from './a2a-peers.js';
+import {
+  MarketSourceRegistry,
+  PgSourcePolicyStore,
+  registerPluginMarketRoutes,
+  SourcePolicyService
+} from './plugin-market.js';
 import { createMachineCredentialAuthority } from './protocol-authentication.js';
 import {
   createA2AHttpHandler,
@@ -386,6 +392,7 @@ export async function buildApp(
     '/api/v1/users',
     '/api/v1/standard-plugins',
     '/api/v1/a2a-peers',
+    '/api/v1/plugin-market',
     '/api/v1/models',
     '/api/v1/model-providers',
     '/api/v1/model-routes',
@@ -2112,6 +2119,27 @@ export async function buildApp(
           }
         });
       }
+    }
+    // Plugin Market slice 1 — the legacy source-policy surface, ported from
+    // the old Go pluginmarket module. Registry: the default "community"
+    // source until the hub adapters land with the later market slices;
+    // policies persist per tenant with the legacy revision CAS. Without a
+    // database the routes stay unregistered (honest 404).
+    if (pool) {
+      registerPluginMarketRoutes(app, {
+        service: new SourcePolicyService(
+          new MarketSourceRegistry(),
+          new PgSourcePolicyStore(pool)
+        ),
+        authorize: (actor) =>
+          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, 'tenant.manage'),
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          return principal
+            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+            : null;
+        }
+      });
     }
     // Legacy agent-center self-service reads (home/market/launch surfaces):
     // honest projection of the KeeCo authoring domain; grants stay an empty

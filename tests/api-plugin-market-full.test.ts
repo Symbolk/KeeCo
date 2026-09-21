@@ -208,7 +208,7 @@ describePg('plugin market full surface (PostgreSQL + session identity)', () => {
       if (!login.ok) throw new Error('test login failed');
       const cookie = `${config.identity.cookieName}=${login.sessionToken}`;
       const call = async (
-        method: string,
+        method: 'GET' | 'POST',
         url: string,
         payload?: unknown,
         headers: Record<string, string> = {}

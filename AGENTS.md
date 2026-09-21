@@ -1,5 +1,6 @@
 # KeeCo engineering rules
 
+- **API 接口约定(2026-09-21 起)**:新接口一律注册在 `/api/v1/*`,不通过路径前缀表达 `self/`、`center/` 等访问面语义——数据范围由认证主体与授权判定决定(查询参数或 actor 上下文),不是 URL 命名空间。存量前端仍调用 `/api/self/v1/*`、`/api/center/v1/*` 的路径,后端以**薄别名**转发到同一 `/api/v1` 处理器保持兼容;别名只做路径映射,不含独立逻辑。禁止在新代码里新建 self/center 前缀的处理器分支。
 - Read README.md and docs/architecture.md before changing module boundaries. No ADRs.
 - All first-party backend code and maintained tools use Node.js/TypeScript. Keep the existing frontend unchanged; do not design replacement React pages. Its source now lives in `src/client` (workspace `@keeco/client`, own pinned Vite/TS/Vitest toolchain); build it unchanged and serve `dist/client` with the Node API as one application/port. Do not add Go code, binaries, SDKs or build dependencies.
 - Use official `cordis`, pinned to the tested version, directly through its public APIs. Root Context creation, plugin composition and process shutdown belong in the application bootstrap. Do not maintain a separate Cordis runtime abstraction or reimplement Context, DI, Fiber, events or effects. The existing `packages/cordis-runtime` is pending removal; the documentation change alone does not mean this refactor has happened.

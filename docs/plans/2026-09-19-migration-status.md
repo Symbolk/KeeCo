@@ -212,3 +212,22 @@ M01a 已交付 table/tool/writer/file-source 四份机器可读账本、cutover-
   P15/P17/P18/P19、P21c/d、P23/P24/P25e。
 - 门禁：全量 vitest 2591 通过 / 26 跳过 / 0 失败；前端 2984/2984；lint / tsc /
   build 通过；`prettier --check .` 退出 0。
+
+## 2026-09-21 校正（第二十九轮，追踪/S3 在途收口）
+
+- 工作区在途改动已验收并提交（8cbaf75）：追踪板块热/冷分层落地——
+  `migrations/0056_request_traces.sql` 热表（镜像旧 gateway_request_traces 列形），
+  滚动归档器把超 hotRetentionDays 的完成行以 gzip JSON 迁入 S3 兼容对象存储
+  （RustFS / 阿里云 OSS，库内 fetch + 自实现 SigV4，无新增 SDK），
+  trace_archive_ledger 记录跨层查询回退；制品平面新增 S3 BlobStore 后端，
+  与本地目录按配置二选一（config 校验互斥）；model-gateway 增加
+  createTracedModelClient 追踪包装；compose 增加 RustFS 开发服务（凭据仅本地）。
+- 附带修复：HEAD 上 enterprise-auth 封口密钥未入库（lint unused-var，
+  ca88fb4）；branding/tags PG 事务可见性轮询改墙钟截止去抖（5c76cad，
+  满载下 200 轮空转等不到 Docker 转发往返的根因）。
+- 门禁（分步等价 npm run check）：后端 vitest 2665 通过 / 26 跳过 / 0 失败；
+  前端 2984/2984；lint 0 错误；tsc 通过；build 通过；prettier --check 退出 0。
+- 仍开放（承接上轮，不变）：ToB/ToC 预备（Q1–Q3 未确认）；ACP PG；
+  跨进程 `acp-host-grant`；P14-5c 六格式；P15/P17/P18/P19、P21c/d、
+  P23/P24/P25e。追踪面剩余：真实对象存储端到端（RustFS/OSS 实机归档
+  回读）、GC/多副本与 P18 持久审计仍按各自任务验收。

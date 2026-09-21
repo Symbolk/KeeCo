@@ -342,3 +342,16 @@ M01a 已交付 table/tool/writer/file-source 四份机器可读账本、cutover-
 - 仍开放（承接上轮）：ToB/ToC 预备（Q1–Q3 未确认）；ACP PG；
   跨进程 `acp-host-grant`；P14-5c；P15/P17/P18、P19 剩余批次、
   P21c/d、P23/P24/P25e。
+
+## 2026-09-22 校正（第三十七轮，P19 batch 19）
+
+- P19 batch 19 完成：ops/observability/sandbox 镜像面 18 条晋级
+  （377 accepted）。**真实 bug**：租户镜像与 center observability 路由
+  未入会话守卫白名单恒 401——已补 `/api/v1/ops`、`/api/v1/sandboxes`、
+  `/api/center/v1/observability`、`/api/v1/model-specs` 四个前缀
+  （app.ts 同批提交）。配套 `tests/api-tenant-mirrors.test.ts`。
+  详见 [2026-09-21-p19-round1.md](../verification/2026-09-21-p19-round1.md)
+  第十九轮节。
+- 仍开放（承接上轮）：ToB/ToC 预备（Q1–Q3 未确认）；ACP PG；
+  跨进程 `acp-host-grant`；P14-5c；P15/P17/P18、P19 剩余批次、
+  P21c/d、P23/P24/P25e。

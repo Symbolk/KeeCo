@@ -30,6 +30,7 @@ const ERROR_STATUS: Record<string, number> = {
   invalid_draft: 400,
   invalid_asset: 400,
   skill_not_found: 404,
+  skill_bytes_missing: 422,
   revision_not_found: 404,
   skill_conflict: 409,
   skill_unavailable: 503

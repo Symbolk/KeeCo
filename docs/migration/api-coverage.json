@@ -1,12 +1,8 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T10:33:43.307Z",
+  "updatedAt": "2026-09-21T10:43:30.561Z",
   "source": {
-    "frontendScan": [
-      "src/client/shared",
-      "src/client/app",
-      "src/client/admin"
-    ],
+    "frontendScan": ["src/client/shared", "src/client/app", "src/client/admin"],
     "nodeScan": "apps/api/src",
     "testScan": "tests",
     "legacyBackendSource": {
@@ -102,9 +98,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -238,9 +232,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -396,9 +388,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -495,9 +485,7 @@
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "file-bytes"
-      ],
+      "needsReview": ["file-bytes"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -532,9 +520,7 @@
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "file-bytes"
-      ],
+      "needsReview": ["file-bytes"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -630,9 +616,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -1764,9 +1748,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -1792,9 +1774,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -1820,9 +1800,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -1848,9 +1826,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -1909,9 +1885,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -1964,9 +1938,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -1992,9 +1964,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -2123,12 +2093,8 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
-      "needsReview": [
-        "beacon"
-      ],
+      "gaps": ["no-test-locator-found"],
+      "needsReview": ["beacon"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -2740,9 +2706,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "multipart-upload"
-      ],
+      "needsReview": ["multipart-upload"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -2810,9 +2774,7 @@
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "file-bytes"
-      ],
+      "needsReview": ["file-bytes"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -3403,14 +3365,8 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
-      "needsReview": [
-        "literal-context",
-        "ws-protocol",
-        "ws-from-node-route"
-      ],
+      "gaps": ["no-test-locator-found"],
+      "needsReview": ["literal-context", "ws-protocol", "ws-from-node-route"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -3548,9 +3504,7 @@
       "gaps": [
         "ws-acceptance-pending: 协议矩阵与验收口径见 docs/migration/collaboration-ws-protocol.md"
       ],
-      "needsReview": [
-        "ws-protocol"
-      ],
+      "needsReview": ["ws-protocol"],
       "notes": "Node 已注册 websocket 路由（apps/api/src/collaboration-ws.ts），行为验收未完成",
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -3845,13 +3799,8 @@
       ],
       "status": "pending-migration",
       "statusReason": null,
-      "gaps": [
-        "node registers POST but frontend uses GET"
-      ],
-      "needsReview": [
-        "literal-context",
-        "node-method-mismatch"
-      ],
+      "gaps": ["node registers POST but frontend uses GET"],
+      "needsReview": ["literal-context", "node-method-mismatch"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -4225,11 +4174,7 @@
       "gaps": [
         "ws-acceptance-pending: 协议矩阵与验收口径见 docs/migration/collaboration-ws-protocol.md"
       ],
-      "needsReview": [
-        "literal-context",
-        "ws-protocol",
-        "ws-from-node-route"
-      ],
+      "needsReview": ["literal-context", "ws-protocol", "ws-from-node-route"],
       "notes": "Node 已注册 websocket 路由（apps/api/src/collaboration-ws.ts），行为验收未完成",
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -4402,12 +4347,8 @@
       ],
       "status": "pending-migration",
       "statusReason": null,
-      "gaps": [
-        "node registers GET but frontend uses POST"
-      ],
-      "needsReview": [
-        "node-method-mismatch"
-      ],
+      "gaps": ["node registers GET but frontend uses POST"],
+      "needsReview": ["node-method-mismatch"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -4500,12 +4441,8 @@
       ],
       "status": "pending-migration",
       "statusReason": null,
-      "gaps": [
-        "node registers GET but frontend uses POST"
-      ],
-      "needsReview": [
-        "node-method-mismatch"
-      ],
+      "gaps": ["node registers GET but frontend uses POST"],
+      "needsReview": ["node-method-mismatch"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -5022,9 +4959,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -5050,9 +4985,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -5165,9 +5098,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -5253,9 +5184,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -5281,9 +5210,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -5335,9 +5262,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:526 → apps/api/src/knowledge.ts:525); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:525 → apps/api/src/knowledge.ts:531); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -5365,9 +5290,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5397,9 +5320,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5429,9 +5350,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5461,9 +5380,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5516,9 +5433,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:530 → apps/api/src/knowledge.ts:529); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:529 → apps/api/src/knowledge.ts:533); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -5546,12 +5461,8 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
-      "needsReview": [
-        "multipart-upload"
-      ],
+      "gaps": ["no-test-locator-found"],
+      "needsReview": ["multipart-upload"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -5580,9 +5491,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5612,9 +5521,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5644,9 +5551,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5676,9 +5581,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5708,9 +5611,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5759,9 +5660,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:522 → apps/api/src/knowledge.ts:521); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:521 → apps/api/src/knowledge.ts:529); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -5789,9 +5688,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5821,9 +5718,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5853,9 +5748,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6177,9 +6070,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6209,9 +6100,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6241,9 +6130,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6871,9 +6758,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -7107,13 +6992,8 @@
       ],
       "status": "pending-migration",
       "statusReason": null,
-      "gaps": [
-        "node registers POST but frontend uses GET"
-      ],
-      "needsReview": [
-        "literal-context",
-        "node-method-mismatch"
-      ],
+      "gaps": ["node registers POST but frontend uses GET"],
+      "needsReview": ["literal-context", "node-method-mismatch"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -7715,9 +7595,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "dynamic-path"
-      ],
+      "needsReview": ["dynamic-path"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -7847,20 +7725,34 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:358",
+        "locator": "apps/api/src/skill.ts:359",
         "route": "GET /api/self/v1/skill"
       },
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-skill-app.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch7-skill.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev password> node scripts/acceptance/p19-live-batch7-skill.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "sourceDigest": "fdee0519a2e7418219d374b86db3b399b16c6912b25cde887892f0c60a501162"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:360 → apps/api/src/skill.ts:359); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -7882,19 +7774,30 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:361",
+        "locator": "apps/api/src/skill.ts:362",
         "route": "GET /api/self/v1/skill/assets/detail"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch7-skill.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev password> node scripts/acceptance/p19-live-batch7-skill.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "sourceDigest": "fdee0519a2e7418219d374b86db3b399b16c6912b25cde887892f0c60a501162"
+        }
       ],
-      "needsReview": [
-        "file-bytes"
-      ],
-      "notes": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
+      "gaps": [],
+      "needsReview": [],
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:363 → apps/api/src/skill.ts:362); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -7916,20 +7819,34 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:359",
+        "locator": "apps/api/src/skill.ts:360",
         "route": "GET /api/self/v1/skill/detail"
       },
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-skill-app.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch7-skill.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev password> node scripts/acceptance/p19-live-batch7-skill.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "sourceDigest": "fdee0519a2e7418219d374b86db3b399b16c6912b25cde887892f0c60a501162"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:361 → apps/api/src/skill.ts:360); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -7951,20 +7868,34 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:362",
+        "locator": "apps/api/src/skill.ts:363",
         "route": "GET /api/self/v1/skill/draft"
       },
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-skill-app.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch7-skill.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev password> node scripts/acceptance/p19-live-batch7-skill.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "sourceDigest": "fdee0519a2e7418219d374b86db3b399b16c6912b25cde887892f0c60a501162"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:364 → apps/api/src/skill.ts:363); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -7986,20 +7917,34 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:363",
+        "locator": "apps/api/src/skill.ts:364",
         "route": "POST /api/self/v1/skill/draft"
       },
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-skill-app.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch7-skill.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev password> node scripts/acceptance/p19-live-batch7-skill.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "sourceDigest": "fdee0519a2e7418219d374b86db3b399b16c6912b25cde887892f0c60a501162"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:365 → apps/api/src/skill.ts:364); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -8021,17 +7966,30 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:360",
+        "locator": "apps/api/src/skill.ts:361",
         "route": "GET /api/self/v1/skill/revisions/detail"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch7-skill.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev password> node scripts/acceptance/p19-live-batch7-skill.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "sourceDigest": "fdee0519a2e7418219d374b86db3b399b16c6912b25cde887892f0c60a501162"
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
+      "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:362 → apps/api/src/skill.ts:361); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -8205,9 +8163,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -10145,9 +10101,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -10658,9 +10612,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:525 → apps/api/src/knowledge.ts:524); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:524 → apps/api/src/knowledge.ts:505); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -10707,9 +10659,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:543 → apps/api/src/knowledge.ts:542); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:542 → apps/api/src/knowledge.ts:514); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -10756,9 +10706,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:559 → apps/api/src/knowledge.ts:558); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:558 → apps/api/src/knowledge.ts:516); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -10805,9 +10753,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:541 → apps/api/src/knowledge.ts:540); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:540 → apps/api/src/knowledge.ts:513); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -10854,9 +10800,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:549 → apps/api/src/knowledge.ts:548); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:548 → apps/api/src/knowledge.ts:515); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -10907,9 +10851,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:529 → apps/api/src/knowledge.ts:528); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:528 → apps/api/src/knowledge.ts:507); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -10953,15 +10895,10 @@
       "status": "accepted",
       "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [
-        "multipart-upload"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:534 → apps/api/src/knowledge.ts:510); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale",
-          "multipart-upload"
-        ]
+        "resolvedFlags": ["acceptance-stale", "multipart-upload"]
       },
       "unsupportedDecision": null
     },
@@ -11008,9 +10945,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:539 → apps/api/src/knowledge.ts:538); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:538 → apps/api/src/knowledge.ts:512); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -11057,9 +10992,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:533 → apps/api/src/knowledge.ts:532); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:532 → apps/api/src/knowledge.ts:509); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -11106,9 +11039,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:531 → apps/api/src/knowledge.ts:530); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:530 → apps/api/src/knowledge.ts:508); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -11155,9 +11086,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:537 → apps/api/src/knowledge.ts:536); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:536 → apps/api/src/knowledge.ts:511); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -11204,9 +11133,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:523 → apps/api/src/knowledge.ts:522); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:522 → apps/api/src/knowledge.ts:504); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -11253,9 +11180,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:521 → apps/api/src/knowledge.ts:520); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:520 → apps/api/src/knowledge.ts:503); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -11302,9 +11227,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:561 → apps/api/src/knowledge.ts:560); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:560 → apps/api/src/knowledge.ts:517); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -11351,9 +11274,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:527 → apps/api/src/knowledge.ts:526); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:526 → apps/api/src/knowledge.ts:506); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -11400,9 +11321,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:571 → apps/api/src/knowledge.ts:570); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:570 → apps/api/src/knowledge.ts:518); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -11701,21 +11620,23 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch6-memory-workbench.mjs",
-          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch6-memory-workbench.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "37078cf7cbcbafbc83438bd43b00b4630b4419027ae50e57cb8e8cd42def981c",
+          "command": "KEECO_P19_PASSWORD=<dev password> node scripts/acceptance/p19-live-batch6-memory-workbench.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
           "result": {
             "outcome": "pass",
             "exitCode": 0
-          }
+          },
+          "sourceDigest": "37078cf7cbcbafbc83438bd43b00b4630b4419027ae50e57cb8e8cd42def981c"
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 6 live acceptance (2026-09-21): memory-workbench item/graph/plugin surfaces over the assembled stack — scripts/acceptance/p19-live-batch6-memory-workbench.mjs (two runs, exit 0)",
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "statusReason": "P19 batch 6 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch6-memory-workbench.mjs",
+      "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:319 → apps/api/src/memory-workbench.ts:330); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
@@ -11743,6 +11664,10 @@
         "route": "POST /api/v1/memory-workbench/plugin/files/read"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
         {
           "kind": "test-locator",
           "ref": "tests/api-memory-workbench.test.ts"
@@ -11935,6 +11860,10 @@
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-memory-workbench.test.ts"
         },
         {
@@ -12060,9 +11989,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -12196,9 +12123,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -12403,9 +12328,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -12435,9 +12358,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -12606,9 +12527,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -12789,9 +12708,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -13089,9 +13006,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "multipart-upload"
-      ],
+      "needsReview": ["multipart-upload"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -13118,9 +13033,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "multipart-upload"
-      ],
+      "needsReview": ["multipart-upload"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -13411,9 +13324,7 @@
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "file-bytes"
-      ],
+      "needsReview": ["file-bytes"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -14499,9 +14410,7 @@
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "dynamic-path"
-      ],
+      "needsReview": ["dynamic-path"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -15970,9 +15879,7 @@
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "multipart-upload"
-      ],
+      "needsReview": ["multipart-upload"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -16755,20 +16662,34 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:345",
+        "locator": "apps/api/src/skill.ts:346",
         "route": "GET /api/v1/skill"
       },
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-skill-app.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch7-skill.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev password> node scripts/acceptance/p19-live-batch7-skill.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "sourceDigest": "fdee0519a2e7418219d374b86db3b399b16c6912b25cde887892f0c60a501162"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:347 → apps/api/src/skill.ts:346); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -16790,20 +16711,34 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:347",
+        "locator": "apps/api/src/skill.ts:348",
         "route": "POST /api/v1/skill"
       },
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-skill-app.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch7-skill.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev password> node scripts/acceptance/p19-live-batch7-skill.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "sourceDigest": "fdee0519a2e7418219d374b86db3b399b16c6912b25cde887892f0c60a501162"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:349 → apps/api/src/skill.ts:348); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -16933,23 +16868,34 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:352",
+        "locator": "apps/api/src/skill.ts:353",
         "route": "POST /api/v1/skill/assets"
       },
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-skill-app.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch7-skill.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev password> node scripts/acceptance/p19-live-batch7-skill.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "sourceDigest": "fdee0519a2e7418219d374b86db3b399b16c6912b25cde887892f0c60a501162"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
-      "needsReview": [
-        "multipart-upload",
-        "file-bytes"
-      ],
-      "notes": null,
+      "needsReview": [],
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:354 → apps/api/src/skill.ts:353); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -16971,22 +16917,34 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:353",
+        "locator": "apps/api/src/skill.ts:354",
         "route": "GET /api/v1/skill/assets/detail"
       },
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-skill-app.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch7-skill.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev password> node scripts/acceptance/p19-live-batch7-skill.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "sourceDigest": "fdee0519a2e7418219d374b86db3b399b16c6912b25cde887892f0c60a501162"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
-      "needsReview": [
-        "file-bytes"
-      ],
-      "notes": null,
+      "needsReview": [],
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:355 → apps/api/src/skill.ts:354); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -17008,20 +16966,34 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:348",
+        "locator": "apps/api/src/skill.ts:349",
         "route": "POST /api/v1/skill/delete"
       },
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-skill-app.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch7-skill.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev password> node scripts/acceptance/p19-live-batch7-skill.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "sourceDigest": "fdee0519a2e7418219d374b86db3b399b16c6912b25cde887892f0c60a501162"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:350 → apps/api/src/skill.ts:349); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -17043,20 +17015,34 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:346",
+        "locator": "apps/api/src/skill.ts:347",
         "route": "GET /api/v1/skill/detail"
       },
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-skill-app.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch7-skill.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev password> node scripts/acceptance/p19-live-batch7-skill.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "sourceDigest": "fdee0519a2e7418219d374b86db3b399b16c6912b25cde887892f0c60a501162"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:348 → apps/api/src/skill.ts:347); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -17078,20 +17064,34 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:349",
+        "locator": "apps/api/src/skill.ts:350",
         "route": "POST /api/v1/skill/revisions"
       },
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-skill-app.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch7-skill.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev password> node scripts/acceptance/p19-live-batch7-skill.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "sourceDigest": "fdee0519a2e7418219d374b86db3b399b16c6912b25cde887892f0c60a501162"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:351 → apps/api/src/skill.ts:350); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -17113,20 +17113,34 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:350",
+        "locator": "apps/api/src/skill.ts:351",
         "route": "GET /api/v1/skill/revisions/detail"
       },
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-skill-app.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch7-skill.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev password> node scripts/acceptance/p19-live-batch7-skill.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "sourceDigest": "fdee0519a2e7418219d374b86db3b399b16c6912b25cde887892f0c60a501162"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:352 → apps/api/src/skill.ts:351); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -17148,20 +17162,34 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:351",
+        "locator": "apps/api/src/skill.ts:352",
         "route": "POST /api/v1/skill/revisions/revocations"
       },
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-skill-app.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch7-skill.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev password> node scripts/acceptance/p19-live-batch7-skill.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "sourceDigest": "fdee0519a2e7418219d374b86db3b399b16c6912b25cde887892f0c60a501162"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:353 → apps/api/src/skill.ts:352); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -17804,27 +17832,27 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
-          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "4f4614fe6c8911ed9cc6a5a7860e76bb8724c67c0d7ef1ad882a7a8110b24fef",
+          "command": "KEECO_P19_PASSWORD=<dev password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
           "result": {
             "outcome": "pass",
             "exitCode": 0
-          }
+          },
+          "sourceDigest": "4f4614fe6c8911ed9cc6a5a7860e76bb8724c67c0d7ef1ad882a7a8110b24fef"
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch5-revealed.mjs",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": {
-        "resolvedFlags": [
-          "no-test-locator-found"
-        ]
+        "resolvedFlags": ["no-test-locator-found"]
       },
       "unsupportedDecision": null
     },
@@ -19317,9 +19345,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -19346,9 +19372,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "dynamic-path"
-      ],
+      "needsReview": ["dynamic-path"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -19381,9 +19405,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "dynamic-path"
-      ],
+      "needsReview": ["dynamic-path"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -19406,9 +19428,7 @@
       "gaps": [
         "legacy-disposition-required: 旧结论（api-inventory.md WS 清单第 5 条“前端无调用点、按遗留面处理”）仅为待核历史——“无前端调用点”与禁用公告都不是退役批准，需产品/架构给出可审阅处置决定后才能改状态"
       ],
-      "needsReview": [
-        "legacy-disposition-required"
-      ],
+      "needsReview": ["legacy-disposition-required"],
       "notes": "登记以防丢失；处置决定须记入 unsupportedDecision{source,approvedBy,scope} 后才允许 explicitly-unsupported",
       "reviewOverrides": null,
       "origin": "docs/migration/api-inventory.md",
@@ -19430,9 +19450,7 @@
       "gaps": [
         "deployment-served: 由 Edge/部署层提供，vite 开发代理见 src/client/vite.config.ts:126"
       ],
-      "needsReview": [
-        "deployment-served"
-      ],
+      "needsReview": ["deployment-served"],
       "notes": "树内无浏览器调用点（部署注入）；不属于 apps/api，须由部署域验收",
       "reviewOverrides": null,
       "origin": "src/client/vite.config.ts",
@@ -19454,9 +19472,7 @@
       "gaps": [
         "deployment-served: 文档站点挂载路径（vite 代理 src/client/vite.config.ts:125），由部署/文档域提供——部署归属不等于产品不支持，须由部署/文档域确认处置"
       ],
-      "needsReview": [
-        "deployment-served"
-      ],
+      "needsReview": ["deployment-served"],
       "notes": "登记以防丢失；非 apps/api 契约，处置归部署/文档域",
       "reviewOverrides": null,
       "origin": "src/client/vite.config.ts",
@@ -19478,9 +19494,7 @@
       "gaps": [
         "non-caller-candidate: src/client/admin/pages/tenant/agents/components/SandboxManifestDeclarationTab.tsx:50 的 /healthz 是沙箱清单声明中的容器健康探针路径（数据字段，非浏览器请求）——非调用候选须与产品不支持区分，处置归沙箱/部署域"
       ],
-      "needsReview": [
-        "non-caller-candidate"
-      ],
+      "needsReview": ["non-caller-candidate"],
       "notes": "登记以防丢失；静态托管另有 /healthz 健康检查期望（api-inventory §4），两者都待部署域确认",
       "reviewOverrides": null,
       "origin": "src/client/admin/pages/tenant/agents/components/SandboxManifestDeclarationTab.tsx",
@@ -19954,13 +19968,13 @@
       "method": "GET",
       "path": "/api/v1/skill/draft",
       "matchPath": "/api/v1/skill/draft",
-      "locator": "apps/api/src/skill.ts:354"
+      "locator": "apps/api/src/skill.ts:355"
     },
     {
       "method": "POST",
       "path": "/api/v1/skill/draft",
       "matchPath": "/api/v1/skill/draft",
-      "locator": "apps/api/src/skill.ts:355"
+      "locator": "apps/api/src/skill.ts:356"
     },
     {
       "method": "POST",

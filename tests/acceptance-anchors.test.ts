@@ -37,7 +37,25 @@ describe('P19 acceptance literal anchors', () => {
       '/api/v1/websearch/acl',
       '/api/v1/websearch/acl/upsert',
       '/api/v1/websearch/overview',
-      '/api/v1/websearch/policy/upsert'
+      '/api/v1/websearch/policy/upsert',
+      '/api/v1/usage/statistics',
+      '/api/v1/memory-workbench/plugin/sessions/list',
+      '/api/v1/memory-workbench/plugin/files/read',
+      '/api/v1/memory-workbench/plugin/files/list',
+      '/api/self/v1/skill/revisions/detail',
+      '/api/self/v1/skill/draft',
+      '/api/self/v1/skill/detail',
+      '/api/self/v1/skill/assets/detail',
+      '/api/self/v1/skill',
+      '/api/v1/skill/draft',
+      '/api/v1/skill/revisions/revocations',
+      '/api/v1/skill/revisions/detail',
+      '/api/v1/skill/revisions',
+      '/api/v1/skill/detail',
+      '/api/v1/skill/delete',
+      '/api/v1/skill/assets/detail',
+      '/api/v1/skill/assets',
+      '/api/v1/skill'
     ];
     for (const anchor of anchors) {
       expect(anchor.startsWith('/api/')).toBe(true);

@@ -307,3 +307,14 @@ M01a 已交付 table/tool/writer/file-source 四份机器可读账本、cutover-
 - 仍开放（承接上轮）：ToB/ToC 预备（Q1–Q3 未确认）；ACP PG；
   跨进程 `acp-host-grant`；P14-5c；P15/P17/P18、P19 剩余批次、
   P21c/d、P23/P24/P25e。
+
+## 2026-09-22 校正（第三十四轮，P19 batch 16）
+
+- P19 batch 16 完成：workflow executions 面 10 条晋级（332 accepted），
+  四条 effects/signals 诚实 503 边界逐条注明。配套新增
+  `tests/api-runtime-executions.test.ts`。详见
+  [2026-09-21-p19-round1.md](../verification/2026-09-21-p19-round1.md)
+  第十六轮节。
+- 仍开放（承接上轮）：ToB/ToC 预备（Q1–Q3 未确认）；ACP PG；
+  跨进程 `acp-host-grant`；P14-5c；P15/P17/P18、P19 剩余批次、
+  P21c/d、P23/P24/P25e。

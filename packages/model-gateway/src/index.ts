@@ -96,7 +96,7 @@ export type {
 // E01 round-5: the dispatch-time model client (run principal, single verified
 // resolution, sealed-semantic re-check before the wire) lives in the core
 // package so an independent worker reuses the rule via core imports.
-export { createDispatchModelClient } from './dispatch.js';
+export { createAdHocModelCall, createDispatchModelClient } from './dispatch.js';
 export type { DispatchModelClientDeps } from './dispatch.js';
 export type {
   GatewayApiKeyRecord,

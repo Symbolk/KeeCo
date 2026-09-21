@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T16:22:15Z",
+  "updatedAt": "2026-09-21T16:38:32Z",
   "source": {
     "frontendScan": ["src/client/shared", "src/client/app", "src/client/admin"],
     "nodeScan": "apps/api/src",
@@ -661,10 +661,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-branding.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "ed3acf13fc575e96321acb0e48a5653fe84316a8d253f4b92dd4ba5f7824f801",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -696,13 +706,23 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-branding.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "ed3acf13fc575e96321acb0e48a5653fe84316a8d253f4b92dd4ba5f7824f801",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
       "gaps": [],
-      "needsReview": ["file-bytes"],
-      "notes": null,
+      "needsReview": [],
+      "notes": "file-bytes review resolved by batch 14: real PNG bytes (magic-byte sniffed) uploaded via the raw route and deleted (204), round-trip verified live.",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -731,13 +751,23 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-branding.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "ed3acf13fc575e96321acb0e48a5653fe84316a8d253f4b92dd4ba5f7824f801",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
       "gaps": [],
-      "needsReview": ["file-bytes"],
-      "notes": null,
+      "needsReview": [],
+      "notes": "file-bytes review resolved by batch 14: real PNG bytes (magic-byte sniffed) uploaded via the raw route and deleted (204), round-trip verified live.",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -766,10 +796,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-branding.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "ed3acf13fc575e96321acb0e48a5653fe84316a8d253f4b92dd4ba5f7824f801",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -3110,10 +3150,21 @@
         "locator": "apps/api/src/runtime-executions.ts:275",
         "route": "GET /api/runtime/v1/executions"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d9cffb4b8c0533f25fc335d2053cc5cce9202981522c9608327b2e3c423715c0",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): workflow executions trigger/projections/cancel verified over the assembled stack; effects/signals/question-answer are the documented bounded 503 (runtime adapters not composed) — scripts/acceptance/p19-live-batch16-executions.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3140,10 +3191,21 @@
         "locator": "apps/api/src/runtime-executions.ts:285",
         "route": "POST /api/runtime/v1/executions"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d9cffb4b8c0533f25fc335d2053cc5cce9202981522c9608327b2e3c423715c0",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): workflow executions trigger/projections/cancel verified over the assembled stack; effects/signals/question-answer are the documented bounded 503 (runtime adapters not composed) — scripts/acceptance/p19-live-batch16-executions.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3170,10 +3232,21 @@
         "locator": "apps/api/src/runtime-executions.ts:360",
         "route": "POST /api/runtime/v1/executions/cancel"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d9cffb4b8c0533f25fc335d2053cc5cce9202981522c9608327b2e3c423715c0",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): workflow executions trigger/projections/cancel verified over the assembled stack; effects/signals/question-answer are the documented bounded 503 (runtime adapters not composed) — scripts/acceptance/p19-live-batch16-executions.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3200,10 +3273,21 @@
         "locator": "apps/api/src/runtime-executions.ts:306",
         "route": "GET /api/runtime/v1/executions/detail"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d9cffb4b8c0533f25fc335d2053cc5cce9202981522c9608327b2e3c423715c0",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): workflow executions trigger/projections/cancel verified over the assembled stack; effects/signals/question-answer are the documented bounded 503 (runtime adapters not composed) — scripts/acceptance/p19-live-batch16-executions.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3230,10 +3314,21 @@
         "locator": "apps/api/src/runtime-executions.ts:383",
         "route": "GET /api/runtime/v1/executions/effects/resolve"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d9cffb4b8c0533f25fc335d2053cc5cce9202981522c9608327b2e3c423715c0",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): workflow executions trigger/projections/cancel verified over the assembled stack; effects/signals/question-answer are the documented bounded 503 (runtime adapters not composed) — scripts/acceptance/p19-live-batch16-executions.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3260,10 +3355,21 @@
         "locator": "apps/api/src/runtime-executions.ts:392",
         "route": "POST /api/runtime/v1/executions/effects/resolve"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d9cffb4b8c0533f25fc335d2053cc5cce9202981522c9608327b2e3c423715c0",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): workflow executions trigger/projections/cancel verified over the assembled stack; effects/signals/question-answer are the documented bounded 503 (runtime adapters not composed) — scripts/acceptance/p19-live-batch16-executions.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3290,10 +3396,21 @@
         "locator": "apps/api/src/runtime-executions.ts:324",
         "route": "GET /api/runtime/v1/executions/observation"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d9cffb4b8c0533f25fc335d2053cc5cce9202981522c9608327b2e3c423715c0",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): workflow executions trigger/projections/cancel verified over the assembled stack; effects/signals/question-answer are the documented bounded 503 (runtime adapters not composed) — scripts/acceptance/p19-live-batch16-executions.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3320,10 +3437,21 @@
         "locator": "apps/api/src/runtime-executions.ts:410",
         "route": "POST /api/runtime/v1/executions/question-answer"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d9cffb4b8c0533f25fc335d2053cc5cce9202981522c9608327b2e3c423715c0",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): workflow executions trigger/projections/cancel verified over the assembled stack; effects/signals/question-answer are the documented bounded 503 (runtime adapters not composed) — scripts/acceptance/p19-live-batch16-executions.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3350,10 +3478,21 @@
         "locator": "apps/api/src/runtime-executions.ts:342",
         "route": "GET /api/runtime/v1/executions/result"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d9cffb4b8c0533f25fc335d2053cc5cce9202981522c9608327b2e3c423715c0",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): workflow executions trigger/projections/cancel verified over the assembled stack; effects/signals/question-answer are the documented bounded 503 (runtime adapters not composed) — scripts/acceptance/p19-live-batch16-executions.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3380,10 +3519,21 @@
         "locator": "apps/api/src/runtime-executions.ts:401",
         "route": "POST /api/runtime/v1/executions/signals"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d9cffb4b8c0533f25fc335d2053cc5cce9202981522c9608327b2e3c423715c0",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): workflow executions trigger/projections/cancel verified over the assembled stack; effects/signals/question-answer are the documented bounded 503 (runtime adapters not composed) — scripts/acceptance/p19-live-batch16-executions.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3515,12 +3665,27 @@
         "locator": "apps/api/src/agent-attachments.ts:126",
         "route": "POST /api/self/v1/agent-attachments"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": ["multipart-upload"],
-      "notes": null,
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "2bd6f7ea1027e1f7c931a470a23eef263fe84826c1e385e08bf7104502b79b19",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
+      "gaps": [],
+      "needsReview": [],
+      "notes": "multipart-upload review resolved by batch 14: real FormData file upload (text/plain content), sha256 content digest asserted on the response and byte-identical download read back.",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -3542,13 +3707,28 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:173",
+        "locator": "apps/api/src/agent-attachments.ts:176",
         "route": "GET /api/self/v1/agent-attachments/detail"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "2bd6f7ea1027e1f7c931a470a23eef263fe84826c1e385e08bf7104502b79b19",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3578,20 +3758,34 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:244",
+        "locator": "apps/api/src/agent-attachments.ts:247",
         "route": "GET /api/self/v1/agent-attachments/download"
       },
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-office-http.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "2bd6f7ea1027e1f7c931a470a23eef263fe84826c1e385e08bf7104502b79b19",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
       "gaps": [],
-      "needsReview": ["file-bytes"],
-      "notes": null,
+      "needsReview": [],
+      "notes": "file-bytes review resolved by batch 14: downloaded bytes asserted byte-identical to the uploaded content with the text/plain content type.",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -3613,13 +3807,28 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:227",
+        "locator": "apps/api/src/agent-attachments.ts:230",
         "route": "POST /api/self/v1/agent-attachments/parse/retry"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "2bd6f7ea1027e1f7c931a470a23eef263fe84826c1e385e08bf7104502b79b19",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3643,13 +3852,28 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-attachments.ts:197",
+        "locator": "apps/api/src/agent-attachments.ts:200",
         "route": "GET /api/self/v1/agent-attachments/text"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "2bd6f7ea1027e1f7c931a470a23eef263fe84826c1e385e08bf7104502b79b19",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5469,10 +5693,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/conversion-e2e.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "a2c082cdeb5475af375091f137fc341208455105748d6a5e702e195c0cd5d8cd",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -5512,10 +5746,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/conversion-e2e.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "a2c082cdeb5475af375091f137fc341208455105748d6a5e702e195c0cd5d8cd",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -5555,10 +5799,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/conversion-e2e.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "a2c082cdeb5475af375091f137fc341208455105748d6a5e702e195c0cd5d8cd",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -5590,10 +5844,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-conversion.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "a2c082cdeb5475af375091f137fc341208455105748d6a5e702e195c0cd5d8cd",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -5852,14 +6116,29 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:224",
+        "locator": "apps/api/src/self-gateway.ts:232",
         "route": "GET /api/self/v1/gateway"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": ["literal-context"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "c76a0b5837d2e35f5ea13af04b99a1a24779fdcaea33f97fc14997985c6e34b5",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
+      "gaps": [],
+      "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -5881,14 +6160,29 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:232",
+        "locator": "apps/api/src/self-gateway.ts:240",
         "route": "GET /api/self/v1/gateway/anthropic/messages"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": ["literal-context"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "c76a0b5837d2e35f5ea13af04b99a1a24779fdcaea33f97fc14997985c6e34b5",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
+      "gaps": [],
+      "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -5911,13 +6205,28 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:50",
+        "locator": "apps/api/src/self-gateway.ts:66",
         "route": "GET /api/self/v1/gateway/api-keys"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "c76a0b5837d2e35f5ea13af04b99a1a24779fdcaea33f97fc14997985c6e34b5",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5941,13 +6250,28 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:76",
+        "locator": "apps/api/src/self-gateway.ts:92",
         "route": "POST /api/self/v1/gateway/api-keys"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "c76a0b5837d2e35f5ea13af04b99a1a24779fdcaea33f97fc14997985c6e34b5",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5977,13 +6301,28 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:107",
+        "locator": "apps/api/src/self-gateway.ts:123",
         "route": "POST /api/self/v1/gateway/api-keys/delete"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "c76a0b5837d2e35f5ea13af04b99a1a24779fdcaea33f97fc14997985c6e34b5",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6006,14 +6345,29 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:252",
+        "locator": "apps/api/src/self-gateway.ts:260",
         "route": "GET /api/self/v1/gateway/chat/completions"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": ["literal-context"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "c76a0b5837d2e35f5ea13af04b99a1a24779fdcaea33f97fc14997985c6e34b5",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
+      "gaps": [],
+      "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -6042,13 +6396,28 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:143",
+        "locator": "apps/api/src/self-gateway.ts:159",
         "route": "POST /api/self/v1/gateway/chat/completions"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "c76a0b5837d2e35f5ea13af04b99a1a24779fdcaea33f97fc14997985c6e34b5",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6072,13 +6441,28 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:127",
+        "locator": "apps/api/src/self-gateway.ts:143",
         "route": "GET /api/self/v1/gateway/models"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "c76a0b5837d2e35f5ea13af04b99a1a24779fdcaea33f97fc14997985c6e34b5",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6127,14 +6511,29 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:241",
+        "locator": "apps/api/src/self-gateway.ts:249",
         "route": "GET /api/self/v1/gateway/responses"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": ["literal-context"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "c76a0b5837d2e35f5ea13af04b99a1a24779fdcaea33f97fc14997985c6e34b5",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
+      "gaps": [],
+      "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -6211,10 +6610,21 @@
         "locator": "apps/api/src/knowledge.ts:540",
         "route": "POST /api/self/v1/knowledge/chunks"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 15 live acceptance (2026-09-22): knowledge self-surface aliases verified end to end over the assembled stack with the embedded engine — scripts/acceptance/p19-live-batch15-knowledge-self.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6241,10 +6651,21 @@
         "locator": "apps/api/src/knowledge.ts:546",
         "route": "POST /api/self/v1/knowledge/chunks/delete"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 15 live acceptance (2026-09-22): knowledge self-surface aliases verified end to end over the assembled stack with the embedded engine — scripts/acceptance/p19-live-batch15-knowledge-self.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6271,10 +6692,21 @@
         "locator": "apps/api/src/knowledge.ts:539",
         "route": "POST /api/self/v1/knowledge/chunks/query"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 15 live acceptance (2026-09-22): knowledge self-surface aliases verified end to end over the assembled stack with the embedded engine — scripts/acceptance/p19-live-batch15-knowledge-self.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6301,10 +6733,21 @@
         "locator": "apps/api/src/knowledge.ts:541",
         "route": "POST /api/self/v1/knowledge/chunks/update"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 15 live acceptance (2026-09-22): knowledge self-surface aliases verified end to end over the assembled stack with the embedded engine — scripts/acceptance/p19-live-batch15-knowledge-self.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6382,13 +6825,26 @@
         "locator": "apps/api/src/knowledge.ts:536",
         "route": "POST /api/self/v1/knowledge/documents"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": ["multipart-upload"],
-      "notes": null,
-      "reviewOverrides": null,
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 15 live acceptance (2026-09-22): knowledge self-surface aliases verified end to end over the assembled stack with the embedded engine — scripts/acceptance/p19-live-batch15-knowledge-self.mjs (two runs, exit 0)",
+      "gaps": [],
+      "needsReview": [],
+      "notes": "multipart-upload resolved 2026-09-22: the upload IS multipart by contract; verified live in P19 batch 15 with a real FormData file upload (201).",
+      "reviewOverrides": {
+        "resolvedFlags": ["multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -6412,10 +6868,21 @@
         "locator": "apps/api/src/knowledge.ts:538",
         "route": "POST /api/self/v1/knowledge/documents/delete"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 15 live acceptance (2026-09-22): knowledge self-surface aliases verified end to end over the assembled stack with the embedded engine — scripts/acceptance/p19-live-batch15-knowledge-self.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6442,10 +6909,21 @@
         "locator": "apps/api/src/knowledge.ts:535",
         "route": "POST /api/self/v1/knowledge/documents/get"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 15 live acceptance (2026-09-22): knowledge self-surface aliases verified end to end over the assembled stack with the embedded engine — scripts/acceptance/p19-live-batch15-knowledge-self.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6472,10 +6950,21 @@
         "locator": "apps/api/src/knowledge.ts:534",
         "route": "POST /api/self/v1/knowledge/documents/query"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 15 live acceptance (2026-09-22): knowledge self-surface aliases verified end to end over the assembled stack with the embedded engine — scripts/acceptance/p19-live-batch15-knowledge-self.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6502,10 +6991,21 @@
         "locator": "apps/api/src/knowledge.ts:537",
         "route": "POST /api/self/v1/knowledge/documents/refresh"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 15 live acceptance (2026-09-22): knowledge self-surface aliases verified end to end over the assembled stack with the embedded engine — scripts/acceptance/p19-live-batch15-knowledge-self.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6532,10 +7032,21 @@
         "locator": "apps/api/src/knowledge.ts:530",
         "route": "POST /api/self/v1/knowledge/get"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 15 live acceptance (2026-09-22): knowledge self-surface aliases verified end to end over the assembled stack with the embedded engine — scripts/acceptance/p19-live-batch15-knowledge-self.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6609,10 +7120,21 @@
         "locator": "apps/api/src/knowledge.ts:547",
         "route": "POST /api/self/v1/knowledge/retrieval/query"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 15 live acceptance (2026-09-22): knowledge self-surface aliases verified end to end over the assembled stack with the embedded engine — scripts/acceptance/p19-live-batch15-knowledge-self.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6639,10 +7161,21 @@
         "locator": "apps/api/src/knowledge.ts:532",
         "route": "POST /api/self/v1/knowledge/update"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 15 live acceptance (2026-09-22): knowledge self-surface aliases verified end to end over the assembled stack with the embedded engine — scripts/acceptance/p19-live-batch15-knowledge-self.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6669,10 +7202,21 @@
         "locator": "apps/api/src/knowledge.ts:552",
         "route": "POST /api/self/v1/knowledge/workflow-usage"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 15 live acceptance (2026-09-22): knowledge self-surface aliases verified end to end over the assembled stack with the embedded engine — scripts/acceptance/p19-live-batch15-knowledge-self.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -7039,6 +7583,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -7080,6 +7628,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -7120,6 +7672,10 @@
         "route": "POST /api/self/v1/maas/providers/update"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
         {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
@@ -9182,6 +9738,10 @@
         "route": "GET /api/self/v1/workflows"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
         {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
@@ -13551,6 +14111,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -13705,6 +14269,10 @@
         "route": "POST /api/v1/model-providers/delete"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
         {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
@@ -13972,6 +14540,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -14012,6 +14584,10 @@
         "route": "POST /api/v1/model-routes/update"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
         {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
@@ -14205,6 +14781,10 @@
         "route": "POST /api/v1/models/delete"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
         {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
@@ -14426,6 +15006,10 @@
         "route": "POST /api/v1/models/update"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
         {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
@@ -18151,10 +18735,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/app-service-accounts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "59365d84c991f5dd74f83ffa904a8ea5c6ad636b181ed92b9e889949afbe11c3",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -18190,10 +18784,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/app-service-accounts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "59365d84c991f5dd74f83ffa904a8ea5c6ad636b181ed92b9e889949afbe11c3",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -18229,10 +18833,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/app-service-accounts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "59365d84c991f5dd74f83ffa904a8ea5c6ad636b181ed92b9e889949afbe11c3",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -18268,10 +18882,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/app-service-accounts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "59365d84c991f5dd74f83ffa904a8ea5c6ad636b181ed92b9e889949afbe11c3",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -18356,10 +18980,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/app-service-accounts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "59365d84c991f5dd74f83ffa904a8ea5c6ad636b181ed92b9e889949afbe11c3",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -22211,19 +22845,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:1851"
+      "locator": "apps/api/src/app.ts:1865"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:1862"
+      "locator": "apps/api/src/app.ts:1876"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:3094"
+      "locator": "apps/api/src/app.ts:3119"
     },
     {
       "method": "POST",

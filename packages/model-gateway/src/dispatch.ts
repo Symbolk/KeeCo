@@ -91,3 +91,46 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
     }
   };
 }
+
+/**
+ * Ad-hoc (non-dispatched) model call for session-user surfaces: the OpenAI-
+ * shaped self gateway needs a per-request principal AND identifier, which the
+ * ModelClient port deliberately cannot carry — `invocation` is the trusted
+ * run context only (absent on ad-hoc calls, and a hand-built one is refused
+ * by the sealed-digest guard). This factory exposes resolution + a bound
+ * client as a plain function instead: same single verified resolution
+ * (authorize → route → provider → credential), no fabricated trust context.
+ */
+export function createAdHocModelCall(deps: {
+  readonly store: ModelCatalogStore;
+  readonly policy: ModelAccessPolicy;
+  readonly credentials: ProviderCredentialResolver;
+}): (input: {
+  readonly tenantId: string;
+  readonly userId: string;
+  readonly modelIdentifier: string;
+  readonly generate: {
+    readonly transcript: unknown[];
+    readonly tools: unknown[];
+    readonly stream: boolean;
+  };
+}) => Promise<{
+  content?: string | null;
+  usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number };
+}> {
+  return async (input) => {
+    const principal: ModelPrincipal = { tenantId: input.tenantId, userId: input.userId };
+    const binding = await resolveAuthorizedModel(
+      deps.store,
+      deps.policy,
+      principal,
+      input.modelIdentifier
+    );
+    const client = createBoundModelClient({
+      binding,
+      credentials: deps.credentials,
+      currentProvider: (providerId) => deps.store.getProvider(principal.tenantId, providerId)
+    });
+    return client.generate(input.generate as Parameters<ModelClient['generate']>[0]);
+  };
+}

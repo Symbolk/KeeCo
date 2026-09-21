@@ -19,8 +19,24 @@ import type { GatewayKeyService } from '@keeco/model-gateway';
 export interface SelfGatewayRouteOptions {
   pool: Pool;
   keys: GatewayKeyService | null;
-  /** The database model dispatch client from the composition root. */
-  modelClient: { id: string; generate(request: unknown): Promise<unknown> } | null;
+  /**
+   * Ad-hoc (non-dispatched) session inference: per-request principal AND
+   * identifier, resolved through the same single verified resolution as
+   * dispatched runs but WITHOUT fabricating a trusted InvocationContext —
+   * the ModelClient port reserves that for sealed run bindings and refuses
+   * hand-built ones (model_route_drift).
+   */
+  modelCall:
+    | ((input: {
+        tenantId: string;
+        userId: string;
+        modelIdentifier: string;
+        generate: { transcript: unknown[]; tools: unknown[]; stream: boolean };
+      }) => Promise<{
+        content?: string | null;
+        usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number };
+      }>)
+    | null;
   /** Authorized model identifiers for the tenant (from the model catalog). */
   listAuthorizedModels: (tenantId: string) => Promise<Array<{ id: string; name: string }>>;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
@@ -30,7 +46,7 @@ export function registerSelfGatewayRoutes(
   app: FastifyInstance,
   options: SelfGatewayRouteOptions
 ): void {
-  const { pool, keys, modelClient, listAuthorizedModels, resolveActor } = options;
+  const { pool, keys, modelCall, listAuthorizedModels, resolveActor } = options;
 
   const requireActor = async (
     request: FastifyRequest,
@@ -143,11 +159,11 @@ export function registerSelfGatewayRoutes(
   app.post('/api/self/v1/gateway/chat/completions', async (request, reply) => {
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
-    if (!modelClient) {
+    if (!modelCall) {
       return reply.code(503).send({
         error: {
           code: 'model_dispatch_unavailable',
-          message: 'The database model dispatch client is not composed.'
+          message: 'The session model inference plane is not composed.'
         }
       });
     }
@@ -176,20 +192,12 @@ export function registerSelfGatewayRoutes(
       content: [{ type: 'text', text: String(msg.content ?? '') }]
     }));
     try {
-      const response = (await modelClient.generate({
-        transcript,
-        tools: [],
-        stream: false,
-        invocation: {
-          tenantId: actor.tenantId,
-          principal: { kind: 'user', id: actor.userId },
-          modelIdentifier: model,
-          purpose: 'self-gateway-chat'
-        }
-      })) as {
-        content?: string;
-        usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
-      };
+      const response = await modelCall({
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        modelIdentifier: model,
+        generate: { transcript, tools: [], stream: false }
+      });
       return reply.send({
         id: `chatcmpl_${Date.now().toString(36)}`,
         object: 'chat.completion',

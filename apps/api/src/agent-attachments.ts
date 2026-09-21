@@ -166,7 +166,10 @@ export function registerAgentAttachmentRoutes(
       mediaType: file.type || 'application/octet-stream',
       content
     });
-    return reply.code(201).send(attachmentView(published));
+    // publish() persists the bytes and returns the record WITHOUT the content
+    // (like the Document port's other writers) — the response view digests
+    // the uploaded buffer, not the empty echo.
+    return reply.code(201).send(attachmentView({ ...published, content }));
   });
 
   // GET /api/self/v1/agent-attachments/detail?attachmentId=

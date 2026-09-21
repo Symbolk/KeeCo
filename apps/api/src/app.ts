@@ -59,6 +59,7 @@ import {
   ProviderCredentialResolver,
   ProviderProbe,
   TenantScopeModelAccessPolicy,
+  createAdHocModelCall,
   createDispatchModelClient,
   createMeteredModelClient,
   createTracedModelClient,
@@ -447,6 +448,7 @@ export async function buildApp(
     '/api/v1/skill',
     '/api/self/v1/skill',
     '/api/center/v1/settings/enterprise-auth',
+    '/api/center/v1/branding',
     '/api/center/v1/settings/login-hosts',
     '/api/center/v1/auth/logout',
     '/api/center/v1/tenants',
@@ -1207,6 +1209,18 @@ export async function buildApp(
             : {})
         })
       : null;
+  // Session-user inference (self gateway): an AD-HOC call — per-request
+  // principal and identifier without fabricating a trusted InvocationContext
+  // (the dispatch client reserves that for sealed run bindings and refuses
+  // hand-built ones). Same single verified resolution underneath.
+  const sessionModelCall =
+    catalogStore && catalogCredentials && modelPolicy
+      ? createAdHocModelCall({
+          store: catalogStore,
+          policy: modelPolicy,
+          credentials: catalogCredentials
+        })
+      : null;
   const provider = databaseModelClient ? null : (config.models?.default ?? null);
   const modelClient: ModelClient =
     options.modelClient ??
@@ -1928,7 +1942,7 @@ export async function buildApp(
       registerSelfGatewayRoutes(app, {
         pool: pool!,
         keys: gatewayKeys,
-        modelClient: databaseModelClient,
+        modelCall: sessionModelCall,
         listAuthorizedModels: async (tenantId) => {
           if (!catalogStore) return [];
           try {
@@ -2190,7 +2204,18 @@ export async function buildApp(
                 ? 'allow'
                 : 'deny'
           }
-        })
+        }),
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          return principal
+            ? {
+                tenantId: principal.user.tenantId,
+                userId: principal.user.id,
+                ipAddress: request.ip,
+                userAgent: request.headers['user-agent'] ?? ''
+              }
+            : null;
+        }
       });
     }
     if (tags) {

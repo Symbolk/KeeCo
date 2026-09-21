@@ -6778,10 +6778,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -6813,10 +6823,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -6848,10 +6868,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -6966,10 +6996,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -6997,10 +7037,21 @@
         "locator": "apps/api/src/model-catalog.ts:566",
         "route": "POST /api/self/v1/maas/providers/delete"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -7027,10 +7078,21 @@
         "locator": "apps/api/src/model-catalog.ts:576",
         "route": "POST /api/self/v1/maas/providers/discover-models"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -7057,10 +7119,21 @@
         "locator": "apps/api/src/model-catalog.ts:554",
         "route": "POST /api/self/v1/maas/providers/update"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -8197,10 +8270,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -8678,10 +8761,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -13404,10 +13497,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog-wiring.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -13435,10 +13538,21 @@
         "locator": "apps/api/src/model-catalog.ts:499",
         "route": "POST /api/v1/model-grants/delete"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -13538,10 +13652,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -13569,10 +13693,21 @@
         "locator": "apps/api/src/model-catalog.ts:283",
         "route": "POST /api/v1/model-providers/delete"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -13603,10 +13738,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -13638,10 +13783,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -13673,10 +13828,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -13708,10 +13873,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -13743,10 +13918,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -13774,10 +13959,21 @@
         "locator": "apps/api/src/model-catalog.ts:462",
         "route": "POST /api/v1/model-routes/delete"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -13804,10 +14000,21 @@
         "locator": "apps/api/src/model-catalog.ts:449",
         "route": "POST /api/v1/model-routes/update"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -13945,10 +14152,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -13976,10 +14193,21 @@
         "locator": "apps/api/src/model-catalog.ts:403",
         "route": "POST /api/v1/models/delete"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -14100,10 +14328,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -14135,10 +14373,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -14166,10 +14414,21 @@
         "locator": "apps/api/src/model-catalog.ts:390",
         "route": "POST /api/v1/models/update"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch12-model-catalog.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch12-model-catalog.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 12 live acceptance (2026-09-21): model-catalog write surface over the assembled stack with a locally spun mock OpenAI-style provider — provider CRUD with masked credential readback, real discovery via both call shapes, real openai.chat protocol check recorded and read back, model CRUD, manual route create/update/delete, grant create/delete, member-scope own providers/models with discovery, and model preferences resolving a live route (admin platform + member own scopes) — scripts/acceptance/p19-live-batch12-model-catalog.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,

@@ -56,19 +56,58 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     return accepted(reply);
   });
 
-  // ==================== collaboration self surface ====================
-  for (const path of [
-    '/api/self/v1/collaboration-activities',
-    '/api/self/v1/collaboration-resource-history',
-    '/api/self/v1/collaboration-resources',
-    '/api/self/v1/collaboration-usage'
-  ]) {
-    app.get(path, async (request, reply) => {
-      await auth(request, reply);
-      if (reply.sent) return reply;
-      return empty(reply);
+  // ==================== collaboration read projections ====================
+  // Registered with literal paths (not a loop) so static route discovery in
+  // scripts/lib/api-coverage.mjs can attribute each contract to this file.
+  // The activity-trace / resource / usage-ledger planes are not composed in
+  // this profile: no component here produces activity events, resource rows
+  // or token/cost ledgers, so those projections read back empty (a true
+  // statement — nothing recorded) rather than fabricating records. Usage
+  // still counts REAL outer runs from the collaboration store.
+  app.get('/api/self/v1/collaboration-activities', async (request, reply) => {
+    await auth(request, reply);
+    if (reply.sent) return reply;
+    const query = request.query as { before?: string };
+    return reply.send({
+      activities: [],
+      nextBefore: Number(query['before'] ?? 0) || 0,
+      hasMore: false
     });
-  }
+  });
+
+  app.get('/api/self/v1/collaboration-resources', async (request, reply) => {
+    await auth(request, reply);
+    if (reply.sent) return reply;
+    return reply.send({ data: [], hasMore: false, total: 0 });
+  });
+
+  app.get('/api/self/v1/collaboration-resource-history', async (request, reply) => {
+    await auth(request, reply);
+    if (reply.sent) return reply;
+    return empty(reply);
+  });
+
+  app.get('/api/self/v1/collaboration-usage', async (request, reply) => {
+    const actor = await auth(request, reply);
+    if (!actor) return reply;
+    const query = request.query as { collaborationId?: string };
+    const collaborationId = String(query['collaborationId'] ?? '');
+    const count = (
+      await pool
+        .query<QueryResultRow>(
+          `SELECT COUNT(*)::int AS runs_count FROM collaboration_runs
+             WHERE collaboration_id = $1 AND tenant_id = $2`,
+          [collaborationId, actor.tenantId]
+        )
+        .catch(() => ({ rows: [{ runs_count: 0 }] }))
+    ).rows[0]?.['runs_count'];
+    return reply.send({
+      collaborationId,
+      tokens: 0,
+      costMicros: 0,
+      runsCount: typeof count === 'number' ? count : 0
+    });
+  });
 
   app.get('/api/self/v1/collaboration-memory/update', async (request, reply) => {
     await auth(request, reply);
@@ -235,18 +274,23 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     return empty(reply);
   });
 
-  // matter misc
-  for (const path of [
-    '/api/self/v1/matter-impact',
-    '/api/self/v1/matter-message-assignments',
-    '/api/self/v1/matter/update'
-  ]) {
-    app.get(path, async (request, reply) => {
-      await auth(request, reply);
-      if (reply.sent) return reply;
-      return empty(reply);
-    });
-  }
+  // matter misc — literal registrations (loop-registered routes are
+  // invisible to static discovery). The impact projection engine and the
+  // message-assignment store are not composed in this profile, so both
+  // reads answer an empty list (no rows exist to project), never invented
+  // entries. GET /api/self/v1/matter/update lives in matter.ts as an
+  // explicit 405 — the update contract speaks POST only.
+  app.get('/api/self/v1/matter-impact', async (request, reply) => {
+    await auth(request, reply);
+    if (reply.sent) return reply;
+    return empty(reply);
+  });
+
+  app.get('/api/self/v1/matter-message-assignments', async (request, reply) => {
+    await auth(request, reply);
+    if (reply.sent) return reply;
+    return empty(reply);
+  });
   app.post('/api/self/v1/matter-message-assignments', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
@@ -295,6 +339,31 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     if (reply.sent) return reply;
     return reply.send({ sandbox: null, available: false });
   });
+
+  // Sandbox service workspace launch target: both workspace panels build
+  // `/api/self/v1/workspace/sandboxes/{id}/services/{name}/{?tid=…}` and
+  // open it as an embedded surface. No sandbox fleet adapter is composed in
+  // this profile, so every variant answers an honest 503 — the workspace
+  // page cannot be faked.
+  const sandboxServiceUnavailable = async (_request: FastifyRequest, reply: FastifyReply) =>
+    reply.code(503).send({
+      error: {
+        code: 'sandbox_service_unavailable',
+        message: 'Sandbox service workspaces require the sandbox fleet adapter, not composed.'
+      }
+    });
+  app.get(
+    '/api/self/v1/workspace/sandboxes/:sandboxId/services/:serviceName/:scope',
+    sandboxServiceUnavailable
+  );
+  app.get(
+    '/api/self/v1/workspace/sandboxes/:sandboxId/services/:serviceName/',
+    sandboxServiceUnavailable
+  );
+  app.get(
+    '/api/self/v1/workspace/sandboxes/:sandboxId/services/:serviceName',
+    sandboxServiceUnavailable
+  );
 
   // ==================== agent center ====================
   app.get('/api/v1/agent-center/agents', async (request, reply) => {

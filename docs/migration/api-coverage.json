@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T20:57:06.000Z",
+  "updatedAt": "2026-09-21T21:11:58.236Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -984,7 +984,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:436",
+        "locator": "apps/api/src/residual.ts:505",
         "route": "GET /api/center/v1/integrations/feishu/events"
       },
       "evidence": [],
@@ -1277,7 +1277,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:453",
+        "locator": "apps/api/src/residual.ts:522",
         "route": "POST /api/center/v1/observability/alerts/actions"
       },
       "evidence": [
@@ -1289,7 +1289,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -1297,10 +1297,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 27 re-verification (2026-09-22): acceptance source invalidated by line drift when the Prometheus residual routes landed in residual.ts; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:480 → apps/api/src/residual.ts:484); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:480 → apps/api/src/residual.ts:484); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:453 → apps/api/src/residual.ts:522); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "acceptance-stale"
@@ -1326,7 +1326,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:458",
+        "locator": "apps/api/src/residual.ts:527",
         "route": "POST /api/center/v1/observability/notification-channels/upsert"
       },
       "evidence": [
@@ -1338,7 +1338,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -1346,10 +1346,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 27 re-verification (2026-09-22): acceptance source invalidated by line drift when the Prometheus residual routes landed in residual.ts; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:485 → apps/api/src/residual.ts:489); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:485 → apps/api/src/residual.ts:489); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:458 → apps/api/src/residual.ts:527); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "acceptance-stale"
@@ -1375,7 +1375,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:442",
+        "locator": "apps/api/src/residual.ts:511",
         "route": "GET /api/center/v1/observability/summary"
       },
       "evidence": [
@@ -1387,7 +1387,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -1395,10 +1395,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 27 re-verification (2026-09-22): acceptance source invalidated by line drift when the Prometheus residual routes landed in residual.ts; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:469 → apps/api/src/residual.ts:473); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:469 → apps/api/src/residual.ts:473); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:442 → apps/api/src/residual.ts:511); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "acceptance-stale"
@@ -2958,7 +2958,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:464",
+        "locator": "apps/api/src/residual.ts:533",
         "route": "GET /api/center/v1/usage/statistics"
       },
       "evidence": [],
@@ -3984,7 +3984,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:471",
+        "locator": "apps/api/src/residual.ts:540",
         "route": "GET /api/runtime/v1/collaboration-plugins"
       },
       "evidence": [],
@@ -4536,7 +4536,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:476",
+        "locator": "apps/api/src/residual.ts:545",
         "route": "POST /api/runtime/v1/human-tasks/decisions"
       },
       "evidence": [],
@@ -4619,7 +4619,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:159",
+        "locator": "apps/api/src/residual.ts:198",
         "route": "POST /api/self/v1/aaas/requests"
       },
       "evidence": [],
@@ -5022,7 +5022,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:167",
+        "locator": "apps/api/src/residual.ts:206",
         "route": "POST /api/self/v1/agent-center/agents/favorite/update"
       },
       "evidence": [
@@ -5034,7 +5034,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -5042,10 +5042,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 27 re-verification (2026-09-22): acceptance source invalidated by line drift when the Prometheus residual routes landed in residual.ts; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:179 → apps/api/src/residual.ts:183); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:179 → apps/api/src/residual.ts:183); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:167 → apps/api/src/residual.ts:206); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -5074,7 +5074,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:173",
+        "locator": "apps/api/src/residual.ts:212",
         "route": "POST /api/self/v1/agent-center/agents/launch"
       },
       "evidence": [
@@ -5086,7 +5086,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -5094,10 +5094,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 27 re-verification (2026-09-22): acceptance source invalidated by line drift when the Prometheus residual routes landed in residual.ts; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:185 → apps/api/src/residual.ts:189); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:185 → apps/api/src/residual.ts:189); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:173 → apps/api/src/residual.ts:212); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -5740,7 +5740,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:184",
+        "locator": "apps/api/src/residual.ts:223",
         "route": "POST /api/self/v1/channel-bindings/issue"
       },
       "evidence": [],
@@ -5806,14 +5806,34 @@
           "anchor": "/api/self/v1/collaboration-activities"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:67",
+        "route": "GET /api/self/v1/collaboration-activities"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch28-reads.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 28 live acceptance (2026-09-22): the run-activity trace plane is not composed in this profile (no component records activity events), so the paged projection answers an empty page in the exact frontend wire shape (activities [], nextBefore echo, hasMore false) — a true statement, not a fabricated trace; anonymous 401.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -6044,7 +6064,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/matter.ts:613",
+        "locator": "apps/api/src/matter.ts:626",
         "route": "POST /api/self/v1/collaboration-matter-bindings"
       },
       "evidence": [
@@ -6056,7 +6076,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "sourceDigest": "3530b68485bdb9700bc40aee8ec594a0394c51cc96628df119b55c35543b7a91",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -6064,15 +6084,16 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/matter.ts:613 → apps/api/src/matter.ts:626); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -6095,7 +6116,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/matter.ts:628",
+        "locator": "apps/api/src/matter.ts:641",
         "route": "POST /api/self/v1/collaboration-matter-bindings/remove"
       },
       "evidence": [
@@ -6107,7 +6128,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "sourceDigest": "3530b68485bdb9700bc40aee8ec594a0394c51cc96628df119b55c35543b7a91",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -6115,15 +6136,16 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/matter.ts:628 → apps/api/src/matter.ts:641); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -6146,7 +6168,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/matter.ts:587",
+        "locator": "apps/api/src/matter.ts:600",
         "route": "GET /api/self/v1/collaboration-matter-context"
       },
       "evidence": [
@@ -6158,7 +6180,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "sourceDigest": "3530b68485bdb9700bc40aee8ec594a0394c51cc96628df119b55c35543b7a91",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -6166,15 +6188,16 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/matter.ts:587 → apps/api/src/matter.ts:600); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -6231,7 +6254,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:73",
+        "locator": "apps/api/src/residual.ts:112",
         "route": "GET /api/self/v1/collaboration-memory/update"
       },
       "evidence": [
@@ -6340,14 +6363,34 @@
           "anchor": "/api/self/v1/collaboration-resource-history"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:84",
+        "route": "GET /api/self/v1/collaboration-resource-history"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch28-reads.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 28 live acceptance (2026-09-22): no resource revisions exist to project; the history read answers {data: []} in the legacy envelope.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -6379,14 +6422,34 @@
           "anchor": "/api/self/v1/collaboration-resources"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:78",
+        "route": "GET /api/self/v1/collaboration-resources"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch28-reads.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 28 live acceptance (2026-09-22): the resource plane is not composed (no resource rows exist), so the read answers {data: [], hasMore: false, total: 0} — the exact list envelope the resource browser and the counts hook consume.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -6407,7 +6470,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:79",
+        "locator": "apps/api/src/residual.ts:118",
         "route": "POST /api/self/v1/collaboration-resources/reconcile"
       },
       "evidence": [],
@@ -6529,7 +6592,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:85",
+        "locator": "apps/api/src/residual.ts:124",
         "route": "POST /api/self/v1/collaboration-runs/delete"
       },
       "evidence": [],
@@ -6561,7 +6624,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:91",
+        "locator": "apps/api/src/residual.ts:130",
         "route": "GET /api/self/v1/collaboration-runs/plugins"
       },
       "evidence": [],
@@ -6593,7 +6656,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:97",
+        "locator": "apps/api/src/residual.ts:136",
         "route": "POST /api/self/v1/collaboration-runs/plugins/revisions"
       },
       "evidence": [],
@@ -6770,14 +6833,34 @@
           "anchor": "/api/self/v1/collaboration-usage"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:90",
+        "route": "GET /api/self/v1/collaboration-usage"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch28-reads.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 28 live acceptance (2026-09-22): usage reads REAL outer-run counts from the collaboration store (collaboration_runs, tenant-scoped) with token/cost ledgers at 0 (usage ledger not composed) — the count is a query, never invented; anonymous 401.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -6859,7 +6942,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:103",
+        "locator": "apps/api/src/residual.ts:142",
         "route": "POST /api/self/v1/collaborations"
       },
       "evidence": [
@@ -7458,7 +7541,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:115",
+        "locator": "apps/api/src/residual.ts:154",
         "route": "GET /api/self/v1/entry-capabilities"
       },
       "evidence": [],
@@ -7490,7 +7573,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:121",
+        "locator": "apps/api/src/residual.ts:160",
         "route": "GET /api/self/v1/entry-context"
       },
       "evidence": [],
@@ -7522,7 +7605,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:127",
+        "locator": "apps/api/src/residual.ts:166",
         "route": "POST /api/self/v1/entry/resolve"
       },
       "evidence": [],
@@ -7554,7 +7637,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:196",
+        "locator": "apps/api/src/residual.ts:235",
         "route": "GET /api/self/v1/external-identities"
       },
       "evidence": [],
@@ -7586,7 +7669,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:210",
+        "locator": "apps/api/src/residual.ts:249",
         "route": "POST /api/self/v1/external-identities/delete"
       },
       "evidence": [],
@@ -7634,7 +7717,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c76a0b5837d2e35f5ea13af04b99a1a24779fdcaea33f97fc14997985c6e34b5",
+          "sourceDigest": "1e6694130a85d8f684a2a2dc13b9a441fb2828059ec2f5db5b3a035aadfd9037",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -7642,7 +7725,7 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [
         "literal-context"
@@ -7652,7 +7735,8 @@
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -7686,7 +7770,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c76a0b5837d2e35f5ea13af04b99a1a24779fdcaea33f97fc14997985c6e34b5",
+          "sourceDigest": "1e6694130a85d8f684a2a2dc13b9a441fb2828059ec2f5db5b3a035aadfd9037",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -7694,7 +7778,7 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [
         "literal-context"
@@ -7704,7 +7788,8 @@
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -7739,7 +7824,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c76a0b5837d2e35f5ea13af04b99a1a24779fdcaea33f97fc14997985c6e34b5",
+          "sourceDigest": "1e6694130a85d8f684a2a2dc13b9a441fb2828059ec2f5db5b3a035aadfd9037",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -7747,7 +7832,7 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -7755,7 +7840,8 @@
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -7790,7 +7876,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c76a0b5837d2e35f5ea13af04b99a1a24779fdcaea33f97fc14997985c6e34b5",
+          "sourceDigest": "1e6694130a85d8f684a2a2dc13b9a441fb2828059ec2f5db5b3a035aadfd9037",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -7798,7 +7884,7 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -7806,7 +7892,8 @@
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -7847,7 +7934,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c76a0b5837d2e35f5ea13af04b99a1a24779fdcaea33f97fc14997985c6e34b5",
+          "sourceDigest": "1e6694130a85d8f684a2a2dc13b9a441fb2828059ec2f5db5b3a035aadfd9037",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -7855,7 +7942,7 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -7863,7 +7950,8 @@
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -7885,7 +7973,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:260",
+        "locator": "apps/api/src/self-gateway.ts:280",
         "route": "GET /api/self/v1/gateway/chat/completions"
       },
       "evidence": [
@@ -7897,7 +7985,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c76a0b5837d2e35f5ea13af04b99a1a24779fdcaea33f97fc14997985c6e34b5",
+          "sourceDigest": "1e6694130a85d8f684a2a2dc13b9a441fb2828059ec2f5db5b3a035aadfd9037",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -7905,17 +7993,18 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [
         "literal-context"
       ],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/self-gateway.ts:260 → apps/api/src/self-gateway.ts:280); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -7956,7 +8045,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c76a0b5837d2e35f5ea13af04b99a1a24779fdcaea33f97fc14997985c6e34b5",
+          "sourceDigest": "1e6694130a85d8f684a2a2dc13b9a441fb2828059ec2f5db5b3a035aadfd9037",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -7964,7 +8053,7 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -7972,7 +8061,8 @@
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -8007,7 +8097,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c76a0b5837d2e35f5ea13af04b99a1a24779fdcaea33f97fc14997985c6e34b5",
+          "sourceDigest": "1e6694130a85d8f684a2a2dc13b9a441fb2828059ec2f5db5b3a035aadfd9037",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -8015,7 +8105,7 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -8023,16 +8113,17 @@
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
     },
     {
-      "key": "GET /api/self/v1/gateway/models/{}:{}",
+      "key": "GET /api/self/v1/gateway/models/{}",
       "method": "GET",
       "path": "/api/self/v1/gateway/models/{param}:{operation}",
-      "matchPath": "/api/self/v1/gateway/models/{}:{}",
+      "matchPath": "/api/self/v1/gateway/models/{}",
       "protocol": "http",
       "surface": "self",
       "domain": "gateway",
@@ -8044,16 +8135,38 @@
           "group": "literal:property"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/self-gateway.ts:262",
+        "route": "GET /api/self/v1/gateway/models/:model"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch28-reads.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "1e6694130a85d8f684a2a2dc13b9a441fb2828059ec2f5db5b3a035aadfd9037",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 28 live acceptance (2026-09-22): the gemini generateContent template (`models/{model}:{operation}` — nativeInference.ts) folds onto the literal models/:model handlers (the action rides inside one URL segment; the discovery fold is recorded in scripts/lib/api-coverage.mjs): GET 405 method_not_allowed, POST an honest 503 gateway_protocol_unavailable (protocol adapters not composed); anonymous 401.",
       "gaps": [],
       "needsReview": [
         "literal-context"
       ],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "literal-context"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -8085,7 +8198,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch14-gateway-accounts.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch14-gateway-accounts.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c76a0b5837d2e35f5ea13af04b99a1a24779fdcaea33f97fc14997985c6e34b5",
+          "sourceDigest": "1e6694130a85d8f684a2a2dc13b9a441fb2828059ec2f5db5b3a035aadfd9037",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -8093,7 +8206,7 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 14 live acceptance (2026-09-21): self-gateway (key lifecycle with one-time token + masked list, OpenAI-shaped model list, REAL session inference through a mock provider via the new ad-hoc call port, honest 503s), service-account governance (create/update, governed key create/rotate with overlap cap/revoke), agent-attachments (multipart upload with sha256 digests, text window, download round trip, parse retry, honest 404), branding (profile read/update, raw PNG asset upsert sniffed by magic bytes, delete 204), conversion-jobs (create/list/detail/cancel with honest terminal states, experience 404) — scripts/acceptance/p19-live-batch14-gateway-accounts.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [
         "literal-context"
@@ -8103,7 +8216,8 @@
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -8955,7 +9069,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:218",
+        "locator": "apps/api/src/residual.ts:257",
         "route": "GET /api/self/v1/maas/model-specs"
       },
       "evidence": [],
@@ -9191,7 +9305,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:232",
+        "locator": "apps/api/src/residual.ts:271",
         "route": "GET /api/self/v1/maas/protocol-specs"
       },
       "evidence": [],
@@ -9498,7 +9612,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "sourceDigest": "3530b68485bdb9700bc40aee8ec594a0394c51cc96628df119b55c35543b7a91",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -9506,7 +9620,7 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -9514,7 +9628,8 @@
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -9537,7 +9652,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/matter.ts:492",
+        "locator": "apps/api/src/matter.ts:505",
         "route": "GET /api/self/v1/matter-documents"
       },
       "evidence": [
@@ -9549,7 +9664,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "sourceDigest": "3530b68485bdb9700bc40aee8ec594a0394c51cc96628df119b55c35543b7a91",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -9557,15 +9672,16 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/matter.ts:492 → apps/api/src/matter.ts:505); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -9588,7 +9704,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/matter.ts:531",
+        "locator": "apps/api/src/matter.ts:544",
         "route": "GET /api/self/v1/matter-events"
       },
       "evidence": [
@@ -9600,7 +9716,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "sourceDigest": "3530b68485bdb9700bc40aee8ec594a0394c51cc96628df119b55c35543b7a91",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -9608,15 +9724,16 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/matter.ts:531 → apps/api/src/matter.ts:544); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -9639,7 +9756,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/matter.ts:643",
+        "locator": "apps/api/src/matter.ts:656",
         "route": "GET /api/self/v1/matter-facts"
       },
       "evidence": [
@@ -9651,7 +9768,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "sourceDigest": "3530b68485bdb9700bc40aee8ec594a0394c51cc96628df119b55c35543b7a91",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -9659,15 +9776,16 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/matter.ts:643 → apps/api/src/matter.ts:656); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -9690,7 +9808,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/matter.ts:657",
+        "locator": "apps/api/src/matter.ts:670",
         "route": "POST /api/self/v1/matter-facts"
       },
       "evidence": [
@@ -9702,7 +9820,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "sourceDigest": "3530b68485bdb9700bc40aee8ec594a0394c51cc96628df119b55c35543b7a91",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -9710,15 +9828,16 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/matter.ts:657 → apps/api/src/matter.ts:670); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -9741,7 +9860,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/matter.ts:690",
+        "locator": "apps/api/src/matter.ts:703",
         "route": "POST /api/self/v1/matter-facts/evidence"
       },
       "evidence": [
@@ -9753,7 +9872,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "sourceDigest": "3530b68485bdb9700bc40aee8ec594a0394c51cc96628df119b55c35543b7a91",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -9761,15 +9880,16 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/matter.ts:690 → apps/api/src/matter.ts:703); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -9995,14 +10115,34 @@
           "anchor": "/api/self/v1/matter-impact"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:283",
+        "route": "GET /api/self/v1/matter-impact"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch28-reads.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 28 live acceptance (2026-09-22): the impact projection engine is not composed; the read answers an empty list in the ListResponse envelope — no impacts are invented.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -10023,7 +10163,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/matter.ts:546",
+        "locator": "apps/api/src/matter.ts:559",
         "route": "GET /api/self/v1/matter-members"
       },
       "evidence": [
@@ -10035,7 +10175,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "sourceDigest": "3530b68485bdb9700bc40aee8ec594a0394c51cc96628df119b55c35543b7a91",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -10043,15 +10183,16 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/matter.ts:546 → apps/api/src/matter.ts:559); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -10074,7 +10215,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/matter.ts:556",
+        "locator": "apps/api/src/matter.ts:569",
         "route": "POST /api/self/v1/matter-members"
       },
       "evidence": [
@@ -10086,7 +10227,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "sourceDigest": "3530b68485bdb9700bc40aee8ec594a0394c51cc96628df119b55c35543b7a91",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -10094,15 +10235,16 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/matter.ts:556 → apps/api/src/matter.ts:569); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -10125,7 +10267,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/matter.ts:572",
+        "locator": "apps/api/src/matter.ts:585",
         "route": "POST /api/self/v1/matter-members/remove"
       },
       "evidence": [
@@ -10137,7 +10279,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "sourceDigest": "3530b68485bdb9700bc40aee8ec594a0394c51cc96628df119b55c35543b7a91",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -10145,15 +10287,16 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/matter.ts:572 → apps/api/src/matter.ts:585); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -10176,7 +10319,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/matter.ts:504",
+        "locator": "apps/api/src/matter.ts:517",
         "route": "GET /api/self/v1/matter-memory"
       },
       "evidence": [
@@ -10188,7 +10331,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "sourceDigest": "3530b68485bdb9700bc40aee8ec594a0394c51cc96628df119b55c35543b7a91",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -10196,15 +10339,16 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/matter.ts:504 → apps/api/src/matter.ts:517); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -10227,7 +10371,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/matter.ts:515",
+        "locator": "apps/api/src/matter.ts:528",
         "route": "POST /api/self/v1/matter-memory/update"
       },
       "evidence": [
@@ -10239,7 +10383,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "sourceDigest": "3530b68485bdb9700bc40aee8ec594a0394c51cc96628df119b55c35543b7a91",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -10247,15 +10391,16 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/matter.ts:515 → apps/api/src/matter.ts:528); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -10277,18 +10422,38 @@
           "anchor": "/api/self/v1/matter-message-assignments"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
-      "gaps": [
-        "node registers POST but frontend uses GET"
+      "node": {
+        "locator": "apps/api/src/residual.ts:289",
+        "route": "GET /api/self/v1/matter-message-assignments"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch28-reads.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 28 live acceptance (2026-09-22): the message-assignment store is not composed; the read answers {data: []} alongside the sibling POST command route — the GET contract is now registered literally (resolves the node-method-mismatch flag from the old POST-only registration).",
+      "gaps": [],
       "needsReview": [
         "node-method-mismatch"
       ],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "node-method-mismatch"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10309,10 +10474,15 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:250",
+        "locator": "apps/api/src/residual.ts:294",
         "route": "POST /api/self/v1/matter-message-assignments"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch28-reads.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [
@@ -10495,7 +10665,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:255",
+        "locator": "apps/api/src/residual.ts:299",
         "route": "POST /api/self/v1/matter-relations"
       },
       "evidence": [],
@@ -10527,7 +10697,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/matter.ts:447",
+        "locator": "apps/api/src/matter.ts:460",
         "route": "GET /api/self/v1/matter-stats"
       },
       "evidence": [
@@ -10538,7 +10708,7 @@
         {
           "kind": "acceptance",
           "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
-          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "sourceDigest": "3530b68485bdb9700bc40aee8ec594a0394c51cc96628df119b55c35543b7a91",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -10547,15 +10717,16 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/matter.ts:447 → apps/api/src/matter.ts:460); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -10578,7 +10749,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/matter.ts:455",
+        "locator": "apps/api/src/matter.ts:468",
         "route": "POST /api/self/v1/matter-workspace/update"
       },
       "evidence": [
@@ -10590,7 +10761,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "sourceDigest": "3530b68485bdb9700bc40aee8ec594a0394c51cc96628df119b55c35543b7a91",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -10598,15 +10769,16 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/matter.ts:455 → apps/api/src/matter.ts:468); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -10641,7 +10813,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "sourceDigest": "3530b68485bdb9700bc40aee8ec594a0394c51cc96628df119b55c35543b7a91",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -10649,7 +10821,7 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -10657,7 +10829,8 @@
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -10680,7 +10853,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/matter.ts:424",
+        "locator": "apps/api/src/matter.ts:437",
         "route": "POST /api/self/v1/matter/complete"
       },
       "evidence": [
@@ -10692,7 +10865,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "sourceDigest": "3530b68485bdb9700bc40aee8ec594a0394c51cc96628df119b55c35543b7a91",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -10700,15 +10873,16 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/matter.ts:424 → apps/api/src/matter.ts:437); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -10729,24 +10903,44 @@
           "group": "literal:comparison"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/matter.ts:428",
+        "route": "GET /api/self/v1/matter/update"
+      },
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/api-batch28-reads.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "3530b68485bdb9700bc40aee8ec594a0394c51cc96628df119b55c35543b7a91",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "pending-migration",
-      "statusReason": null,
-      "gaps": [
-        "node registers POST but frontend uses GET"
-      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 28 live acceptance (2026-09-22): the GET literal only exists inside the client-side design-demo mock (installDesignSuite.ts) — the real update contract speaks POST only, so GET answers an explicit 405 method_not_allowed (batch 25 precedent); a real create → CAS-update POST round trip re-verified the update path itself.",
+      "gaps": [],
       "needsReview": [
         "literal-context",
         "node-method-mismatch"
       ],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "literal-context",
+          "node-method-mismatch"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10773,13 +10967,17 @@
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/api-batch28-reads.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
         },
         {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "sourceDigest": "3530b68485bdb9700bc40aee8ec594a0394c51cc96628df119b55c35543b7a91",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -10787,7 +10985,7 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -10795,7 +10993,8 @@
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -10829,7 +11028,7 @@
         {
           "kind": "acceptance",
           "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
-          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "sourceDigest": "3530b68485bdb9700bc40aee8ec594a0394c51cc96628df119b55c35543b7a91",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -10838,7 +11037,7 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -10846,7 +11045,8 @@
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -10881,7 +11081,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "sourceDigest": "3530b68485bdb9700bc40aee8ec594a0394c51cc96628df119b55c35543b7a91",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -10889,7 +11089,7 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -10897,7 +11097,8 @@
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -10932,7 +11133,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch20-matter-longtail.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch20-matter-longtail.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "sourceDigest": "3530b68485bdb9700bc40aee8ec594a0394c51cc96628df119b55c35543b7a91",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -10940,7 +11141,7 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -10948,7 +11149,8 @@
         "resolvedFlags": [
           "literal-context",
           "file-bytes",
-          "multipart-upload"
+          "multipart-upload",
+          "acceptance-stale"
         ]
       },
       "unsupportedDecision": null
@@ -11095,7 +11297,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:262",
+        "locator": "apps/api/src/residual.ts:306",
         "route": "GET /api/self/v1/models/protocol-route-graph"
       },
       "evidence": [],
@@ -11127,7 +11329,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:274",
+        "locator": "apps/api/src/residual.ts:318",
         "route": "GET /api/self/v1/models/revisions"
       },
       "evidence": [],
@@ -11612,7 +11814,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:281",
+        "locator": "apps/api/src/residual.ts:325",
         "route": "GET /api/self/v1/quota"
       },
       "evidence": [],
@@ -12122,7 +12324,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:287",
+        "locator": "apps/api/src/residual.ts:331",
         "route": "GET /api/self/v1/workflows"
       },
       "evidence": [
@@ -12134,7 +12336,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -12142,10 +12344,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 27 re-verification (2026-09-22): acceptance source invalidated by line drift when the Prometheus residual routes landed in residual.ts; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:299 → apps/api/src/residual.ts:303); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:262 → apps/api/src/residual.ts:287); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:299 → apps/api/src/residual.ts:303); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:262 → apps/api/src/residual.ts:287); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:287 → apps/api/src/residual.ts:331); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -12174,7 +12376,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:293",
+        "locator": "apps/api/src/residual.ts:337",
         "route": "GET /api/self/v1/workspace/sandbox"
       },
       "evidence": [],
@@ -12209,16 +12411,38 @@
           "group": "literal:variable"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:355",
+        "route": "GET /api/self/v1/workspace/sandboxes/:sandboxId/services/:serviceName/:scope"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch28-reads.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 28 live acceptance (2026-09-22): both workspace panels build `/sandboxes/{id}/services/{name}/{?tid=…}` as an embedded launch target; no sandbox fleet adapter is composed, so every URL variant (bare, trailing-slash, scope segment) answers an honest 503 sandbox_service_unavailable — the workspace page cannot be faked; anonymous 401.",
       "gaps": [],
       "needsReview": [
         "literal-context"
       ],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "literal-context"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -12239,7 +12463,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:300",
+        "locator": "apps/api/src/residual.ts:369",
         "route": "GET /api/v1/agent-center/agents"
       },
       "evidence": [
@@ -12251,7 +12475,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -12259,10 +12483,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 27 re-verification (2026-09-22): acceptance source invalidated by line drift when the Prometheus residual routes landed in residual.ts; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:312 → apps/api/src/residual.ts:316); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:312 → apps/api/src/residual.ts:316); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:300 → apps/api/src/residual.ts:369); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -12456,7 +12680,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:305",
+        "locator": "apps/api/src/residual.ts:374",
         "route": "GET /api/v1/agent-center/releases"
       },
       "evidence": [
@@ -12468,7 +12692,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -12476,10 +12700,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 27 re-verification (2026-09-22): acceptance source invalidated by line drift when the Prometheus residual routes landed in residual.ts; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:317 → apps/api/src/residual.ts:321); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:317 → apps/api/src/residual.ts:321); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:305 → apps/api/src/residual.ts:374); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -12514,7 +12738,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:310",
+        "locator": "apps/api/src/residual.ts:379",
         "route": "POST /api/v1/agent-center/releases/grants"
       },
       "evidence": [
@@ -12526,7 +12750,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -12534,10 +12758,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 27 re-verification (2026-09-22): acceptance source invalidated by line drift when the Prometheus residual routes landed in residual.ts; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:322 → apps/api/src/residual.ts:326); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:322 → apps/api/src/residual.ts:326); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:310 → apps/api/src/residual.ts:379); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -12566,7 +12790,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:315",
+        "locator": "apps/api/src/residual.ts:384",
         "route": "POST /api/v1/agent-center/sandbox-packages/install"
       },
       "evidence": [
@@ -12578,7 +12802,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -12586,10 +12810,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 27 re-verification (2026-09-22): acceptance source invalidated by line drift when the Prometheus residual routes landed in residual.ts; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:327 → apps/api/src/residual.ts:331); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:327 → apps/api/src/residual.ts:331); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:315 → apps/api/src/residual.ts:384); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -15487,7 +15711,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:327",
+        "locator": "apps/api/src/residual.ts:396",
         "route": "GET /api/v1/identity/members-governance"
       },
       "evidence": [],
@@ -15574,7 +15798,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:332",
+        "locator": "apps/api/src/residual.ts:401",
         "route": "GET /api/v1/identity/sso-governance"
       },
       "evidence": [],
@@ -18911,7 +19135,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:349",
+        "locator": "apps/api/src/residual.ts:418",
         "route": "POST /api/v1/org/sync/apply"
       },
       "evidence": [],
@@ -18943,7 +19167,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:339",
+        "locator": "apps/api/src/residual.ts:408",
         "route": "POST /api/v1/org/sync/preview"
       },
       "evidence": [],
@@ -23106,7 +23330,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:361",
+        "locator": "apps/api/src/residual.ts:430",
         "route": "GET /api/v1/settings/default-initial-password"
       },
       "evidence": [],
@@ -23138,7 +23362,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:366",
+        "locator": "apps/api/src/residual.ts:435",
         "route": "POST /api/v1/settings/default-initial-password/upsert"
       },
       "evidence": [],
@@ -23170,7 +23394,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:371",
+        "locator": "apps/api/src/residual.ts:440",
         "route": "GET /api/v1/settings/email-domains"
       },
       "evidence": [],
@@ -23202,7 +23426,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:376",
+        "locator": "apps/api/src/residual.ts:445",
         "route": "POST /api/v1/settings/email-domains/upsert"
       },
       "evidence": [],
@@ -23662,7 +23886,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:383",
+        "locator": "apps/api/src/residual.ts:452",
         "route": "POST /api/v1/skill-imports"
       },
       "evidence": [],
@@ -23694,7 +23918,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:390",
+        "locator": "apps/api/src/residual.ts:459",
         "route": "GET /api/v1/skill-imports/markets"
       },
       "evidence": [],
@@ -23726,7 +23950,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:395",
+        "locator": "apps/api/src/residual.ts:464",
         "route": "POST /api/v1/skill-imports/preview"
       },
       "evidence": [],
@@ -23758,7 +23982,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:400",
+        "locator": "apps/api/src/residual.ts:469",
         "route": "POST /api/v1/skill-imports/search"
       },
       "evidence": [],
@@ -24660,7 +24884,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:407",
+        "locator": "apps/api/src/residual.ts:476",
         "route": "POST /api/v1/usage/exports"
       },
       "evidence": [],
@@ -24692,7 +24916,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:412",
+        "locator": "apps/api/src/residual.ts:481",
         "route": "GET /api/v1/usage/exports/detail"
       },
       "evidence": [],
@@ -24724,7 +24948,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:417",
+        "locator": "apps/api/src/residual.ts:486",
         "route": "GET /api/v1/usage/health"
       },
       "evidence": [],
@@ -24756,7 +24980,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:422",
+        "locator": "apps/api/src/residual.ts:491",
         "route": "POST /api/v1/usage/recalculations"
       },
       "evidence": [],
@@ -25970,7 +26194,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:429",
+        "locator": "apps/api/src/residual.ts:498",
         "route": "GET /api/v1/workflow-materials/security"
       },
       "evidence": [],
@@ -27251,7 +27475,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:138",
+        "locator": "apps/api/src/residual.ts:177",
         "route": "GET /prometheus/api/v1/query"
       },
       "evidence": [
@@ -27263,7 +27487,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch27-plugin-tools-prometheus.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch27-plugin-tools-prometheus.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -27271,12 +27495,12 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 27 live acceptance (2026-09-22): honest boundary — the admin ops hook polls a Prometheus sidecar through this gateway, but no Prometheus adapter is composed in this profile, so the route answers 503 with a Prometheus-shaped error envelope (status:error, errorType:unavailable) behind the session guard (401 anonymous). The guard now covers /prometheus (PROTECTED_API_PREFIXES) so the envelope is reachable by the cookie-carrying hooks at all.",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [
         "dynamic-path"
       ],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:138 → apps/api/src/residual.ts:177); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "dynamic-path",
@@ -27309,7 +27533,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:147",
+        "locator": "apps/api/src/residual.ts:186",
         "route": "GET /prometheus/api/v1/query_range"
       },
       "evidence": [
@@ -27321,7 +27545,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch27-plugin-tools-prometheus.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch27-plugin-tools-prometheus.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "a2bbcb44d2521aa9f787d635b58607ba39e947bd17ffe3fb50610d63e2c1c3cb",
+          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -27329,12 +27553,12 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 27 live acceptance (2026-09-22): same honest boundary as the instant query — 503 Prometheus-shaped error envelope behind the session guard; both admin ops callers (services/instances usePromRange hooks) treat any non-2xx as no-data.",
+      "statusReason": "P19 batch 28 re-verification (2026-09-22): acceptance source invalidated by byte/line drift when the batch 28 literal registrations landed in the same impl files; the original acceptance script was re-run against the assembled stack post-change (exit 0) and the wire contract is unchanged.",
       "gaps": [],
       "needsReview": [
         "dynamic-path"
       ],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/residual.ts:147 → apps/api/src/residual.ts:186); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "dynamic-path",
@@ -27888,6 +28112,18 @@
       "locator": "apps/api/src/plugin-platform.ts:187"
     },
     {
+      "method": "GET",
+      "path": "/api/self/v1/workspace/sandboxes/:sandboxId/services/:serviceName",
+      "matchPath": "/api/self/v1/workspace/sandboxes/{}/services/{}",
+      "locator": "apps/api/src/residual.ts:359"
+    },
+    {
+      "method": "GET",
+      "path": "/api/self/v1/workspace/sandboxes/:sandboxId/services/:serviceName",
+      "matchPath": "/api/self/v1/workspace/sandboxes/{}/services/{}",
+      "locator": "apps/api/src/residual.ts:363"
+    },
+    {
       "method": "POST",
       "path": "/api/v1/runs",
       "matchPath": "/api/v1/runs",
@@ -27928,6 +28164,12 @@
       "path": "/api/v1/runs/:runId/rewind",
       "matchPath": "/api/v1/runs/{}/rewind",
       "locator": "apps/api/src/runs.ts:240"
+    },
+    {
+      "method": "POST",
+      "path": "/api/self/v1/gateway/models/:model",
+      "matchPath": "/api/self/v1/gateway/models/{}",
+      "locator": "apps/api/src/self-gateway.ts:270"
     },
     {
       "method": "GET",

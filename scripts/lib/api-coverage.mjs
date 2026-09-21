@@ -121,8 +121,10 @@ function normalizePath(cooked, expressions) {
     .replace(new RegExp(MARK + '(\\d+)' + MARK, 'g'), '{}')
     // Brace params with a colon-action suffix erase the whole segment
     // (`/models/{model}:generateContent` is one URL segment — the action
-    // rides inside it — so it matches a single `:param` node segment).
-    .replace(/\{[^{}]+\}(?::[A-Za-z][A-Za-z0-9_]*)?(?=\/|$)/g, '{}');
+    // rides inside it — so it matches a single `:param` node segment). The
+    // action may itself be a template span (`:{operation}` —
+    // nativeInference.ts), which rides inside the same segment too.
+    .replace(/\{[^{}]*\}(?::(?:[A-Za-z][A-Za-z0-9_]*|\{\}))?(?=\/|$)/g, '{}');
   const queryNorm = query.replace(new RegExp(MARK + '\\d+' + MARK, 'g'), '{}');
   return {
     display: display.replace(/\/+$/, '') || display,

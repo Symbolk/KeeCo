@@ -256,6 +256,26 @@ export function registerSelfGatewayRoutes(
     });
   });
 
+  // Gemini generateContent template (`models/{model}:generateContent`): one
+  // path segment after /models/ carries both the model id and the action —
+  // same fold as the /api/gateway/v1 surface (P19 batch 25).
+  app.get('/api/self/v1/gateway/models/:model', async (_request, reply) => {
+    return reply.code(405).send({
+      error: {
+        code: 'method_not_allowed',
+        message: 'POST /api/self/v1/gateway/models/{model}:generateContent.'
+      }
+    });
+  });
+  app.post('/api/self/v1/gateway/models/:model', async (_request, reply) => {
+    return reply.code(503).send({
+      error: {
+        code: 'gateway_protocol_unavailable',
+        message: 'The gemini generateContent surface requires protocol adapters not yet composed.'
+      }
+    });
+  });
+
   // GET chat/completions (history read) — honest boundary
   app.get('/api/self/v1/gateway/chat/completions', async (_request, reply) => {
     return reply.code(503).send({

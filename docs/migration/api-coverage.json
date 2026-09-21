@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T13:18:28.995Z",
+  "updatedAt": "2026-09-21T13:21:49.115Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -685,11 +685,16 @@
           "group": "literal:variable"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:410",
+        "route": "GET /api/center/v1/integrations/feishu/events"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [
         "literal-context"
       ],
@@ -891,11 +896,16 @@
           "anchor": "/api/center/v1/observability/alerts/actions"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:421",
+        "route": "POST /api/center/v1/observability/alerts/actions"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -918,11 +928,16 @@
           "anchor": "/api/center/v1/observability/notification-channels/upsert"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:426",
+        "route": "POST /api/center/v1/observability/notification-channels/upsert"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -945,11 +960,16 @@
           "anchor": "/api/center/v1/observability/summary"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:416",
+        "route": "GET /api/center/v1/observability/summary"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -977,6 +997,10 @@
         "route": "GET /api/center/v1/ops/capacity-scheduling"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenants-ops.test.ts"
+        },
         {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
@@ -1019,6 +1043,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/api-tenants-ops.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -1059,6 +1087,10 @@
         "route": "GET /api/center/v1/ops/instances-runtime"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenants-ops.test.ts"
+        },
         {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
@@ -1101,6 +1133,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/api-tenants-ops.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -1141,6 +1177,10 @@
         "route": "GET /api/center/v1/ops/runtime-events"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenants-ops.test.ts"
+        },
         {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
@@ -1183,6 +1223,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/api-tenants-ops.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -1223,6 +1267,10 @@
         "route": "GET /api/center/v1/ops/service-monitor"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenants-ops.test.ts"
+        },
         {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
@@ -1761,6 +1809,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/api-tenants-ops.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -1801,6 +1853,10 @@
         "route": "POST /api/center/v1/tenants"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenants-ops.test.ts"
+        },
         {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
@@ -1843,6 +1899,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/api-tenants-ops.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -1883,6 +1943,10 @@
         "route": "POST /api/center/v1/tenants/governance-config/update"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenants-ops.test.ts"
+        },
         {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
@@ -1925,6 +1989,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/api-tenants-ops.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -1965,6 +2033,10 @@
         "route": "POST /api/center/v1/tenants/quota/update"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenants-ops.test.ts"
+        },
         {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
@@ -2007,6 +2079,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/api-tenants-ops.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -2048,6 +2124,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/api-tenants-ops.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -2083,11 +2163,16 @@
           "anchor": "/api/center/v1/usage/statistics"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:432",
+        "route": "GET /api/center/v1/usage/statistics"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -2202,9 +2287,12 @@
       "evidence": [],
       "status": "pending-migration",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "node registers POST but frontend uses GET"
+      ],
       "needsReview": [
-        "literal-context"
+        "literal-context",
+        "node-method-mismatch"
       ],
       "notes": null,
       "reviewOverrides": null,
@@ -2233,11 +2321,16 @@
           "anchor": "/api/gateway/v1/chat/completions"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:57",
+        "route": "POST /api/gateway/v1/chat/completions"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -2729,11 +2822,16 @@
           "anchor": "/api/runtime/v1/collaboration-plugins"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:439",
+        "route": "GET /api/runtime/v1/collaboration-plugins"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3076,11 +3174,16 @@
           "anchor": "/api/runtime/v1/human-tasks/decisions"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:444",
+        "route": "POST /api/runtime/v1/human-tasks/decisions"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3148,11 +3251,16 @@
           "anchor": "/api/self/v1/aaas/requests"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:161",
+        "route": "POST /api/self/v1/aaas/requests"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3438,11 +3546,16 @@
           "anchor": "/api/self/v1/agent-center/agents/favorite/update"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:167",
+        "route": "POST /api/self/v1/agent-center/agents/favorite/update"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3465,11 +3578,16 @@
           "anchor": "/api/self/v1/agent-center/agents/launch"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:173",
+        "route": "POST /api/self/v1/agent-center/agents/launch"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3927,11 +4045,16 @@
           "anchor": "/api/self/v1/channel-bindings/issue"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:179",
+        "route": "POST /api/self/v1/channel-bindings/issue"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -4331,14 +4454,17 @@
           "group": "literal:comparison"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:96",
+        "route": "GET /api/self/v1/collaboration-memory/update"
+      },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-core-memory.test.ts"
         }
       ],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [
         "node registers POST but frontend uses GET"
@@ -4504,11 +4630,16 @@
           "anchor": "/api/self/v1/collaboration-resources/reconcile"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:102",
+        "route": "POST /api/self/v1/collaboration-resources/reconcile"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -4619,11 +4750,16 @@
           "anchor": "/api/self/v1/collaboration-runs/delete"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:108",
+        "route": "POST /api/self/v1/collaboration-runs/delete"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -4646,11 +4782,16 @@
           "anchor": "/api/self/v1/collaboration-runs/plugins"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:114",
+        "route": "GET /api/self/v1/collaboration-runs/plugins"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -4673,11 +4814,16 @@
           "anchor": "/api/self/v1/collaboration-runs/plugins/revisions"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:120",
+        "route": "POST /api/self/v1/collaboration-runs/plugins/revisions"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -4890,14 +5036,17 @@
           "anchor": "/api/self/v1/collaborations"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:126",
+        "route": "POST /api/self/v1/collaborations"
+      },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-collaboration-legacy.test.ts"
         }
       ],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [
         "node registers GET but frontend uses POST"
@@ -4926,11 +5075,16 @@
           "anchor": "/api/self/v1/collaborations/rename"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:134",
+        "route": "POST /api/self/v1/collaborations/rename"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5388,11 +5542,16 @@
           "anchor": "/api/self/v1/entry-capabilities"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:142",
+        "route": "GET /api/self/v1/entry-capabilities"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5415,11 +5574,16 @@
           "anchor": "/api/self/v1/entry-context"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:148",
+        "route": "GET /api/self/v1/entry-context"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5442,11 +5606,16 @@
           "anchor": "/api/self/v1/entry/resolve"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:154",
+        "route": "POST /api/self/v1/entry/resolve"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5469,11 +5638,16 @@
           "anchor": "/api/self/v1/external-identities"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:186",
+        "route": "GET /api/self/v1/external-identities"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5496,11 +5670,16 @@
           "anchor": "/api/self/v1/external-identities/delete"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:196",
+        "route": "POST /api/self/v1/external-identities/delete"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5527,11 +5706,16 @@
           "group": "literal:other"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:61",
+        "route": "GET /api/self/v1/gateway"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [
         "literal-context"
       ],
@@ -5555,11 +5739,16 @@
           "group": "literal:property"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:64",
+        "route": "GET /api/self/v1/gateway/anthropic/messages"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [
         "literal-context"
       ],
@@ -5816,11 +6005,16 @@
           "group": "literal:property"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:67",
+        "route": "GET /api/self/v1/gateway/responses"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [
         "literal-context"
       ],
@@ -6418,11 +6612,16 @@
           "anchor": "/api/self/v1/maas/model-specs"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:204",
+        "route": "GET /api/self/v1/maas/model-specs"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6595,11 +6794,16 @@
           "anchor": "/api/self/v1/maas/protocol-specs"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:214",
+        "route": "GET /api/self/v1/maas/protocol-specs"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -7350,8 +7554,12 @@
       "evidence": [],
       "status": "pending-migration",
       "statusReason": null,
-      "gaps": [],
-      "needsReview": [],
+      "gaps": [
+        "node registers POST but frontend uses GET"
+      ],
+      "needsReview": [
+        "node-method-mismatch"
+      ],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -7373,11 +7581,16 @@
           "anchor": "/api/self/v1/matter-message-assignments"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:228",
+        "route": "POST /api/self/v1/matter-message-assignments"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -7497,11 +7710,16 @@
           "anchor": "/api/self/v1/matter-relations"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:233",
+        "route": "POST /api/self/v1/matter-relations"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -7962,11 +8180,16 @@
           "anchor": "/api/self/v1/models/protocol-route-graph"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:240",
+        "route": "GET /api/self/v1/models/protocol-route-graph"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -7989,11 +8212,16 @@
           "anchor": "/api/self/v1/models/revisions"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:250",
+        "route": "GET /api/self/v1/models/revisions"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -8380,11 +8608,16 @@
           "anchor": "/api/self/v1/quota"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:257",
+        "route": "GET /api/self/v1/quota"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -8823,11 +9056,16 @@
           "anchor": "/api/self/v1/workflows"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:263",
+        "route": "GET /api/self/v1/workflows"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -8850,11 +9088,16 @@
           "anchor": "/api/self/v1/workspace/sandbox"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:269",
+        "route": "GET /api/self/v1/workspace/sandbox"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -8910,11 +9153,16 @@
           "anchor": "/api/v1/agent-center/agents"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:276",
+        "route": "GET /api/v1/agent-center/agents"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -9045,11 +9293,16 @@
           "anchor": "/api/v1/agent-center/releases"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:281",
+        "route": "GET /api/v1/agent-center/releases"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -9078,11 +9331,16 @@
           "anchor": "/api/v1/agent-center/releases/grants"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:286",
+        "route": "POST /api/v1/agent-center/releases/grants"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -9105,11 +9363,16 @@
           "anchor": "/api/v1/agent-center/sandbox-packages/install"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:291",
+        "route": "POST /api/v1/agent-center/sandbox-packages/install"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -11501,11 +11764,16 @@
           "anchor": "/api/v1/gateway/security-policy"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:71",
+        "route": "GET /api/v1/gateway/security-policy"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -11528,11 +11796,16 @@
           "anchor": "/api/v1/gateway/security-policy/upsert"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:76",
+        "route": "POST /api/v1/gateway/security-policy/upsert"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -11555,11 +11828,16 @@
           "anchor": "/api/v1/identity/members-governance"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:313",
+        "route": "GET /api/v1/identity/members-governance"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -11631,11 +11909,16 @@
           "anchor": "/api/v1/identity/sso-governance"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:318",
+        "route": "GET /api/v1/identity/sso-governance"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -14293,11 +14576,16 @@
           "anchor": "/api/v1/org/sync/apply"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:330",
+        "route": "POST /api/v1/org/sync/apply"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -14320,11 +14608,16 @@
           "anchor": "/api/v1/org/sync/preview"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:325",
+        "route": "POST /api/v1/org/sync/preview"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -17749,11 +18042,16 @@
           "anchor": "/api/v1/settings/default-initial-password"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:337",
+        "route": "GET /api/v1/settings/default-initial-password"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -17776,11 +18074,16 @@
           "anchor": "/api/v1/settings/default-initial-password/upsert"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:342",
+        "route": "POST /api/v1/settings/default-initial-password/upsert"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -17803,11 +18106,16 @@
           "anchor": "/api/v1/settings/email-domains"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:347",
+        "route": "GET /api/v1/settings/email-domains"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -17830,11 +18138,16 @@
           "anchor": "/api/v1/settings/email-domains/upsert"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:352",
+        "route": "POST /api/v1/settings/email-domains/upsert"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -18132,11 +18445,16 @@
           "anchor": "/api/v1/skill-imports"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:359",
+        "route": "POST /api/v1/skill-imports"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -18159,11 +18477,16 @@
           "anchor": "/api/v1/skill-imports/markets"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:364",
+        "route": "GET /api/v1/skill-imports/markets"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -18186,11 +18509,16 @@
           "anchor": "/api/v1/skill-imports/preview"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:369",
+        "route": "POST /api/v1/skill-imports/preview"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -18213,11 +18541,16 @@
           "anchor": "/api/v1/skill-imports/search"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:374",
+        "route": "POST /api/v1/skill-imports/search"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -18952,11 +19285,16 @@
           "anchor": "/api/v1/usage/exports"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:381",
+        "route": "POST /api/v1/usage/exports"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -18979,11 +19317,16 @@
           "anchor": "/api/v1/usage/exports/detail"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:386",
+        "route": "GET /api/v1/usage/exports/detail"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -19006,11 +19349,16 @@
           "anchor": "/api/v1/usage/health"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:391",
+        "route": "GET /api/v1/usage/health"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -19033,11 +19381,16 @@
           "anchor": "/api/v1/usage/recalculations"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:396",
+        "route": "POST /api/v1/usage/recalculations"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -19957,11 +20310,16 @@
           "anchor": "/api/v1/workflow-materials/security"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/residual.ts:403",
+        "route": "GET /api/v1/workflow-materials/security"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -21086,19 +21444,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:1819"
+      "locator": "apps/api/src/app.ts:1850"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:1830"
+      "locator": "apps/api/src/app.ts:1861"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:3048"
+      "locator": "apps/api/src/app.ts:3093"
     },
     {
       "method": "POST",

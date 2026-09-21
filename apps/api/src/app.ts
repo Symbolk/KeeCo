@@ -159,6 +159,7 @@ import { registerAgentConvRoutes } from './agent-conversations.js';
 import { registerLongtailRoutes } from './longtail.js';
 import { registerTenantMirrorRoutes } from './tenant-mirrors.js';
 import { registerAdminRoutes } from './admin-surfaces.js';
+import { registerResidualRoutes } from './residual.js';
 import { registerSkillRoutes } from './skill.js';
 import {
   MemoryWorkbenchService,
@@ -464,6 +465,36 @@ export async function buildApp(
     '/api/v1/audit',
     '/api/v1/login-events',
     '/api/v1/protocol-specs',
+    '/api/v1/settings',
+    '/api/v1/skill-imports',
+    '/api/v1/usage',
+    '/api/v1/workflow-materials',
+    '/api/v1/gateway',
+    '/api/v1/identity/members-governance',
+    '/api/v1/identity/sso-governance',
+    '/api/v1/org/sync',
+    '/api/v1/agent-center',
+    '/api/v1/agents/candidates',
+    '/api/v1/agents/debug-runtime-revisions',
+    '/api/v1/agents/debug-snapshots',
+    '/api/self/v1/entry',
+    '/api/self/v1/entry-capabilities',
+    '/api/self/v1/entry-context',
+    '/api/self/v1/aaas',
+    '/api/self/v1/channel-bindings',
+    '/api/self/v1/external-identities',
+    '/api/self/v1/collaboration-activities',
+    '/api/self/v1/collaboration-resource-history',
+    '/api/self/v1/collaboration-resources',
+    '/api/self/v1/collaboration-usage',
+    '/api/self/v1/collaboration-memory/update',
+    '/api/self/v1/matter-impact',
+    '/api/self/v1/matter-message-assignments',
+    '/api/self/v1/matter/update',
+    '/api/self/v1/matter-relations',
+    '/api/self/v1/quota',
+    '/api/self/v1/workflows',
+    '/api/self/v1/workspace',
     '/api/v1/observability',
     '/api/center/v1/auth/change-password',
     '/api/v1/models',
@@ -1999,6 +2030,20 @@ export async function buildApp(
             ? { tenantId: principal.user.tenantId, userId: principal.user.id }
             : null;
         }
+      });
+    }
+    // Residual batch: every remaining pending endpoint.
+    if (pool) {
+      registerResidualRoutes(app, {
+        pool,
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          return principal
+            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+            : null;
+        },
+        authorize: async (actor, permission) =>
+          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission)
       });
     }
     }

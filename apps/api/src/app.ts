@@ -183,6 +183,7 @@ import { AgentAuthoringService, PgAgentPlatformStore } from '@keeco/agent-platfo
 import { MatterService, PgMatterStore } from '@keeco/matter';
 import {
   AgentLifecycleService,
+  AgentDebugService,
   CandidateConfigurationService,
   CandidateEvidenceService,
   CandidatePluginResolutionService,
@@ -281,6 +282,7 @@ import { registerPluginPlatformRoutes } from './plugin-platform.js';
 import { registerArtifactRoutes } from './artifacts.js';
 import { registerAgentPlatformRoutes } from './agent-platform.js';
 import { registerAgentLifecycleRoutes } from './agent-lifecycle.js';
+import { registerAgentDebugRoutes } from './agent-debug.js';
 import { registerAgentConstructionRoutes } from './agent-construction.js';
 import { registerAgentRuntimePackageRoutes } from './agent-runtime-package.js';
 import { registerAgentPluginRoutes } from './agent-plugins.js';
@@ -994,6 +996,7 @@ export async function buildApp(
     ? new WorkflowLifecycleService(agentPlatformStore)
     : null;
   const workflowDebug = agentPlatformStore ? new WorkflowDebugService(agentPlatformStore) : null;
+  const agentDebug = agentPlatformStore ? new AgentDebugService(agentPlatformStore) : null;
   // Runtime package drafts (P12c batch 6 b-3a): authoring codec + baseline
   // catalog are native to the package, so the service is always available
   // when the store is. Constructed before ConstructionService so the OCI
@@ -2858,6 +2861,21 @@ export async function buildApp(
         }
       });
     }
+    if (agentDebug && pool) {
+      registerAgentDebugRoutes(app, {
+        debug: agentDebug,
+        pool,
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal)
+            throw new Error('Agent debug route reached without a session principal');
+          return {
+            tenantId: principal.user.tenantId,
+            userId: principal.user.id
+          };
+        }
+      });
+    }
     if (agentConstruction && ociStudio) {
       registerAgentConstructionRoutes(app, {
         construction: agentConstruction,
@@ -2974,7 +2992,7 @@ export async function buildApp(
     // Workflow authoring (P12c): same member-capability rule; the
     // bound-workflow pair lives here because a bind must prove the target
     // workflow exists in the same tenant.
-    if (workflowAuthoring && workflowLifecycle && workflowDebug) {
+    if (workflowAuthoring && workflowLifecycle && workflowDebug && pool) {
       registerWorkflowRoutes(app, {
         service: workflowAuthoring,
         lifecycle: workflowLifecycle,
@@ -2982,6 +3000,7 @@ export async function buildApp(
         authorizationMode: new WorkflowAuthorizationModeController(
           config.workflowRuntime.authorizationMode
         ),
+        pool,
         resolveActor: async (request) => {
           const principal = request.sessionPrincipal;
           if (!principal) throw new Error('Workflow route reached without a session principal');

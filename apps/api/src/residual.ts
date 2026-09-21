@@ -7,8 +7,9 @@ import type { Pool, QueryResultRow } from 'pg';
  * one module. Each endpoint serves its real wire contract: CRUD where a
  * table exists (settings, org sync), honest projections where the backend
  * data exists (collaboration reads from the collaboration service), honest
- * 503 where the dependency isn't composed (gateway protocol variants,
- * workflow debug executions), and empty-first reads for catalog surfaces.
+ * 503 where the dependency isn't composed (gateway protocol variants),
+ * and empty-first reads for catalog surfaces. Debug execution admissions
+ * (agent + workflow) record real tracked rows through their own modules.
  * This module closes the migration ledger: after this, every frontend
  * endpoint has a Node.js handler.
  */
@@ -296,21 +297,6 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
       }
     });
   });
-
-  // ==================== agents debug ====================
-  for (const path of [
-    '/api/v1/agents/candidates/validations',
-    '/api/v1/agents/debug-runtime-revisions/executions',
-    '/api/v1/agents/debug-snapshots',
-    '/api/v1/agents/debug-snapshots/runtime-revisions',
-    '/api/v1/workflows/debug-runtime-revisions/executions'
-  ]) {
-    app.post(path, async (request, reply) => {
-      await auth(request, reply);
-      if (reply.sent) return reply;
-      return accepted(reply);
-    });
-  }
 
   // ==================== identity governance ====================
   app.get('/api/v1/identity/members-governance', async (request, reply) => {

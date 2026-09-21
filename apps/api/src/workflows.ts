@@ -1,6 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { Pool } from 'pg';
 import {
   AgentPlatformError,
+  isDebugRevisionExpired,
   type AgentRecord,
   type EditorDocument,
   type WorkflowAdmissionDecisionRecord,
@@ -46,6 +49,7 @@ export interface WorkflowRouteOptions {
   lifecycle: WorkflowLifecycleService;
   debug: WorkflowDebugService;
   authorizationMode: WorkflowAuthorizationModeController;
+  pool: Pool;
   resolveActor: (request: FastifyRequest) => WorkflowRouteActor | Promise<WorkflowRouteActor>;
 }
 
@@ -55,6 +59,9 @@ const ERROR_STATUS: Record<string, number> = {
   workflow_editor_document_not_found: 404,
   workflow_revision_not_found: 404,
   workflow_snapshot_not_found: 404,
+  workflow_debug_revision_not_found: 404,
+  workflow_debug_revision_expired: 422,
+  workflow_debug_trigger_not_admissible: 422,
   workflow_candidate_not_found: 404,
   workflow_decision_not_found: 404,
   workflow_release_not_found: 404,
@@ -280,7 +287,7 @@ function agentIdOf(request: FastifyRequest): string {
 }
 
 export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRouteOptions): void {
-  const { service, lifecycle, debug, authorizationMode, resolveActor } = options;
+  const { service, lifecycle, debug, authorizationMode, pool, resolveActor } = options;
 
   const authorizationModeView = () => ({
     mode: authorizationMode.current(),
@@ -772,8 +779,8 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
   });
 
   // ---- P12c batch 5: debug snapshots + compile (legacy workflow.ts) ----
-  // Triggering debug executions (`…/debug-runtime-revisions/executions`) is
-  // intentionally absent: it needs the P05 executor and must never fake a run.
+  // Debug execution triggering (`…/debug-runtime-revisions/executions`)
+  // landed in P19 batch 26 below as a real tracked-row admission.
 
   app.post('/api/v1/workflows/debug-snapshots', async (request, reply) => {
     const who = await resolveActor(request);
@@ -814,6 +821,85 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
         workflowPlanDigest: revision.planDigest,
         triggers: revision.triggers,
         expiresAt: revision.expiresAt.toISOString()
+      });
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  // ---- P19 batch 26: debug execution admission (legacy workflow.ts) ----
+  // Admitting a debug execution verifies the revision (exists, not expired,
+  // trigger admissible) and inserts a REAL tracked row into
+  // workflow_executions (runtime authority 'debug') that stays 'pending'
+  // until a workflow runtime adapter picks it up — never a faked run.
+  app.post('/api/v1/workflows/debug-runtime-revisions/executions', async (request, reply) => {
+    const who = await resolveActor(request);
+    const query = request.query as Record<string, string | undefined>;
+    const body = (request.body ?? {}) as {
+      triggerId?: string;
+      kind?: string;
+      deliveryKey?: string;
+      payload?: unknown;
+    };
+    try {
+      const workflowId = workflowIdOf(request);
+      const revisionId = query['workflowDebugRuntimeRevisionId']?.trim();
+      if (!revisionId)
+        throw new AgentPlatformError('agent_invalid', 'workflowDebugRuntimeRevisionId is required');
+      if (body.payload === undefined)
+        throw new AgentPlatformError('agent_invalid', 'payload is required');
+      const revision = await debug.getDebugRuntimeRevision(who.tenantId, revisionId);
+      if (revision.workflowId !== workflowId)
+        throw new AgentPlatformError(
+          'workflow_debug_revision_not_found',
+          'debug revision not found'
+        );
+      if (isDebugRevisionExpired(revision, new Date()))
+        throw new AgentPlatformError(
+          'workflow_debug_revision_expired',
+          'debug runtime revision TTL has passed; recompile before triggering'
+        );
+      const requestedTriggerId = body.triggerId?.trim() ?? '';
+      const trigger =
+        requestedTriggerId === ''
+          ? revision.triggers[0]!
+          : revision.triggers.find((entry) => entry.triggerId === requestedTriggerId);
+      if (!trigger)
+        throw new AgentPlatformError(
+          'workflow_debug_trigger_not_admissible',
+          'trigger is not admissible for this debug runtime revision'
+        );
+      if (body.kind !== undefined && body.kind.trim() !== '' && body.kind.trim() !== trigger.kind)
+        throw new AgentPlatformError(
+          'workflow_debug_trigger_not_admissible',
+          'trigger kind does not match the admissible trigger'
+        );
+
+      const executionId = `wexec_${randomUUID().slice(0, 16)}`;
+      await pool.query(
+        `INSERT INTO workflow_executions
+           (id, tenant_id, workflow_id, runtime_authority, runtime_revision_id,
+            runtime_revision_digest, workflow_plan_digest, trigger_id, trigger_kind, created_by)
+         VALUES ($1,$2,$3,'debug',$4,$5,$6,$7,$8,$9)`,
+        [
+          executionId,
+          who.tenantId,
+          workflowId,
+          revision.id,
+          revision.revisionDigest,
+          revision.planDigest,
+          trigger.triggerId,
+          trigger.kind,
+          who.userId
+        ]
+      );
+      return reply.code(201).send({
+        executionId,
+        workflowDebugRuntimeRevisionId: revision.id,
+        runtimeRevisionDigest: revision.revisionDigest,
+        workflowPlanDigest: revision.planDigest,
+        created: true
       });
     } catch (error) {
       if (sendError(error, request, reply)) return reply;

@@ -33,6 +33,11 @@ import type {
 } from './workflow-lifecycle.js';
 import type { WorkflowDebugRuntimeRevisionRecord } from './workflow-debug.js';
 import type {
+  AgentAuthoringSnapshotRecord,
+  AgentDebugExecutionMode,
+  AgentDebugRuntimeRevisionRecord
+} from './agent-debug.js';
+import type {
   AdvanceConstructionCommand,
   ArtifactRevision,
   CandidateArtifactBinding,
@@ -1494,6 +1499,115 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
     return row ? toWorkflowDebugRevision(row) : null;
   }
 
+  // P19 batch 26: agent debug compile records.
+
+  async insertAgentSnapshot(snapshot: AgentAuthoringSnapshotRecord): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO agent_authoring_snapshots
+         (id, tenant_id, agent_id, purpose, behavior_digest, authority_digest,
+          workflow_bindings, view_digest, canonical_spec, created_by, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      [
+        snapshot.id,
+        snapshot.tenantId,
+        snapshot.agentId,
+        snapshot.purpose,
+        snapshot.behaviorDigest,
+        snapshot.authorityDigest,
+        JSON.stringify(snapshot.workflowBindings),
+        snapshot.viewDigest,
+        snapshot.canonicalSpec !== undefined ? JSON.stringify(snapshot.canonicalSpec) : null,
+        snapshot.createdBy,
+        snapshot.createdAt
+      ]
+    );
+  }
+
+  async findAgentSnapshot(
+    tenantId: string,
+    agentId: string,
+    purpose: string,
+    behaviorDigest: string,
+    viewDigest: string
+  ): Promise<AgentAuthoringSnapshotRecord | null> {
+    const result = await this.pool.query<AgentSnapshotRow>(
+      `SELECT * FROM agent_authoring_snapshots
+       WHERE tenant_id = $1 AND agent_id = $2 AND purpose = $3
+         AND behavior_digest = $4 AND view_digest = $5`,
+      [tenantId, agentId, purpose, behaviorDigest, viewDigest]
+    );
+    const row = result.rows[0];
+    return row ? toAgentSnapshot(row) : null;
+  }
+
+  async getAgentSnapshot(
+    tenantId: string,
+    id: string
+  ): Promise<AgentAuthoringSnapshotRecord | null> {
+    const result = await this.pool.query<AgentSnapshotRow>(
+      'SELECT * FROM agent_authoring_snapshots WHERE tenant_id = $1 AND id = $2',
+      [tenantId, id]
+    );
+    const row = result.rows[0];
+    return row ? toAgentSnapshot(row) : null;
+  }
+
+  async insertAgentDebugRevision(
+    revision: AgentDebugRuntimeRevisionRecord
+  ): Promise<AgentDebugRuntimeRevisionRecord | null> {
+    const result = await this.pool.query<AgentDebugRevisionRow>(
+      `INSERT INTO agent_debug_runtime_revisions
+         (id, tenant_id, agent_id, snapshot_id, behavior_digest, revision_digest,
+          plan_digest, execution_mode, memory_configured, triggers, environment_id,
+          created_by, created_at, expires_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+       ON CONFLICT (tenant_id, revision_digest) DO NOTHING
+       RETURNING *`,
+      [
+        revision.id,
+        revision.tenantId,
+        revision.agentId,
+        revision.snapshotId,
+        revision.behaviorDigest,
+        revision.revisionDigest,
+        revision.planDigest,
+        revision.executionMode,
+        revision.memoryConfigured,
+        JSON.stringify(revision.triggers),
+        revision.environmentId,
+        revision.createdBy,
+        revision.createdAt,
+        revision.expiresAt
+      ]
+    );
+    const row = result.rows[0];
+    return row ? toAgentDebugRevision(row) : null;
+  }
+
+  async getAgentDebugRevision(
+    tenantId: string,
+    id: string
+  ): Promise<AgentDebugRuntimeRevisionRecord | null> {
+    const result = await this.pool.query<AgentDebugRevisionRow>(
+      'SELECT * FROM agent_debug_runtime_revisions WHERE tenant_id = $1 AND id = $2',
+      [tenantId, id]
+    );
+    const row = result.rows[0];
+    return row ? toAgentDebugRevision(row) : null;
+  }
+
+  async findAgentDebugRevisionByDigest(
+    tenantId: string,
+    revisionDigest: string
+  ): Promise<AgentDebugRuntimeRevisionRecord | null> {
+    const result = await this.pool.query<AgentDebugRevisionRow>(
+      'SELECT * FROM agent_debug_runtime_revisions WHERE tenant_id = $1 AND revision_digest = $2',
+      [tenantId, revisionDigest]
+    );
+    const row = result.rows[0];
+    return row ? toAgentDebugRevision(row) : null;
+  }
+
   // P12c batch 6 (b-1): construction build plane.
 
   async insertConstructionRun(run: ConstructionRun): Promise<void> {
@@ -2717,6 +2831,68 @@ const toWorkflowSnapshot = (row: WorkflowSnapshotRow): WorkflowAuthoringSnapshot
   ...(row.canonical_spec !== null ? { canonicalSpec: row.canonical_spec } : {}),
   createdBy: row.created_by,
   createdAt: row.created_at
+});
+
+interface AgentSnapshotRow extends QueryResultRow {
+  id: string;
+  tenant_id: string;
+  agent_id: string;
+  purpose: 'admission' | 'debug';
+  behavior_digest: string;
+  authority_digest: string;
+  workflow_bindings: Record<string, unknown>[];
+  view_digest: string;
+  canonical_spec: unknown;
+  created_by: string;
+  created_at: Date;
+}
+
+const toAgentSnapshot = (row: AgentSnapshotRow): AgentAuthoringSnapshotRecord => ({
+  id: row.id,
+  tenantId: row.tenant_id,
+  agentId: row.agent_id,
+  purpose: row.purpose,
+  behaviorDigest: row.behavior_digest,
+  authorityDigest: row.authority_digest,
+  workflowBindings: row.workflow_bindings ?? [],
+  viewDigest: row.view_digest,
+  canonicalSpec: (row.canonical_spec ?? undefined) as AgentSpec | undefined,
+  createdBy: row.created_by,
+  createdAt: row.created_at
+});
+
+interface AgentDebugRevisionRow extends QueryResultRow {
+  id: string;
+  tenant_id: string;
+  agent_id: string;
+  snapshot_id: string;
+  behavior_digest: string;
+  revision_digest: string;
+  plan_digest: string;
+  execution_mode: AgentDebugExecutionMode;
+  memory_configured: boolean;
+  triggers: AgentDebugRuntimeRevisionRecord['triggers'];
+  environment_id: string;
+  created_by: string;
+  created_at: Date;
+  expires_at: Date;
+}
+
+const toAgentDebugRevision = (row: AgentDebugRevisionRow): AgentDebugRuntimeRevisionRecord => ({
+  id: row.id,
+  tenantId: row.tenant_id,
+  agentId: row.agent_id,
+  snapshotId: row.snapshot_id,
+  behaviorDigest: row.behavior_digest,
+  revisionDigest: row.revision_digest,
+  planDigest: row.plan_digest,
+  executionMode: row.execution_mode,
+  memoryConfigured: row.memory_configured,
+  triggers: row.triggers,
+  environmentId: row.environment_id,
+  createdBy: row.created_by,
+  createdAt: row.created_at,
+  expiresAt: row.expires_at
 });
 
 const toWorkflowDebugRevision = (

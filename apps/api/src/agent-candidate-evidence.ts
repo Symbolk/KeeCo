@@ -8,12 +8,13 @@ import type { AgentPlatformActor } from './agent-platform.js';
 
 /**
  * Candidate validation evidence REST surface (P12c batch 6 b-4d). The legacy
- * frontend contract is read-only here: `listEvidence` issues
+ * frontend contract: `listEvidence` issues
  * `GET /api/v1/agents/candidates/evidence?agentId=&candidateId=` and expects a
  * bare `ValidationEvidence[]` (legacy handler ListEvidence, workspace.access
- * folds into the session guard). Recording stays service-internal
- * (RecordEvidence with an explicit producer identity) until the
- * StartValidation batch lands.
+ * folds into the session guard). Recording landed in P19 batch 26 as operator
+ * attestation (`POST …/candidates/validations`), mirroring the workflow-side
+ * recordValidation semantics; CI producer evidence stays service-internal
+ * (RecordEvidence with an explicit producer identity).
  */
 
 export interface AgentCandidateEvidenceRouteOptions {
@@ -22,6 +23,7 @@ export interface AgentCandidateEvidenceRouteOptions {
 }
 
 const ERROR_STATUS: Record<string, number> = {
+  agent_invalid: 400,
   validation_evidence_invalid: 400,
   validation_suite_not_required: 400,
   agent_candidate_not_found: 404,
@@ -40,7 +42,7 @@ function sendError(error: unknown, request: FastifyRequest, reply: FastifyReply)
 }
 
 /** Legacy mapEvidence wire shape. */
-function toEvidenceView(evidence: ValidationEvidenceRecord) {
+export function toEvidenceView(evidence: ValidationEvidenceRecord) {
   return {
     id: evidence.id,
     agentId: evidence.agentId,
@@ -77,6 +79,51 @@ export function registerAgentCandidateEvidenceRoutes(
         query['candidateId'] ?? ''
       );
       return listed.map(toEvidenceView);
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  /**
+   * Legacy RecordValidation (`POST …/candidates/validations?agentId=&candidateId=`,
+   * P19 batch 26): without a body suite the platform really executes the
+   * structural canonical suite; operator-attested suites are recorded
+   * verbatim. Responds with the full evidence list for the candidate.
+   */
+  app.post('/api/v1/agents/candidates/validations', async (request, reply) => {
+    const who = await resolveActor(request);
+    const query = request.query as Record<string, string | undefined>;
+    const body = (request.body ?? {}) as {
+      suite?: string;
+      result?: 'passed' | 'failed' | 'inconclusive';
+      reasonCodes?: string[];
+      findings?: {
+        code: string;
+        path?: string;
+        expected?: string;
+        actual?: string;
+        message?: string;
+      }[];
+    };
+    try {
+      const agentId = query['agentId']?.trim();
+      const candidateId = query['candidateId']?.trim();
+      if (!agentId) throw new AgentPlatformError('agent_invalid', 'agentId query is required');
+      if (!candidateId)
+        throw new AgentPlatformError('agent_invalid', 'candidateId query is required');
+      const recorded = await evidence.recordOperatorAttestation(
+        { tenantId: who.tenantId, userId: who.userId },
+        {
+          agentId,
+          candidateId,
+          ...(body.suite !== undefined ? { suite: body.suite } : {}),
+          ...(body.result !== undefined ? { result: body.result } : {}),
+          ...(body.reasonCodes !== undefined ? { reasonCodes: body.reasonCodes } : {}),
+          ...(body.findings !== undefined ? { findings: body.findings } : {})
+        }
+      );
+      return recorded.map(toEvidenceView);
     } catch (error) {
       if (sendError(error, request, reply)) return reply;
       throw error;

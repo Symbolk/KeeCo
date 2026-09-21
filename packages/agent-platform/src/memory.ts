@@ -51,6 +51,10 @@ import type {
 import type { CandidateConfigurationResolutionRecord } from './candidate-configuration.js';
 import type { ValidationEvidenceRecord } from './validation-evidence.js';
 import type { InstallationDesiredConfigurationRecord } from './installation-configuration.js';
+import type {
+  AgentAuthoringSnapshotRecord,
+  AgentDebugRuntimeRevisionRecord
+} from './agent-debug.js';
 import type { WorkflowDebugRuntimeRevisionRecord } from './workflow-debug.js';
 import type { AgentPlatformStore } from './store.js';
 
@@ -532,6 +536,73 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     return Promise.resolve(
       structuredClone(this.workflowSnapshots.get(this.key(tenantId, id)) ?? null)
     );
+  }
+
+  // P19 batch 26: agent debug compile records.
+
+  private readonly agentSnapshots = new Map<string, AgentAuthoringSnapshotRecord>();
+  private readonly agentDebugRevisions = new Map<string, AgentDebugRuntimeRevisionRecord>();
+
+  insertAgentSnapshot(snapshot: AgentAuthoringSnapshotRecord): Promise<void> {
+    this.agentSnapshots.set(this.key(snapshot.tenantId, snapshot.id), structuredClone(snapshot));
+    return Promise.resolve();
+  }
+
+  findAgentSnapshot(
+    tenantId: string,
+    agentId: string,
+    purpose: string,
+    behaviorDigest: string,
+    viewDigest: string
+  ): Promise<AgentAuthoringSnapshotRecord | null> {
+    const found = [...this.agentSnapshots.values()].find(
+      (row) =>
+        row.tenantId === tenantId &&
+        row.agentId === agentId &&
+        row.purpose === purpose &&
+        row.behaviorDigest === behaviorDigest &&
+        row.viewDigest === viewDigest
+    );
+    return Promise.resolve(structuredClone(found ?? null));
+  }
+
+  getAgentSnapshot(tenantId: string, id: string): Promise<AgentAuthoringSnapshotRecord | null> {
+    return Promise.resolve(
+      structuredClone(this.agentSnapshots.get(this.key(tenantId, id)) ?? null)
+    );
+  }
+
+  insertAgentDebugRevision(
+    revision: AgentDebugRuntimeRevisionRecord
+  ): Promise<AgentDebugRuntimeRevisionRecord | null> {
+    const duplicate = [...this.agentDebugRevisions.values()].find(
+      (row) => row.tenantId === revision.tenantId && row.revisionDigest === revision.revisionDigest
+    );
+    if (duplicate) return Promise.resolve(null);
+    this.agentDebugRevisions.set(
+      this.key(revision.tenantId, revision.id),
+      structuredClone(revision)
+    );
+    return Promise.resolve(structuredClone(revision));
+  }
+
+  getAgentDebugRevision(
+    tenantId: string,
+    id: string
+  ): Promise<AgentDebugRuntimeRevisionRecord | null> {
+    return Promise.resolve(
+      structuredClone(this.agentDebugRevisions.get(this.key(tenantId, id)) ?? null)
+    );
+  }
+
+  findAgentDebugRevisionByDigest(
+    tenantId: string,
+    revisionDigest: string
+  ): Promise<AgentDebugRuntimeRevisionRecord | null> {
+    const found = [...this.agentDebugRevisions.values()].find(
+      (row) => row.tenantId === tenantId && row.revisionDigest === revisionDigest
+    );
+    return Promise.resolve(structuredClone(found ?? null));
   }
 
   insertWorkflowCandidate(candidate: WorkflowCandidateRecord): Promise<void> {

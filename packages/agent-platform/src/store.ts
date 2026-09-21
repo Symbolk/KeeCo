@@ -43,6 +43,10 @@ import type {
 } from './construction.js';
 import type { WorkflowDebugRuntimeRevisionRecord } from './workflow-debug.js';
 import type {
+  AgentAuthoringSnapshotRecord,
+  AgentDebugRuntimeRevisionRecord
+} from './agent-debug.js';
+import type {
   PluginDefinitionRecord,
   PluginProviderRevisionRecord,
   PluginResolutionRecord
@@ -263,6 +267,31 @@ export interface AgentPlatformStore {
     tenantId: string,
     revisionDigest: string
   ): Promise<WorkflowDebugRuntimeRevisionRecord | null>;
+
+  // P19 batch 26: agent debug compile records (mirror of the workflow debug
+  // compile plane above).
+  insertAgentSnapshot(snapshot: AgentAuthoringSnapshotRecord): Promise<void>;
+  findAgentSnapshot(
+    tenantId: string,
+    agentId: string,
+    purpose: string,
+    behaviorDigest: string,
+    viewDigest: string
+  ): Promise<AgentAuthoringSnapshotRecord | null>;
+  getAgentSnapshot(tenantId: string, id: string): Promise<AgentAuthoringSnapshotRecord | null>;
+
+  /** Returns null when the revision digest already exists (compile replay). */
+  insertAgentDebugRevision(
+    revision: AgentDebugRuntimeRevisionRecord
+  ): Promise<AgentDebugRuntimeRevisionRecord | null>;
+  getAgentDebugRevision(
+    tenantId: string,
+    id: string
+  ): Promise<AgentDebugRuntimeRevisionRecord | null>;
+  findAgentDebugRevisionByDigest(
+    tenantId: string,
+    revisionDigest: string
+  ): Promise<AgentDebugRuntimeRevisionRecord | null>;
 
   // P12c batch 6 (b-1): construction build plane. Inputs, outputs, resolution
   // items, step evidence, snapshots and bindings are append-only; runs mutate

@@ -537,6 +537,7 @@ export async function buildApp(
     '/api/self/v1/matter-facts',
     '/api/self/v1/collaboration-matter-context',
     '/api/self/v1/collaboration-matter-bindings',
+    '/api/self/v1/collaborations',
     '/api/self/v1/asr-preference',
     '/api/center/v1/integrations',
     '/api/v1/gateway-keys',

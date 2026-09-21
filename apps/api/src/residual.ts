@@ -141,11 +141,15 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   app.post('/api/self/v1/collaborations/rename', async (request, reply) => {
     const actor = await auth(request, reply);
     if (!actor) return reply;
-    const body = (request.body ?? {}) as { collaborationId?: string; title?: string };
-    return reply.send({
-      collaborationId: String(body['collaborationId'] ?? ''),
-      title: String(body['title'] ?? '')
-    });
+    // Honest boundary: the legacy rename contract is CAS-gated on a
+    // collaboration version column the KeeCo schema does not carry yet
+    // (migration pending); an echo of the input would fake a mutation the
+    // event journal never records.
+    return unavail(
+      reply,
+      'collaboration_rename_unavailable',
+      'Legacy rename requires the collaboration version column (pending migration); use the unified surface meanwhile.'
+    );
   });
 
   // ==================== entry surface ====================

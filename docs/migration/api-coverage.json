@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T15:42:17.201Z",
+  "updatedAt": "2026-09-21T16:00:34.151Z",
   "source": {
     "frontendScan": ["src/client/shared", "src/client/app", "src/client/admin"],
     "nodeScan": "apps/api/src",
@@ -112,14 +112,29 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/oauth-auth.ts:241",
+        "locator": "apps/api/src/oauth-auth.ts:250",
         "route": "GET /api/center/v1/auth/dingtalk/authorize"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": ["literal-context"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-oauth-sandboxes.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> KEECO_P19_SEED_SQL=\"postgres://…\" node scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "c0e96d2da21dadc7d5619524e7c49adbf8ede27f0004dea94a08c27e2da39cec",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 11 live acceptance (2026-09-21): real OAuth round trip against a locally spun mock IdP — authorize redirect with client_id/state, code exchange, seeded external-identity binding, session minted through the identity service and proven by calling a guarded route with the returned cookie; honest boundaries (unbound 403, missing identity 502, failed exchange 502, disabled providers 503, SMTP 503) and the empty/503 sandbox fleet projections — scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs (two runs, exit 0); PG integration tests/api-oauth-sandboxes.test.ts",
+      "gaps": [],
+      "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -142,13 +157,28 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/oauth-auth.ts:243",
+        "locator": "apps/api/src/oauth-auth.ts:252",
         "route": "POST /api/center/v1/auth/dingtalk/callback"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-oauth-sandboxes.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> KEECO_P19_SEED_SQL=\"postgres://…\" node scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "c0e96d2da21dadc7d5619524e7c49adbf8ede27f0004dea94a08c27e2da39cec",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 11 live acceptance (2026-09-21): real OAuth round trip against a locally spun mock IdP — authorize redirect with client_id/state, code exchange, seeded external-identity binding, session minted through the identity service and proven by calling a guarded route with the returned cookie; honest boundaries (unbound 403, missing identity 502, failed exchange 502, disabled providers 503, SMTP 503) and the empty/503 sandbox fleet projections — scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs (two runs, exit 0); PG integration tests/api-oauth-sandboxes.test.ts",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -172,13 +202,28 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/oauth-auth.ts:242",
+        "locator": "apps/api/src/oauth-auth.ts:251",
         "route": "GET /api/center/v1/auth/dingtalk/config"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-oauth-sandboxes.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> KEECO_P19_SEED_SQL=\"postgres://…\" node scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "c0e96d2da21dadc7d5619524e7c49adbf8ede27f0004dea94a08c27e2da39cec",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 11 live acceptance (2026-09-21): real OAuth round trip against a locally spun mock IdP — authorize redirect with client_id/state, code exchange, seeded external-identity binding, session minted through the identity service and proven by calling a guarded route with the returned cookie; honest boundaries (unbound 403, missing identity 502, failed exchange 502, disabled providers 503, SMTP 503) and the empty/503 sandbox fleet projections — scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs (two runs, exit 0); PG integration tests/api-oauth-sandboxes.test.ts",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -202,13 +247,28 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/oauth-auth.ts:249",
+        "locator": "apps/api/src/oauth-auth.ts:258",
         "route": "POST /api/center/v1/auth/email-otp/send"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-oauth-sandboxes.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> KEECO_P19_SEED_SQL=\"postgres://…\" node scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "c0e96d2da21dadc7d5619524e7c49adbf8ede27f0004dea94a08c27e2da39cec",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 11 live acceptance (2026-09-21): real OAuth round trip against a locally spun mock IdP — authorize redirect with client_id/state, code exchange, seeded external-identity binding, session minted through the identity service and proven by calling a guarded route with the returned cookie; honest boundaries (unbound 403, missing identity 502, failed exchange 502, disabled providers 503, SMTP 503) and the empty/503 sandbox fleet projections — scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs (two runs, exit 0); PG integration tests/api-oauth-sandboxes.test.ts",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -232,13 +292,28 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/oauth-auth.ts:259",
+        "locator": "apps/api/src/oauth-auth.ts:268",
         "route": "POST /api/center/v1/auth/email-otp/verify"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-oauth-sandboxes.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> KEECO_P19_SEED_SQL=\"postgres://…\" node scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "c0e96d2da21dadc7d5619524e7c49adbf8ede27f0004dea94a08c27e2da39cec",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 11 live acceptance (2026-09-21): real OAuth round trip against a locally spun mock IdP — authorize redirect with client_id/state, code exchange, seeded external-identity binding, session minted through the identity service and proven by calling a guarded route with the returned cookie; honest boundaries (unbound 403, missing identity 502, failed exchange 502, disabled providers 503, SMTP 503) and the empty/503 sandbox fleet projections — scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs (two runs, exit 0); PG integration tests/api-oauth-sandboxes.test.ts",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -261,14 +336,29 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/oauth-auth.ts:238",
+        "locator": "apps/api/src/oauth-auth.ts:247",
         "route": "GET /api/center/v1/auth/feishu/authorize"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": ["literal-context"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-oauth-sandboxes.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> KEECO_P19_SEED_SQL=\"postgres://…\" node scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "c0e96d2da21dadc7d5619524e7c49adbf8ede27f0004dea94a08c27e2da39cec",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 11 live acceptance (2026-09-21): real OAuth round trip against a locally spun mock IdP — authorize redirect with client_id/state, code exchange, seeded external-identity binding, session minted through the identity service and proven by calling a guarded route with the returned cookie; honest boundaries (unbound 403, missing identity 502, failed exchange 502, disabled providers 503, SMTP 503) and the empty/503 sandbox fleet projections — scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs (two runs, exit 0); PG integration tests/api-oauth-sandboxes.test.ts",
+      "gaps": [],
+      "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -291,13 +381,28 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/oauth-auth.ts:240",
+        "locator": "apps/api/src/oauth-auth.ts:249",
         "route": "POST /api/center/v1/auth/feishu/callback"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-oauth-sandboxes.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> KEECO_P19_SEED_SQL=\"postgres://…\" node scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "c0e96d2da21dadc7d5619524e7c49adbf8ede27f0004dea94a08c27e2da39cec",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 11 live acceptance (2026-09-21): real OAuth round trip against a locally spun mock IdP — authorize redirect with client_id/state, code exchange, seeded external-identity binding, session minted through the identity service and proven by calling a guarded route with the returned cookie; honest boundaries (unbound 403, missing identity 502, failed exchange 502, disabled providers 503, SMTP 503) and the empty/503 sandbox fleet projections — scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs (two runs, exit 0); PG integration tests/api-oauth-sandboxes.test.ts",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -321,13 +426,28 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/oauth-auth.ts:239",
+        "locator": "apps/api/src/oauth-auth.ts:248",
         "route": "GET /api/center/v1/auth/feishu/config"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-oauth-sandboxes.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> KEECO_P19_SEED_SQL=\"postgres://…\" node scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "c0e96d2da21dadc7d5619524e7c49adbf8ede27f0004dea94a08c27e2da39cec",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 11 live acceptance (2026-09-21): real OAuth round trip against a locally spun mock IdP — authorize redirect with client_id/state, code exchange, seeded external-identity binding, session minted through the identity service and proven by calling a guarded route with the returned cookie; honest boundaries (unbound 403, missing identity 502, failed exchange 502, disabled providers 503, SMTP 503) and the empty/503 sandbox fleet projections — scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs (two runs, exit 0); PG integration tests/api-oauth-sandboxes.test.ts",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -351,13 +471,28 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/oauth-auth.ts:270",
+        "locator": "apps/api/src/oauth-auth.ts:279",
         "route": "POST /api/center/v1/auth/forgot-password"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-oauth-sandboxes.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> KEECO_P19_SEED_SQL=\"postgres://…\" node scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "c0e96d2da21dadc7d5619524e7c49adbf8ede27f0004dea94a08c27e2da39cec",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 11 live acceptance (2026-09-21): real OAuth round trip against a locally spun mock IdP — authorize redirect with client_id/state, code exchange, seeded external-identity binding, session minted through the identity service and proven by calling a guarded route with the returned cookie; honest boundaries (unbound 403, missing identity 502, failed exchange 502, disabled providers 503, SMTP 503) and the empty/503 sandbox fleet projections — scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs (two runs, exit 0); PG integration tests/api-oauth-sandboxes.test.ts",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -429,14 +564,29 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/oauth-auth.ts:244",
+        "locator": "apps/api/src/oauth-auth.ts:253",
         "route": "GET /api/center/v1/auth/wecom/authorize"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
-      "needsReview": ["literal-context"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-oauth-sandboxes.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> KEECO_P19_SEED_SQL=\"postgres://…\" node scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "c0e96d2da21dadc7d5619524e7c49adbf8ede27f0004dea94a08c27e2da39cec",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 11 live acceptance (2026-09-21): real OAuth round trip against a locally spun mock IdP — authorize redirect with client_id/state, code exchange, seeded external-identity binding, session minted through the identity service and proven by calling a guarded route with the returned cookie; honest boundaries (unbound 403, missing identity 502, failed exchange 502, disabled providers 503, SMTP 503) and the empty/503 sandbox fleet projections — scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs (two runs, exit 0); PG integration tests/api-oauth-sandboxes.test.ts",
+      "gaps": [],
+      "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -459,13 +609,28 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/oauth-auth.ts:245",
+        "locator": "apps/api/src/oauth-auth.ts:254",
         "route": "POST /api/center/v1/auth/wecom/callback"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-oauth-sandboxes.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> KEECO_P19_SEED_SQL=\"postgres://…\" node scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "c0e96d2da21dadc7d5619524e7c49adbf8ede27f0004dea94a08c27e2da39cec",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 11 live acceptance (2026-09-21): real OAuth round trip against a locally spun mock IdP — authorize redirect with client_id/state, code exchange, seeded external-identity binding, session minted through the identity service and proven by calling a guarded route with the returned cookie; honest boundaries (unbound 403, missing identity 502, failed exchange 502, disabled providers 503, SMTP 503) and the empty/503 sandbox fleet projections — scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs (two runs, exit 0); PG integration tests/api-oauth-sandboxes.test.ts",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1270,10 +1435,25 @@
         "locator": "apps/api/src/sandboxes.ts:40",
         "route": "GET /api/center/v1/sandboxes"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-oauth-sandboxes.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> KEECO_P19_SEED_SQL=\"postgres://…\" node scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "ebac494d79554f35ce8f4dd85195c712bd76f83f48d9b4928f62fd987eeb97b0",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 11 live acceptance (2026-09-21): real OAuth round trip against a locally spun mock IdP — authorize redirect with client_id/state, code exchange, seeded external-identity binding, session minted through the identity service and proven by calling a guarded route with the returned cookie; honest boundaries (unbound 403, missing identity 502, failed exchange 502, disabled providers 503, SMTP 503) and the empty/503 sandbox fleet projections — scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs (two runs, exit 0); PG integration tests/api-oauth-sandboxes.test.ts",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1300,10 +1480,25 @@
         "locator": "apps/api/src/sandboxes.ts:51",
         "route": "GET /api/center/v1/sandboxes/detail"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-oauth-sandboxes.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> KEECO_P19_SEED_SQL=\"postgres://…\" node scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "ebac494d79554f35ce8f4dd85195c712bd76f83f48d9b4928f62fd987eeb97b0",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 11 live acceptance (2026-09-21): real OAuth round trip against a locally spun mock IdP — authorize redirect with client_id/state, code exchange, seeded external-identity binding, session minted through the identity service and proven by calling a guarded route with the returned cookie; honest boundaries (unbound 403, missing identity 502, failed exchange 502, disabled providers 503, SMTP 503) and the empty/503 sandbox fleet projections — scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs (two runs, exit 0); PG integration tests/api-oauth-sandboxes.test.ts",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1330,10 +1525,25 @@
         "locator": "apps/api/src/sandboxes.ts:63",
         "route": "POST /api/center/v1/sandboxes/diagnose"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-oauth-sandboxes.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> KEECO_P19_SEED_SQL=\"postgres://…\" node scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "ebac494d79554f35ce8f4dd85195c712bd76f83f48d9b4928f62fd987eeb97b0",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 11 live acceptance (2026-09-21): real OAuth round trip against a locally spun mock IdP — authorize redirect with client_id/state, code exchange, seeded external-identity binding, session minted through the identity service and proven by calling a guarded route with the returned cookie; honest boundaries (unbound 403, missing identity 502, failed exchange 502, disabled providers 503, SMTP 503) and the empty/503 sandbox fleet projections — scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs (two runs, exit 0); PG integration tests/api-oauth-sandboxes.test.ts",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1360,10 +1570,25 @@
         "locator": "apps/api/src/sandboxes.ts:74",
         "route": "POST /api/center/v1/sandboxes/fleet/dry-run"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-oauth-sandboxes.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> KEECO_P19_SEED_SQL=\"postgres://…\" node scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "ebac494d79554f35ce8f4dd85195c712bd76f83f48d9b4928f62fd987eeb97b0",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 11 live acceptance (2026-09-21): real OAuth round trip against a locally spun mock IdP — authorize redirect with client_id/state, code exchange, seeded external-identity binding, session minted through the identity service and proven by calling a guarded route with the returned cookie; honest boundaries (unbound 403, missing identity 502, failed exchange 502, disabled providers 503, SMTP 503) and the empty/503 sandbox fleet projections — scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs (two runs, exit 0); PG integration tests/api-oauth-sandboxes.test.ts",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -1390,10 +1615,25 @@
         "locator": "apps/api/src/sandboxes.ts:85",
         "route": "POST /api/center/v1/sandboxes/repair/preview"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-oauth-sandboxes.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> KEECO_P19_SEED_SQL=\"postgres://…\" node scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "ebac494d79554f35ce8f4dd85195c712bd76f83f48d9b4928f62fd987eeb97b0",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 11 live acceptance (2026-09-21): real OAuth round trip against a locally spun mock IdP — authorize redirect with client_id/state, code exchange, seeded external-identity binding, session minted through the identity service and proven by calling a guarded route with the returned cookie; honest boundaries (unbound 403, missing identity 502, failed exchange 502, disabled providers 503, SMTP 503) and the empty/503 sandbox fleet projections — scripts/acceptance/p19-live-batch11-oauth-sandboxes.mjs (two runs, exit 0); PG integration tests/api-oauth-sandboxes.test.ts",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,

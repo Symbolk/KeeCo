@@ -1908,7 +1908,7 @@ export async function buildApp(
     // callbacks, config readiness, email-OTP and forgot-password (honest
     // 503 until SMTP is composed). These are the login surface — they sit
     // outside the session guard by design.
-    registerOAuthAuthRoutes(app, { pool: pool! });
+    registerOAuthAuthRoutes(app, { pool: pool!, identity });
     // Tenant management — the center surface for tenant lifecycle,
     // governance configuration, and per-tenant quotas.
     if (pool) {

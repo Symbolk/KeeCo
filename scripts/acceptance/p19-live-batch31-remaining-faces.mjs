@@ -410,19 +410,34 @@ if (typeof tagId === 'string' && tagId !== '') {
 const tagInvalid = await call('POST', '/api/v1/tags', cookie, { label: '' });
 check(tagInvalid.status === 400, `tag create invalid: ${tagInvalid.status}`);
 
-// ---- users/roles: boundary + echo ----
-// The dev admin lacks user.create on this profile (enterprise authorization
-// plane is not fully delegated — a tracked gap), so the live surface proves
-// the guard boundary; the positive echo contract is covered by the PG
-// locators (tests/api-identity-governance-app.test.ts,
-// tests/identity-authorization.test.ts).
-const rolesDenied = await call('POST', `/api/v1/users/roles/update?id=${userId}`, cookie, {
+// ---- users/roles: self-edit guard + cross-user echo ----
+// The legacy contract forbids editing your OWN roles (self-change guard);
+// the positive path replaces another user's roles through the real
+// transactor + audit write.
+const rolesSelf = await call('POST', `/api/v1/users/roles/update?id=${userId}`, cookie, {
   roles: myRoles
 });
 check(
-  rolesDenied.status === 403 && typeof rolesDenied.json?.['code'] === 'string',
-  `users/roles guard: ${rolesDenied.status} ${JSON.stringify(rolesDenied.json).slice(0, 160)}`
+  rolesSelf.status === 403 && rolesSelf.json?.['code'] === 'forbidden',
+  `users/roles self-edit guard: ${rolesSelf.status} ${JSON.stringify(rolesSelf.json).slice(0, 160)}`
 );
+const usersList = await call('GET', '/api/v1/users?limit=50', cookie);
+const target = (usersList.json?.['data'] ?? []).find(
+  (entry) =>
+    entry?.['id'] !== userId && entry?.['status'] === 'active' && Array.isArray(entry?.['roles'])
+);
+check(Boolean(target), 'users/roles: no active cross-user target in the directory');
+if (target) {
+  const rolesEcho = await call('POST', `/api/v1/users/roles/update?id=${target['id']}`, cookie, {
+    roles: target['roles']
+  });
+  check(
+    rolesEcho.status === 200 &&
+      rolesEcho.json?.['id'] === target['id'] &&
+      JSON.stringify(rolesEcho.json?.['roles']) === JSON.stringify(target['roles']),
+    `users/roles cross-user echo: ${rolesEcho.status} ${JSON.stringify(rolesEcho.json).slice(0, 200)}`
+  );
+}
 
 if (failures > 0) {
   console.error(`batch 31: ${failures} failure(s)`);

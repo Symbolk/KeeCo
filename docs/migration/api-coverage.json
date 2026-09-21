@@ -26960,7 +26960,7 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 31 live acceptance (2026-09-22): the live surface proves the guard boundary (403 for this profile until enterprise authorization delegation lands); the positive echo contract is covered by tests/api-identity-governance-app.test.ts and tests/identity-authorization.test.ts.",
+      "statusReason": "P19 batch 31/32 live acceptance (2026-09-22): the user.create grant for system_admin is live-verified through the real authority (decision allow); self-edit answers the legacy 403 self-change guard; cross-user role replacement echoes {id, roles} through the real transactor + audit write. The earlier 403 reading was the self-edit guard, not a missing delegation.",
       "gaps": [],
       "needsReview": [],
       "notes": null,

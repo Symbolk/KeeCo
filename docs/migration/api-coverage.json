@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T16:38:32Z",
+  "updatedAt": "2026-09-21T16:51:01.106Z",
   "source": {
     "frontendScan": ["src/client/shared", "src/client/app", "src/client/admin"],
     "nodeScan": "apps/api/src",
@@ -57,7 +57,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:290 → apps/api/src/admin-surfaces.ts:379); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -136,7 +138,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -181,7 +185,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -226,7 +232,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -271,7 +279,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -316,7 +326,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -360,7 +372,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -405,7 +419,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -450,7 +466,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -495,7 +513,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -544,7 +564,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -588,7 +610,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -633,7 +657,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -678,7 +704,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -723,7 +751,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "file-bytes review resolved by batch 14: real PNG bytes (magic-byte sniffed) uploaded via the raw route and deleted (204), round-trip verified live.",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["file-bytes", "literal-context", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -768,7 +798,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "file-bytes review resolved by batch 14: real PNG bytes (magic-byte sniffed) uploaded via the raw route and deleted (204), round-trip verified live.",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["file-bytes", "literal-context", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -813,7 +845,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -926,7 +960,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -950,13 +986,30 @@
         "locator": "apps/api/src/agent-conversations.ts:220",
         "route": "GET /api/center/v1/model-specs"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions-conversations.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions-conversations.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "1235b4f81f28ddfcc5760055f0db2d452aa7f171649ac6111adb00f228508f7a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): runtime agent-executions (trigger creates a real tracked row, detail/observation/result project actual state, cancel flips pending → cancelled with terminal replay 404, plugin pin upsert/list round trip, honest 400/404 shapes) and agent conversations + center model-specs (conversation create/list/detail with message counter/last-message proven through detail, update+pin, delete with replay 404; model-spec create with derived id, update, delete; runtime-config read) — scripts/acceptance/p19-live-batch16-executions-conversations.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -980,13 +1033,30 @@
         "locator": "apps/api/src/agent-conversations.ts:230",
         "route": "POST /api/center/v1/model-specs"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions-conversations.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions-conversations.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "1235b4f81f28ddfcc5760055f0db2d452aa7f171649ac6111adb00f228508f7a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): runtime agent-executions (trigger creates a real tracked row, detail/observation/result project actual state, cancel flips pending → cancelled with terminal replay 404, plugin pin upsert/list round trip, honest 400/404 shapes) and agent conversations + center model-specs (conversation create/list/detail with message counter/last-message proven through detail, update+pin, delete with replay 404; model-spec create with derived id, update, delete; runtime-config read) — scripts/acceptance/p19-live-batch16-executions-conversations.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -1010,13 +1080,30 @@
         "locator": "apps/api/src/agent-conversations.ts:296",
         "route": "POST /api/center/v1/model-specs/delete"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions-conversations.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions-conversations.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "1235b4f81f28ddfcc5760055f0db2d452aa7f171649ac6111adb00f228508f7a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): runtime agent-executions (trigger creates a real tracked row, detail/observation/result project actual state, cancel flips pending → cancelled with terminal replay 404, plugin pin upsert/list round trip, honest 400/404 shapes) and agent conversations + center model-specs (conversation create/list/detail with message counter/last-message proven through detail, update+pin, delete with replay 404; model-spec create with derived id, update, delete; runtime-config read) — scripts/acceptance/p19-live-batch16-executions-conversations.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -1040,13 +1127,30 @@
         "locator": "apps/api/src/agent-conversations.ts:263",
         "route": "POST /api/center/v1/model-specs/update"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions-conversations.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions-conversations.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "1235b4f81f28ddfcc5760055f0db2d452aa7f171649ac6111adb00f228508f7a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): runtime agent-executions (trigger creates a real tracked row, detail/observation/result project actual state, cancel flips pending → cancelled with terminal replay 404, plugin pin upsert/list round trip, honest 400/404 shapes) and agent conversations + center model-specs (conversation create/list/detail with message counter/last-message proven through detail, update+pin, delete with replay 404; model-spec create with derived id, update, delete; runtime-config read) — scripts/acceptance/p19-live-batch16-executions-conversations.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -1070,7 +1174,12 @@
         "locator": "apps/api/src/residual.ts:480",
         "route": "POST /api/center/v1/observability/alerts/actions"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenant-mirrors.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -1100,7 +1209,12 @@
         "locator": "apps/api/src/residual.ts:485",
         "route": "POST /api/center/v1/observability/notification-channels/upsert"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenant-mirrors.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -1130,7 +1244,12 @@
         "locator": "apps/api/src/residual.ts:469",
         "route": "GET /api/center/v1/observability/summary"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenant-mirrors.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -1181,7 +1300,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/ops.ts:85 → apps/api/src/ops.ts:89); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -1226,7 +1347,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/ops.ts:170 → apps/api/src/ops.ts:188); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -1271,7 +1394,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/ops.ts:60 → apps/api/src/ops.ts:62); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -1316,7 +1441,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/ops.ts:101 → apps/api/src/ops.ts:108); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -1361,7 +1488,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/ops.ts:114 → apps/api/src/ops.ts:121); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -1406,7 +1535,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/ops.ts:171 → apps/api/src/ops.ts:189); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -1451,7 +1582,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/ops.ts:126 → apps/api/src/ops.ts:133); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -1496,7 +1629,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -1541,7 +1676,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -1586,7 +1723,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -1631,7 +1770,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -1676,7 +1817,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -1721,7 +1864,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -1801,7 +1946,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -1846,7 +1993,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -1891,7 +2040,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/login-hosts.ts:126 → apps/api/src/login-hosts.ts:124); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -1936,7 +2087,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/login-hosts.ts:155 → apps/api/src/login-hosts.ts:153); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -1981,7 +2134,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/login-hosts.ts:135 → apps/api/src/login-hosts.ts:133); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -2026,7 +2181,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/login-hosts.ts:298 → apps/api/src/login-hosts.ts:294); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -2071,7 +2228,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/login-hosts.ts:318 → apps/api/src/login-hosts.ts:314); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -2116,7 +2275,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/login-hosts.ts:221 → apps/api/src/login-hosts.ts:217); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -2161,7 +2322,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:112 → apps/api/src/tenants.ts:110); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -2206,7 +2369,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:121 → apps/api/src/tenants.ts:119); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -2251,7 +2416,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:224 → apps/api/src/tenants.ts:222); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -2296,7 +2463,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:242 → apps/api/src/tenants.ts:240); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -2341,7 +2510,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:297 → apps/api/src/tenants.ts:295); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -2386,7 +2557,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:323 → apps/api/src/tenants.ts:321); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -2431,7 +2604,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:201 → apps/api/src/tenants.ts:199); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -2476,7 +2651,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:145 → apps/api/src/tenants.ts:143); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -2801,7 +2978,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -2850,7 +3029,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -2910,13 +3091,34 @@
         "locator": "apps/api/src/runtime-executions.ts:94",
         "route": "POST /api/runtime/v1/agent-executions"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-runtime-executions.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions-conversations.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions-conversations.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d9cffb4b8c0533f25fc335d2053cc5cce9202981522c9608327b2e3c423715c0",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): runtime agent-executions (trigger creates a real tracked row, detail/observation/result project actual state, cancel flips pending → cancelled with terminal replay 404, plugin pin upsert/list round trip, honest 400/404 shapes) and agent conversations + center model-specs (conversation create/list/detail with message counter/last-message proven through detail, update+pin, delete with replay 404; model-spec create with derived id, update, delete; runtime-config read) — scripts/acceptance/p19-live-batch16-executions-conversations.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -2940,13 +3142,34 @@
         "locator": "apps/api/src/runtime-executions.ts:183",
         "route": "POST /api/runtime/v1/agent-executions/cancel"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-runtime-executions.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions-conversations.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions-conversations.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d9cffb4b8c0533f25fc335d2053cc5cce9202981522c9608327b2e3c423715c0",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): runtime agent-executions (trigger creates a real tracked row, detail/observation/result project actual state, cancel flips pending → cancelled with terminal replay 404, plugin pin upsert/list round trip, honest 400/404 shapes) and agent conversations + center model-specs (conversation create/list/detail with message counter/last-message proven through detail, update+pin, delete with replay 404; model-spec create with derived id, update, delete; runtime-config read) — scripts/acceptance/p19-live-batch16-executions-conversations.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -2970,13 +3193,34 @@
         "locator": "apps/api/src/runtime-executions.ts:115",
         "route": "GET /api/runtime/v1/agent-executions/detail"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-runtime-executions.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions-conversations.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions-conversations.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d9cffb4b8c0533f25fc335d2053cc5cce9202981522c9608327b2e3c423715c0",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): runtime agent-executions (trigger creates a real tracked row, detail/observation/result project actual state, cancel flips pending → cancelled with terminal replay 404, plugin pin upsert/list round trip, honest 400/404 shapes) and agent conversations + center model-specs (conversation create/list/detail with message counter/last-message proven through detail, update+pin, delete with replay 404; model-spec create with derived id, update, delete; runtime-config read) — scripts/acceptance/p19-live-batch16-executions-conversations.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -3000,13 +3244,34 @@
         "locator": "apps/api/src/runtime-executions.ts:138",
         "route": "GET /api/runtime/v1/agent-executions/observation"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-runtime-executions.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions-conversations.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions-conversations.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d9cffb4b8c0533f25fc335d2053cc5cce9202981522c9608327b2e3c423715c0",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): runtime agent-executions (trigger creates a real tracked row, detail/observation/result project actual state, cancel flips pending → cancelled with terminal replay 404, plugin pin upsert/list round trip, honest 400/404 shapes) and agent conversations + center model-specs (conversation create/list/detail with message counter/last-message proven through detail, update+pin, delete with replay 404; model-spec create with derived id, update, delete; runtime-config read) — scripts/acceptance/p19-live-batch16-executions-conversations.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -3030,13 +3295,34 @@
         "locator": "apps/api/src/runtime-executions.ts:209",
         "route": "GET /api/runtime/v1/agent-executions/plugins"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-runtime-executions.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions-conversations.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions-conversations.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d9cffb4b8c0533f25fc335d2053cc5cce9202981522c9608327b2e3c423715c0",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): runtime agent-executions (trigger creates a real tracked row, detail/observation/result project actual state, cancel flips pending → cancelled with terminal replay 404, plugin pin upsert/list round trip, honest 400/404 shapes) and agent conversations + center model-specs (conversation create/list/detail with message counter/last-message proven through detail, update+pin, delete with replay 404; model-spec create with derived id, update, delete; runtime-config read) — scripts/acceptance/p19-live-batch16-executions-conversations.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -3060,13 +3346,34 @@
         "locator": "apps/api/src/runtime-executions.ts:238",
         "route": "POST /api/runtime/v1/agent-executions/plugins/revisions"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-runtime-executions.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions-conversations.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions-conversations.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d9cffb4b8c0533f25fc335d2053cc5cce9202981522c9608327b2e3c423715c0",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): runtime agent-executions (trigger creates a real tracked row, detail/observation/result project actual state, cancel flips pending → cancelled with terminal replay 404, plugin pin upsert/list round trip, honest 400/404 shapes) and agent conversations + center model-specs (conversation create/list/detail with message counter/last-message proven through detail, update+pin, delete with replay 404; model-spec create with derived id, update, delete; runtime-config read) — scripts/acceptance/p19-live-batch16-executions-conversations.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -3090,13 +3397,34 @@
         "locator": "apps/api/src/runtime-executions.ts:160",
         "route": "GET /api/runtime/v1/agent-executions/result"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-runtime-executions.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions-conversations.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions-conversations.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "d9cffb4b8c0533f25fc335d2053cc5cce9202981522c9608327b2e3c423715c0",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): runtime agent-executions (trigger creates a real tracked row, detail/observation/result project actual state, cancel flips pending → cancelled with terminal replay 404, plugin pin upsert/list round trip, honest 400/404 shapes) and agent conversations + center model-specs (conversation create/list/detail with message counter/last-message proven through detail, update+pin, delete with replay 404; model-spec create with derived id, update, delete; runtime-config read) — scripts/acceptance/p19-live-batch16-executions-conversations.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -3152,6 +3480,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/api-runtime-executions.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch16-executions.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -3167,7 +3499,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -3193,6 +3527,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/api-runtime-executions.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch16-executions.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -3208,7 +3546,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -3234,6 +3574,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/api-runtime-executions.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch16-executions.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -3249,7 +3593,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -3275,6 +3621,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/api-runtime-executions.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch16-executions.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -3290,7 +3640,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -3316,6 +3668,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/api-runtime-executions.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch16-executions.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -3331,7 +3687,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -3357,6 +3715,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/api-runtime-executions.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch16-executions.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -3372,7 +3734,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -3398,6 +3762,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/api-runtime-executions.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch16-executions.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -3413,7 +3781,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -3439,6 +3809,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/api-runtime-executions.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch16-executions.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -3454,7 +3828,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -3480,6 +3856,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/api-runtime-executions.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch16-executions.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -3495,7 +3875,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -3521,6 +3903,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/api-runtime-executions.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch16-executions.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -3536,7 +3922,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -3611,7 +3999,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -3686,7 +4076,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "multipart-upload review resolved by batch 14: real FormData file upload (text/plain content), sha256 content digest asserted on the response and byte-identical download read back.",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["multipart-upload", "literal-context", "file-bytes"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -3731,7 +4123,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -3786,7 +4180,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "file-bytes review resolved by batch 14: downloaded bytes asserted byte-identical to the uploaded content with the text/plain content type.",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["file-bytes", "literal-context", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -3831,7 +4227,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -3876,7 +4274,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -3921,7 +4321,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -3966,7 +4368,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -3990,13 +4394,30 @@
         "locator": "apps/api/src/residual.ts:179",
         "route": "POST /api/self/v1/agent-center/agents/favorite/update"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-agent-center-residual.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "36b51371ba7e38ab99962c4cd00af1c6b8ad4b6c712dee348365cc24d8176109",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 17 live acceptance (2026-09-22): agent-center residual/long-tail surface verified over the assembled stack; launch and sandbox-package install are the documented bounded 503 (execution plane / sandbox fleet not composed) — scripts/acceptance/p19-live-batch17-agent-center.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -4020,13 +4441,30 @@
         "locator": "apps/api/src/residual.ts:185",
         "route": "POST /api/self/v1/agent-center/agents/launch"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-agent-center-residual.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "36b51371ba7e38ab99962c4cd00af1c6b8ad4b6c712dee348365cc24d8176109",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 17 live acceptance (2026-09-22): agent-center residual/long-tail surface verified over the assembled stack; launch and sandbox-package install are the documented bounded 503 (execution plane / sandbox fleet not composed) — scripts/acceptance/p19-live-batch17-agent-center.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -4071,7 +4509,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -4122,7 +4562,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -4146,13 +4588,34 @@
         "locator": "apps/api/src/agent-conversations.ts:70",
         "route": "POST /api/self/v1/agent/conversations"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-agent-conversations.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions-conversations.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions-conversations.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "1235b4f81f28ddfcc5760055f0db2d452aa7f171649ac6111adb00f228508f7a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): runtime agent-executions (trigger creates a real tracked row, detail/observation/result project actual state, cancel flips pending → cancelled with terminal replay 404, plugin pin upsert/list round trip, honest 400/404 shapes) and agent conversations + center model-specs (conversation create/list/detail with message counter/last-message proven through detail, update+pin, delete with replay 404; model-spec create with derived id, update, delete; runtime-config read) — scripts/acceptance/p19-live-batch16-executions-conversations.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -4176,13 +4639,34 @@
         "locator": "apps/api/src/agent-conversations.ts:187",
         "route": "POST /api/self/v1/agent/conversations/delete"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-agent-conversations.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions-conversations.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions-conversations.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "1235b4f81f28ddfcc5760055f0db2d452aa7f171649ac6111adb00f228508f7a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): runtime agent-executions (trigger creates a real tracked row, detail/observation/result project actual state, cancel flips pending → cancelled with terminal replay 404, plugin pin upsert/list round trip, honest 400/404 shapes) and agent conversations + center model-specs (conversation create/list/detail with message counter/last-message proven through detail, update+pin, delete with replay 404; model-spec create with derived id, update, delete; runtime-config read) — scripts/acceptance/p19-live-batch16-executions-conversations.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -4206,13 +4690,34 @@
         "locator": "apps/api/src/agent-conversations.ts:94",
         "route": "GET /api/self/v1/agent/conversations/detail"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-agent-conversations.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions-conversations.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions-conversations.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "1235b4f81f28ddfcc5760055f0db2d452aa7f171649ac6111adb00f228508f7a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): runtime agent-executions (trigger creates a real tracked row, detail/observation/result project actual state, cancel flips pending → cancelled with terminal replay 404, plugin pin upsert/list round trip, honest 400/404 shapes) and agent conversations + center model-specs (conversation create/list/detail with message counter/last-message proven through detail, update+pin, delete with replay 404; model-spec create with derived id, update, delete; runtime-config read) — scripts/acceptance/p19-live-batch16-executions-conversations.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -4236,13 +4741,34 @@
         "locator": "apps/api/src/agent-conversations.ts:60",
         "route": "POST /api/self/v1/agent/conversations/list"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-agent-conversations.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions-conversations.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions-conversations.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "1235b4f81f28ddfcc5760055f0db2d452aa7f171649ac6111adb00f228508f7a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): runtime agent-executions (trigger creates a real tracked row, detail/observation/result project actual state, cancel flips pending → cancelled with terminal replay 404, plugin pin upsert/list round trip, honest 400/404 shapes) and agent conversations + center model-specs (conversation create/list/detail with message counter/last-message proven through detail, update+pin, delete with replay 404; model-spec create with derived id, update, delete; runtime-config read) — scripts/acceptance/p19-live-batch16-executions-conversations.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -4266,13 +4792,34 @@
         "locator": "apps/api/src/agent-conversations.ts:151",
         "route": "POST /api/self/v1/agent/conversations/messages"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-agent-conversations.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions-conversations.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions-conversations.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "1235b4f81f28ddfcc5760055f0db2d452aa7f171649ac6111adb00f228508f7a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): runtime agent-executions (trigger creates a real tracked row, detail/observation/result project actual state, cancel flips pending → cancelled with terminal replay 404, plugin pin upsert/list round trip, honest 400/404 shapes) and agent conversations + center model-specs (conversation create/list/detail with message counter/last-message proven through detail, update+pin, delete with replay 404; model-spec create with derived id, update, delete; runtime-config read) — scripts/acceptance/p19-live-batch16-executions-conversations.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -4296,13 +4843,34 @@
         "locator": "apps/api/src/agent-conversations.ts:123",
         "route": "POST /api/self/v1/agent/conversations/update"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-agent-conversations.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions-conversations.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions-conversations.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "1235b4f81f28ddfcc5760055f0db2d452aa7f171649ac6111adb00f228508f7a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): runtime agent-executions (trigger creates a real tracked row, detail/observation/result project actual state, cancel flips pending → cancelled with terminal replay 404, plugin pin upsert/list round trip, honest 400/404 shapes) and agent conversations + center model-specs (conversation create/list/detail with message counter/last-message proven through detail, update+pin, delete with replay 404; model-spec create with derived id, update, delete; runtime-config read) — scripts/acceptance/p19-live-batch16-executions-conversations.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -4326,13 +4894,34 @@
         "locator": "apps/api/src/agent-conversations.ts:54",
         "route": "GET /api/self/v1/agent/runtime-config"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-agent-conversations.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch16-executions-conversations.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch16-executions-conversations.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "1235b4f81f28ddfcc5760055f0db2d452aa7f171649ac6111adb00f228508f7a",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 16 live acceptance (2026-09-22): runtime agent-executions (trigger creates a real tracked row, detail/observation/result project actual state, cancel flips pending → cancelled with terminal replay 404, plugin pin upsert/list round trip, honest 400/404 shapes) and agent conversations + center model-specs (conversation create/list/detail with message counter/last-message proven through detail, update+pin, delete with replay 404; model-spec create with derived id, update, delete; runtime-config read) — scripts/acceptance/p19-live-batch16-executions-conversations.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -4377,7 +4966,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -4627,7 +5218,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -4672,7 +5265,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -5409,7 +6004,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "re-verified live 2026-09-21 (batch 1 rerun, exit 0) after the unified-surface refactor changed the implementation source; the earlier acceptance evidence carried a stale source digest and was superseded",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -5657,7 +6254,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -5710,7 +6309,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -5763,7 +6364,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -5816,7 +6419,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -5861,7 +6466,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -5906,7 +6513,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -6140,7 +6749,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -6184,7 +6795,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -6229,7 +6842,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -6274,7 +6889,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -6325,7 +6942,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -6369,7 +6988,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -6420,7 +7041,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -6465,7 +7088,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -6535,7 +7160,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -6585,7 +7212,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:526 → apps/api/src/knowledge.ts:525); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:525 → apps/api/src/knowledge.ts:531); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": ["acceptance-stale"]
+        "resolvedFlags": ["acceptance-stale", "literal-context", "file-bytes", "multipart-upload"]
       },
       "unsupportedDecision": null
     },
@@ -6612,6 +7239,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -6627,7 +7258,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -6653,6 +7286,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -6668,7 +7305,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -6694,6 +7333,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -6709,7 +7352,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -6735,6 +7380,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -6750,7 +7399,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -6800,7 +7451,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:530 → apps/api/src/knowledge.ts:529); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:529 → apps/api/src/knowledge.ts:533); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": ["acceptance-stale"]
+        "resolvedFlags": ["acceptance-stale", "literal-context", "file-bytes", "multipart-upload"]
       },
       "unsupportedDecision": null
     },
@@ -6827,6 +7478,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -6843,7 +7498,7 @@
       "needsReview": [],
       "notes": "multipart-upload resolved 2026-09-22: the upload IS multipart by contract; verified live in P19 batch 15 with a real FormData file upload (201).",
       "reviewOverrides": {
-        "resolvedFlags": ["multipart-upload"]
+        "resolvedFlags": ["multipart-upload", "literal-context", "file-bytes"]
       },
       "unsupportedDecision": null
     },
@@ -6870,6 +7525,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -6885,7 +7544,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -6911,6 +7572,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -6926,7 +7591,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -6952,6 +7619,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -6967,7 +7638,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -6993,6 +7666,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -7008,7 +7685,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -7034,6 +7713,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -7049,7 +7732,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -7095,7 +7780,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:522 → apps/api/src/knowledge.ts:521); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:521 → apps/api/src/knowledge.ts:529); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": ["acceptance-stale"]
+        "resolvedFlags": ["acceptance-stale", "literal-context", "file-bytes", "multipart-upload"]
       },
       "unsupportedDecision": null
     },
@@ -7122,6 +7807,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -7137,7 +7826,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -7163,6 +7854,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -7178,7 +7873,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -7204,6 +7901,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch15-knowledge-self.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch15-knowledge-self.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -7219,7 +7920,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -7294,7 +7997,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -7339,7 +8044,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -7384,7 +8091,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -7429,7 +8138,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -7508,7 +8219,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -7557,7 +8270,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -7602,7 +8317,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -7647,7 +8364,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -7692,7 +8411,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -8445,7 +9166,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -8661,7 +9384,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -8798,7 +9523,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -8843,7 +9570,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -8948,7 +9677,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9259,7 +9990,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9334,7 +10067,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9383,7 +10118,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:360 → apps/api/src/skill.ts:359); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9426,10 +10163,10 @@
       "status": "accepted",
       "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
-      "needsReview": ["file-bytes"],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:363 → apps/api/src/skill.ts:362); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": ["file-bytes"],
+        "resolvedFlags": ["file-bytes", "literal-context", "multipart-upload"],
         "note": "P19 batch 7 live acceptance: digest-verified upload then read by digest"
       },
       "unsupportedDecision": null
@@ -9480,7 +10217,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:361 → apps/api/src/skill.ts:360); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9529,7 +10268,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:364 → apps/api/src/skill.ts:363); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9578,7 +10319,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:365 → apps/api/src/skill.ts:364); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9623,7 +10366,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:362 → apps/api/src/skill.ts:361); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9668,7 +10413,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9713,7 +10460,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9758,7 +10507,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9843,13 +10594,30 @@
         "locator": "apps/api/src/residual.ts:312",
         "route": "GET /api/v1/agent-center/agents"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-agent-center-residual.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "36b51371ba7e38ab99962c4cd00af1c6b8ad4b6c712dee348365cc24d8176109",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 17 live acceptance (2026-09-22): agent-center residual/long-tail surface verified over the assembled stack; launch and sandbox-package install are the documented bounded 503 (execution plane / sandbox fleet not composed) — scripts/acceptance/p19-live-batch17-agent-center.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9879,13 +10647,30 @@
         "locator": "apps/api/src/longtail.ts:125",
         "route": "GET /api/v1/agent-center/grants"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-agent-center-residual.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9e24405392e29096fc813cfbd2c07b9542474846d8e266346c74e111a7cc87aa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 17 live acceptance (2026-09-22): agent-center residual/long-tail surface verified over the assembled stack; launch and sandbox-package install are the documented bounded 503 (execution plane / sandbox fleet not composed) — scripts/acceptance/p19-live-batch17-agent-center.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9915,13 +10700,30 @@
         "locator": "apps/api/src/longtail.ts:146",
         "route": "POST /api/v1/agent-center/grants/update"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-agent-center-residual.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9e24405392e29096fc813cfbd2c07b9542474846d8e266346c74e111a7cc87aa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 17 live acceptance (2026-09-22): agent-center residual/long-tail surface verified over the assembled stack; launch and sandbox-package install are the documented bounded 503 (execution plane / sandbox fleet not composed) — scripts/acceptance/p19-live-batch17-agent-center.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9945,13 +10747,30 @@
         "locator": "apps/api/src/longtail.ts:167",
         "route": "POST /api/v1/agent-center/grants/upgrade"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-agent-center-residual.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "9e24405392e29096fc813cfbd2c07b9542474846d8e266346c74e111a7cc87aa",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 17 live acceptance (2026-09-22): agent-center residual/long-tail surface verified over the assembled stack; launch and sandbox-package install are the documented bounded 503 (execution plane / sandbox fleet not composed) — scripts/acceptance/p19-live-batch17-agent-center.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -9975,13 +10794,30 @@
         "locator": "apps/api/src/residual.ts:317",
         "route": "GET /api/v1/agent-center/releases"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-agent-center-residual.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "36b51371ba7e38ab99962c4cd00af1c6b8ad4b6c712dee348365cc24d8176109",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 17 live acceptance (2026-09-22): agent-center residual/long-tail surface verified over the assembled stack; launch and sandbox-package install are the documented bounded 503 (execution plane / sandbox fleet not composed) — scripts/acceptance/p19-live-batch17-agent-center.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10011,13 +10847,30 @@
         "locator": "apps/api/src/residual.ts:322",
         "route": "POST /api/v1/agent-center/releases/grants"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-agent-center-residual.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "36b51371ba7e38ab99962c4cd00af1c6b8ad4b6c712dee348365cc24d8176109",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 17 live acceptance (2026-09-22): agent-center residual/long-tail surface verified over the assembled stack; launch and sandbox-package install are the documented bounded 503 (execution plane / sandbox fleet not composed) — scripts/acceptance/p19-live-batch17-agent-center.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10041,13 +10894,30 @@
         "locator": "apps/api/src/residual.ts:327",
         "route": "POST /api/v1/agent-center/sandbox-packages/install"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-agent-center-residual.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
+          "sourceDigest": "36b51371ba7e38ab99962c4cd00af1c6b8ad4b6c712dee348365cc24d8176109",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 17 live acceptance (2026-09-22): agent-center residual/long-tail surface verified over the assembled stack; launch and sandbox-package install are the documented bounded 503 (execution plane / sandbox fleet not composed) — scripts/acceptance/p19-live-batch17-agent-center.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10182,7 +11052,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10247,7 +11119,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10292,7 +11166,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10337,7 +11213,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10382,7 +11260,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10427,7 +11307,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10472,7 +11354,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10517,7 +11401,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10562,7 +11448,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10607,7 +11495,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10683,7 +11573,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10728,7 +11620,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10773,7 +11667,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10818,7 +11714,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -10957,7 +11855,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -11006,7 +11906,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -11051,7 +11953,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -11096,7 +12000,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -11141,7 +12047,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -11190,7 +12098,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -11239,7 +12149,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -11288,7 +12200,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -11333,7 +12247,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -11382,7 +12298,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -11427,7 +12345,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -11476,7 +12396,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -11521,7 +12443,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -11566,7 +12490,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -11611,7 +12537,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -11656,7 +12584,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -11701,7 +12631,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -11746,7 +12678,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -11791,7 +12725,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:284 → apps/api/src/admin-surfaces.ts:373); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -11887,7 +12823,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -11932,7 +12870,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -11977,7 +12917,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -12022,7 +12964,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -12067,7 +13011,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -12142,7 +13088,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -12187,7 +13135,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -12232,7 +13182,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -12277,7 +13229,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:263 → apps/api/src/admin-surfaces.ts:343); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -12322,7 +13276,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:253 → apps/api/src/admin-surfaces.ts:333); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -12367,7 +13323,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:258 → apps/api/src/admin-surfaces.ts:338); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -12412,7 +13370,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:268 → apps/api/src/admin-surfaces.ts:348); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -12457,7 +13417,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:277 → apps/api/src/admin-surfaces.ts:366); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -12631,7 +13593,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -12707,7 +13671,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:525 → apps/api/src/knowledge.ts:524); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:524 → apps/api/src/knowledge.ts:505); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": ["acceptance-stale"]
+        "resolvedFlags": ["acceptance-stale", "literal-context", "file-bytes", "multipart-upload"]
       },
       "unsupportedDecision": null
     },
@@ -12754,7 +13718,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:543 → apps/api/src/knowledge.ts:542); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:542 → apps/api/src/knowledge.ts:514); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": ["acceptance-stale"]
+        "resolvedFlags": ["acceptance-stale", "literal-context", "file-bytes", "multipart-upload"]
       },
       "unsupportedDecision": null
     },
@@ -12801,7 +13765,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:559 → apps/api/src/knowledge.ts:558); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:558 → apps/api/src/knowledge.ts:516); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": ["acceptance-stale"]
+        "resolvedFlags": ["acceptance-stale", "literal-context", "file-bytes", "multipart-upload"]
       },
       "unsupportedDecision": null
     },
@@ -12848,7 +13812,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:541 → apps/api/src/knowledge.ts:540); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:540 → apps/api/src/knowledge.ts:513); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": ["acceptance-stale"]
+        "resolvedFlags": ["acceptance-stale", "literal-context", "file-bytes", "multipart-upload"]
       },
       "unsupportedDecision": null
     },
@@ -12895,7 +13859,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:549 → apps/api/src/knowledge.ts:548); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:548 → apps/api/src/knowledge.ts:515); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": ["acceptance-stale"]
+        "resolvedFlags": ["acceptance-stale", "literal-context", "file-bytes", "multipart-upload"]
       },
       "unsupportedDecision": null
     },
@@ -12946,7 +13910,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:529 → apps/api/src/knowledge.ts:528); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:528 → apps/api/src/knowledge.ts:507); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": ["acceptance-stale"]
+        "resolvedFlags": ["acceptance-stale", "literal-context", "file-bytes", "multipart-upload"]
       },
       "unsupportedDecision": null
     },
@@ -12990,10 +13954,10 @@
       "status": "accepted",
       "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": ["multipart-upload"],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:534 → apps/api/src/knowledge.ts:510); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": ["acceptance-stale", "multipart-upload"]
+        "resolvedFlags": ["acceptance-stale", "multipart-upload", "literal-context", "file-bytes"]
       },
       "unsupportedDecision": null
     },
@@ -13040,7 +14004,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:539 → apps/api/src/knowledge.ts:538); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:538 → apps/api/src/knowledge.ts:512); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": ["acceptance-stale"]
+        "resolvedFlags": ["acceptance-stale", "literal-context", "file-bytes", "multipart-upload"]
       },
       "unsupportedDecision": null
     },
@@ -13087,7 +14051,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:533 → apps/api/src/knowledge.ts:532); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:532 → apps/api/src/knowledge.ts:509); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": ["acceptance-stale"]
+        "resolvedFlags": ["acceptance-stale", "literal-context", "file-bytes", "multipart-upload"]
       },
       "unsupportedDecision": null
     },
@@ -13134,7 +14098,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:531 → apps/api/src/knowledge.ts:530); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:530 → apps/api/src/knowledge.ts:508); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": ["acceptance-stale"]
+        "resolvedFlags": ["acceptance-stale", "literal-context", "file-bytes", "multipart-upload"]
       },
       "unsupportedDecision": null
     },
@@ -13181,7 +14145,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:537 → apps/api/src/knowledge.ts:536); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:536 → apps/api/src/knowledge.ts:511); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": ["acceptance-stale"]
+        "resolvedFlags": ["acceptance-stale", "literal-context", "file-bytes", "multipart-upload"]
       },
       "unsupportedDecision": null
     },
@@ -13228,7 +14192,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:523 → apps/api/src/knowledge.ts:522); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:522 → apps/api/src/knowledge.ts:504); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": ["acceptance-stale"]
+        "resolvedFlags": ["acceptance-stale", "literal-context", "file-bytes", "multipart-upload"]
       },
       "unsupportedDecision": null
     },
@@ -13275,7 +14239,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:521 → apps/api/src/knowledge.ts:520); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:520 → apps/api/src/knowledge.ts:503); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": ["acceptance-stale"]
+        "resolvedFlags": ["acceptance-stale", "literal-context", "file-bytes", "multipart-upload"]
       },
       "unsupportedDecision": null
     },
@@ -13322,7 +14286,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:561 → apps/api/src/knowledge.ts:560); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:560 → apps/api/src/knowledge.ts:517); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": ["acceptance-stale"]
+        "resolvedFlags": ["acceptance-stale", "literal-context", "file-bytes", "multipart-upload"]
       },
       "unsupportedDecision": null
     },
@@ -13369,7 +14333,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:527 → apps/api/src/knowledge.ts:526); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:526 → apps/api/src/knowledge.ts:506); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": ["acceptance-stale"]
+        "resolvedFlags": ["acceptance-stale", "literal-context", "file-bytes", "multipart-upload"]
       },
       "unsupportedDecision": null
     },
@@ -13416,7 +14380,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:571 → apps/api/src/knowledge.ts:570); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:570 → apps/api/src/knowledge.ts:518); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": ["acceptance-stale"]
+        "resolvedFlags": ["acceptance-stale", "literal-context", "file-bytes", "multipart-upload"]
       },
       "unsupportedDecision": null
     },
@@ -13462,7 +14426,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:296 → apps/api/src/admin-surfaces.ts:385); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -13507,7 +14473,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -13562,7 +14530,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:248 → apps/api/src/memory-workbench.ts:247); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:247 → apps/api/src/memory-workbench.ts:254); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -13607,7 +14577,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:222 → apps/api/src/memory-workbench.ts:225); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -13652,7 +14624,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:210 → apps/api/src/memory-workbench.ts:213); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -13707,7 +14681,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:186 → apps/api/src/memory-workbench.ts:185); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:185 → apps/api/src/memory-workbench.ts:184); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -13752,7 +14728,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:319 → apps/api/src/memory-workbench.ts:330); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -13801,7 +14779,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:339 → apps/api/src/memory-workbench.ts:350); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -13856,7 +14836,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:274 → apps/api/src/memory-workbench.ts:273); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:273 → apps/api/src/memory-workbench.ts:284); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -13901,7 +14883,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:382 → apps/api/src/memory-workbench.ts:397); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -13946,7 +14930,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:359 → apps/api/src/memory-workbench.ts:370); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -13995,7 +14981,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:300 → apps/api/src/memory-workbench.ts:311); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -14040,7 +15028,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -14085,7 +15075,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -14130,7 +15122,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -14187,7 +15181,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -14244,7 +15240,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -14289,7 +15287,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -14334,7 +15334,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -14379,7 +15381,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -14424,7 +15428,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -14469,7 +15475,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -14514,7 +15522,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -14559,7 +15569,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -14604,7 +15616,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -14695,7 +15709,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -14756,7 +15772,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -14801,7 +15819,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -14936,7 +15956,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -14981,7 +16003,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -15026,7 +16050,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -15050,7 +16076,12 @@
         "locator": "apps/api/src/tenant-mirrors.ts:175",
         "route": "POST /api/v1/observability/alerts/actions"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenant-mirrors.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -15080,7 +16111,12 @@
         "locator": "apps/api/src/tenant-mirrors.ts:180",
         "route": "POST /api/v1/observability/notification-channels/upsert"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenant-mirrors.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -15110,7 +16146,12 @@
         "locator": "apps/api/src/tenant-mirrors.ts:163",
         "route": "GET /api/v1/observability/summary"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenant-mirrors.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -15140,7 +16181,12 @@
         "locator": "apps/api/src/tenant-mirrors.ts:53",
         "route": "GET /api/v1/ops/capacity-scheduling"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenant-mirrors.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -15170,7 +16216,12 @@
         "locator": "apps/api/src/tenant-mirrors.ts:69",
         "route": "POST /api/v1/ops/capacity-scheduling/actions"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenant-mirrors.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -15200,7 +16251,12 @@
         "locator": "apps/api/src/tenant-mirrors.ts:40",
         "route": "GET /api/v1/ops/instances-runtime"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenant-mirrors.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -15230,7 +16286,12 @@
         "locator": "apps/api/src/tenant-mirrors.ts:74",
         "route": "GET /api/v1/ops/observability-alerts"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenant-mirrors.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -15260,7 +16321,12 @@
         "locator": "apps/api/src/tenant-mirrors.ts:87",
         "route": "GET /api/v1/ops/runtime-events"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenant-mirrors.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -15290,7 +16356,12 @@
         "locator": "apps/api/src/tenant-mirrors.ts:99",
         "route": "POST /api/v1/ops/runtime-events/actions"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenant-mirrors.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -15320,7 +16391,12 @@
         "locator": "apps/api/src/tenant-mirrors.ts:104",
         "route": "GET /api/v1/ops/service-monitor"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenant-mirrors.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -15561,7 +16637,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -15606,7 +16684,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -15651,7 +16731,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -15771,7 +16853,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -15856,7 +16940,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -15911,7 +16997,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:291 → apps/api/src/plugin-market-lifecycle.ts:303); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -15996,7 +17084,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -16041,7 +17131,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -16286,7 +17378,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -16371,7 +17465,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -16456,7 +17552,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -16501,7 +17599,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -16586,7 +17686,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -16671,7 +17773,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -16762,7 +17866,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -16882,7 +17988,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -16927,7 +18035,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -16972,7 +18082,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -17057,7 +18169,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -17142,7 +18256,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -17227,7 +18343,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -17272,7 +18390,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -17357,7 +18477,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -17452,7 +18574,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:245 → apps/api/src/plugin-market-lifecycle.ts:257); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -17547,7 +18671,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:217 → apps/api/src/plugin-market-lifecycle.ts:229); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -17602,7 +18728,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:257 → apps/api/src/plugin-market-lifecycle.ts:269); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -17657,7 +18785,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:297 → apps/api/src/plugin-market-lifecycle.ts:309); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -17702,7 +18832,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -17787,7 +18919,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -17832,7 +18966,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -17917,7 +19053,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -18002,7 +19140,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -18057,7 +19197,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:284 → apps/api/src/plugin-market-lifecycle.ts:296); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -18137,7 +19279,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:306 → apps/api/src/admin-surfaces.ts:404); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -18182,7 +19326,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:215 → apps/api/src/admin-surfaces.ts:295); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -18227,7 +19373,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:225 → apps/api/src/admin-surfaces.ts:305); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -18272,7 +19420,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:230 → apps/api/src/admin-surfaces.ts:310); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -18317,7 +19467,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:241 → apps/api/src/admin-surfaces.ts:321); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -18362,7 +19514,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:220 → apps/api/src/admin-surfaces.ts:300); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -18407,7 +19561,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:246 → apps/api/src/admin-surfaces.ts:326); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -18577,7 +19733,12 @@
         "locator": "apps/api/src/tenant-mirrors.ts:123",
         "route": "GET /api/v1/sandboxes"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenant-mirrors.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -18607,7 +19768,12 @@
         "locator": "apps/api/src/tenant-mirrors.ts:133",
         "route": "GET /api/v1/sandboxes/detail"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenant-mirrors.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -18637,7 +19803,12 @@
         "locator": "apps/api/src/tenant-mirrors.ts:140",
         "route": "POST /api/v1/sandboxes/diagnose"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenant-mirrors.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -18667,7 +19838,12 @@
         "locator": "apps/api/src/tenant-mirrors.ts:147",
         "route": "POST /api/v1/sandboxes/fleet/dry-run"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenant-mirrors.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -18697,7 +19873,12 @@
         "locator": "apps/api/src/tenant-mirrors.ts:154",
         "route": "POST /api/v1/sandboxes/repair/preview"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tenant-mirrors.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -18752,7 +19933,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -18801,7 +19984,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -18850,7 +20035,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -18899,7 +20086,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -18948,7 +20137,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -18997,7 +20188,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -19162,7 +20355,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -19207,7 +20402,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -19333,7 +20530,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -19382,7 +20581,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:347 → apps/api/src/skill.ts:346); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -19431,7 +20632,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:349 → apps/api/src/skill.ts:348); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -19598,10 +20801,10 @@
       "status": "accepted",
       "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
-      "needsReview": ["multipart-upload", "file-bytes"],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:354 → apps/api/src/skill.ts:353); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": ["multipart-upload", "file-bytes"],
+        "resolvedFlags": ["multipart-upload", "file-bytes", "literal-context"],
         "note": "frontend uploads raw bytes with Content-Type (src/client/shared/api/endpoints.ts:558 rawBody, no multipart in the contract); P19 batch 7 live acceptance verified the content-addressed upload with sha256 digest round-trip"
       },
       "unsupportedDecision": null
@@ -19650,10 +20853,10 @@
       "status": "accepted",
       "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
-      "needsReview": ["file-bytes"],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:355 → apps/api/src/skill.ts:354); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": ["file-bytes"],
+        "resolvedFlags": ["file-bytes", "literal-context", "multipart-upload"],
         "note": "P19 batch 7 live acceptance: digest-verified upload then read by digest"
       },
       "unsupportedDecision": null
@@ -19704,7 +20907,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:350 → apps/api/src/skill.ts:349); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -19753,7 +20958,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:348 → apps/api/src/skill.ts:347); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -19802,7 +21009,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:351 → apps/api/src/skill.ts:350); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -19851,7 +21060,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:352 → apps/api/src/skill.ts:351); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -19900,7 +21111,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:353 → apps/api/src/skill.ts:352); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -20027,7 +21240,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -20111,7 +21326,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:146 → apps/api/src/admin-surfaces.ts:189); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -20156,7 +21373,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:159 → apps/api/src/admin-surfaces.ts:206); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -20201,7 +21420,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:185 → apps/api/src/admin-surfaces.ts:251); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -20246,7 +21467,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:194 → apps/api/src/admin-surfaces.ts:264); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -20291,7 +21514,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:206 → apps/api/src/admin-surfaces.ts:283); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -20336,7 +21561,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:173 → apps/api/src/admin-surfaces.ts:227); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -20501,7 +21728,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -20546,7 +21775,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -20591,7 +21822,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -20636,7 +21869,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -20682,7 +21917,12 @@
       "needsReview": [],
       "notes": null,
       "reviewOverrides": {
-        "resolvedFlags": ["no-test-locator-found"]
+        "resolvedFlags": [
+          "no-test-locator-found",
+          "literal-context",
+          "file-bytes",
+          "multipart-upload"
+        ]
       },
       "unsupportedDecision": null
     },
@@ -20728,7 +21968,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:44 → apps/api/src/admin-surfaces.ts:46); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -20773,7 +22015,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:57 → apps/api/src/admin-surfaces.ts:65); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -20818,7 +22062,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:115 → apps/api/src/admin-surfaces.ts:149); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -20863,7 +22109,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:121 → apps/api/src/admin-surfaces.ts:155); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -20908,7 +22156,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:75 → apps/api/src/admin-surfaces.ts:100); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -20953,7 +22203,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:109 → apps/api/src/admin-surfaces.ts:143); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -20998,7 +22250,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:127 → apps/api/src/admin-surfaces.ts:161); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -21043,7 +22297,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:137 → apps/api/src/admin-surfaces.ts:175); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -21088,7 +22344,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:103 → apps/api/src/admin-surfaces.ts:137); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -21133,7 +22391,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:96 → apps/api/src/admin-surfaces.ts:130); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -21178,7 +22438,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:89 → apps/api/src/admin-surfaces.ts:120); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -21262,7 +22524,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:82 → apps/api/src/admin-surfaces.ts:110); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -21311,7 +22575,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -21360,7 +22626,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -21409,7 +22677,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -21458,7 +22728,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -21507,7 +22779,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -21586,7 +22860,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -21635,7 +22911,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -21680,7 +22958,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -21725,7 +23005,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -21770,7 +23052,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -21815,7 +23099,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -21860,7 +23146,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -21905,7 +23193,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -21977,7 +23267,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -22022,7 +23314,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -22067,7 +23361,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -22116,7 +23412,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -22165,7 +23463,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -22210,7 +23510,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -22255,7 +23557,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -22300,7 +23604,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -22345,7 +23651,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -22390,7 +23698,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -22435,7 +23745,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -22480,7 +23792,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -22525,7 +23839,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -22570,7 +23886,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
+      },
       "unsupportedDecision": null
     },
     {

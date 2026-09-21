@@ -36,7 +36,8 @@ describePg('agent-center residual + long-tail surface (PostgreSQL)', () => {
     const app: FastifyInstance = Fastify({ logger: false });
     const options = {
       pool,
-      resolveActor: () => ({ tenantId: 'local', userId: 'usr-agent-center-test' })
+      resolveActor: () => ({ tenantId: 'local', userId: 'usr-agent-center-test' }),
+      authorize: async () => true
     };
     registerResidualRoutes(app, options);
     registerLongtailRoutes(app, options);

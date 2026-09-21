@@ -5322,19 +5322,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": "acceptance invalidated: node implementation changed (was apps/api/src/knowledge.ts:525 POST /api/self/v1/knowledge, now apps/api/src/knowledge.ts:531 POST /api/self/v1/knowledge) — re-verification required",
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:526 → apps/api/src/knowledge.ts:525); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:525 → apps/api/src/knowledge.ts:531); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -5505,19 +5503,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": "acceptance invalidated: node implementation changed (was apps/api/src/knowledge.ts:529 POST /api/self/v1/knowledge/delete, now apps/api/src/knowledge.ts:533 POST /api/self/v1/knowledge/delete) — re-verification required",
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:530 → apps/api/src/knowledge.ts:529); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:529 → apps/api/src/knowledge.ts:533); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -5750,19 +5746,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": "acceptance invalidated: node implementation changed (was apps/api/src/knowledge.ts:521 POST /api/self/v1/knowledge/query, now apps/api/src/knowledge.ts:529 POST /api/self/v1/knowledge/query) — re-verification required",
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:522 → apps/api/src/knowledge.ts:521); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:521 → apps/api/src/knowledge.ts:529); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -10609,19 +10603,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": "acceptance invalidated: node implementation changed (was apps/api/src/knowledge.ts:524 POST /api/v1/knowledge, now apps/api/src/knowledge.ts:505 POST /api/v1/knowledge) — re-verification required",
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:525 → apps/api/src/knowledge.ts:524); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:524 → apps/api/src/knowledge.ts:505); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -10660,19 +10652,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": "acceptance invalidated: node implementation changed (was apps/api/src/knowledge.ts:542 POST /api/v1/knowledge/chunks, now apps/api/src/knowledge.ts:514 POST /api/v1/knowledge/chunks) — re-verification required",
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:543 → apps/api/src/knowledge.ts:542); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:542 → apps/api/src/knowledge.ts:514); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -10711,19 +10701,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": "acceptance invalidated: node implementation changed (was apps/api/src/knowledge.ts:558 POST /api/v1/knowledge/chunks/delete, now apps/api/src/knowledge.ts:516 POST /api/v1/knowledge/chunks/delete) — re-verification required",
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:559 → apps/api/src/knowledge.ts:558); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:558 → apps/api/src/knowledge.ts:516); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -10762,19 +10750,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": "acceptance invalidated: node implementation changed (was apps/api/src/knowledge.ts:540 POST /api/v1/knowledge/chunks/query, now apps/api/src/knowledge.ts:513 POST /api/v1/knowledge/chunks/query) — re-verification required",
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:541 → apps/api/src/knowledge.ts:540); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:540 → apps/api/src/knowledge.ts:513); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -10813,19 +10799,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": "acceptance invalidated: node implementation changed (was apps/api/src/knowledge.ts:548 POST /api/v1/knowledge/chunks/update, now apps/api/src/knowledge.ts:515 POST /api/v1/knowledge/chunks/update) — re-verification required",
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:549 → apps/api/src/knowledge.ts:548); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:548 → apps/api/src/knowledge.ts:515); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -10868,19 +10852,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": "acceptance invalidated: node implementation changed (was apps/api/src/knowledge.ts:528 POST /api/v1/knowledge/delete, now apps/api/src/knowledge.ts:507 POST /api/v1/knowledge/delete) — re-verification required",
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:529 → apps/api/src/knowledge.ts:528); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:528 → apps/api/src/knowledge.ts:507); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -10919,20 +10901,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": "acceptance invalidated: node implementation changed (was apps/api/src/knowledge.ts:534 POST /api/v1/knowledge/documents, now apps/api/src/knowledge.ts:510 POST /api/v1/knowledge/documents) — re-verification required",
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [
-        "multipart-upload",
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:534 → apps/api/src/knowledge.ts:510); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -10972,19 +10951,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": "acceptance invalidated: node implementation changed (was apps/api/src/knowledge.ts:538 POST /api/v1/knowledge/documents/delete, now apps/api/src/knowledge.ts:512 POST /api/v1/knowledge/documents/delete) — re-verification required",
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:539 → apps/api/src/knowledge.ts:538); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:538 → apps/api/src/knowledge.ts:512); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -11023,19 +11000,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": "acceptance invalidated: node implementation changed (was apps/api/src/knowledge.ts:532 POST /api/v1/knowledge/documents/get, now apps/api/src/knowledge.ts:509 POST /api/v1/knowledge/documents/get) — re-verification required",
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:533 → apps/api/src/knowledge.ts:532); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:532 → apps/api/src/knowledge.ts:509); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -11074,19 +11049,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": "acceptance invalidated: node implementation changed (was apps/api/src/knowledge.ts:530 POST /api/v1/knowledge/documents/query, now apps/api/src/knowledge.ts:508 POST /api/v1/knowledge/documents/query) — re-verification required",
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:531 → apps/api/src/knowledge.ts:530); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:530 → apps/api/src/knowledge.ts:508); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -11125,19 +11098,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": "acceptance invalidated: node implementation changed (was apps/api/src/knowledge.ts:536 POST /api/v1/knowledge/documents/refresh, now apps/api/src/knowledge.ts:511 POST /api/v1/knowledge/documents/refresh) — re-verification required",
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:537 → apps/api/src/knowledge.ts:536); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:536 → apps/api/src/knowledge.ts:511); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -11176,19 +11147,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": "acceptance invalidated: node implementation changed (was apps/api/src/knowledge.ts:522 POST /api/v1/knowledge/get, now apps/api/src/knowledge.ts:504 POST /api/v1/knowledge/get) — re-verification required",
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:523 → apps/api/src/knowledge.ts:522); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:522 → apps/api/src/knowledge.ts:504); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -11227,19 +11196,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": "acceptance invalidated: node implementation changed (was apps/api/src/knowledge.ts:520 POST /api/v1/knowledge/query, now apps/api/src/knowledge.ts:503 POST /api/v1/knowledge/query) — re-verification required",
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:521 → apps/api/src/knowledge.ts:520); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:520 → apps/api/src/knowledge.ts:503); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -11278,19 +11245,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": "acceptance invalidated: node implementation changed (was apps/api/src/knowledge.ts:560 POST /api/v1/knowledge/retrieval/query, now apps/api/src/knowledge.ts:517 POST /api/v1/knowledge/retrieval/query) — re-verification required",
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:561 → apps/api/src/knowledge.ts:560); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:560 → apps/api/src/knowledge.ts:517); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -11329,19 +11294,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": "acceptance invalidated: node implementation changed (was apps/api/src/knowledge.ts:526 POST /api/v1/knowledge/update, now apps/api/src/knowledge.ts:506 POST /api/v1/knowledge/update) — re-verification required",
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:527 → apps/api/src/knowledge.ts:526); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:526 → apps/api/src/knowledge.ts:506); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -11380,19 +11343,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "fc8219f4488e78ec2ffd35c7a0706b9674efda7e1f9a8f7f5248d217b65ef89a",
+          "sourceDigest": "6dd251d794d528b402b6e658d4beffbeff33ab7f7f5e87f83d5ca94f67ebe47c",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": "acceptance invalidated: node implementation changed (was apps/api/src/knowledge.ts:570 POST /api/v1/knowledge/workflow-usage, now apps/api/src/knowledge.ts:518 POST /api/v1/knowledge/workflow-usage) — re-verification required",
+      "status": "accepted",
+      "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [
-        "acceptance-stale"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:571 → apps/api/src/knowledge.ts:570); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:570 → apps/api/src/knowledge.ts:518); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [

@@ -117,6 +117,17 @@ const profileCommand = (over: Partial<UpdateProfileCommand> = {}): UpdateProfile
 
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
+/**
+ * Poll a condition with a wall-clock deadline. A bare setImmediate spin gives
+ * a real database round-trip (connect + BEGIN + UPDATE through the Docker
+ * port forward) almost no time to land, so turn-counted spins are racy on
+ * slower machines; the deadline keeps the intent without the flake.
+ */
+const until = async (condition: () => boolean, timeoutMs = 5_000): Promise<void> => {
+  const deadline = Date.now() + timeoutMs;
+  while (!condition() && Date.now() < deadline) await tick();
+};
+
 async function auditCount(pool: P21aDatabase['pool']): Promise<number> {
   const result = await pool.query<{ n: string }>('SELECT count(*) AS n FROM branding_audit_log');
   return Number(result.rows[0]!.n);
@@ -356,7 +367,7 @@ describeP21a('branding PostgreSQL persistence (exclusive schema)', () => {
         companyName: '延迟提交品牌'
       })
     );
-    for (let turn = 0; turn < 200 && releaseGate === undefined; turn += 1) await tick();
+    await until(() => releaseGate !== undefined);
     expect(releaseGate).toBeDefined(); // the UPDATE has run inside the open transaction
 
     // REAL-transaction proof: a second connection still sees the committed
@@ -367,7 +378,7 @@ describeP21a('branding PostgreSQL persistence (exclusive schema)', () => {
     expect(before.revision).toBe(1);
 
     const disposing = fiber.dispose();
-    for (let turn = 0; turn < 200 && !service.closed; turn += 1) await tick();
+    await until(() => service.closed);
     expect(service.closed).toBe(true);
     let settled = false;
     void disposing.then(

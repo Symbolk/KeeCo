@@ -42,6 +42,17 @@ const allowPort: TagsPermissionPort = { authorize: async () => 'allow' };
 
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
+/**
+ * Poll a condition with a wall-clock deadline. A bare setImmediate spin gives
+ * a real database round-trip (connect + BEGIN + INSERT through the Docker
+ * port forward) almost no time to land, so turn-counted spins are racy under
+ * full-suite load; the deadline keeps the intent without the flake.
+ */
+const until = async (condition: () => boolean, timeoutMs = 5_000): Promise<void> => {
+  const deadline = Date.now() + timeoutMs;
+  while (!condition() && Date.now() < deadline) await tick();
+};
+
 const listQuery = (): ListQuery => ({
   page: 1,
   pageSize: 10,
@@ -339,7 +350,7 @@ describeP21a('global tags PostgreSQL persistence (exclusive schema)', () => {
     const service = makeService(harness.pool, { audit: gated });
 
     const inFlight = service.create(MANAGER, createCommand({ label: '延迟标签' }));
-    for (let turn = 0; turn < 200 && releaseGate === undefined; turn += 1) await tick();
+    await until(() => releaseGate !== undefined);
     expect(releaseGate).toBeDefined(); // the INSERT has run inside the open transaction
 
     // REAL-transaction proof: another connection cannot see the uncommitted row.

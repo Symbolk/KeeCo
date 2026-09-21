@@ -192,26 +192,37 @@ export function registerPluginMarketLifecycle(
     // ----------------------------------------------------------- configurations
     const configurationUnavailable = (): MarketError =>
       notConfigured('plugin_configuration_unavailable', 'Plugin configuration is not configured.');
-    for (const base of [
-      '/api/v1/plugin-market/configurations',
-      '/api/self/v1/plugin/configurations'
-    ]) {
-      scope.get(base, async () => {
-        throw configurationUnavailable();
-      });
-      scope.post(base, async () => {
-        throw configurationUnavailable();
-      });
-      scope.post(`${base}/validate`, async () => {
-        throw configurationUnavailable();
-      });
-      scope.post(`${base}/disable`, async () => {
-        throw configurationUnavailable();
-      });
-      scope.post(`${base}/delete`, async () => {
-        throw configurationUnavailable();
-      });
-    }
+    // Literal paths for the coverage ledger's static discovery.
+    scope.get('/api/v1/plugin-market/configurations', async () => {
+      throw configurationUnavailable();
+    });
+    scope.post('/api/v1/plugin-market/configurations', async () => {
+      throw configurationUnavailable();
+    });
+    scope.post('/api/v1/plugin-market/configurations/validate', async () => {
+      throw configurationUnavailable();
+    });
+    scope.post('/api/v1/plugin-market/configurations/disable', async () => {
+      throw configurationUnavailable();
+    });
+    scope.post('/api/v1/plugin-market/configurations/delete', async () => {
+      throw configurationUnavailable();
+    });
+    scope.get('/api/self/v1/plugin/configurations', async () => {
+      throw configurationUnavailable();
+    });
+    scope.post('/api/self/v1/plugin/configurations', async () => {
+      throw configurationUnavailable();
+    });
+    scope.post('/api/self/v1/plugin/configurations/validate', async () => {
+      throw configurationUnavailable();
+    });
+    scope.post('/api/self/v1/plugin/configurations/disable', async () => {
+      throw configurationUnavailable();
+    });
+    scope.post('/api/self/v1/plugin/configurations/delete', async () => {
+      throw configurationUnavailable();
+    });
 
     // ------------------------------------------------------------------- remote
     scope.get('/api/v1/plugin-market/remote-deployments', async (request, reply) => {

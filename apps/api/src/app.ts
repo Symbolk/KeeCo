@@ -154,6 +154,7 @@ import { registerTenantRoutes } from './tenants.js';
 import { registerSelfGatewayRoutes } from './self-gateway.js';
 import { registerOpsRoutes } from './ops.js';
 import { registerRuntimeExecRoutes } from './runtime-executions.js';
+import { registerSandboxRoutes } from './sandboxes.js';
 import { registerSkillRoutes } from './skill.js';
 import {
   MemoryWorkbenchService,
@@ -446,6 +447,7 @@ export async function buildApp(
     '/api/center/v1/tenants',
     '/api/self/v1/gateway',
     '/api/center/v1/ops',
+    '/api/center/v1/sandboxes',
     '/api/center/v1/auth/change-password',
     '/api/v1/models',
     '/api/v1/model-providers',
@@ -1921,6 +1923,17 @@ export async function buildApp(
             : null;
         }
       });
+    // Sandbox fleet operations: honest empty fleet (no adapter composed).
+    registerSandboxRoutes(app, {
+      authorize: async (actor, permission) =>
+        hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+      resolveActor: (request) => {
+        const principal = request.sessionPrincipal;
+        return principal
+          ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+          : null;
+      }
+    });
     }
     }
     }

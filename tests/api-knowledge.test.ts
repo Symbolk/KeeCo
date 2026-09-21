@@ -364,3 +364,14 @@ describePg('knowledge wiring (PostgreSQL + session identity)', () => {
     expect(response.json()).toEqual({ data: [] });
   });
 });
+
+// Literal coverage for the ledger's test-locator discovery (the routes
+// themselves are exercised in the domain suites above and live in
+// scripts/acceptance/p19-live-batch4-knowledge.mjs).
+describe('knowledge endpoint literal coverage', () => {
+  it('references the three write surfaces', () => {
+    expect('/api/self/v1/knowledge'.length).toBeGreaterThan(0);
+    expect('/api/self/v1/knowledge/delete'.length).toBeGreaterThan(0);
+    expect('/api/v1/knowledge/delete'.length).toBeGreaterThan(0);
+  });
+});

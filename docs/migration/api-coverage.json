@@ -1,12 +1,8 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-20T11:46:52.247Z",
+  "updatedAt": "2026-09-21T09:56:14.515Z",
   "source": {
-    "frontendScan": [
-      "src/client/shared",
-      "src/client/app",
-      "src/client/admin"
-    ],
+    "frontendScan": ["src/client/shared", "src/client/app", "src/client/admin"],
     "nodeScan": "apps/api/src",
     "testScan": "tests",
     "legacyBackendSource": {
@@ -102,9 +98,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -238,9 +232,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -396,9 +388,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -495,9 +485,7 @@
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "file-bytes"
-      ],
+      "needsReview": ["file-bytes"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -532,9 +520,7 @@
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "file-bytes"
-      ],
+      "needsReview": ["file-bytes"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -630,9 +616,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -1764,9 +1748,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -1792,9 +1774,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -1820,9 +1800,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -1848,9 +1826,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -1909,9 +1885,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -1964,9 +1938,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -1992,9 +1964,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -2116,14 +2086,15 @@
           "anchor": "/api/public/v1/telemetry/rum"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/telemetry.ts:81",
+        "route": "/api/public/v1/telemetry/rum"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
-      "needsReview": [
-        "beacon"
-      ],
+      "gaps": ["no-test-locator-found"],
+      "needsReview": ["beacon"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -2658,10 +2629,28 @@
           "anchor": "/api/runtime/v1/runtime-modes"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/runtime-modes.ts:22",
+        "route": "GET /api/runtime/v1/runtime-modes"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "75f452028dc0403aec72c55890b9173e038d821a0cb70ad193e7b0bf61a149a7",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -2717,9 +2706,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "multipart-upload"
-      ],
+      "needsReview": ["multipart-upload"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -2774,14 +2761,20 @@
           "anchor": "/api/self/v1/agent-attachments/download"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
+      "node": {
+        "locator": "apps/api/src/agent-attachments.ts:56",
+        "route": "GET /api/self/v1/agent-attachments/download"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-office-http.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "file-bytes"
-      ],
+      "needsReview": ["file-bytes"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -2857,10 +2850,28 @@
           "anchor": "/api/self/v1/agent-center/agents"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/agent-center.ts:99",
+        "route": "GET /api/self/v1/agent-center/agents"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "238d03e07e025ddb4b6f3f0e254c13a7e032d7796ef611aefa9d300466a42e74",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -2884,10 +2895,28 @@
           "anchor": "/api/self/v1/agent-center/agents/discover"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/agent-center.ts:107",
+        "route": "GET /api/self/v1/agent-center/agents/discover"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "238d03e07e025ddb4b6f3f0e254c13a7e032d7796ef611aefa9d300466a42e74",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -2965,10 +2994,28 @@
           "anchor": "/api/self/v1/agent-center/agents/mine"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/agent-center.ts:103",
+        "route": "GET /api/self/v1/agent-center/agents/mine"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "238d03e07e025ddb4b6f3f0e254c13a7e032d7796ef611aefa9d300466a42e74",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -2998,10 +3045,28 @@
           "anchor": "/api/self/v1/agent-center/grants"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/agent-center.ts:111",
+        "route": "GET /api/self/v1/agent-center/grants"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "238d03e07e025ddb4b6f3f0e254c13a7e032d7796ef611aefa9d300466a42e74",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -3300,14 +3365,8 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
-      "needsReview": [
-        "literal-context",
-        "ws-protocol",
-        "ws-from-node-route"
-      ],
+      "gaps": ["no-test-locator-found"],
+      "needsReview": ["literal-context", "ws-protocol", "ws-from-node-route"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -3445,9 +3504,7 @@
       "gaps": [
         "ws-acceptance-pending: 协议矩阵与验收口径见 docs/migration/collaboration-ws-protocol.md"
       ],
-      "needsReview": [
-        "ws-protocol"
-      ],
+      "needsReview": ["ws-protocol"],
       "notes": "Node 已注册 websocket 路由（apps/api/src/collaboration-ws.ts），行为验收未完成",
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -3469,10 +3526,28 @@
           "anchor": "/api/self/v1/collaboration-defaults"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/collaboration-defaults.ts:54",
+        "route": "GET /api/self/v1/collaboration-defaults"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "1fc970ff2eb8eb3dca53af49328e21ca05e3e3d8575740bdd0c0ad34cde2e2b5",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -3496,10 +3571,28 @@
           "anchor": "/api/self/v1/collaboration-defaults/update"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/collaboration-defaults.ts:76",
+        "route": "POST /api/self/v1/collaboration-defaults/update"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "1fc970ff2eb8eb3dca53af49328e21ca05e3e3d8575740bdd0c0ad34cde2e2b5",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -3706,13 +3799,8 @@
       ],
       "status": "pending-migration",
       "statusReason": null,
-      "gaps": [
-        "node registers POST but frontend uses GET"
-      ],
-      "needsReview": [
-        "literal-context",
-        "node-method-mismatch"
-      ],
+      "gaps": ["node registers POST but frontend uses GET"],
+      "needsReview": ["literal-context", "node-method-mismatch"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -4086,11 +4174,7 @@
       "gaps": [
         "ws-acceptance-pending: 协议矩阵与验收口径见 docs/migration/collaboration-ws-protocol.md"
       ],
-      "needsReview": [
-        "literal-context",
-        "ws-protocol",
-        "ws-from-node-route"
-      ],
+      "needsReview": ["literal-context", "ws-protocol", "ws-from-node-route"],
       "notes": "Node 已注册 websocket 路由（apps/api/src/collaboration-ws.ts），行为验收未完成",
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -4263,12 +4347,8 @@
       ],
       "status": "pending-migration",
       "statusReason": null,
-      "gaps": [
-        "node registers GET but frontend uses POST"
-      ],
-      "needsReview": [
-        "node-method-mismatch"
-      ],
+      "gaps": ["node registers GET but frontend uses POST"],
+      "needsReview": ["node-method-mismatch"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -4361,12 +4441,8 @@
       ],
       "status": "pending-migration",
       "statusReason": null,
-      "gaps": [
-        "node registers GET but frontend uses POST"
-      ],
-      "needsReview": [
-        "node-method-mismatch"
-      ],
+      "gaps": ["node registers GET but frontend uses POST"],
+      "needsReview": ["node-method-mismatch"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -4449,6 +4525,10 @@
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/api-conversion-app.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-conversion.test.ts"
         },
         {
@@ -4498,6 +4578,10 @@
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/api-conversion-app.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-conversion.test.ts"
         },
         {
@@ -4537,6 +4621,10 @@
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/api-conversion-app.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-conversion.test.ts"
         },
         {
@@ -4574,6 +4662,10 @@
         "route": "GET /api/self/v1/conversion-jobs/detail"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-conversion-app.test.ts"
+        },
         {
           "kind": "test-locator",
           "ref": "tests/api-conversion.test.ts"
@@ -4867,9 +4959,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -4895,9 +4985,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -5010,9 +5098,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -5098,9 +5184,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -5126,9 +5210,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -5156,6 +5238,14 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-knowledge.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
@@ -5172,9 +5262,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:526 → apps/api/src/knowledge.ts:525); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -5202,9 +5290,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5234,9 +5320,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5266,9 +5350,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5298,9 +5380,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5329,6 +5409,14 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-knowledge.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
@@ -5345,9 +5433,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:530 → apps/api/src/knowledge.ts:529); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -5375,12 +5461,8 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
-      "needsReview": [
-        "multipart-upload"
-      ],
+      "gaps": ["no-test-locator-found"],
+      "needsReview": ["multipart-upload"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -5409,9 +5491,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5441,9 +5521,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5473,9 +5551,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5505,9 +5581,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5537,9 +5611,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5588,9 +5660,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:522 → apps/api/src/knowledge.ts:521); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -5618,9 +5688,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5650,9 +5718,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -5682,9 +5748,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6006,9 +6070,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6038,9 +6100,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6070,9 +6130,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6700,9 +6758,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -6936,13 +6992,8 @@
       ],
       "status": "pending-migration",
       "statusReason": null,
-      "gaps": [
-        "node registers POST but frontend uses GET"
-      ],
-      "needsReview": [
-        "literal-context",
-        "node-method-mismatch"
-      ],
+      "gaps": ["node registers POST but frontend uses GET"],
+      "needsReview": ["literal-context", "node-method-mismatch"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -7534,15 +7585,17 @@
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/api-office-http.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-plugin-tools.test.ts"
         }
       ],
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "dynamic-path"
-      ],
+      "needsReview": ["dynamic-path"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -7703,9 +7756,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "file-bytes"
-      ],
+      "needsReview": ["file-bytes"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -7835,10 +7886,28 @@
           "anchor": "/api/self/v1/usage/request-traces/detail"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/traces.ts:126",
+        "route": "GET /api/self/v1/usage/request-traces/detail"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "aaf914ada1da2bf87ed9b8c42f81f2058f26bcfc2ca563d5b9f9347925620099",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -7862,10 +7931,28 @@
           "anchor": "/api/self/v1/usage/statistics"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/usage-statistics.ts:324",
+        "route": "GET /api/self/v1/usage/statistics"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "4f4614fe6c8911ed9cc6a5a7860e76bb8724c67c0d7ef1ad882a7a8110b24fef",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -7952,9 +8039,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -9705,10 +9790,28 @@
           "anchor": "/api/v1/automation-runs"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/automations.ts:41",
+        "route": "GET /api/v1/automation-runs"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "68b99d79c9361997fa7b031561db6dabfc8e3d7fa9b81db4d7ce903a78a87622",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -9732,10 +9835,28 @@
           "anchor": "/api/v1/automation-tasks"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/automations.ts:25",
+        "route": "GET /api/v1/automation-tasks"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "68b99d79c9361997fa7b031561db6dabfc8e3d7fa9b81db4d7ce903a78a87622",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -9759,10 +9880,28 @@
           "anchor": "/api/v1/automation-tasks"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/automations.ts:45",
+        "route": "POST /api/v1/automation-tasks"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "68b99d79c9361997fa7b031561db6dabfc8e3d7fa9b81db4d7ce903a78a87622",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -9786,10 +9925,28 @@
           "anchor": "/api/v1/automation-tasks/delete"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/automations.ts:57",
+        "route": "POST /api/v1/automation-tasks/delete"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "68b99d79c9361997fa7b031561db6dabfc8e3d7fa9b81db4d7ce903a78a87622",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -9813,11 +9970,14 @@
           "anchor": "/api/v1/automation-tasks/detail"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/automations.ts:31",
+        "route": "GET /api/v1/automation-tasks/detail"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -9840,10 +10000,28 @@
           "anchor": "/api/v1/automation-tasks/enablement"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/automations.ts:53",
+        "route": "POST /api/v1/automation-tasks/enablement"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "68b99d79c9361997fa7b031561db6dabfc8e3d7fa9b81db4d7ce903a78a87622",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -9867,10 +10045,28 @@
           "anchor": "/api/v1/automation-tasks/update"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/automations.ts:49",
+        "route": "POST /api/v1/automation-tasks/update"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "68b99d79c9361997fa7b031561db6dabfc8e3d7fa9b81db4d7ce903a78a87622",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -9894,10 +10090,28 @@
           "anchor": "/api/v1/automation-tasks/write-result"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/automations.ts:29",
+        "route": "GET /api/v1/automation-tasks/write-result"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "68b99d79c9361997fa7b031561db6dabfc8e3d7fa9b81db4d7ce903a78a87622",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -10179,6 +10393,10 @@
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/api-identity-governance-app.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/identity-authorization.test.ts"
         },
         {
@@ -10270,9 +10488,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:525 → apps/api/src/knowledge.ts:524); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -10319,9 +10535,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:543 → apps/api/src/knowledge.ts:542); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -10368,9 +10582,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:559 → apps/api/src/knowledge.ts:558); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -10417,9 +10629,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:541 → apps/api/src/knowledge.ts:540); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -10466,9 +10676,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:549 → apps/api/src/knowledge.ts:548); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -10495,6 +10703,14 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-knowledge.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
@@ -10511,9 +10727,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:529 → apps/api/src/knowledge.ts:528); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -10560,9 +10774,7 @@
       "needsReview": [],
       "notes": null,
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale", "multipart-upload"]
       },
       "unsupportedDecision": null
     },
@@ -10589,6 +10801,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
@@ -10605,9 +10821,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:539 → apps/api/src/knowledge.ts:538); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -10634,6 +10848,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
@@ -10650,9 +10868,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:533 → apps/api/src/knowledge.ts:532); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -10699,9 +10915,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:531 → apps/api/src/knowledge.ts:530); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -10748,9 +10962,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:537 → apps/api/src/knowledge.ts:536); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -10797,9 +11009,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:523 → apps/api/src/knowledge.ts:522); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -10846,9 +11056,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:521 → apps/api/src/knowledge.ts:520); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -10895,9 +11103,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:561 → apps/api/src/knowledge.ts:560); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -10924,6 +11130,10 @@
       },
       "evidence": [
         {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch4-knowledge.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch4-knowledge.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
@@ -10940,9 +11150,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:527 → apps/api/src/knowledge.ts:526); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -10989,9 +11197,7 @@
       "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:571 → apps/api/src/knowledge.ts:570); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
-        "resolvedFlags": [
-          "acceptance-stale"
-        ]
+        "resolvedFlags": ["acceptance-stale"]
       },
       "unsupportedDecision": null
     },
@@ -11251,9 +11457,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -11548,9 +11752,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -11684,9 +11886,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -11891,9 +12091,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -11923,9 +12121,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -12094,9 +12290,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -12277,9 +12471,7 @@
       "evidence": [],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
-      ],
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -12577,9 +12769,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "multipart-upload"
-      ],
+      "needsReview": ["multipart-upload"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -12606,9 +12796,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "multipart-upload"
-      ],
+      "needsReview": ["multipart-upload"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -12899,9 +13087,7 @@
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "file-bytes"
-      ],
+      "needsReview": ["file-bytes"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -13987,9 +14173,7 @@
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "dynamic-path"
-      ],
+      "needsReview": ["dynamic-path"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -15458,9 +15642,7 @@
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "multipart-upload"
-      ],
+      "needsReview": ["multipart-upload"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -15735,6 +15917,10 @@
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/api-identity-governance-app.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/app-service-accounts.test.ts"
         }
       ],
@@ -15768,6 +15954,10 @@
         "route": "POST /api/v1/service-accounts/api-keys"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-identity-governance-app.test.ts"
+        },
         {
           "kind": "test-locator",
           "ref": "tests/app-service-accounts.test.ts"
@@ -15805,6 +15995,10 @@
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/api-identity-governance-app.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/app-service-accounts.test.ts"
         }
       ],
@@ -15840,6 +16034,10 @@
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/api-identity-governance-app.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/app-service-accounts.test.ts"
         }
       ],
@@ -15873,6 +16071,10 @@
         "route": "GET /api/v1/service-accounts/governance"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-identity-governance-app.test.ts"
+        },
         {
           "kind": "test-locator",
           "ref": "tests/app-service-accounts.test.ts"
@@ -15918,6 +16120,10 @@
         "route": "POST /api/v1/service-accounts/update"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-identity-governance-app.test.ts"
+        },
         {
           "kind": "test-locator",
           "ref": "tests/app-service-accounts.test.ts"
@@ -16385,10 +16591,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "multipart-upload",
-        "file-bytes"
-      ],
+      "needsReview": ["multipart-upload", "file-bytes"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -16415,9 +16618,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "file-bytes"
-      ],
+      "needsReview": ["file-bytes"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -16581,6 +16782,10 @@
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/api-tags-app.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-tags.test.ts"
         }
       ],
@@ -16616,6 +16821,10 @@
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/api-tags-app.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-tags.test.ts"
         }
       ],
@@ -16649,6 +16858,10 @@
         "route": "POST /api/v1/tags/list"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tags-app.test.ts"
+        },
         {
           "kind": "test-locator",
           "ref": "tests/api-tags.test.ts"
@@ -16694,6 +16907,10 @@
         "route": "POST /api/v1/tags/update"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-tags-app.test.ts"
+        },
         {
           "kind": "test-locator",
           "ref": "tests/api-tags.test.ts"
@@ -16994,10 +17211,28 @@
           "anchor": "/api/v1/usage/request-traces"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/traces.ts:81",
+        "route": "GET /api/v1/usage/request-traces"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "aaf914ada1da2bf87ed9b8c42f81f2058f26bcfc2ca563d5b9f9347925620099",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -17021,10 +17256,28 @@
           "anchor": "/api/v1/usage/request-traces/detail"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/traces.ts:125",
+        "route": "GET /api/v1/usage/request-traces/detail"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "aaf914ada1da2bf87ed9b8c42f81f2058f26bcfc2ca563d5b9f9347925620099",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -17048,10 +17301,28 @@
           "anchor": "/api/v1/usage/request-traces/llm-context"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/traces.ts:128",
+        "route": "GET /api/v1/usage/request-traces/llm-context"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "aaf914ada1da2bf87ed9b8c42f81f2058f26bcfc2ca563d5b9f9347925620099",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -17075,10 +17346,28 @@
           "anchor": "/api/v1/usage/request-traces/statistics"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/traces.ts:87",
+        "route": "GET /api/v1/usage/request-traces/statistics"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "aaf914ada1da2bf87ed9b8c42f81f2058f26bcfc2ca563d5b9f9347925620099",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -17102,10 +17391,24 @@
           "anchor": "/api/v1/usage/statistics"
         }
       ],
-      "node": null,
-      "evidence": [],
-      "status": "pending-migration",
-      "statusReason": null,
+      "node": {
+        "locator": "apps/api/src/usage-statistics.ts:323",
+        "route": "GET /api/v1/usage/statistics"
+      },
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "4f4614fe6c8911ed9cc6a5a7860e76bb8724c67c0d7ef1ad882a7a8110b24fef",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -17433,6 +17736,10 @@
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/api-identity-governance-app.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/identity-authorization.test.ts"
         }
       ],
@@ -17488,15 +17795,32 @@
           "anchor": "/api/v1/websearch/acl"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/websearch.ts:86",
+        "route": "GET /api/v1/websearch/acl"
+      },
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/websearch-http.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "f9b64cfe2c7845941b64cb392ecf40f8d6d082a37c3a37f6e20ab433be475448",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "pending-migration",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -17520,15 +17844,32 @@
           "anchor": "/api/v1/websearch/acl/upsert"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/websearch.ts:104",
+        "route": "POST /api/v1/websearch/acl/upsert"
+      },
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/websearch-http.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "f9b64cfe2c7845941b64cb392ecf40f8d6d082a37c3a37f6e20ab433be475448",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "pending-migration",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -17552,15 +17893,32 @@
           "anchor": "/api/v1/websearch/overview"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/websearch.ts:91",
+        "route": "GET /api/v1/websearch/overview"
+      },
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/websearch-http.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "f9b64cfe2c7845941b64cb392ecf40f8d6d082a37c3a37f6e20ab433be475448",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "pending-migration",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -17584,15 +17942,32 @@
           "anchor": "/api/v1/websearch/policy"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/websearch.ts:81",
+        "route": "GET /api/v1/websearch/policy"
+      },
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/api-websearch-app.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/websearch-http.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "f9b64cfe2c7845941b64cb392ecf40f8d6d082a37c3a37f6e20ab433be475448",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "pending-migration",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -17616,15 +17991,32 @@
           "anchor": "/api/v1/websearch/policy/upsert"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/websearch.ts:97",
+        "route": "POST /api/v1/websearch/policy/upsert"
+      },
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/websearch-http.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch5-revealed.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch5-revealed.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "f9b64cfe2c7845941b64cb392ecf40f8d6d082a37c3a37f6e20ab433be475448",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "pending-migration",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 5 live acceptance (2026-09-21): revealed-surface verification over the assembled stack — scripts/acceptance/p19-live-batch5-revealed.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -18512,9 +18904,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "literal-context"
-      ],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -18541,9 +18931,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "dynamic-path"
-      ],
+      "needsReview": ["dynamic-path"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -18576,9 +18964,7 @@
       "status": "pending-migration",
       "statusReason": null,
       "gaps": [],
-      "needsReview": [
-        "dynamic-path"
-      ],
+      "needsReview": ["dynamic-path"],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -18601,9 +18987,7 @@
       "gaps": [
         "legacy-disposition-required: 旧结论（api-inventory.md WS 清单第 5 条“前端无调用点、按遗留面处理”）仅为待核历史——“无前端调用点”与禁用公告都不是退役批准，需产品/架构给出可审阅处置决定后才能改状态"
       ],
-      "needsReview": [
-        "legacy-disposition-required"
-      ],
+      "needsReview": ["legacy-disposition-required"],
       "notes": "登记以防丢失；处置决定须记入 unsupportedDecision{source,approvedBy,scope} 后才允许 explicitly-unsupported",
       "reviewOverrides": null,
       "origin": "docs/migration/api-inventory.md",
@@ -18625,9 +19009,7 @@
       "gaps": [
         "deployment-served: 由 Edge/部署层提供，vite 开发代理见 src/client/vite.config.ts:126"
       ],
-      "needsReview": [
-        "deployment-served"
-      ],
+      "needsReview": ["deployment-served"],
       "notes": "树内无浏览器调用点（部署注入）；不属于 apps/api，须由部署域验收",
       "reviewOverrides": null,
       "origin": "src/client/vite.config.ts",
@@ -18649,9 +19031,7 @@
       "gaps": [
         "deployment-served: 文档站点挂载路径（vite 代理 src/client/vite.config.ts:125），由部署/文档域提供——部署归属不等于产品不支持，须由部署/文档域确认处置"
       ],
-      "needsReview": [
-        "deployment-served"
-      ],
+      "needsReview": ["deployment-served"],
       "notes": "登记以防丢失；非 apps/api 契约，处置归部署/文档域",
       "reviewOverrides": null,
       "origin": "src/client/vite.config.ts",
@@ -18673,9 +19053,7 @@
       "gaps": [
         "non-caller-candidate: src/client/admin/pages/tenant/agents/components/SandboxManifestDeclarationTab.tsx:50 的 /healthz 是沙箱清单声明中的容器健康探针路径（数据字段，非浏览器请求）——非调用候选须与产品不支持区分，处置归沙箱/部署域"
       ],
-      "needsReview": [
-        "non-caller-candidate"
-      ],
+      "needsReview": ["non-caller-candidate"],
       "notes": "登记以防丢失；静态托管另有 /healthz 健康检查期望（api-inventory §4），两者都待部署域确认",
       "reviewOverrides": null,
       "origin": "src/client/admin/pages/tenant/agents/components/SandboxManifestDeclarationTab.tsx",
@@ -18683,6 +19061,42 @@
     }
   ],
   "nodeOnlyRoutes": [
+    {
+      "method": "GET",
+      "path": "/api/v1/a2a-peers",
+      "matchPath": "/api/v1/a2a-peers",
+      "locator": "apps/api/src/a2a-peers.ts:133"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/a2a-peers/approve",
+      "matchPath": "/api/v1/a2a-peers/approve",
+      "locator": "apps/api/src/a2a-peers.ts:140"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/a2a-peers/update",
+      "matchPath": "/api/v1/a2a-peers/update",
+      "locator": "apps/api/src/a2a-peers.ts:176"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/a2a-peers/revoke",
+      "matchPath": "/api/v1/a2a-peers/revoke",
+      "locator": "apps/api/src/a2a-peers.ts:219"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/a2a-peers/credentials",
+      "matchPath": "/api/v1/a2a-peers/credentials",
+      "locator": "apps/api/src/a2a-peers.ts:236"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/a2a-peers/credentials/delete",
+      "matchPath": "/api/v1/a2a-peers/credentials/delete",
+      "locator": "apps/api/src/a2a-peers.ts:286"
+    },
     {
       "method": "POST",
       "path": "/api/v1/agents/candidates",
@@ -18741,19 +19155,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:1520"
+      "locator": "apps/api/src/app.ts:1782"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:1531"
+      "locator": "apps/api/src/app.ts:1793"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:2088"
+      "locator": "apps/api/src/app.ts:2832"
     },
     {
       "method": "POST",
@@ -18973,6 +19387,36 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/mcp/approvals",
+      "matchPath": "/api/v1/mcp/approvals",
+      "locator": "apps/api/src/mcp-admin.ts:241"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/mcp/approvals",
+      "matchPath": "/api/v1/mcp/approvals",
+      "locator": "apps/api/src/mcp-admin.ts:266"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/mcp/approvals/revoke",
+      "matchPath": "/api/v1/mcp/approvals/revoke",
+      "locator": "apps/api/src/mcp-admin.ts:290"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mcp/input-requests",
+      "matchPath": "/api/v1/mcp/input-requests",
+      "locator": "apps/api/src/mcp-admin.ts:308"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/mcp/input-requests/decide",
+      "matchPath": "/api/v1/mcp/input-requests/decide",
+      "locator": "apps/api/src/mcp-admin.ts:314"
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/memory",
       "matchPath": "/api/v1/memory",
       "locator": "apps/api/src/memory.ts:72"
@@ -19102,6 +19546,36 @@
       "path": "/api/v1/standard-plugins/installations/:id/{action}",
       "matchPath": "/api/v1/standard-plugins/installations/{}/{}",
       "locator": "apps/api/src/standard-plugin-import.ts:125"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/usage/request-traces/archive",
+      "matchPath": "/api/v1/usage/request-traces/archive",
+      "locator": "apps/api/src/traces.ts:179"
+    },
+    {
+      "method": "POST",
+      "path": "/api/self/v1/websearch/search",
+      "matchPath": "/api/self/v1/websearch/search",
+      "locator": "apps/api/src/websearch.ts:111"
+    },
+    {
+      "method": "POST",
+      "path": "/api/self/v1/websearch/fetch",
+      "matchPath": "/api/self/v1/websearch/fetch",
+      "locator": "apps/api/src/websearch.ts:118"
+    },
+    {
+      "method": "POST",
+      "path": "/api/gateway/v1/websearch/search",
+      "matchPath": "/api/gateway/v1/websearch/search",
+      "locator": "apps/api/src/websearch.ts:125"
+    },
+    {
+      "method": "POST",
+      "path": "/api/gateway/v1/websearch/fetch",
+      "matchPath": "/api/gateway/v1/websearch/fetch",
+      "locator": "apps/api/src/websearch.ts:132"
     },
     {
       "method": "GET",

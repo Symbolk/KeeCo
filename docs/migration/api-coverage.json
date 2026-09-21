@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T09:56:14.515Z",
+  "updatedAt": "2026-09-21T10:00:19.605Z",
   "source": {
     "frontendScan": ["src/client/shared", "src/client/app", "src/client/admin"],
     "nodeScan": "apps/api/src",
@@ -11291,7 +11291,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/memory-workbench.ts:248",
+        "locator": "apps/api/src/memory-workbench.ts:254",
         "route": "POST /api/v1/memory-workbench/graph"
       },
       "evidence": [
@@ -11302,19 +11302,29 @@
         {
           "kind": "acceptance",
           "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
-          "sourceDigest": "e9e57c49a34262b58186f507e9523532a80d9326dc6d1fe1acfde03adeeb7210",
+          "sourceDigest": "37078cf7cbcbafbc83438bd43b00b4630b4419027ae50e57cb8e8cd42def981c",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           },
           "ref": "scripts/acceptance/p19-live-batch1.mjs"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch6-memory-workbench.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch6-memory-workbench.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "37078cf7cbcbafbc83438bd43b00b4630b4419027ae50e57cb8e8cd42def981c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
+      "statusReason": "P19 batch 6 live acceptance (2026-09-21): memory-workbench item/graph/plugin surfaces over the assembled stack — scripts/acceptance/p19-live-batch6-memory-workbench.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:248 → apps/api/src/memory-workbench.ts:247); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:247 → apps/api/src/memory-workbench.ts:254); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -11336,20 +11346,30 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/memory-workbench.ts:223",
+        "locator": "apps/api/src/memory-workbench.ts:225",
         "route": "POST /api/v1/memory-workbench/import"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-memory-workbench.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch6-memory-workbench.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch6-memory-workbench.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "37078cf7cbcbafbc83438bd43b00b4630b4419027ae50e57cb8e8cd42def981c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 6 live acceptance (2026-09-21): memory-workbench item/graph/plugin surfaces over the assembled stack — scripts/acceptance/p19-live-batch6-memory-workbench.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:222 → apps/api/src/memory-workbench.ts:225); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -11371,20 +11391,30 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/memory-workbench.ts:211",
+        "locator": "apps/api/src/memory-workbench.ts:213",
         "route": "GET /api/v1/memory-workbench/items/detail"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-memory-workbench.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch6-memory-workbench.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch6-memory-workbench.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "37078cf7cbcbafbc83438bd43b00b4630b4419027ae50e57cb8e8cd42def981c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 6 live acceptance (2026-09-21): memory-workbench item/graph/plugin surfaces over the assembled stack — scripts/acceptance/p19-live-batch6-memory-workbench.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:210 → apps/api/src/memory-workbench.ts:213); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -11406,7 +11436,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/memory-workbench.ts:186",
+        "locator": "apps/api/src/memory-workbench.ts:184",
         "route": "POST /api/v1/memory-workbench/items/list"
       },
       "evidence": [
@@ -11417,19 +11447,29 @@
         {
           "kind": "acceptance",
           "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
-          "sourceDigest": "e9e57c49a34262b58186f507e9523532a80d9326dc6d1fe1acfde03adeeb7210",
+          "sourceDigest": "37078cf7cbcbafbc83438bd43b00b4630b4419027ae50e57cb8e8cd42def981c",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           },
           "ref": "scripts/acceptance/p19-live-batch1.mjs"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch6-memory-workbench.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch6-memory-workbench.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "37078cf7cbcbafbc83438bd43b00b4630b4419027ae50e57cb8e8cd42def981c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
+      "statusReason": "P19 batch 6 live acceptance (2026-09-21): memory-workbench item/graph/plugin surfaces over the assembled stack — scripts/acceptance/p19-live-batch6-memory-workbench.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:186 → apps/api/src/memory-workbench.ts:185); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:185 → apps/api/src/memory-workbench.ts:184); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -11451,15 +11491,26 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/memory-workbench.ts:320",
+        "locator": "apps/api/src/memory-workbench.ts:330",
         "route": "POST /api/v1/memory-workbench/plugin/files/list"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch6-memory-workbench.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch6-memory-workbench.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "37078cf7cbcbafbc83438bd43b00b4630b4419027ae50e57cb8e8cd42def981c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 6 live acceptance (2026-09-21): memory-workbench item/graph/plugin surfaces over the assembled stack — scripts/acceptance/p19-live-batch6-memory-workbench.mjs (two runs, exit 0)",
+      "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:319 → apps/api/src/memory-workbench.ts:330); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -11481,20 +11532,30 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/memory-workbench.ts:340",
+        "locator": "apps/api/src/memory-workbench.ts:350",
         "route": "POST /api/v1/memory-workbench/plugin/files/read"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-memory-workbench.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch6-memory-workbench.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch6-memory-workbench.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "37078cf7cbcbafbc83438bd43b00b4630b4419027ae50e57cb8e8cd42def981c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 6 live acceptance (2026-09-21): memory-workbench item/graph/plugin surfaces over the assembled stack — scripts/acceptance/p19-live-batch6-memory-workbench.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:339 → apps/api/src/memory-workbench.ts:350); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -11516,7 +11577,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/memory-workbench.ts:274",
+        "locator": "apps/api/src/memory-workbench.ts:284",
         "route": "POST /api/v1/memory-workbench/plugin/health"
       },
       "evidence": [
@@ -11527,19 +11588,29 @@
         {
           "kind": "acceptance",
           "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
-          "sourceDigest": "e9e57c49a34262b58186f507e9523532a80d9326dc6d1fe1acfde03adeeb7210",
+          "sourceDigest": "37078cf7cbcbafbc83438bd43b00b4630b4419027ae50e57cb8e8cd42def981c",
           "result": {
             "outcome": "pass",
             "exitCode": 0
           },
           "ref": "scripts/acceptance/p19-live-batch1.mjs"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch6-memory-workbench.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch6-memory-workbench.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "37078cf7cbcbafbc83438bd43b00b4630b4419027ae50e57cb8e8cd42def981c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
+      "statusReason": "P19 batch 6 live acceptance (2026-09-21): memory-workbench item/graph/plugin surfaces over the assembled stack — scripts/acceptance/p19-live-batch6-memory-workbench.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:274 → apps/api/src/memory-workbench.ts:273); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:273 → apps/api/src/memory-workbench.ts:284); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -11561,20 +11632,30 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/memory-workbench.ts:383",
+        "locator": "apps/api/src/memory-workbench.ts:397",
         "route": "POST /api/v1/memory-workbench/plugin/push"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-memory-workbench.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch6-memory-workbench.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch6-memory-workbench.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "37078cf7cbcbafbc83438bd43b00b4630b4419027ae50e57cb8e8cd42def981c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 6 live acceptance (2026-09-21): memory-workbench item/graph/plugin surfaces over the assembled stack — scripts/acceptance/p19-live-batch6-memory-workbench.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:382 → apps/api/src/memory-workbench.ts:397); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -11596,20 +11677,30 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/memory-workbench.ts:360",
+        "locator": "apps/api/src/memory-workbench.ts:370",
         "route": "POST /api/v1/memory-workbench/plugin/search"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-memory-workbench.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch6-memory-workbench.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch6-memory-workbench.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "37078cf7cbcbafbc83438bd43b00b4630b4419027ae50e57cb8e8cd42def981c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 6 live acceptance (2026-09-21): memory-workbench item/graph/plugin surfaces over the assembled stack — scripts/acceptance/p19-live-batch6-memory-workbench.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:359 → apps/api/src/memory-workbench.ts:370); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -11631,20 +11722,30 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/memory-workbench.ts:301",
+        "locator": "apps/api/src/memory-workbench.ts:311",
         "route": "POST /api/v1/memory-workbench/plugin/sessions/list"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-memory-workbench.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch6-memory-workbench.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch6-memory-workbench.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
+          "sourceDigest": "37078cf7cbcbafbc83438bd43b00b4630b4419027ae50e57cb8e8cd42def981c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 6 live acceptance (2026-09-21): memory-workbench item/graph/plugin surfaces over the assembled stack — scripts/acceptance/p19-live-batch6-memory-workbench.mjs (two runs, exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/memory-workbench.ts:300 → apps/api/src/memory-workbench.ts:311); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": null,
       "unsupportedDecision": null
     },
@@ -17412,7 +17513,9 @@
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["no-test-locator-found"]
+      },
       "unsupportedDecision": null
     },
     {

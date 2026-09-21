@@ -181,34 +181,36 @@ export function registerMemoryWorkbenchRoutes(
     return service;
   };
 
-  const root = '/api/v1/memory-workbench';
-
-  app.post(`${root}/items/list`, { bodyLimit: MAX_REQUEST_BYTES }, async (request, reply) => {
-    try {
-      const actor = actorOf(request);
-      const body = (request.body ?? {}) as {
-        source?: string;
-        kind?: string;
-        pluginStatus?: string;
-        keyword?: string;
-        from?: string;
-        to?: string;
-      };
-      const items = await requireService().query(actor.tenantId, actor.userId, {
-        source: typeof body.source === 'string' ? body.source : '',
-        kind: typeof body.kind === 'string' ? body.kind : '',
-        pluginStatus: typeof body.pluginStatus === 'string' ? body.pluginStatus : '',
-        keyword: typeof body.keyword === 'string' ? body.keyword : '',
-        from: typeof body.from === 'string' && body.from !== '' ? new Date(body.from) : null,
-        to: typeof body.to === 'string' && body.to !== '' ? new Date(body.to) : null
-      });
-      return reply.send({ data: items.map(itemToWire) });
-    } catch (error) {
-      return sendError(error, request, reply);
+  app.post(
+    '/api/v1/memory-workbench/items/list',
+    { bodyLimit: MAX_REQUEST_BYTES },
+    async (request, reply) => {
+      try {
+        const actor = actorOf(request);
+        const body = (request.body ?? {}) as {
+          source?: string;
+          kind?: string;
+          pluginStatus?: string;
+          keyword?: string;
+          from?: string;
+          to?: string;
+        };
+        const items = await requireService().query(actor.tenantId, actor.userId, {
+          source: typeof body.source === 'string' ? body.source : '',
+          kind: typeof body.kind === 'string' ? body.kind : '',
+          pluginStatus: typeof body.pluginStatus === 'string' ? body.pluginStatus : '',
+          keyword: typeof body.keyword === 'string' ? body.keyword : '',
+          from: typeof body.from === 'string' && body.from !== '' ? new Date(body.from) : null,
+          to: typeof body.to === 'string' && body.to !== '' ? new Date(body.to) : null
+        });
+        return reply.send({ data: items.map(itemToWire) });
+      } catch (error) {
+        return sendError(error, request, reply);
+      }
     }
-  });
+  );
 
-  app.get(`${root}/items/detail`, async (request, reply) => {
+  app.get('/api/v1/memory-workbench/items/detail', async (request, reply) => {
     try {
       const actor = actorOf(request);
       const id = (request.query as { id?: string }).id ?? '';
@@ -220,58 +222,66 @@ export function registerMemoryWorkbenchRoutes(
     }
   });
 
-  app.post(`${root}/import`, { bodyLimit: MAX_REQUEST_BYTES }, async (request, reply) => {
-    try {
-      const actor = actorOf(request);
-      const body = (request.body ?? {}) as {
-        adapter?: string;
-        bundleName?: string;
-        items?: Record<string, unknown>[];
-      };
-      const items = Array.isArray(body.items) ? body.items.map(itemFromWire) : [];
-      const imported = await requireService().import(
-        actor.tenantId,
-        actor.userId,
-        typeof body.adapter === 'string' ? body.adapter : '',
-        items
-      );
-      return reply.send({
-        data: imported.map(itemToWire),
-        imported: imported.length,
-        bundleName: typeof body.bundleName === 'string' ? body.bundleName : ''
-      });
-    } catch (error) {
-      return sendError(error, request, reply);
+  app.post(
+    '/api/v1/memory-workbench/import',
+    { bodyLimit: MAX_REQUEST_BYTES },
+    async (request, reply) => {
+      try {
+        const actor = actorOf(request);
+        const body = (request.body ?? {}) as {
+          adapter?: string;
+          bundleName?: string;
+          items?: Record<string, unknown>[];
+        };
+        const items = Array.isArray(body.items) ? body.items.map(itemFromWire) : [];
+        const imported = await requireService().import(
+          actor.tenantId,
+          actor.userId,
+          typeof body.adapter === 'string' ? body.adapter : '',
+          items
+        );
+        return reply.send({
+          data: imported.map(itemToWire),
+          imported: imported.length,
+          bundleName: typeof body.bundleName === 'string' ? body.bundleName : ''
+        });
+      } catch (error) {
+        return sendError(error, request, reply);
+      }
     }
-  });
+  );
 
-  app.post(`${root}/graph`, { bodyLimit: MAX_REQUEST_BYTES }, async (request, reply) => {
-    try {
-      const actor = actorOf(request);
-      const body = (request.body ?? {}) as { centerId?: string };
-      const graph = await requireService().graph(
-        actor.tenantId,
-        actor.userId,
-        typeof body.centerId === 'string' ? body.centerId : ''
-      );
-      return reply.send({
-        data: {
-          nodes: graph.nodes.map((node) => ({
-            id: node.id,
-            title: node.title,
-            kind: node.kind,
-            source: node.source,
-            occurredAt: node.occurredAt ? node.occurredAt.toISOString() : null
-          })),
-          edges: graph.edges.map((edge) => ({ from: edge.from, to: edge.to, rel: edge.rel }))
-        }
-      });
-    } catch (error) {
-      return sendError(error, request, reply);
+  app.post(
+    '/api/v1/memory-workbench/graph',
+    { bodyLimit: MAX_REQUEST_BYTES },
+    async (request, reply) => {
+      try {
+        const actor = actorOf(request);
+        const body = (request.body ?? {}) as { centerId?: string };
+        const graph = await requireService().graph(
+          actor.tenantId,
+          actor.userId,
+          typeof body.centerId === 'string' ? body.centerId : ''
+        );
+        return reply.send({
+          data: {
+            nodes: graph.nodes.map((node) => ({
+              id: node.id,
+              title: node.title,
+              kind: node.kind,
+              source: node.source,
+              occurredAt: node.occurredAt ? node.occurredAt.toISOString() : null
+            })),
+            edges: graph.edges.map((edge) => ({ from: edge.from, to: edge.to, rel: edge.rel }))
+          }
+        });
+      } catch (error) {
+        return sendError(error, request, reply);
+      }
     }
-  });
+  );
 
-  app.post(`${root}/plugin/health`, async (request, reply) => {
+  app.post('/api/v1/memory-workbench/plugin/health', async (request, reply) => {
     try {
       actorOf(request);
       const result = await requireService().health();
@@ -299,7 +309,7 @@ export function registerMemoryWorkbenchRoutes(
   });
 
   app.post(
-    `${root}/plugin/sessions/list`,
+    '/api/v1/memory-workbench/plugin/sessions/list',
     { bodyLimit: MAX_REQUEST_BYTES },
     async (request, reply) => {
       try {
@@ -318,7 +328,7 @@ export function registerMemoryWorkbenchRoutes(
   );
 
   app.post(
-    `${root}/plugin/files/list`,
+    '/api/v1/memory-workbench/plugin/files/list',
     { bodyLimit: MAX_REQUEST_BYTES },
     async (request, reply) => {
       try {
@@ -338,7 +348,7 @@ export function registerMemoryWorkbenchRoutes(
   );
 
   app.post(
-    `${root}/plugin/files/read`,
+    '/api/v1/memory-workbench/plugin/files/read',
     { bodyLimit: MAX_REQUEST_BYTES },
     async (request, reply) => {
       try {
@@ -357,60 +367,68 @@ export function registerMemoryWorkbenchRoutes(
     }
   );
 
-  app.post(`${root}/plugin/search`, { bodyLimit: MAX_REQUEST_BYTES }, async (request, reply) => {
-    try {
-      const actor = actorOf(request);
-      const body = (request.body ?? {}) as {
-        pluginId?: string;
-        mode?: string;
-        query?: string;
-        topK?: number;
-      };
-      const data = await requireService().search(
-        actor.tenantId,
-        actor.userId,
-        typeof body.pluginId === 'string' ? body.pluginId : '',
-        typeof body.mode === 'string' ? body.mode : '',
-        typeof body.query === 'string' ? body.query : '',
-        typeof body.topK === 'number' ? body.topK : 0
-      );
-      return reply.send({ data });
-    } catch (error) {
-      return sendError(error, request, reply);
-    }
-  });
-
-  app.post(`${root}/plugin/push`, { bodyLimit: MAX_REQUEST_BYTES }, async (request, reply) => {
-    try {
-      const actor = actorOf(request);
-      const body = (request.body ?? {}) as { pluginId?: string; ids?: string[] };
-      const ids = Array.isArray(body.ids)
-        ? body.ids.filter((id): id is string => typeof id === 'string')
-        : [];
-      if (ids.length === 0 || ids.length > 100) {
-        throw new MemoryWorkbenchError(
-          'memory_workbench_invalid',
-          'Memory workbench request is invalid.'
+  app.post(
+    '/api/v1/memory-workbench/plugin/search',
+    { bodyLimit: MAX_REQUEST_BYTES },
+    async (request, reply) => {
+      try {
+        const actor = actorOf(request);
+        const body = (request.body ?? {}) as {
+          pluginId?: string;
+          mode?: string;
+          query?: string;
+          topK?: number;
+        };
+        const data = await requireService().search(
+          actor.tenantId,
+          actor.userId,
+          typeof body.pluginId === 'string' ? body.pluginId : '',
+          typeof body.mode === 'string' ? body.mode : '',
+          typeof body.query === 'string' ? body.query : '',
+          typeof body.topK === 'number' ? body.topK : 0
         );
+        return reply.send({ data });
+      } catch (error) {
+        return sendError(error, request, reply);
       }
-      const results = await requireService().push(
-        actor.tenantId,
-        actor.userId,
-        typeof body.pluginId === 'string' ? body.pluginId : '',
-        ids
-      );
-      return reply.send({
-        data: results.map((result) => ({
-          ...(result.attemptId !== '' ? { attemptId: result.attemptId } : {}),
-          ...(result.pluginId !== '' ? { pluginId: result.pluginId } : {}),
-          id: result.id,
-          status: result.status,
-          ...(result.sessionId !== '' ? { sessionId: result.sessionId } : {}),
-          ...(result.error !== '' ? { error: result.error } : {})
-        }))
-      });
-    } catch (error) {
-      return sendError(error, request, reply);
     }
-  });
+  );
+
+  app.post(
+    '/api/v1/memory-workbench/plugin/push',
+    { bodyLimit: MAX_REQUEST_BYTES },
+    async (request, reply) => {
+      try {
+        const actor = actorOf(request);
+        const body = (request.body ?? {}) as { pluginId?: string; ids?: string[] };
+        const ids = Array.isArray(body.ids)
+          ? body.ids.filter((id): id is string => typeof id === 'string')
+          : [];
+        if (ids.length === 0 || ids.length > 100) {
+          throw new MemoryWorkbenchError(
+            'memory_workbench_invalid',
+            'Memory workbench request is invalid.'
+          );
+        }
+        const results = await requireService().push(
+          actor.tenantId,
+          actor.userId,
+          typeof body.pluginId === 'string' ? body.pluginId : '',
+          ids
+        );
+        return reply.send({
+          data: results.map((result) => ({
+            ...(result.attemptId !== '' ? { attemptId: result.attemptId } : {}),
+            ...(result.pluginId !== '' ? { pluginId: result.pluginId } : {}),
+            id: result.id,
+            status: result.status,
+            ...(result.sessionId !== '' ? { sessionId: result.sessionId } : {}),
+            ...(result.error !== '' ? { error: result.error } : {})
+          }))
+        });
+      } catch (error) {
+        return sendError(error, request, reply);
+      }
+    }
+  );
 }

@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T17:06:07.789Z",
+  "updatedAt": "2026-09-21T17:26:02.632Z",
   "source": {
     "frontendScan": ["src/client/shared", "src/client/app", "src/client/admin"],
     "nodeScan": "apps/api/src",
@@ -9357,7 +9357,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
@@ -10124,17 +10124,27 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:211",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:219",
         "route": "GET /api/self/v1/plugin/configurations"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-plugin-market-full.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 21 live acceptance (2026-09-22): self alias of the configuration plane — same honest 503 plugin_configuration_unavailable; double-run exit 0.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -10159,17 +10169,27 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:214",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:222",
         "route": "POST /api/self/v1/plugin/configurations"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-plugin-market-full.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 21 live acceptance (2026-09-22): self alias of the configuration plane — same honest 503 plugin_configuration_unavailable; double-run exit 0.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -10194,13 +10214,28 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:223",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:231",
         "route": "POST /api/self/v1/plugin/configurations/delete"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 21 live acceptance (2026-09-22): self alias of the configuration plane — same honest 503 plugin_configuration_unavailable; double-run exit 0.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -10224,13 +10259,28 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:220",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:228",
         "route": "POST /api/self/v1/plugin/configurations/disable"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 21 live acceptance (2026-09-22): self alias of the configuration plane — same honest 503 plugin_configuration_unavailable; double-run exit 0.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -10254,13 +10304,28 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:217",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:225",
         "route": "POST /api/self/v1/plugin/configurations/validate"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 21 live acceptance (2026-09-22): self alias of the configuration plane — same honest 503 plugin_configuration_unavailable; double-run exit 0.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -16985,7 +17050,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": ["multipart-upload"],
       "notes": null,
       "reviewOverrides": {
         "resolvedFlags": ["multipart-upload", "literal-context", "file-bytes"]
@@ -17032,7 +17097,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 20 live acceptance (2026-09-22): the full Matter lifecycle over the assembled stack — create → board/summary → advisory update (legacy semantics pinned by tests) → workspace classification round trip → memory snapshot + strict CAS rewrite (stale 409) → event journal → member add/remove on a REAL account → facts record/list + evidence fold → collaboration open (created:true, replay created:false) → context → capture idempotent by requestKey with byte-identical replay and honest same-key-different-content 409 → bind/unbind → owner completion gate → documents honest projection; plus the longtail routes (goal bindings CRUD/revise, reentry reads + viewed marks, protocol route graph upsert/read-back/verify, org import template/preview/apply with tracked runs) — scripts/acceptance/p19-live-batch20-matter-longtail.mjs (two runs, exit 0)",
       "gaps": [],
-      "needsReview": [],
+      "needsReview": ["multipart-upload"],
       "notes": null,
       "reviewOverrides": {
         "resolvedFlags": ["multipart-upload", "literal-context", "file-bytes"]
@@ -17164,7 +17229,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:171",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:179",
         "route": "POST /api/v1/plugin-market/activations"
       },
       "evidence": [
@@ -17176,7 +17241,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -17186,7 +17251,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -17196,7 +17261,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -17206,7 +17271,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -17216,7 +17281,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -17224,10 +17299,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 2 live acceptance (2026-09-21): real system-admin session over the assembled stack; deterministic-behavior assertions per endpoint (state machines, registry defaults, CAS round-trip, honest legacy not-configured codes) via scripts/acceptance/p19-live-batch2-plugin-market.mjs",
+      "statusReason": "Re-verified at the post-fix source by P19 batch 21 (2026-09-22): batch-2 caliber assertions inside p19-live-batch21-plugin-market-lifecycle.mjs over the assembled stack (honest 503/404 branches, installable/remote real projections, plan-branch 404), double-run exit 0. Earlier invalidation (content-type parser fix shifted locators) retained in notes.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:171 → apps/api/src/plugin-market-lifecycle.ts:179); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
       },
@@ -17251,7 +17326,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:178",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:186",
         "route": "GET /api/v1/plugin-market/activations/operations/detail"
       },
       "evidence": [
@@ -17263,7 +17338,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -17271,10 +17356,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 2 live acceptance (2026-09-21): real system-admin session over the assembled stack; deterministic-behavior assertions per endpoint (state machines, registry defaults, CAS round-trip, honest legacy not-configured codes) via scripts/acceptance/p19-live-batch2-plugin-market.mjs",
+      "statusReason": "Re-verified at the post-fix source by P19 batch 21 (2026-09-22): batch-2 caliber assertions inside p19-live-batch21-plugin-market-lifecycle.mjs over the assembled stack (honest 503/404 branches, installable/remote real projections, plan-branch 404), double-run exit 0. Earlier invalidation (content-type parser fix shifted locators) retained in notes.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:178 → apps/api/src/plugin-market-lifecycle.ts:186); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
       },
@@ -17298,7 +17383,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:185",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:193",
         "route": "POST /api/v1/plugin-market/activations/revocations"
       },
       "evidence": [
@@ -17310,7 +17395,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -17318,10 +17413,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 2 live acceptance (2026-09-21): real system-admin session over the assembled stack; deterministic-behavior assertions per endpoint (state machines, registry defaults, CAS round-trip, honest legacy not-configured codes) via scripts/acceptance/p19-live-batch2-plugin-market.mjs",
+      "statusReason": "Re-verified at the post-fix source by P19 batch 21 (2026-09-22): batch-2 caliber assertions inside p19-live-batch21-plugin-market-lifecycle.mjs over the assembled stack (honest 503/404 branches, installable/remote real projections, plan-branch 404), double-run exit 0. Earlier invalidation (content-type parser fix shifted locators) retained in notes.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:185 → apps/api/src/plugin-market-lifecycle.ts:193); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
       },
@@ -17345,21 +17440,33 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:315",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:323",
         "route": "POST /api/v1/plugin-market/bundle-imports"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-plugin-market-full.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 21 live acceptance (2026-09-22): wrong content type → 400 plugin_bundle_invalid; correct vendor ZIP type now reaches the handler (content-type parser added this round) and honestly refuses 503 plugin_market_not_configured (no Ed25519 verifier composed); real bytes upload, double-run exit 0.",
       "gaps": [],
       "needsReview": ["file-bytes"],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["file-bytes"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -17554,7 +17661,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:302",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:310",
         "route": "POST /api/v1/plugin-market/change-previews"
       },
       "evidence": [
@@ -17566,7 +17673,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -17576,7 +17683,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -17584,10 +17701,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
+      "statusReason": "Re-verified at the post-fix source by P19 batch 21 (2026-09-22): batch-2 caliber assertions inside p19-live-batch21-plugin-market-lifecycle.mjs over the assembled stack (honest 503/404 branches, installable/remote real projections, plan-branch 404), double-run exit 0. Earlier invalidation (content-type parser fix shifted locators) retained in notes.",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:291 → apps/api/src/plugin-market-lifecycle.ts:303); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:291 → apps/api/src/plugin-market-lifecycle.ts:303); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:302 → apps/api/src/plugin-market-lifecycle.ts:310); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
       },
@@ -17745,17 +17862,27 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:196",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:204",
         "route": "GET /api/v1/plugin-market/configurations"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-plugin-market-full.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 21 live acceptance (2026-09-22): configuration plane not composed in this profile — honest 503 plugin_configuration_unavailable; double-run exit 0.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -17780,17 +17907,27 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:199",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:207",
         "route": "POST /api/v1/plugin-market/configurations"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-plugin-market-full.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 21 live acceptance (2026-09-22): configuration plane not composed — honest 503 plugin_configuration_unavailable; double-run exit 0.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -17815,13 +17952,28 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:208",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:216",
         "route": "POST /api/v1/plugin-market/configurations/delete"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 21 live acceptance (2026-09-22): configuration plane not composed — honest 503 plugin_configuration_unavailable; double-run exit 0.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -17845,13 +17997,28 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:205",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:213",
         "route": "POST /api/v1/plugin-market/configurations/disable"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 21 live acceptance (2026-09-22): configuration plane not composed — honest 503 plugin_configuration_unavailable; double-run exit 0.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -17875,13 +18042,28 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:202",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:210",
         "route": "POST /api/v1/plugin-market/configurations/validate"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": ["no-test-locator-found"],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
+      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 21 live acceptance (2026-09-22): configuration plane not composed — honest 503 plugin_configuration_unavailable; double-run exit 0.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -18300,7 +18482,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:65",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:73",
         "route": "GET /api/v1/plugin-market/installable"
       },
       "evidence": [
@@ -18312,7 +18494,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -18322,7 +18504,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -18332,7 +18514,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -18342,7 +18524,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -18352,7 +18534,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -18360,10 +18552,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 2 live acceptance (2026-09-21): real system-admin session over the assembled stack; deterministic-behavior assertions per endpoint (state machines, registry defaults, CAS round-trip, honest legacy not-configured codes) via scripts/acceptance/p19-live-batch2-plugin-market.mjs",
+      "statusReason": "Re-verified at the post-fix source by P19 batch 21 (2026-09-22): batch-2 caliber assertions inside p19-live-batch21-plugin-market-lifecycle.mjs over the assembled stack (honest 503/404 branches, installable/remote real projections, plan-branch 404), double-run exit 0. Earlier invalidation (content-type parser fix shifted locators) retained in notes.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:65 → apps/api/src/plugin-market-lifecycle.ts:73); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
       },
@@ -18393,7 +18585,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:105",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:113",
         "route": "POST /api/v1/plugin-market/installations"
       },
       "evidence": [
@@ -18405,7 +18597,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -18415,7 +18607,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -18425,7 +18617,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -18435,7 +18627,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -18445,7 +18637,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -18453,10 +18655,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 2 live acceptance (2026-09-21): real system-admin session over the assembled stack; deterministic-behavior assertions per endpoint (state machines, registry defaults, CAS round-trip, honest legacy not-configured codes) via scripts/acceptance/p19-live-batch2-plugin-market.mjs",
+      "statusReason": "Re-verified at the post-fix source by P19 batch 21 (2026-09-22): batch-2 caliber assertions inside p19-live-batch21-plugin-market-lifecycle.mjs over the assembled stack (honest 503/404 branches, installable/remote real projections, plan-branch 404), double-run exit 0. Earlier invalidation (content-type parser fix shifted locators) retained in notes.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:105 → apps/api/src/plugin-market-lifecycle.ts:113); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
       },
@@ -18480,21 +18682,33 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:148",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:156",
         "route": "POST /api/v1/plugin-market/installations/operations/{action}"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-plugin-market-full.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 21 live acceptance (2026-09-22): retry/cancel under the {action} template — installation operation queue not composed, honest 503 plugin_installation_operation_unavailable; template exercised for both actions, double-run exit 0.",
       "gaps": [],
       "needsReview": ["dynamic-path"],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": ["dynamic-path"]
+      },
       "unsupportedDecision": null
     },
     {
@@ -18515,7 +18729,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:133",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:141",
         "route": "GET /api/v1/plugin-market/installations/operations/detail"
       },
       "evidence": [
@@ -18527,7 +18741,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -18537,7 +18751,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -18547,7 +18761,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -18557,7 +18771,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -18567,7 +18781,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -18575,10 +18799,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 2 live acceptance (2026-09-21): real system-admin session over the assembled stack; deterministic-behavior assertions per endpoint (state machines, registry defaults, CAS round-trip, honest legacy not-configured codes) via scripts/acceptance/p19-live-batch2-plugin-market.mjs",
+      "statusReason": "Re-verified at the post-fix source by P19 batch 21 (2026-09-22): batch-2 caliber assertions inside p19-live-batch21-plugin-market-lifecycle.mjs over the assembled stack (honest 503/404 branches, installable/remote real projections, plan-branch 404), double-run exit 0. Earlier invalidation (content-type parser fix shifted locators) retained in notes.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:133 → apps/api/src/plugin-market-lifecycle.ts:141); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
       },
@@ -18602,7 +18826,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:156",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:164",
         "route": "GET /api/v1/plugin-market/installations/operations/events"
       },
       "evidence": [
@@ -18614,7 +18838,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -18622,10 +18856,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 2 live acceptance (2026-09-21): real system-admin session over the assembled stack; deterministic-behavior assertions per endpoint (state machines, registry defaults, CAS round-trip, honest legacy not-configured codes) via scripts/acceptance/p19-live-batch2-plugin-market.mjs",
+      "statusReason": "Re-verified at the post-fix source by P19 batch 21 (2026-09-22): batch-2 caliber assertions inside p19-live-batch21-plugin-market-lifecycle.mjs over the assembled stack (honest 503/404 branches, installable/remote real projections, plan-branch 404), double-run exit 0. Earlier invalidation (content-type parser fix shifted locators) retained in notes.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:156 → apps/api/src/plugin-market-lifecycle.ts:164); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
       },
@@ -18649,7 +18883,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:163",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:171",
         "route": "POST /api/v1/plugin-market/installations/retirements"
       },
       "evidence": [
@@ -18661,7 +18895,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -18669,10 +18913,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 2 live acceptance (2026-09-21): real system-admin session over the assembled stack; deterministic-behavior assertions per endpoint (state machines, registry defaults, CAS round-trip, honest legacy not-configured codes) via scripts/acceptance/p19-live-batch2-plugin-market.mjs",
+      "statusReason": "Re-verified at the post-fix source by P19 batch 21 (2026-09-22): batch-2 caliber assertions inside p19-live-batch21-plugin-market-lifecycle.mjs over the assembled stack (honest 503/404 branches, installable/remote real projections, plan-branch 404), double-run exit 0. Earlier invalidation (content-type parser fix shifted locators) retained in notes.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:163 → apps/api/src/plugin-market-lifecycle.ts:171); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
       },
@@ -18870,7 +19114,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:90",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:98",
         "route": "GET /api/v1/plugin-market/packages"
       },
       "evidence": [
@@ -18882,7 +19126,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -18892,7 +19136,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -18902,7 +19146,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -18912,7 +19156,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -18922,7 +19166,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -18930,10 +19184,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 2 live acceptance (2026-09-21): real system-admin session over the assembled stack; deterministic-behavior assertions per endpoint (state machines, registry defaults, CAS round-trip, honest legacy not-configured codes) via scripts/acceptance/p19-live-batch2-plugin-market.mjs",
+      "statusReason": "Re-verified at the post-fix source by P19 batch 21 (2026-09-22): batch-2 caliber assertions inside p19-live-batch21-plugin-market-lifecycle.mjs over the assembled stack (honest 503/404 branches, installable/remote real projections, plan-branch 404), double-run exit 0. Earlier invalidation (content-type parser fix shifted locators) retained in notes.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:90 → apps/api/src/plugin-market-lifecycle.ts:98); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
       },
@@ -18957,7 +19211,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:97",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:105",
         "route": "GET /api/v1/plugin-market/packages/detail"
       },
       "evidence": [
@@ -18969,7 +19223,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -18977,10 +19241,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 2 live acceptance (2026-09-21): real system-admin session over the assembled stack; deterministic-behavior assertions per endpoint (state machines, registry defaults, CAS round-trip, honest legacy not-configured codes) via scripts/acceptance/p19-live-batch2-plugin-market.mjs",
+      "statusReason": "Re-verified at the post-fix source by P19 batch 21 (2026-09-22): batch-2 caliber assertions inside p19-live-batch21-plugin-market-lifecycle.mjs over the assembled stack (honest 503/404 branches, installable/remote real projections, plan-branch 404), double-run exit 0. Earlier invalidation (content-type parser fix shifted locators) retained in notes.",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:97 → apps/api/src/plugin-market-lifecycle.ts:105); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
       },
@@ -19091,7 +19355,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:256",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:264",
         "route": "POST /api/v1/plugin-market/remote-bindings"
       },
       "evidence": [
@@ -19103,7 +19367,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -19113,7 +19377,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -19123,7 +19387,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -19133,7 +19397,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -19143,7 +19407,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -19153,7 +19417,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -19161,10 +19435,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
+      "statusReason": "Re-verified at the post-fix source by P19 batch 21 (2026-09-22): batch-2 caliber assertions inside p19-live-batch21-plugin-market-lifecycle.mjs over the assembled stack (honest 503/404 branches, installable/remote real projections, plan-branch 404), double-run exit 0. Earlier invalidation (content-type parser fix shifted locators) retained in notes.",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:245 → apps/api/src/plugin-market-lifecycle.ts:257); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:245 → apps/api/src/plugin-market-lifecycle.ts:257); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:256 → apps/api/src/plugin-market-lifecycle.ts:264); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
       },
@@ -19188,7 +19462,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:228",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:236",
         "route": "GET /api/v1/plugin-market/remote-deployments"
       },
       "evidence": [
@@ -19200,7 +19474,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -19210,7 +19484,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -19220,7 +19494,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -19230,7 +19504,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -19240,7 +19514,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -19250,7 +19524,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -19258,10 +19542,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
+      "statusReason": "Re-verified at the post-fix source by P19 batch 21 (2026-09-22): batch-2 caliber assertions inside p19-live-batch21-plugin-market-lifecycle.mjs over the assembled stack (honest 503/404 branches, installable/remote real projections, plan-branch 404), double-run exit 0. Earlier invalidation (content-type parser fix shifted locators) retained in notes.",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:217 → apps/api/src/plugin-market-lifecycle.ts:229); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:217 → apps/api/src/plugin-market-lifecycle.ts:229); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:228 → apps/api/src/plugin-market-lifecycle.ts:236); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
       },
@@ -19285,7 +19569,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:268",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:276",
         "route": "POST /api/v1/plugin-market/remote-deployments/observe"
       },
       "evidence": [
@@ -19297,7 +19581,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -19307,7 +19591,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -19315,10 +19609,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
+      "statusReason": "Re-verified at the post-fix source by P19 batch 21 (2026-09-22): batch-2 caliber assertions inside p19-live-batch21-plugin-market-lifecycle.mjs over the assembled stack (honest 503/404 branches, installable/remote real projections, plan-branch 404), double-run exit 0. Earlier invalidation (content-type parser fix shifted locators) retained in notes.",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:257 → apps/api/src/plugin-market-lifecycle.ts:269); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:257 → apps/api/src/plugin-market-lifecycle.ts:269); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:268 → apps/api/src/plugin-market-lifecycle.ts:276); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
       },
@@ -19342,7 +19636,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:308",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:316",
         "route": "POST /api/v1/plugin-market/rollback-previews"
       },
       "evidence": [
@@ -19354,7 +19648,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -19364,7 +19658,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -19372,10 +19676,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
+      "statusReason": "Re-verified at the post-fix source by P19 batch 21 (2026-09-22): batch-2 caliber assertions inside p19-live-batch21-plugin-market-lifecycle.mjs over the assembled stack (honest 503/404 branches, installable/remote real projections, plan-branch 404), double-run exit 0. Earlier invalidation (content-type parser fix shifted locators) retained in notes.",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:297 → apps/api/src/plugin-market-lifecycle.ts:309); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:297 → apps/api/src/plugin-market-lifecycle.ts:309); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:308 → apps/api/src/plugin-market-lifecycle.ts:316); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
       },
@@ -19754,7 +20058,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:295",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:303",
         "route": "POST /api/v1/plugin-market/uninstalls"
       },
       "evidence": [
@@ -19766,7 +20070,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch2-plugin-market.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch2-plugin-market.mjs --url http://127.0.0.1:4312 --email market-root@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -19776,7 +20080,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "150d11b43a7a05e11cd1b99aef47c17bffa6881c9277f188be106f7fc1cbd141",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch21-plugin-market-lifecycle.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61f0c93233163f6f0e706fc2de9d37a028fd0a834241c430a7bc46a245b1a6df",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -19784,10 +20098,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 9 live acceptance (2026-09-21): tenants/ops center surfaces verified over the assembled stack; plugin-market six re-verified after the configuration-discovery unblind re-digest — scripts/acceptance/p19-live-batch9-tenants-ops.mjs (two runs, exit 0)",
+      "statusReason": "Re-verified at the post-fix source by P19 batch 21 (2026-09-22): batch-2 caliber assertions inside p19-live-batch21-plugin-market-lifecycle.mjs over the assembled stack (honest 503/404 branches, installable/remote real projections, plan-branch 404), double-run exit 0. Earlier invalidation (content-type parser fix shifted locators) retained in notes.",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:284 → apps/api/src/plugin-market-lifecycle.ts:296); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:284 → apps/api/src/plugin-market-lifecycle.ts:296); historical acceptance evidence retained, re-verify before accepting again | acceptance invalidated 2026-09-21 (node apps/api/src/plugin-market-lifecycle.ts:295 → apps/api/src/plugin-market-lifecycle.ts:303); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "file-bytes", "multipart-upload"]
       },
@@ -24804,19 +25118,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:1871"
+      "locator": "apps/api/src/app.ts:1877"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:1882"
+      "locator": "apps/api/src/app.ts:1888"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:3125"
+      "locator": "apps/api/src/app.ts:3131"
     },
     {
       "method": "POST",

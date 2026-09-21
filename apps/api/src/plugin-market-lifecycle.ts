@@ -37,6 +37,14 @@ export function registerPluginMarketLifecycle(
 ): void {
   // Encapsulated scope: MarketError renders the legacy problem envelope here.
   void app.register(async (scope) => {
+    // The bundle import contract carries a vendor ZIP content type; without a
+    // parser Fastify answers 415 before the handler's content-type guard and
+    // honest 503 branch can run. Buffer-parse it and let the handler judge.
+    scope.addContentTypeParser(
+      'application/vnd.tlaic.plugin-bundle+zip',
+      { parseAs: 'buffer' },
+      (_request, body, done) => done(null, body)
+    );
     scope.setErrorHandler((error, request, reply) => {
       if (error instanceof MarketError) return marketProblem(reply, request, error);
       throw error;

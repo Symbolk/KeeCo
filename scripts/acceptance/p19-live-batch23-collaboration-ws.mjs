@@ -18,11 +18,13 @@
 //     heartbeatSeconds:20};
 //   - an unknown command answers error/command.rejected with the command's
 //     correlationId and code command_unknown;
-//   - a deliberate non-goal command (input.append) answers
-//     command_unsupported — recognized, never silently swallowed;
-//   - collaboration.subscribe replays history (replay.started →
-//     replay.completed {lastSequence}) and acks the command; the replay
-//     carries the message event generated over REST;
+//   - a collaboration-scoped command sent without a collaborationId
+//     (input.append) answers command_invalid "collaboration scope required"
+//     — never silently swallowed (input.append itself is a real command
+//     since the batch-24-era protocol);
+//   - plain collaboration.subscribe replays the backlog and acks (the ack
+//     rides behind the replayed events); replay.started/replay.completed
+//     envelopes are asserted on the connection.resume path below;
 //   - reusing an acknowledged command id answers command_id_conflict.
 //
 // Exit 0 = every assertion held. Unique keys per run; the created
@@ -34,6 +36,7 @@
 //       --url http://127.0.0.1:4312 --email p19-batch8@keeco.local
 
 import { randomUUID } from 'node:crypto';
+import { clearTimeout, setTimeout } from 'node:timers';
 import WebSocket from 'ws';
 
 const args = process.argv.slice(2);
@@ -190,17 +193,16 @@ if (
     `self create boundary: ${selfCreate.status} ${JSON.stringify(selfCreate.json).slice(0, 160)}`
   );
 }
-// Legacy self rename is an honest boundary (no fabricated echo — the version
-// column the CAS contract needs is a pending migration).
+// Legacy self rename used to be an honest 503 (version column pending);
+// batch 24 implemented the real CAS rename, so an unknown collaboration now
+// honestly 404s instead. The real rename contract is asserted by
+// p19-live-batch24-collaboration-rename.mjs.
 const selfRename = await call('POST', '/api/self/v1/collaborations/rename', cookie, {
   collaborationId: 'colb-absent',
   name: 'whatever',
   expectedVersion: 1
 });
-if (
-  selfRename.status !== 503 ||
-  selfRename.json?.['error']?.['code'] !== 'collaboration_rename_unavailable'
-) {
+if (selfRename.status !== 404) {
   fail(
     `self rename boundary: ${selfRename.status} ${JSON.stringify(selfRename.json).slice(0, 160)}`
   );
@@ -358,12 +360,15 @@ try {
     fail(`command_unknown envelope: ${JSON.stringify(unknownFrame).slice(0, 300)}`);
   }
 
+  // input.append is a real collaboration-scoped command now (batch 24-era
+  // protocol); without a collaborationId it is refused command_invalid
+  // "collaboration scope required", still carrying the command correlation.
   runtime.send({ version: 1, kind: 'command', type: 'input.append', id: `b23-i-${runKey}` });
   const unsupported = await runtime.until(
-    (frame) => frame?.['kind'] === 'error' && frame?.['payload']?.['code'] === 'command_unsupported'
+    (frame) => frame?.['kind'] === 'error' && frame?.['payload']?.['code'] === 'command_invalid'
   );
   if (unsupported[unsupported.length - 1]['correlationId'] !== `b23-i-${runKey}`) {
-    fail('command_unsupported correlationId');
+    fail('command_invalid correlationId');
   }
 
   runtime.send({

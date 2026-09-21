@@ -63,10 +63,32 @@ export interface EventsPage {
   head: number;
 }
 
+export type RenameCollaborationResult =
+  | { outcome: 'renamed'; record: CollaborationRecord; event: CollaborationEventRow }
+  | { outcome: 'version-mismatch'; record: CollaborationRecord }
+  | { outcome: 'not-found' };
+
 export interface CollaborationStore {
   createCollaboration(input: CreateCollaborationInput): Promise<CollaborationRecord>;
 
   getCollaboration(collaborationId: string): Promise<CollaborationRecord | null>;
+
+  /**
+   * Legacy rename (P19 batch 24): optimistic write guarded by the stored
+   * version — title updates only while `version` still matches, bumping the
+   * counter and appending a `collaboration.renamed` event in the same
+   * transaction. `expectedTitle`, when given, must also match the current
+   * title (same conflict outcome as a version miss).
+   */
+  renameCollaboration(input: {
+    collaborationId: string;
+    title: string;
+    expectedVersion: number;
+    expectedTitle?: string;
+    actorType: 'human' | 'agent' | 'service';
+    actorId: string;
+    now: Date;
+  }): Promise<RenameCollaborationResult>;
 
   listCollaborations(
     scope: CollabScope,

@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T18:12:02.272Z",
+  "updatedAt": "2026-09-21T18:55:37.947Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -984,7 +984,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:467",
+        "locator": "apps/api/src/residual.ts:453",
         "route": "GET /api/center/v1/integrations/feishu/events"
       },
       "evidence": [],
@@ -1277,7 +1277,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:484",
+        "locator": "apps/api/src/residual.ts:470",
         "route": "POST /api/center/v1/observability/alerts/actions"
       },
       "evidence": [
@@ -1324,7 +1324,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:489",
+        "locator": "apps/api/src/residual.ts:475",
         "route": "POST /api/center/v1/observability/notification-channels/upsert"
       },
       "evidence": [
@@ -1371,7 +1371,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:473",
+        "locator": "apps/api/src/residual.ts:459",
         "route": "GET /api/center/v1/observability/summary"
       },
       "evidence": [
@@ -2952,7 +2952,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:495",
+        "locator": "apps/api/src/residual.ts:481",
         "route": "GET /api/center/v1/usage/statistics"
       },
       "evidence": [],
@@ -3784,7 +3784,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:502",
+        "locator": "apps/api/src/residual.ts:488",
         "route": "GET /api/runtime/v1/collaboration-plugins"
       },
       "evidence": [],
@@ -4326,7 +4326,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:507",
+        "locator": "apps/api/src/residual.ts:493",
         "route": "POST /api/runtime/v1/human-tasks/decisions"
       },
       "evidence": [],
@@ -4409,7 +4409,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:175",
+        "locator": "apps/api/src/residual.ts:161",
         "route": "POST /api/self/v1/aaas/requests"
       },
       "evidence": [],
@@ -4812,7 +4812,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:183",
+        "locator": "apps/api/src/residual.ts:169",
         "route": "POST /api/self/v1/agent-center/agents/favorite/update"
       },
       "evidence": [
@@ -4865,7 +4865,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:189",
+        "locator": "apps/api/src/residual.ts:175",
         "route": "POST /api/self/v1/agent-center/agents/launch"
       },
       "evidence": [
@@ -5532,7 +5532,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:200",
+        "locator": "apps/api/src/residual.ts:186",
         "route": "POST /api/self/v1/channel-bindings/issue"
       },
       "evidence": [],
@@ -5564,7 +5564,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/collaboration-legacy.ts:172",
+        "locator": "apps/api/src/collaboration-legacy.ts:192",
         "route": "GET /api/self/v1/collaboration"
       },
       "evidence": [
@@ -5626,7 +5626,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/collaboration-ws.ts:42",
+        "locator": "apps/api/src/collaboration-ws.ts:47",
         "route": "/api/self/v1/collaboration-channel"
       },
       "evidence": [
@@ -5650,7 +5650,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch23-collaboration-ws.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch23-collaboration-ws.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "8fc59c5450ea2c11c200e70b5b8bee52b0ddfdb6aed5e5397c6a670ce67d3c37",
+          "sourceDigest": "59f5c750d4b092adb84510c6aaf10fbfd0e06796be08eadaa5c7b0cce779d19b",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch23-collaboration-ws.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch23-collaboration-ws.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "59f5c750d4b092adb84510c6aaf10fbfd0e06796be08eadaa5c7b0cce779d19b",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -5658,12 +5668,12 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 23 live acceptance (2026-09-22): unauthenticated upgrade rejected (401/close), wrong subprotocol rejected, and a real collaboration created via POST /api/collaborations with a human message posted via POST /api/v1/collaborations/:id/messages is pushed to a subscribed channel socket as a message.posted frame whose legacy frame shape is asserted; double-run exit 0.",
+      "statusReason": "Re-verified at the post-protocol-change source by P19 batch 24 follow-up (2026-09-22): the parallel input.append/approval work shifted collaboration-ws.ts locators (acceptance invalidated); the batch-23 acceptance script re-ran live against the assembled stack (double-run exit 0) — unauthenticated refusal, subprotocol refusal, and the message.posted legacy-frame push all still hold; the script unsupported-caliber was updated to the new command_invalid scope pre-check (input.append is a real command now).",
       "gaps": [],
       "needsReview": [
         "ws-protocol"
       ],
-      "notes": "Node 已注册 websocket 路由（apps/api/src/collaboration-ws.ts），行为验收未完成",
+      "notes": "Node 已注册 websocket 路由（apps/api/src/collaboration-ws.ts），行为验收未完成 | acceptance invalidated 2026-09-21 (node apps/api/src/collaboration-ws.ts:42 → apps/api/src/collaboration-ws.ts:43); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "ws-protocol"
@@ -5791,7 +5801,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/collaboration-legacy.ts:371",
+        "locator": "apps/api/src/collaboration-legacy.ts:461",
         "route": "GET /api/self/v1/collaboration-events"
       },
       "evidence": [
@@ -6088,7 +6098,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/collaboration-legacy.ts:335",
+        "locator": "apps/api/src/collaboration-legacy.ts:425",
         "route": "GET /api/self/v1/collaboration-messages"
       },
       "evidence": [
@@ -6227,7 +6237,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/collaboration-legacy.ts:495",
+        "locator": "apps/api/src/collaboration-legacy.ts:585",
         "route": "GET /api/self/v1/collaboration-run"
       },
       "evidence": [
@@ -6262,7 +6272,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/collaboration-legacy.ts:399",
+        "locator": "apps/api/src/collaboration-legacy.ts:489",
         "route": "GET /api/self/v1/collaboration-runs"
       },
       "evidence": [
@@ -6404,13 +6414,17 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/collaboration-ws.ts:749",
+        "locator": "apps/api/src/collaboration-ws.ts:800",
         "route": "GET /api/self/v1/collaboration-runtime-channel"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-authz.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/collaboration-ws-p06.test.ts"
         },
         {
           "kind": "test-locator",
@@ -6424,7 +6438,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch23-collaboration-ws.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch23-collaboration-ws.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "8fc59c5450ea2c11c200e70b5b8bee52b0ddfdb6aed5e5397c6a670ce67d3c37",
+          "sourceDigest": "59f5c750d4b092adb84510c6aaf10fbfd0e06796be08eadaa5c7b0cce779d19b",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch23-collaboration-ws.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch23-collaboration-ws.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "59f5c750d4b092adb84510c6aaf10fbfd0e06796be08eadaa5c7b0cce779d19b",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -6432,14 +6456,14 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 23 live acceptance (2026-09-22): connection.ready handshake, command_unknown / command_unsupported rejections, plain subscribe replays collaboration state and acks, reused command id rejected 409, and a fresh connection issuing connection.resume drives the full replay.started → state replay → replay.completed → ack results chain; double-run exit 0.",
+      "statusReason": "Re-verified at the post-protocol-change source by P19 batch 24 follow-up (2026-09-22): same invalidation and same live re-run (double-run exit 0) — connection.ready handshake, command_unknown rejection, scope-required command_invalid rejection, plain subscribe replay+ack, command id reuse 409, and the fresh-connection connection.resume replay.started → replay → replay.completed → ack results chain all still hold.",
       "gaps": [],
       "needsReview": [
         "literal-context",
         "ws-protocol",
         "ws-from-node-route"
       ],
-      "notes": "Node 已注册 websocket 路由（apps/api/src/collaboration-ws.ts），行为验收未完成",
+      "notes": "Node 已注册 websocket 路由（apps/api/src/collaboration-ws.ts），行为验收未完成 | acceptance invalidated 2026-09-21 (node apps/api/src/collaboration-ws.ts:749 → apps/api/src/collaboration-ws.ts:796); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -6467,7 +6491,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/collaboration-legacy.ts:448",
+        "locator": "apps/api/src/collaboration-legacy.ts:538",
         "route": "GET /api/self/v1/collaboration-state"
       },
       "evidence": [
@@ -6502,7 +6526,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/collaboration-legacy.ts:301",
+        "locator": "apps/api/src/collaboration-legacy.ts:391",
         "route": "GET /api/self/v1/collaboration-threads"
       },
       "evidence": [
@@ -6564,7 +6588,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/collaboration-legacy.ts:154",
+        "locator": "apps/api/src/collaboration-legacy.ts:174",
         "route": "GET /api/self/v1/collaborations"
       },
       "evidence": [
@@ -6580,14 +6604,24 @@
             "outcome": "pass",
             "exitCode": 0
           },
-          "sourceDigest": "3819b3a71403c1ca3c0ce746d91eed4cc2f6130ae2ef8f55bb26ac0bb19b427f"
+          "sourceDigest": "a46ff359a227451fd04482b4a308b4c0fa4c9abc57d4b842ba7ee91c66fa084f"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch24-collaboration-rename.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch24-collaboration-rename.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "a46ff359a227451fd04482b4a308b4c0fa4c9abc57d4b842ba7ee91c66fa084f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
+      "statusReason": "Re-verified at the post-batch-24 source by P19 batch 24 (2026-09-22): the legacy list acceptance (originally P19 live batch 1) went stale when the batch-24 rename implementation shifted collaboration-legacy.ts locators; the batch-24 acceptance script asserts the exact ListResponse<CollaborationView> shape (name/status/version/createdBy/timestamps) against the live stack, double-run exit 0. Earlier invalidation retained in notes.",
       "gaps": [],
       "needsReview": [],
-      "notes": "re-verified live 2026-09-21 (batch 1 rerun, exit 0) after the unified-surface refactor changed the implementation source; the earlier acceptance evidence carried a stale source digest and was superseded",
+      "notes": "re-verified live 2026-09-21 (batch 1 rerun, exit 0) after the unified-surface refactor changed the implementation source; the earlier acceptance evidence carried a stale source digest and was superseded | acceptance invalidated 2026-09-21 (node apps/api/src/collaboration-legacy.ts:154 → apps/api/src/collaboration-legacy.ts:174); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -6654,15 +6688,32 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:141",
+        "locator": "apps/api/src/collaboration-legacy.ts:214",
         "route": "POST /api/self/v1/collaborations/rename"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-collaboration-legacy.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch24-collaboration-rename.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch24-collaboration-rename.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "a46ff359a227451fd04482b4a308b4c0fa4c9abc57d4b842ba7ee91c66fa084f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 24 live acceptance (2026-09-22): migration 0067 added the collaborations.version column and the store/service/legacy-route layers now implement the real CAS rename — owner rename bumps version 1→2 and returns { collaboration, event } with a journaled collaboration.renamed payload (name + previousName); stale expectedVersion and drifted expectedName both 409 version_conflict without mutating; unknown collaboration 404; missing expectedVersion 400; legacy list re-verified in the same run; double-run exit 0.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -6686,7 +6737,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/collaboration-legacy.ts:187",
+        "locator": "apps/api/src/collaboration-legacy.ts:277",
         "route": "GET /api/self/v1/collaborators"
       },
       "evidence": [
@@ -6721,7 +6772,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/collaboration-legacy.ts:202",
+        "locator": "apps/api/src/collaboration-legacy.ts:292",
         "route": "POST /api/self/v1/collaborators"
       },
       "evidence": [
@@ -6760,7 +6811,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/collaboration-legacy.ts:246",
+        "locator": "apps/api/src/collaboration-legacy.ts:336",
         "route": "POST /api/self/v1/collaborators/join"
       },
       "evidence": [],
@@ -6792,7 +6843,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/collaboration-legacy.ts:270",
+        "locator": "apps/api/src/collaboration-legacy.ts:360",
         "route": "POST /api/self/v1/collaborators/remove"
       },
       "evidence": [],
@@ -7197,7 +7248,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:156",
+        "locator": "apps/api/src/residual.ts:142",
         "route": "GET /api/self/v1/entry-capabilities"
       },
       "evidence": [],
@@ -7229,7 +7280,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:162",
+        "locator": "apps/api/src/residual.ts:148",
         "route": "GET /api/self/v1/entry-context"
       },
       "evidence": [],
@@ -7261,7 +7312,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:168",
+        "locator": "apps/api/src/residual.ts:154",
         "route": "POST /api/self/v1/entry/resolve"
       },
       "evidence": [],
@@ -7293,7 +7344,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:212",
+        "locator": "apps/api/src/residual.ts:198",
         "route": "GET /api/self/v1/external-identities"
       },
       "evidence": [],
@@ -7325,7 +7376,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:226",
+        "locator": "apps/api/src/residual.ts:212",
         "route": "POST /api/self/v1/external-identities/delete"
       },
       "evidence": [],
@@ -8694,7 +8745,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:234",
+        "locator": "apps/api/src/residual.ts:220",
         "route": "GET /api/self/v1/maas/model-specs"
       },
       "evidence": [],
@@ -8930,7 +8981,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:248",
+        "locator": "apps/api/src/residual.ts:234",
         "route": "GET /api/self/v1/maas/protocol-specs"
       },
       "evidence": [],
@@ -10048,7 +10099,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:266",
+        "locator": "apps/api/src/residual.ts:252",
         "route": "POST /api/self/v1/matter-message-assignments"
       },
       "evidence": [],
@@ -10234,7 +10285,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:271",
+        "locator": "apps/api/src/residual.ts:257",
         "route": "POST /api/self/v1/matter-relations"
       },
       "evidence": [],
@@ -10834,7 +10885,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:278",
+        "locator": "apps/api/src/residual.ts:264",
         "route": "GET /api/self/v1/models/protocol-route-graph"
       },
       "evidence": [],
@@ -10866,7 +10917,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:290",
+        "locator": "apps/api/src/residual.ts:276",
         "route": "GET /api/self/v1/models/revisions"
       },
       "evidence": [],
@@ -11333,7 +11384,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:297",
+        "locator": "apps/api/src/residual.ts:283",
         "route": "GET /api/self/v1/quota"
       },
       "evidence": [],
@@ -11843,7 +11894,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:303",
+        "locator": "apps/api/src/residual.ts:289",
         "route": "GET /api/self/v1/workflows"
       },
       "evidence": [
@@ -11896,7 +11947,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:309",
+        "locator": "apps/api/src/residual.ts:295",
         "route": "GET /api/self/v1/workspace/sandbox"
       },
       "evidence": [],
@@ -11961,7 +12012,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:316",
+        "locator": "apps/api/src/residual.ts:302",
         "route": "GET /api/v1/agent-center/agents"
       },
       "evidence": [
@@ -12179,7 +12230,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:321",
+        "locator": "apps/api/src/residual.ts:307",
         "route": "GET /api/v1/agent-center/releases"
       },
       "evidence": [
@@ -12238,7 +12289,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:326",
+        "locator": "apps/api/src/residual.ts:312",
         "route": "POST /api/v1/agent-center/releases/grants"
       },
       "evidence": [
@@ -12291,7 +12342,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:331",
+        "locator": "apps/api/src/residual.ts:317",
         "route": "POST /api/v1/agent-center/sandbox-packages/install"
       },
       "evidence": [
@@ -15131,7 +15182,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:358",
+        "locator": "apps/api/src/residual.ts:344",
         "route": "GET /api/v1/identity/members-governance"
       },
       "evidence": [],
@@ -15218,7 +15269,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:363",
+        "locator": "apps/api/src/residual.ts:349",
         "route": "GET /api/v1/identity/sso-governance"
       },
       "evidence": [],
@@ -18555,7 +18606,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:380",
+        "locator": "apps/api/src/residual.ts:366",
         "route": "POST /api/v1/org/sync/apply"
       },
       "evidence": [],
@@ -18587,7 +18638,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:370",
+        "locator": "apps/api/src/residual.ts:356",
         "route": "POST /api/v1/org/sync/preview"
       },
       "evidence": [],
@@ -22750,7 +22801,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:392",
+        "locator": "apps/api/src/residual.ts:378",
         "route": "GET /api/v1/settings/default-initial-password"
       },
       "evidence": [],
@@ -22782,7 +22833,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:397",
+        "locator": "apps/api/src/residual.ts:383",
         "route": "POST /api/v1/settings/default-initial-password/upsert"
       },
       "evidence": [],
@@ -22814,7 +22865,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:402",
+        "locator": "apps/api/src/residual.ts:388",
         "route": "GET /api/v1/settings/email-domains"
       },
       "evidence": [],
@@ -22846,7 +22897,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:407",
+        "locator": "apps/api/src/residual.ts:393",
         "route": "POST /api/v1/settings/email-domains/upsert"
       },
       "evidence": [],
@@ -23306,7 +23357,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:414",
+        "locator": "apps/api/src/residual.ts:400",
         "route": "POST /api/v1/skill-imports"
       },
       "evidence": [],
@@ -23338,7 +23389,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:421",
+        "locator": "apps/api/src/residual.ts:407",
         "route": "GET /api/v1/skill-imports/markets"
       },
       "evidence": [],
@@ -23370,7 +23421,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:426",
+        "locator": "apps/api/src/residual.ts:412",
         "route": "POST /api/v1/skill-imports/preview"
       },
       "evidence": [],
@@ -23402,7 +23453,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:431",
+        "locator": "apps/api/src/residual.ts:417",
         "route": "POST /api/v1/skill-imports/search"
       },
       "evidence": [],
@@ -24304,7 +24355,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:438",
+        "locator": "apps/api/src/residual.ts:424",
         "route": "POST /api/v1/usage/exports"
       },
       "evidence": [],
@@ -24336,7 +24387,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:443",
+        "locator": "apps/api/src/residual.ts:429",
         "route": "GET /api/v1/usage/exports/detail"
       },
       "evidence": [],
@@ -24368,7 +24419,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:448",
+        "locator": "apps/api/src/residual.ts:434",
         "route": "GET /api/v1/usage/health"
       },
       "evidence": [],
@@ -24400,7 +24451,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:453",
+        "locator": "apps/api/src/residual.ts:439",
         "route": "POST /api/v1/usage/recalculations"
       },
       "evidence": [],
@@ -25614,7 +25665,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:460",
+        "locator": "apps/api/src/residual.ts:446",
         "route": "GET /api/v1/workflow-materials/security"
       },
       "evidence": [],

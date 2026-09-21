@@ -33,7 +33,13 @@ import {
   requestDigest,
   validMessageContent
 } from './domain.js';
-import type { CollaborationStore, CollabScope, EventsPage, OuterPatch } from './store.js';
+import type {
+  CollaborationStore,
+  CollabScope,
+  EventsPage,
+  OuterPatch,
+  RenameCollaborationResult
+} from './store.js';
 
 export interface ServiceObservation {
   layer: 'L1';
@@ -195,6 +201,33 @@ export class CollaborationService {
       collaborationId: record.id
     });
     return record;
+  }
+
+  /**
+   * Legacy rename (P19 batch 24): CAS-gated title update feeding the old
+   * frontend's { collaborationId, name, expectedVersion, expectedName? }
+   * contract; the store enforces the version guard and appends the
+   * `collaboration.renamed` event in the same transaction.
+   */
+  async renameCollaboration(input: {
+    collaborationId: string;
+    title: string;
+    expectedVersion: number;
+    expectedTitle?: string;
+    actorType: 'human' | 'agent' | 'service';
+    actorId: string;
+  }): Promise<RenameCollaborationResult> {
+    const result = await this.store.renameCollaboration({ ...input, now: this.now() });
+    if (result.outcome === 'renamed')
+      this.observe({
+        layer: 'L1',
+        level: 'info',
+        component: 'collaboration',
+        name: 'collaboration.renamed',
+        message: `Collaboration ${result.record.id} renamed to "${result.record.title}" (version ${result.record.version})`,
+        collaborationId: result.record.id
+      });
+    return result;
   }
 
   async addParticipant(input: {

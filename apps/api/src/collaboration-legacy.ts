@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { MonitorService } from '@keeco/monitor';
 import type {
+  CollaborationEventRow,
   CollaborationRecord,
   CollaborationService,
   OuterRunRecord,
@@ -15,8 +16,10 @@ import { toLegacyRunView } from './collaboration-ws.js';
  * run read projections the old client queries directly
  * (src/client/shared/api/endpoints.ts collaborationsApi/collaborationRunsApi).
  *
- * Read-only: mutations keep their own tasks (rename/create → P06 later steps,
- * memory → P16, plugins → P10/P12, usage/activities → P09/P18). Fields the
+ * Read-only except the legacy rename (P19 batch 24, CAS-gated against the
+ * collaborations.version column); other mutations keep their own tasks
+ * (create → unified surface, memory → P16, plugins → P10/P12,
+ * usage/activities → P09/P18). Fields the
  * KeeCo domain does not carry are projected with documented constants
  * (triggerKind/triggerId/executionMode), never fabricated per-request state.
  *
@@ -81,9 +84,26 @@ function toCollaborationView(
     createdBy: owner
       ? principalView(owner.principalType, owner.principalId)
       : principalView('service', 'keeco'),
-    version: 1,
+    version: record.version,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString()
+  };
+}
+
+/** Legacy event envelope (CollaborationEventView); actor is explicit per event. */
+function toEventView(
+  event: CollaborationEventRow,
+  actorType: ParticipantRecord['principalType'],
+  actorId: string
+): Record<string, unknown> {
+  return {
+    eventId: `${event.collaborationId}:${event.seq}`,
+    collaborationId: event.collaborationId,
+    sequence: event.seq,
+    type: event.type,
+    actor: principalView(actorType, actorId),
+    payload: event.payload,
+    occurredAt: event.occurredAt.toISOString()
   };
 }
 
@@ -181,6 +201,76 @@ export function registerCollaborationLegacyRoutes(
       return flatError(reply, request, 404, 'collaboration_not_found', 'no such collaboration');
     if (!(await memberOrForbidden(request, reply, principal, collaborationId))) return reply;
     return toCollaborationView(record, await ownerOf(collaborationId));
+  });
+
+  /**
+   * POST /api/self/v1/collaborations/rename → { collaboration, event }
+   * (legacy CAS contract: { collaborationId, name, expectedVersion,
+   * expectedName? }). The version guard lives in the store (migration 0067
+   * added the collaborations.version column); a stale expectedVersion or a
+   * drifted expectedName both surface as an honest 409, never a faked echo.
+   * Ownership-level action: only the active owner participant may rename.
+   */
+  app.post('/api/self/v1/collaborations/rename', async (request, reply) => {
+    const principal = await principalOf(request, reply);
+    if (guard && !principal) return reply;
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    const collaborationId = text(body['collaborationId']);
+    const name = text(body['name']);
+    const expectedVersionRaw = body['expectedVersion'];
+    const expectedVersion =
+      typeof expectedVersionRaw === 'number' &&
+      Number.isInteger(expectedVersionRaw) &&
+      expectedVersionRaw >= 1
+        ? expectedVersionRaw
+        : null;
+    if (!collaborationId || !name || expectedVersion === null)
+      return flatError(
+        reply,
+        request,
+        400,
+        'invalid_rename',
+        'collaborationId, name and a positive integer expectedVersion are required'
+      );
+    const record = await service.getCollaboration(collaborationId);
+    if (!record)
+      return flatError(reply, request, 404, 'collaboration_not_found', 'no such collaboration');
+    if (!(await memberOrForbidden(request, reply, principal, collaborationId))) return reply;
+    const actorId = principal?.user.id ?? 'keeco';
+    const owner = await ownerOf(collaborationId);
+    // Ownership-level action; only enforceable when the session identity is
+    // active — trusted-local profiles stay ungated like the rest of this
+    // module.
+    if (
+      principal &&
+      owner &&
+      owner.principalType === 'human' &&
+      owner.principalId !== principal.user.id
+    )
+      return flatError(reply, request, 403, 'forbidden', 'only the collaboration owner may rename');
+    const expectedName = text(body['expectedName']);
+    const renamed = await service.renameCollaboration({
+      collaborationId,
+      title: name,
+      expectedVersion,
+      ...(expectedName ? { expectedTitle: expectedName } : {}),
+      actorType: 'human',
+      actorId
+    });
+    if (renamed.outcome === 'version-mismatch')
+      return flatError(
+        reply,
+        request,
+        409,
+        'version_conflict',
+        'collaboration changed since expectedVersion; refetch and retry'
+      );
+    if (renamed.outcome === 'not-found')
+      return flatError(reply, request, 404, 'collaboration_not_found', 'no such collaboration');
+    return {
+      collaboration: toCollaborationView(renamed.record, owner),
+      event: toEventView(renamed.event, 'human', actorId)
+    };
   });
 
   // GET /api/self/v1/collaborators?collaborationId → ListResponse<CollaboratorView>

@@ -346,3 +346,107 @@ describe('legacy read models with an active session guard', () => {
     expect((outsiderList.json() as { data: unknown[] }).data).toHaveLength(0);
   });
 });
+
+describe('legacy collaboration rename (P19 batch 24)', () => {
+  it('renames with the CAS contract: bumps version, emits collaboration.renamed', async () => {
+    const server = await app();
+    const collaborationId = await seedCollaboration(server, 'before rename');
+
+    const renamed = await server.inject({
+      method: 'POST',
+      url: '/api/self/v1/collaborations/rename',
+      payload: { collaborationId, name: 'after rename', expectedVersion: 1 }
+    });
+    expect(renamed.statusCode).toBe(200);
+    const body = renamed.json() as {
+      collaboration: Record<string, unknown>;
+      event: Record<string, unknown>;
+    };
+    expect(body.collaboration).toMatchObject({
+      collaborationId,
+      name: 'after rename',
+      version: 2
+    });
+    expect(body.event).toMatchObject({
+      collaborationId,
+      type: 'collaboration.renamed',
+      actor: { type: 'human', id: 'keeco' },
+      payload: { name: 'after rename', previousName: 'before rename' }
+    });
+    expect(body.event['sequence']).toEqual(expect.any(Number));
+
+    // The event journal records the rename (monotonic replay source).
+    const events = await server.inject({
+      url: `/api/self/v1/collaboration-events?collaborationId=${collaborationId}&afterSequence=0`
+    });
+    expect(events.statusCode).toBe(200);
+    const journal = (events.json() as { data: { type: string; payload: unknown }[] }).data;
+    expect(journal.some((entry) => entry.type === 'collaboration.renamed')).toBe(true);
+
+    // The detail read reflects the new title and version.
+    const detail = await server.inject({
+      url: `/api/self/v1/collaboration?collaborationId=${collaborationId}`
+    });
+    expect(detail.json()).toMatchObject({ name: 'after rename', version: 2 });
+  });
+
+  it('rejects stale expectedVersion and drifted expectedName with 409, no mutation', async () => {
+    const server = await app();
+    const collaborationId = await seedCollaboration(server, 'cas guard');
+
+    const staleVersion = await server.inject({
+      method: 'POST',
+      url: '/api/self/v1/collaborations/rename',
+      payload: { collaborationId, name: 'x', expectedVersion: 99 }
+    });
+    expect(staleVersion.statusCode).toBe(409);
+    expect(staleVersion.json().error.code).toBe('version_conflict');
+
+    const driftedName = await server.inject({
+      method: 'POST',
+      url: '/api/self/v1/collaborations/rename',
+      payload: {
+        collaborationId,
+        name: 'y',
+        expectedVersion: 1,
+        expectedName: 'some other name'
+      }
+    });
+    expect(driftedName.statusCode).toBe(409);
+    expect(driftedName.json().error.code).toBe('version_conflict');
+
+    // A conflict bumps nothing.
+    const detail = await server.inject({
+      url: `/api/self/v1/collaboration?collaborationId=${collaborationId}`
+    });
+    expect(detail.json()).toMatchObject({ name: 'cas guard', version: 1 });
+  });
+
+  it('rejects malformed input and unknown collaborations honestly', async () => {
+    const server = await app();
+    const collaborationId = await seedCollaboration(server, 'validation');
+
+    const missingVersion = await server.inject({
+      method: 'POST',
+      url: '/api/self/v1/collaborations/rename',
+      payload: { collaborationId, name: 'no version' }
+    });
+    expect(missingVersion.statusCode).toBe(400);
+    expect(missingVersion.json().error.code).toBe('invalid_rename');
+
+    const emptyName = await server.inject({
+      method: 'POST',
+      url: '/api/self/v1/collaborations/rename',
+      payload: { collaborationId, name: '   ', expectedVersion: 1 }
+    });
+    expect(emptyName.statusCode).toBe(400);
+
+    const unknown = await server.inject({
+      method: 'POST',
+      url: '/api/self/v1/collaborations/rename',
+      payload: { collaborationId: 'colb_nope000', name: 'ghost', expectedVersion: 1 }
+    });
+    expect(unknown.statusCode).toBe(404);
+    expect(unknown.json().error.code).toBe('collaboration_not_found');
+  });
+});

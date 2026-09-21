@@ -102,6 +102,9 @@ describe('P19 acceptance literal anchors', () => {
       '/api/v1/settings/enterprise-auth/test',
       '/api/v1/settings/enterprise-auth/sync-dry-run',
       '/api/v1/settings/enterprise-auth/rotate-certificate',
+      // P19 batch 24 — legacy collaboration rename, real CAS implementation
+      // (live-verified by p19-live-batch24-collaboration-rename.mjs)
+      '/api/self/v1/collaborations/rename',
       '/api/self/v1/knowledge',
       '/api/self/v1/knowledge/delete',
       '/api/self/v1/usage/request-traces/detail',

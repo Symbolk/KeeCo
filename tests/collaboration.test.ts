@@ -1379,7 +1379,7 @@ if (existsSync(databaseConfig)) {
         // the TRUNCATE list always exists (migrate is idempotent).
         await migrate(pool, resolve('migrations'));
         await pool.query(
-          'TRUNCATE agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, agent_import_records, collaborations, collaboration_participants, collaboration_messages, collaboration_events, collaboration_runs'
+          'TRUNCATE agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, agent_import_records, collaboration_entry_plans, collaborations, collaboration_participants, collaboration_messages, collaboration_events, collaboration_runs'
         );
       } finally {
         await pool.end();

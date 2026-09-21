@@ -23,7 +23,8 @@ import type {
   CreateCollaborationInput,
   EventsPage,
   OuterPatch,
-  PostMessageResult
+  PostMessageResult,
+  RenameCollaborationResult
 } from './store.js';
 
 interface CollabRow extends QueryResultRow {
@@ -33,6 +34,7 @@ interface CollabRow extends QueryResultRow {
   kind: CollaborationRecord['kind'];
   purpose: CollaborationRecord['purpose'];
   title: string;
+  version: string;
   created_at: Date;
   updated_at: Date;
 }
@@ -103,6 +105,7 @@ const toCollab = (row: CollabRow): CollaborationRecord => ({
   kind: row.kind,
   purpose: row.purpose,
   title: row.title,
+  version: Number(row.version),
   createdAt: row.created_at,
   updatedAt: row.updated_at
 });
@@ -281,6 +284,62 @@ export class PgCollaborationStore implements CollaborationStore {
       collaborationId
     ]);
     return result.rows[0] ? toCollab(result.rows[0]) : null;
+  }
+
+  async renameCollaboration(input: {
+    collaborationId: string;
+    title: string;
+    expectedVersion: number;
+    expectedTitle?: string;
+    actorType: 'human' | 'agent' | 'service';
+    actorId: string;
+    now: Date;
+  }): Promise<RenameCollaborationResult> {
+    return this.transaction(async (client) => {
+      // Lock the row first so the existence probe, the expectedName check and
+      // the guarded UPDATE see one serialized state.
+      const current = await client.query<CollabRow>(
+        'SELECT * FROM collaborations WHERE id = $1 FOR UPDATE',
+        [input.collaborationId]
+      );
+      if (!current.rows[0]) return { outcome: 'not-found' };
+      const before = toCollab(current.rows[0]);
+      const staleVersion = before.version !== input.expectedVersion;
+      const staleTitle =
+        input.expectedTitle !== undefined && before.title !== input.expectedTitle;
+      if (staleVersion || staleTitle) return { outcome: 'version-mismatch', record: before };
+      // Version guard inside the UPDATE as well: the counter bumps only while
+      // the stored version still matches, so concurrent writers outside this
+      // transaction cannot clobber the rename.
+      const updated = await client.query<CollabRow>(
+        `UPDATE collaborations
+           SET title = $2, version = version + 1, updated_at = $3
+         WHERE id = $1 AND version = $4
+         RETURNING *`,
+        [input.collaborationId, input.title, input.now, input.expectedVersion]
+      );
+      if (!updated.rows[0]) return { outcome: 'version-mismatch', record: before };
+      const record = toCollab(updated.rows[0]);
+      const payload = {
+        collaborationId: input.collaborationId,
+        name: record.title,
+        previousName: before.title,
+        actor: { type: input.actorType, id: input.actorId }
+      };
+      await this.emit(client, input.collaborationId, 'collaboration.renamed', payload, input.now);
+      const seq = await client.query<{ seq: string }>(
+        'SELECT seq FROM collaboration_events WHERE collaboration_id = $1 ORDER BY seq DESC LIMIT 1',
+        [input.collaborationId]
+      );
+      const event: CollaborationEventRow = {
+        collaborationId: input.collaborationId,
+        seq: Number(seq.rows[0]!.seq),
+        type: 'collaboration.renamed',
+        occurredAt: input.now,
+        payload
+      };
+      return { outcome: 'renamed', record, event };
+    });
   }
 
   async listCollaborations(

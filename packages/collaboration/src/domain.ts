@@ -345,6 +345,8 @@ export interface CollaborationRecord {
   kind: CollaborationKind;
   purpose: CollaborationPurpose;
   title: string;
+  /** Optimistic-concurrency counter; the legacy rename CAS reads and bumps it. */
+  version: number;
   createdAt: Date;
   updatedAt: Date;
 }

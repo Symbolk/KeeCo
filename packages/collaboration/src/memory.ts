@@ -15,7 +15,8 @@ import type {
   CreateCollaborationInput,
   EventsPage,
   OuterPatch,
-  PostMessageResult
+  PostMessageResult,
+  RenameCollaborationResult
 } from './store.js';
 import { assertMutableOuter, assertOuterTransition } from './store.js';
 
@@ -94,6 +95,7 @@ export class InMemoryCollaborationStore implements CollaborationStore {
       kind: input.kind,
       purpose: input.purpose,
       title: input.title,
+      version: 1,
       createdAt: input.now,
       updatedAt: input.now
     };
@@ -130,6 +132,42 @@ export class InMemoryCollaborationStore implements CollaborationStore {
   async getCollaboration(collaborationId: string): Promise<CollaborationRecord | null> {
     const record = this.collaborations.get(collaborationId);
     return record ? structuredClone(record) : null;
+  }
+
+  async renameCollaboration(input: {
+    collaborationId: string;
+    title: string;
+    expectedVersion: number;
+    expectedTitle?: string;
+    actorType: 'human' | 'agent' | 'service';
+    actorId: string;
+    now: Date;
+  }): Promise<RenameCollaborationResult> {
+    const current = this.collaborations.get(input.collaborationId);
+    if (!current) return { outcome: 'not-found' };
+    const staleVersion = current.version !== input.expectedVersion;
+    const staleTitle =
+      input.expectedTitle !== undefined && current.title !== input.expectedTitle;
+    if (staleVersion || staleTitle) return { outcome: 'version-mismatch', record: structuredClone(current) };
+    const record: CollaborationRecord = {
+      ...current,
+      title: input.title,
+      version: current.version + 1,
+      updatedAt: input.now
+    };
+    this.collaborations.set(record.id, record);
+    const event = this.emit(
+      record.id,
+      'collaboration.renamed',
+      {
+        collaborationId: record.id,
+        name: record.title,
+        previousName: current.title,
+        actor: { type: input.actorType, id: input.actorId }
+      },
+      input.now
+    );
+    return { outcome: 'renamed', record: structuredClone(record), event };
   }
 
   async listCollaborations(

@@ -121,6 +121,57 @@ describe('legacy collaboration REST read models', () => {
     ]);
   });
 
+  it('serves the membership writes: add, self join validation, remove', async () => {
+    const server = await app();
+    const collaborationId = await seedCollaboration(server, 'membership writes');
+
+    const added = await server.inject({
+      method: 'POST',
+      url: '/api/self/v1/collaborators',
+      payload: { collaborationId, principalType: 'human', principalId: 'user-2', role: 'reviewer' }
+    });
+    expect(added.statusCode).toBe(201);
+    expect(added.json()).toMatchObject({
+      collaborator: {
+        collaborationId,
+        principal: { type: 'human', id: 'user-2' },
+        role: 'reviewer',
+        status: 'invited'
+      }
+    });
+
+    const joinMissing = await server.inject({
+      method: 'POST',
+      url: '/api/self/v1/collaborators/join',
+      payload: {}
+    });
+    expect(joinMissing.statusCode).toBe(400);
+    const joinUnknown = await server.inject({
+      method: 'POST',
+      url: '/api/self/v1/collaborators/join',
+      payload: { collaborationId: 'colb_nope000' }
+    });
+    expect(joinUnknown.statusCode).toBe(404);
+    expect(joinUnknown.json().error.code).toBe('collaboration_not_found');
+
+    const removed = await server.inject({
+      method: 'POST',
+      url: '/api/self/v1/collaborators/remove',
+      payload: { collaborationId, principalType: 'human', principalId: 'user-2' }
+    });
+    expect(removed.statusCode).toBe(200);
+    expect(removed.json()).toMatchObject({
+      collaborator: { principal: { id: 'user-2' }, status: 'removed' }
+    });
+    const again = await server.inject({
+      method: 'POST',
+      url: '/api/self/v1/collaborators/remove',
+      payload: { collaborationId, principalType: 'human', principalId: 'user-2' }
+    });
+    expect(again.statusCode).toBe(404);
+    expect(again.json().error.code).toBe('participant_not_found');
+  });
+
   it('serves message and event history with legacy cursors', async () => {
     const server = await app();
     const collaborationId = await seedCollaboration(server, 'history');

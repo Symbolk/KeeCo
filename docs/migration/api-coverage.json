@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T21:11:58.236Z",
+  "updatedAt": "2026-09-21T21:23:12.112Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -5779,14 +5779,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-collaboration-legacy.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch29-collaboration-legacy.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch29-collaboration-legacy.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "a46ff359a227451fd04482b4a308b4c0fa4c9abc57d4b842ba7ee91c66fa084f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 29 live acceptance (2026-09-22): detail read model over a real collaboration; missing collaboration 404 collaboration_not_found; anonymous 401.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -6036,14 +6048,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-collaboration-legacy.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch29-collaboration-legacy.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch29-collaboration-legacy.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "a46ff359a227451fd04482b4a308b4c0fa4c9abc57d4b842ba7ee91c66fa084f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 29 live acceptance (2026-09-22): the event journal reads back real domain events after a real message post, in the legacy view shape.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -6336,14 +6360,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-collaboration-legacy.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch29-collaboration-legacy.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch29-collaboration-legacy.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "a46ff359a227451fd04482b4a308b4c0fa4c9abc57d4b842ba7ee91c66fa084f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 29 live acceptance (2026-09-22): paged message read carries the actually posted text on the :main thread with legacy cursors.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -6515,14 +6551,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-collaboration-legacy.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch29-collaboration-legacy.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch29-collaboration-legacy.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "a46ff359a227451fd04482b4a308b4c0fa4c9abc57d4b842ba7ee91c66fa084f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 29 live acceptance (2026-09-22): a real submitted run reads back through the legacy run view (collaborationId + runId scoped, 404 run_not_found otherwise).",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -6771,14 +6819,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-collaboration-legacy.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch29-collaboration-legacy.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch29-collaboration-legacy.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "a46ff359a227451fd04482b4a308b4c0fa4c9abc57d4b842ba7ee91c66fa084f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 29 live acceptance (2026-09-22): state + run-history page with the collaboration identity; limit validation 400 for out-of-range limits.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -6806,14 +6866,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-collaboration-legacy.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch29-collaboration-legacy.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch29-collaboration-legacy.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "a46ff359a227451fd04482b4a308b4c0fa4c9abc57d4b842ba7ee91c66fa084f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 29 live acceptance (2026-09-22): synthesized :main thread listing in the legacy view shape.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -7037,14 +7109,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-collaboration-legacy.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch29-collaboration-legacy.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch29-collaboration-legacy.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "a46ff359a227451fd04482b4a308b4c0fa4c9abc57d4b842ba7ee91c66fa084f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 29 live acceptance (2026-09-22): participant listing includes the owner; membership-gated (non-member 403, anonymous 401).",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -7072,18 +7156,30 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-collaboration-legacy.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch29-collaboration-legacy.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch29-collaboration-legacy.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "a46ff359a227451fd04482b4a308b4c0fa4c9abc57d4b842ba7ee91c66fa084f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "node registers GET but frontend uses POST"
-      ],
+      "status": "accepted",
+      "statusReason": "P19 batch 29 live acceptance (2026-09-22): the add-collaborator command (201 invited view) sits beside the GET listing on the same path — the mismatch flag resolves; validated 400 / unknown collaboration 404.",
+      "gaps": [],
       "needsReview": [
         "node-method-mismatch"
       ],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "node-method-mismatch"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -7107,15 +7203,30 @@
         "locator": "apps/api/src/collaboration-legacy.ts:336",
         "route": "POST /api/self/v1/collaborators/join"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-collaboration-legacy.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch29-collaboration-legacy.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch29-collaboration-legacy.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "a46ff359a227451fd04482b4a308b4c0fa4c9abc57d4b842ba7ee91c66fa084f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 29 live acceptance (2026-09-22): self-join as contributor — the owner session receives the documented 403 participant_refused (already a participant); validation 400 / unknown collaboration 404 covered by tests/api-collaboration-legacy.test.ts.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -7139,15 +7250,30 @@
         "locator": "apps/api/src/collaboration-legacy.ts:360",
         "route": "POST /api/self/v1/collaborators/remove"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-collaboration-legacy.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch29-collaboration-legacy.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch29-collaboration-legacy.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "a46ff359a227451fd04482b4a308b4c0fa4c9abc57d4b842ba7ee91c66fa084f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 29 live acceptance (2026-09-22): remove marks the participant removed (participant_not_found 404 on a second remove) — tests/api-collaboration-legacy.test.ts round trip.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {

@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T13:02:27.530Z",
+  "updatedAt": "2026-09-21T13:07:23.314Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -758,11 +758,16 @@
           "anchor": "/api/center/v1/model-specs"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/agent-conversations.ts:181",
+        "route": "GET /api/center/v1/model-specs"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -785,11 +790,16 @@
           "anchor": "/api/center/v1/model-specs"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/agent-conversations.ts:191",
+        "route": "POST /api/center/v1/model-specs"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -812,11 +822,16 @@
           "anchor": "/api/center/v1/model-specs/delete"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/agent-conversations.ts:235",
+        "route": "POST /api/center/v1/model-specs/delete"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -839,11 +854,16 @@
           "anchor": "/api/center/v1/model-specs/update"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/agent-conversations.ts:212",
+        "route": "POST /api/center/v1/model-specs/update"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3428,11 +3448,16 @@
           "anchor": "/api/self/v1/agent/conversations"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/agent-conversations.ts:65",
+        "route": "POST /api/self/v1/agent/conversations"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3455,11 +3480,16 @@
           "anchor": "/api/self/v1/agent/conversations/delete"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/agent-conversations.ts:150",
+        "route": "POST /api/self/v1/agent/conversations/delete"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3482,11 +3512,16 @@
           "anchor": "/api/self/v1/agent/conversations/detail"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/agent-conversations.ts:79",
+        "route": "GET /api/self/v1/agent/conversations/detail"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3509,11 +3544,16 @@
           "anchor": "/api/self/v1/agent/conversations/list"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/agent-conversations.ts:55",
+        "route": "POST /api/self/v1/agent/conversations/list"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3536,11 +3576,16 @@
           "anchor": "/api/self/v1/agent/conversations/messages"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/agent-conversations.ts:121",
+        "route": "POST /api/self/v1/agent/conversations/messages"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3563,11 +3608,16 @@
           "anchor": "/api/self/v1/agent/conversations/update"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/agent-conversations.ts:103",
+        "route": "POST /api/self/v1/agent/conversations/update"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -3590,11 +3640,16 @@
           "anchor": "/api/self/v1/agent/runtime-config"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/agent-conversations.ts:49",
+        "route": "GET /api/self/v1/agent/runtime-config"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -8284,9 +8339,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
-      "needsReview": [
-        "file-bytes"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:363 → apps/api/src/skill.ts:362); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -11706,9 +11759,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 4 live acceptance (2026-09-21, re-verified on the unified /api/v1 surface): base CRUD, multipart upload, chunk pipeline, retrieval, workflow usage, self alias round trip — scripts/acceptance/p19-live-batch4-knowledge.mjs",
       "gaps": [],
-      "needsReview": [
-        "multipart-upload"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/knowledge.ts:534 → apps/api/src/knowledge.ts:510); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -17798,10 +17849,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
-      "needsReview": [
-        "multipart-upload",
-        "file-bytes"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:354 → apps/api/src/skill.ts:353); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -17856,9 +17904,7 @@
       "status": "accepted",
       "statusReason": "P19 batch 7 live acceptance (2026-09-21): verified over the assembled stack via scripts/acceptance/p19-live-batch7-skill.mjs",
       "gaps": [],
-      "needsReview": [
-        "file-bytes"
-      ],
+      "needsReview": [],
       "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/skill.ts:355 → apps/api/src/skill.ts:354); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": [
@@ -20532,19 +20578,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:1802"
+      "locator": "apps/api/src/app.ts:1805"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:1813"
+      "locator": "apps/api/src/app.ts:1816"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:2980"
+      "locator": "apps/api/src/app.ts:2995"
     },
     {
       "method": "POST",

@@ -147,6 +147,7 @@ import { registerCoreMemoryRoutes } from './core-memory.js';
 import { registerMatterRoutes } from './matter.js';
 import { registerKnowledgeRoutes } from './knowledge.js';
 import { registerMemoryWorkbenchRoutes } from './memory-workbench.js';
+import { registerEnterpriseAuthRoutes } from './enterprise-auth.js';
 import { registerSkillRoutes } from './skill.js';
 import {
   MemoryWorkbenchService,
@@ -430,8 +431,10 @@ export async function buildApp(
     '/api/v1/a2a-peers',
     '/api/v1/plugin-market',
     '/api/self/v1/plugin',
+    '/api/v1/settings/enterprise-auth',
     '/api/v1/skill',
     '/api/self/v1/skill',
+    '/api/center/v1/settings/enterprise-auth',
     '/api/v1/models',
     '/api/v1/model-providers',
     '/api/v1/model-routes',
@@ -2297,6 +2300,24 @@ export async function buildApp(
     if (pool) {
       registerSkillRoutes(app, {
         service: skills,
+        authorize: async (actor, permission) =>
+          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          return principal
+            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+            : null;
+        }
+      });
+    }
+    // Enterprise authentication settings — unified /api/v1 convention; client
+    // secrets sealed through the platform SecretsBox (previews only). The
+    // test/sync/certificate operations answer honest unavailability until
+    // provider adapters are composed.
+    if (pool && secretsBox) {
+      registerEnterpriseAuthRoutes(app, {
+        pool,
+        secrets: secretsBox,
         authorize: async (actor, permission) =>
           hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
         resolveActor: (request) => {

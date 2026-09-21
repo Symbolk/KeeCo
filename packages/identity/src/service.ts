@@ -196,6 +196,33 @@ export class IdentityService {
     return { user, session };
   }
 
+  /**
+   * Mint a session for a known user without a password round-trip — the
+   * OAuth/OAuth-external-identity callback path. The caller MUST have
+   * verified the external identity binding before calling this; the mint
+   * itself only proves the user exists and is active.
+   */
+  async mintSessionForUser(
+    userId: string,
+    rememberMe = false
+  ): Promise<{ sessionToken: string; user: UserRecord } | null> {
+    const user = await this.store.getUser(userId);
+    if (!user || user.status !== 'active') return null;
+    const ttl = rememberMe ? this.rememberMeTtlMs : this.sessionTtlMs;
+    const sessionToken = newSessionToken();
+    await this.store.createSession({
+      id: this.makeId('sess'),
+      userId: user.id,
+      tenantId: user.tenantId,
+      tokenHash: hashSessionToken(sessionToken),
+      rememberMe,
+      expiresAt: new Date(this.now().getTime() + ttl).toISOString(),
+      ip: null,
+      userAgent: 'oauth-callback'
+    });
+    return { sessionToken, user };
+  }
+
   async logout(token: string): Promise<void> {
     const session = await this.store.getSessionByTokenHash(hashSessionToken(token));
     if (session && !session.revokedAt) {

@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T21:38:29.198Z",
+  "updatedAt": "2026-09-21T21:59:01.484Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -95,14 +95,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-auth.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "56f8ff14f2e0235268dd89233a1834886b71f0e309e8ac365614764ea62e41e6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): wrong current password 400 with the legacy flat envelope {error, code E100002}; invalid body 400; anonymous 401. The positive rotation path is covered by tests/api-auth.test.ts.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -957,14 +969,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-channels.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "61801876c65229fabf660db21a89634c2ece1e8da7d2d4a2479aea774d2e85a8",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): admin session reaches the handler and receives the honest 503 channel_bot_link_unavailable — no feishu channel plane is composed (real channels remain a tracked gap).",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -2111,14 +2135,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-asr.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "43a1babb7cfb8ba9d33949455420a871dfbf47996c1484fbecd7dc8de09e46fe",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): settings update with a supported provider (aliyun_dashscope) round-trips the settingsWire envelope; unsupported provider 400 asr_invalid.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -3593,17 +3629,34 @@
         "locator": "apps/api/src/telemetry.ts:81",
         "route": "/api/public/v1/telemetry/rum"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch31.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "ae8cfd40b46d30f901a10dfa364c2ad79406a1517868b8d538c3206047c21431",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): valid web_vital beacon 202 accepted, invalid payload 400 rum_payload_invalid — the beacon flag resolves as the live public ingress contract.",
+      "gaps": [],
       "needsReview": [
         "beacon"
       ],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "beacon"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -5754,14 +5807,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-asr.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "43a1babb7cfb8ba9d33949455420a871dfbf47996c1484fbecd7dc8de09e46fe",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): preference update mode browser round-trips and reads back through GET /asr-preference.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -5784,19 +5849,38 @@
         "locator": "apps/api/src/asr.ts:217",
         "route": "GET /api/self/v1/asr-stream"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch31.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "43a1babb7cfb8ba9d33949455420a871dfbf47996c1484fbecd7dc8de09e46fe",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): websocket-only route verified live — plain GET 404 route miss, upgrade without the subprotocol closed (1002), upgrade with tlaic.asr-stream.v1 answers 101. Scanner-context flags resolve against the live handshake.",
+      "gaps": [],
       "needsReview": [
         "literal-context",
         "ws-protocol",
         "ws-from-node-route"
       ],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "literal-context",
+          "ws-protocol",
+          "ws-from-node-route"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -6343,14 +6427,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-core-memory.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "71bac7e62c153712cf6647f4cdb6776605df681eccb27525e91df8c6d3618cbf",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): collaboration memory snapshot over a real created collaboration serves the collaborationId + documents + contributions wires.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -6438,14 +6534,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-core-memory.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "71bac7e62c153712cf6647f4cdb6776605df681eccb27525e91df8c6d3618cbf",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): real collaboration-memory write returns the document wire and reads back in the snapshot documents.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -7832,14 +7940,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-core-memory.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "71bac7e62c153712cf6647f4cdb6776605df681eccb27525e91df8c6d3618cbf",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): real CAS write (expectedRevision from the live snapshot) returns the document wire and reads back through GET /core-memory.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -11906,14 +12026,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-notifications.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "688a37172f96161f8e3b6a7d4b09b96345442d196056d78796dfc35a9a7d4125",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): mark-read on a missing id 404 notification_not_found behind the session guard.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -12166,14 +12298,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-agent-plugins.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6acb28160526605f620d3300696958feea1747ef33aef63e0faefc9b1eb269e2",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): self plugin listing serves the catalog wire (or the honest 503 plugin_catalog_unavailable envelope).",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -13366,14 +13510,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-agent-installation-configuration.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "17fd72bdb36e0dbdabca3a7f64735ded5329520b1ba1133b10a0ab5fe52deb7b",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): unknown installation 404 agent_installation_not_found; positive get/upsert round trip covered by tests/api-agent-installation-configuration.test.ts.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -13401,14 +13557,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-agent-installation-configuration.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "17fd72bdb36e0dbdabca3a7f64735ded5329520b1ba1133b10a0ab5fe52deb7b",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): malformed upsert (missing expectedGeneration/configuration) 400 agent_lifecycle_required_field_missing; positive round trip covered by tests/api-agent-installation-configuration.test.ts.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -15390,14 +15558,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-auth.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "56f8ff14f2e0235268dd89233a1834886b71f0e309e8ac365614764ea62e41e6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): legacy two-step activation binds surface app and echoes the session tenant; bogus surface 401 activationInvalid.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -15692,15 +15872,30 @@
         "locator": "apps/api/src/automations.ts:31",
         "route": "GET /api/v1/automation-tasks/detail"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch31.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "68b99d79c9361997fa7b031561db6dabfc8e3d7fa9b81db4d7ce903a78a87622",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): detail read answers the honest 404 automation_task_not_found — the automation task plane is not composed.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -16136,14 +16331,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-agent-construction.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "9bd6267a3d66233a901d805b46132c418742839bee1fd6d07a2dc79630cc6821",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): builder diagnostics answer the bounded 503 build_environment_diagnostics_unavailable — no sandbox diagnostics reader exists in this profile.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -18585,15 +18792,30 @@
         "locator": "apps/api/src/tenant-mirrors.ts:187",
         "route": "GET /api/v1/model-specs"
       },
-      "evidence": [],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [
-        "no-test-locator-found"
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-batch31.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "705ad21f6adef3faa092ae8589cb8feca1a5a400496feadf0dbe9fcea6596cc9",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        }
       ],
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): v1 model-specs mirror reads REAL model_specs rows (tenant + global scope) with the id/displayName/baseModelName/vendor shape.",
+      "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -22849,14 +23071,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-agent-plugins.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "6acb28160526605f620d3300696958feea1747ef33aef63e0faefc9b1eb269e2",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): admin plugin listing serves the catalog wire (or the honest 503 plugin_catalog_unavailable envelope).",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -23241,16 +23475,30 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-agent-runtime-package.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "7f5670e851fc83787bb20e39c247630d4d828429cc011200a85f1b2de525db05",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): archive inspection checks the port BEFORE parsing multipart and answers 503 runtime_package_image_unavailable — the multipart-upload flag resolves as the live port-absent boundary.",
       "gaps": [],
       "needsReview": [
         "multipart-upload"
       ],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": [
+          "multipart-upload"
+        ]
+      },
       "unsupportedDecision": null
     },
     {
@@ -23284,14 +23532,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-agent-runtime-package.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "7f5670e851fc83787bb20e39c247630d4d828429cc011200a85f1b2de525db05",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): image inspection answers 503 runtime_package_image_unavailable — the image resolver port is not composed.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -23319,14 +23579,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-agent-runtime-package.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "7f5670e851fc83787bb20e39c247630d4d828429cc011200a85f1b2de525db05",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): local catalog answers 503 runtime_package_image_unavailable — no local image source is composed.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -23354,14 +23626,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-agent-runtime-package.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "7f5670e851fc83787bb20e39c247630d4d828429cc011200a85f1b2de525db05",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): local inspection answers 503 runtime_package_image_unavailable — no local image source is composed.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -25144,14 +25428,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tags.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "eb99a2e5605436f7ea2ac384d75221ad7e92cd1008ce350699b02d312284d62b",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): real tag create 201 with the tagDto wire; empty label 400.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -25183,14 +25479,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tags.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "eb99a2e5605436f7ea2ac384d75221ad7e92cd1008ce350699b02d312284d62b",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): real tag delete answers {id, status: deleted} for the created tag.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -25277,14 +25585,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tags.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "eb99a2e5605436f7ea2ac384d75221ad7e92cd1008ce350699b02d312284d62b",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): real tag update round trip — renamed label reads back in the tagDto wire.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {
@@ -26627,14 +26947,26 @@
         {
           "kind": "test-locator",
           "ref": "tests/identity-authorization.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "33463b04759b417c20eb046badfc2c474954dfbc29a63056392016da2d395dcf",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): the live surface proves the guard boundary (403 for this profile until enterprise authorization delegation lands); the positive echo contract is covered by tests/api-identity-governance-app.test.ts and tests/identity-authorization.test.ts.",
       "gaps": [],
       "needsReview": [],
       "notes": null,
-      "reviewOverrides": null,
+      "reviewOverrides": {
+        "resolvedFlags": []
+      },
       "unsupportedDecision": null
     },
     {

@@ -1955,7 +1955,7 @@ export async function buildApp(
     // Long-tail: grants, protocol route graph, org import.
     if (pool) {
       registerLongtailRoutes(app, {
-        pool
+        pool,
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;
           return principal

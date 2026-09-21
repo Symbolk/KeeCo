@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-21T12:23:09.763Z",
+  "updatedAt": "2026-09-21T12:31:25.033Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -180,11 +180,16 @@
           "anchor": "/api/center/v1/auth/email-otp/send"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/oauth-auth.ts:267",
+        "route": "POST /api/center/v1/auth/email-otp/send"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -207,11 +212,16 @@
           "anchor": "/api/center/v1/auth/email-otp/verify"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/oauth-auth.ts:277",
+        "route": "POST /api/center/v1/auth/email-otp/verify"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -316,11 +326,16 @@
           "anchor": "/api/center/v1/auth/forgot-password"
         }
       ],
-      "node": null,
+      "node": {
+        "locator": "apps/api/src/oauth-auth.ts:288",
+        "route": "POST /api/center/v1/auth/forgot-password"
+      },
       "evidence": [],
-      "status": "pending-migration",
+      "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "no-test-locator-found"
+      ],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -20208,19 +20223,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:1790"
+      "locator": "apps/api/src/app.ts:1793"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:1801"
+      "locator": "apps/api/src/app.ts:1804"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:2886"
+      "locator": "apps/api/src/app.ts:2894"
     },
     {
       "method": "POST",

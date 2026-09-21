@@ -149,6 +149,7 @@ import { registerKnowledgeRoutes } from './knowledge.js';
 import { registerMemoryWorkbenchRoutes } from './memory-workbench.js';
 import { registerEnterpriseAuthRoutes } from './enterprise-auth.js';
 import { registerLoginHostRoutes } from './login-hosts.js';
+import { registerOAuthAuthRoutes } from './oauth-auth.js';
 import { registerSkillRoutes } from './skill.js';
 import {
   MemoryWorkbenchService,
@@ -437,6 +438,8 @@ export async function buildApp(
     '/api/self/v1/skill',
     '/api/center/v1/settings/enterprise-auth',
     '/api/center/v1/settings/login-hosts',
+    '/api/center/v1/auth/logout',
+    '/api/center/v1/auth/change-password',
     '/api/v1/models',
     '/api/v1/model-providers',
     '/api/v1/model-routes',
@@ -1843,6 +1846,11 @@ export async function buildApp(
       monitor,
       guard: sessionGuard
     });
+    // Enterprise OAuth login flows: authorize redirects, code-for-token
+    // callbacks, config readiness, email-OTP and forgot-password (honest
+    // 503 until SMTP is composed). These are the login surface — they sit
+    // outside the session guard by design.
+    registerOAuthAuthRoutes(app, { pool: pool! });
     registerAuthRoutes(app, {
       identity,
       cookie: { name: config.identity.cookieName, secure: config.identity.cookieSecure },

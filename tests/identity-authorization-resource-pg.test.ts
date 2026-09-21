@@ -54,18 +54,6 @@ interface World {
   accounts: ServiceAccountService;
 }
 
-/**
- * The seed SQL: the promoted migrations/0050 once root numbers it, the
- * candidate file itself until then (same bytes).
- */
-async function seedSql(): Promise<string> {
-  try {
-    return await readFile(await migrationFile('0050'), 'utf8');
-  } catch {
-    return readFile(resolve('docs/verification/P01-authz-seed.sql'), 'utf8');
-  }
-}
-
 describePg('round 22 resource-authorization PostgreSQL rehearsal', () => {
   let schemaName = '';
   let admin: Pool | null = null;
@@ -111,11 +99,15 @@ describePg('round 22 resource-authorization PostgreSQL rehearsal', () => {
       await mkUser('gate-admin', GATE_TENANT, ['tenant_admin']);
       await mkUser('gate-owner', GATE_TENANT, ['member']);
 
-      // The round-22 seed, applied by hand like the integrator will.
+      // The round-22 seed, applied by hand like the integrator will; 0055
+      // (a2a.manage, the P25b closeout code) joins the hand-applied set the
+      // same way once it exists as a real migration.
       const client = await admin.connect();
       try {
         await client.query(`SET search_path TO "${schemaName}"`);
-        await client.query(await seedSql());
+        for (const id of ['0050', '0055']) {
+          await client.query(await readFile(await migrationFile(id), 'utf8'));
+        }
       } finally {
         client.release();
       }
@@ -170,21 +162,24 @@ describePg('round 22 resource-authorization PostgreSQL rehearsal', () => {
       `SELECT (SELECT count(*) FROM identity_permissions) AS permissions,
               (SELECT count(*) FROM identity_role_permissions) AS grants`
     );
-    // This round-22 rehearsal stops at 0050 by construction (baseline-before
-    // '0050' + 0050 by hand); the 0052 widening (+10 grants → 139) is outside
-    // its scope and carries its own DO-block assertion in the migration.
-    expect(counts.rows[0]).toEqual({ permissions: '53', grants: '129' });
+    // This rehearsal stops after the hand-applied resource seeds by
+    // construction (baseline-before '0050' + 0050/0055 by hand); the 0052
+    // widening (+10 grants) is outside its scope and carries its own
+    // DO-block assertion in the migration. 0055 adds one permission and two
+    // grants (a2a.manage → system_admin/tenant_admin).
+    expect(counts.rows[0]).toEqual({ permissions: '54', grants: '131' });
     const byRole = await pool.query<{ role: string; codes: string }>(
       `SELECT r.code AS role, count(*) AS codes
          FROM identity_role_permissions rp
          JOIN identity_roles r ON r.id = rp.role_id
         WHERE rp.permission_id LIKE 'plugin.%' OR rp.permission_id LIKE 'mcp.%'
+           OR rp.permission_id LIKE 'a2a.%'
         GROUP BY r.code ORDER BY r.code`
     );
     expect(Object.fromEntries(byRole.rows.map((row) => [row.role, Number(row.codes)]))).toEqual({
       member: 2,
-      system_admin: 10,
-      tenant_admin: 10
+      system_admin: 11,
+      tenant_admin: 11
     });
     for (const code of RESOURCE_PERMISSION_CODES) {
       const holders = await pool.query<{ role: string }>(

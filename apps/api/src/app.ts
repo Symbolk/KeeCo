@@ -228,11 +228,13 @@ import {
 } from './identity-authorization.js';
 import { registerServiceAccountRoutes } from './service-accounts.js';
 import { registerStandardPluginRoutes } from './standard-plugin-import.js';
-import { defineA2AProductionPlugin } from './a2a.js';
+import { defineA2AProductionPlugin, defineSecretsBoxPeerCredentials } from './a2a.js';
+import { registerA2APeersRoutes } from './a2a-peers.js';
 import { createMachineCredentialAuthority } from './protocol-authentication.js';
 import {
   createA2AHttpHandler,
   PgA2APeerApprovalStore,
+  PgA2APeerCredentialVault,
   PgA2AProtocolStore
 } from '@keeco/protocol-a2a';
 import { registerGatewayAdminRoutes } from './gateway-admin.js';
@@ -383,6 +385,7 @@ export async function buildApp(
     '/api/v1/identity',
     '/api/v1/users',
     '/api/v1/standard-plugins',
+    '/api/v1/a2a-peers',
     '/api/v1/models',
     '/api/v1/model-providers',
     '/api/v1/model-routes',
@@ -2005,6 +2008,34 @@ export async function buildApp(
     // explicit origin.
     if (identity && agentLifecycle && pool) {
       const a2aPeerApprovals = new PgA2APeerApprovalStore(pool);
+      // P25b closeout — the outbound credential domain: sealed through the
+      // existing SecretsBox into the dedicated vault table, managed through
+      // the narrow per-subject authority gated by the 0055 a2a.manage
+      // directory code. Deliberately independent of the inbound
+      // gateway_api_keys table (irreversible token hashes can never yield an
+      // outbound remote-peer secret). Without secrets or the authorization
+      // plane the management surface stays unregistered and outbound
+      // credential resolution fails closed.
+      const a2aPeerCredentials =
+        secretsBox && resourceAuthorization
+          ? defineSecretsBoxPeerCredentials({
+              vault: new PgA2APeerCredentialVault(pool),
+              box: secretsBox,
+              peerApprovals: a2aPeerApprovals,
+              authority: {
+                authorizeCredentialManagement: async ({ subject, scope: subjectScope }) => {
+                  const allowed = await hasTenantPermission(
+                    { id: subject.id, tenantId: subjectScope.tenantId },
+                    'a2a.manage'
+                  );
+                  return allowed
+                    ? { allowed: true }
+                    : { allowed: false, reason: 'a2a.manage permission is required' };
+                }
+              },
+              scope
+            })
+          : null;
       const machine =
         gatewayKeys && serviceAccounts
           ? {
@@ -2025,7 +2056,8 @@ export async function buildApp(
             protocolStore: new PgA2AProtocolStore(pool),
             peerApprovals: a2aPeerApprovals,
             scope,
-            ...(machine ? { machine } : {})
+            ...(machine ? { machine } : {}),
+            ...(a2aPeerCredentials ? { unsealPeerCredential: a2aPeerCredentials.unseal } : {})
           },
           {
             baseUrl: `http://${config.server.host}:${config.server.port}`,
@@ -2063,6 +2095,23 @@ export async function buildApp(
         },
         handler: () => undefined
       });
+      // P25b closeout — the peer approval / sealed credential management
+      // surface (a2a.manage gated; see a2a-peers.ts).
+      if (a2aPeerCredentials) {
+        registerA2APeersRoutes(app, {
+          peerApprovals: a2aPeerApprovals,
+          credentials: a2aPeerCredentials,
+          scope,
+          authorize: (actor) =>
+            hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, 'a2a.manage'),
+          resolveActor: (request) => {
+            const principal = request.sessionPrincipal;
+            return principal
+              ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+              : null;
+          }
+        });
+      }
     }
     // Legacy agent-center self-service reads (home/market/launch surfaces):
     // honest projection of the KeeCo authoring domain; grants stay an empty

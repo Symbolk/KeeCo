@@ -675,31 +675,42 @@ export class PgA2APeerApprovalStore implements A2APeerApprovalStore {
   }
 
   async approvePeer(input: ApprovePeerInput): Promise<A2APeerApprovalRecord> {
-    // Same-facts re-approval is idempotent (no revision bump); ANY change —
-    // including re-approving a revoked/disabled peer — bumps the revision so
-    // credential resolvers sealed against the previous facts re-verify.
+    // Same-facts re-approval is idempotent (no revision bump) AND RETURNS the
+    // existing record; ANY change — including re-approving a revoked/disabled
+    // peer — bumps the revision so credential resolvers sealed against the
+    // previous facts re-verify. One round trip: the CTE upsert returns the
+    // updated row, and only when the arbitration WHERE skipped the update
+    // (same facts, still live) does the fallback arm return the current row.
     const result = await this.query(
-      `INSERT INTO ${this.table} (
-         peer_id, tenant_id, workspace_id, card_json, card_version, base_url,
-         credential_ref, revision, enabled, revoked_at, approved_by, created_at, updated_at
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,1,true,NULL,$8,$9,$9)
-       ON CONFLICT (tenant_id, workspace_id, peer_id) DO UPDATE SET
-         card_json = EXCLUDED.card_json,
-         card_version = EXCLUDED.card_version,
-         base_url = EXCLUDED.base_url,
-         credential_ref = EXCLUDED.credential_ref,
-         revision = ${this.table}.revision + 1,
-         enabled = true,
-         revoked_at = NULL,
-         approved_by = EXCLUDED.approved_by,
-         updated_at = EXCLUDED.updated_at
-       WHERE ${this.table}.card_json IS DISTINCT FROM EXCLUDED.card_json
-          OR ${this.table}.card_version IS DISTINCT FROM EXCLUDED.card_version
-          OR ${this.table}.base_url IS DISTINCT FROM EXCLUDED.base_url
-          OR ${this.table}.credential_ref IS DISTINCT FROM EXCLUDED.credential_ref
-          OR ${this.table}.enabled IS NOT TRUE
-          OR ${this.table}.revoked_at IS NOT NULL
-       RETURNING *`,
+      `WITH upsert AS (
+         INSERT INTO ${this.table} (
+           peer_id, tenant_id, workspace_id, card_json, card_version, base_url,
+           credential_ref, revision, enabled, revoked_at, approved_by, created_at, updated_at
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,1,true,NULL,$8,$9,$9)
+         ON CONFLICT (tenant_id, workspace_id, peer_id) DO UPDATE SET
+           card_json = EXCLUDED.card_json,
+           card_version = EXCLUDED.card_version,
+           base_url = EXCLUDED.base_url,
+           credential_ref = EXCLUDED.credential_ref,
+           revision = ${this.table}.revision + 1,
+           enabled = true,
+           revoked_at = NULL,
+           approved_by = EXCLUDED.approved_by,
+           updated_at = EXCLUDED.updated_at
+         WHERE ${this.table}.card_json IS DISTINCT FROM EXCLUDED.card_json
+            OR ${this.table}.card_version IS DISTINCT FROM EXCLUDED.card_version
+            OR ${this.table}.base_url IS DISTINCT FROM EXCLUDED.base_url
+            OR ${this.table}.credential_ref IS DISTINCT FROM EXCLUDED.credential_ref
+            OR ${this.table}.enabled IS NOT TRUE
+            OR ${this.table}.revoked_at IS NOT NULL
+         RETURNING *
+       )
+       SELECT * FROM upsert
+       UNION ALL
+       SELECT * FROM ${this.table}
+       WHERE peer_id = $1 AND tenant_id = $2 AND workspace_id = $3
+         AND NOT EXISTS (SELECT 1 FROM upsert)
+       LIMIT 1`,
       [
         input.peerId,
         input.tenantId,

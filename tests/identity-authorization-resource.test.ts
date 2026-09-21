@@ -39,12 +39,14 @@ const TENANT = 'tenant-a';
 // ---------------------------------------------------------------------------
 
 describe('resource permission registry', () => {
-  it('defines exactly the ten codes, all in the plugin./mcp. namespaces', () => {
-    expect(RESOURCE_PERMISSION_DEFINITIONS).toHaveLength(10);
-    expect(RESOURCE_PERMISSION_CODES).toHaveLength(10);
-    expect(new Set(RESOURCE_PERMISSION_CODES).size).toBe(10);
+  it('defines exactly the eleven codes, all in the plugin./mcp./a2a. namespaces', () => {
+    expect(RESOURCE_PERMISSION_DEFINITIONS).toHaveLength(11);
+    expect(RESOURCE_PERMISSION_CODES).toHaveLength(11);
+    expect(new Set(RESOURCE_PERMISSION_CODES).size).toBe(11);
     for (const code of RESOURCE_PERMISSION_CODES) {
-      expect(code.startsWith('plugin.') || code.startsWith('mcp.')).toBe(true);
+      expect(code.startsWith('plugin.') || code.startsWith('mcp.') || code.startsWith('a2a.')).toBe(
+        true
+      );
     }
     // Disjoint from the frozen legacy catalog by construction.
     const legacy = new Set(PERMISSION_DEFINITIONS.map((definition) => definition.code));
@@ -139,9 +141,9 @@ describe('resource permission registry', () => {
   });
 
   it('combined catalogs merge without touching the frozen legacy constants', () => {
-    expect(combinedPermissionDefinitions()).toHaveLength(53);
-    // 0052 widening: 43 legacy + 10 resource codes for system_admin.
-    expect(combinedRolePermissionGrants().system_admin).toHaveLength(53);
+    expect(combinedPermissionDefinitions()).toHaveLength(54);
+    // 0052 widening + 0055 a2a.manage: 43 legacy + 11 resource codes for system_admin.
+    expect(combinedRolePermissionGrants().system_admin).toHaveLength(54);
     expect(combinedRolePermissionGrants().member).toEqual([
       'workspace.access',
       'usage.view_self',
@@ -227,7 +229,7 @@ describe('memory directory seed extension', () => {
 
   it('the extension layers the resource codes on top (deployment order, memory twin)', async () => {
     const stack = makeUserStack(true);
-    expect(await stack.directory.listPermissions()).toHaveLength(53);
+    expect(await stack.directory.listPermissions()).toHaveLength(54);
     await stack.seedUser('admin', ['tenant_admin']);
     expect(
       await stack.service.authorize({

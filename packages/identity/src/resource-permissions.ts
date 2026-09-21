@@ -96,7 +96,7 @@ export type McpOperationName = 'connect' | 'list' | 'call' | 'input' | 'recover'
 // Permission codes
 // ---------------------------------------------------------------------------
 
-/** The ten resource-authorization codes (plugin.* + mcp.*). */
+/** The resource-authorization codes (plugin.* + mcp.* + a2a.*). */
 export type ResourcePermissionCode =
   | 'plugin.import'
   | 'plugin.manage'
@@ -107,7 +107,8 @@ export type ResourcePermissionCode =
   | 'mcp.connect'
   | 'mcp.list'
   | 'mcp.call'
-  | 'mcp.recover';
+  | 'mcp.recover'
+  | 'a2a.manage';
 
 /** Registry entry: a {@link PermissionDefinition} whose code is resource-typed. */
 export type ResourcePermissionEntry = PermissionDefinition & { code: ResourcePermissionCode };
@@ -123,7 +124,8 @@ export const RESOURCE_PERMISSION_DEFINITIONS: readonly ResourcePermissionEntry[]
   { code: 'mcp.connect', name: 'Connect installed MCP servers' },
   { code: 'mcp.list', name: 'List installed MCP servers and tools' },
   { code: 'mcp.call', name: 'Call installed MCP tools' },
-  { code: 'mcp.recover', name: 'Recover installed MCP bindings' }
+  { code: 'mcp.recover', name: 'Recover installed MCP bindings' },
+  { code: 'a2a.manage', name: 'Manage A2A peers and outbound credentials' }
 ];
 
 /** Codes in registry order; disjoint from the 43 legacy codes by prefix. */
@@ -183,9 +185,10 @@ export const MCP_OPERATION_PERMISSIONS: Readonly<Record<McpOperationName, Resour
  * Resource grants per built-in role — the exact matrix the 0050 candidate
  * seeds; every role is stated, none is implied:
  *
- * - system_admin, tenant_admin: all ten codes (the resource slice follows
- *   the two full-administration roles, like agent.manage / sandbox.* before
- *   it);
+ * - system_admin, tenant_admin: all resource codes (the resource slice
+ *   follows the two full-administration roles, like agent.manage / sandbox.*
+ *   before it; a2a.manage joins with 0055 — outbound peers are
+ *   operator-approved);
  * - member: plugin.read + plugin.invoke — a member can browse installs and
  *   execute components through the standard platform, but not import,
  *   manage, or recover;
@@ -214,7 +217,8 @@ export const RESOURCE_ROLE_GRANTS: Readonly<Record<string, readonly ResourcePerm
       'mcp.connect',
       'mcp.list',
       'mcp.call',
-      'mcp.recover'
+      'mcp.recover',
+      'a2a.manage'
     ],
     platform_operator: [],
     license_admin: [],
@@ -229,7 +233,8 @@ export const RESOURCE_ROLE_GRANTS: Readonly<Record<string, readonly ResourcePerm
       'mcp.connect',
       'mcp.list',
       'mcp.call',
-      'mcp.recover'
+      'mcp.recover',
+      'a2a.manage'
     ],
     api_admin: [],
     model_admin: [],
@@ -243,9 +248,9 @@ export const RESOURCE_ROLE_GRANTS: Readonly<Record<string, readonly ResourcePerm
 // ---------------------------------------------------------------------------
 
 /**
- * Legacy 43 + resource 10 permission definitions, for environments that
+ * Legacy 43 + resource 11 permission definitions, for environments that
  * seed both generations at once (the InMemoryRoleDirectoryStore extension
- * parameter; the PG authority gets the same set from 0040 + 0050).
+ * parameter; the PG authority gets the same set from 0040 + 0050 + 0055).
  */
 export function combinedPermissionDefinitions(): PermissionDefinition[] {
   const legacyCodes = new Set(PERMISSION_DEFINITIONS.map((definition) => definition.code));

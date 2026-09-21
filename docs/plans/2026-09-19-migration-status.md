@@ -255,3 +255,23 @@ M01a 已交付 table/tool/writer/file-source 四份机器可读账本、cutover-
   跨进程 `acp-host-grant`；P14-5c 六格式；P15/P17/P18、P19 剩余批次、
   P21c/d、P23/P24/P25e。P22 剩余：真实旧库快照导入演练（当前为合成
   夹具）、与 P18 审计面联动按各自任务验收。
+
+## 2026-09-21 校正（第三十一轮，P19 batch 9）
+
+- P19 batch 9 完成：tenants（8）+ ops（7）中心面真机验收 +
+  plugin-market 六条重验，账本 155 → 176 accepted。脚本
+  `scripts/acceptance/p19-live-batch9-tenants-ops.mjs` 双跑 exit 0；
+  详见 [2026-09-21-p19-round1.md](../verification/2026-09-21-p19-round1.md)
+  第九轮节。
+- 背景：并行会话六连提交（tenant 管理、MaaS 网关、运维台、运行时执行
+  面、sandbox fleet、OAuth 路由字面化）后，0060–0065 迁移由正式
+  migrator 补应用至共享开发库；9d766d4 的实现摘要漂移曾把 plugin-market
+  六条打回（acceptance-stale），本轮同口径重验刷新证据。
+- 连带：`tests/api-tenants-ops.test.ts` 新增（tenants/ops 的 PG 集成
+  测试，补上 accepted 的测试定位前置）；中心面accepted 缺口由此闭合。
+- 门禁：check-api-coverage 0 errors（176 accepted）；
+  boundaries-api-coverage + api-tenants-ops 33/33 绿；新增文件
+  prettier/eslint 通过。
+- 仍开放（承接上轮）：ToB/ToC 预备（Q1–Q3 未确认）；ACP PG；
+  跨进程 `acp-host-grant`；P14-5c 六格式；P15/P17/P18、P19 剩余批次、
+  P21c/d、P23/P24/P25e。

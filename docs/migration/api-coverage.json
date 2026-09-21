@@ -347,10 +347,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-authz.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "56f8ff14f2e0235268dd89233a1834886b71f0e309e8ac365614764ea62e41e6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -640,10 +650,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-authz.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "56f8ff14f2e0235268dd89233a1834886b71f0e309e8ac365614764ea62e41e6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -1188,10 +1208,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-asr.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "43a1babb7cfb8ba9d33949455420a871dfbf47996c1484fbecd7dc8de09e46fe",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -1964,10 +1994,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-branding.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "ed3acf13fc575e96321acb0e48a5653fe84316a8d253f4b92dd4ba5f7824f801",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -2003,10 +2043,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-authz.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "56f8ff14f2e0235268dd89233a1834886b71f0e309e8ac365614764ea62e41e6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -3136,10 +3186,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-asr.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "43a1babb7cfb8ba9d33949455420a871dfbf47996c1484fbecd7dc8de09e46fe",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -3837,10 +3897,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-collaboration-legacy.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "a6a2ad226db55649abcd89f7868b551d8f5587ce1ba672a4afb3ce97d1f987b1",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -4094,10 +4164,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-collaboration-legacy.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "a6a2ad226db55649abcd89f7868b551d8f5587ce1ba672a4afb3ce97d1f987b1",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -4313,10 +4393,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/conversion-e2e.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "a2c082cdeb5475af375091f137fc341208455105748d6a5e702e195c0cd5d8cd",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -4500,10 +4590,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-core-memory.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "71bac7e62c153712cf6647f4cdb6776605df681eccb27525e91df8c6d3618cbf",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -5451,10 +5551,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -5622,10 +5732,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -6467,10 +6587,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -6673,10 +6803,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-matter.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "d8bb15da3de377a9caa9b2b5e08fd52bc69c41479bb6b932bca58948f640395f",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -6800,10 +6940,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -6924,10 +7074,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-notifications.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "688a37172f96161f8e3b6a7d4b09b96345442d196056d78796dfc35a9a7d4125",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -7196,10 +7356,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-auth.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "56f8ff14f2e0235268dd89233a1834886b71f0e309e8ac365614764ea62e41e6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -7891,10 +8061,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/boundaries-api-coverage.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "842ba651f9022035829282d93972e4963868290a3259384f664f89185d0e705d",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -8191,10 +8371,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-agent-candidate-evidence.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "46b91a4475034d7a6de3c7ebc0e613083e7768678acfe08f2ef2cdf84514189e",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -9258,10 +9448,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/collaboration-ws-session.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "56f8ff14f2e0235268dd89233a1834886b71f0e309e8ac365614764ea62e41e6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -9760,10 +9960,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/identity-authorization.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "33463b04759b417c20eb046badfc2c474954dfbc29a63056392016da2d395dcf",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -10341,10 +10551,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-auth.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "56f8ff14f2e0235268dd89233a1834886b71f0e309e8ac365614764ea62e41e6",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -10376,10 +10596,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-memory-workbench.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "e9e57c49a34262b58186f507e9523532a80d9326dc6d1fe1acfde03adeeb7210",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -10481,10 +10711,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-memory-workbench.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "e9e57c49a34262b58186f507e9523532a80d9326dc6d1fe1acfde03adeeb7210",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -10581,10 +10821,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-memory-workbench.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "e9e57c49a34262b58186f507e9523532a80d9326dc6d1fe1acfde03adeeb7210",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -10721,10 +10971,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog-wiring.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -10833,10 +11093,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -11223,10 +11493,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "9f5998428770f86601e07b7b6188f7eb1e8ba3875a9ee68cdcd72f89797dcd2c",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -13656,10 +13936,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/app-service-accounts.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "59365d84c991f5dd74f83ffa904a8ea5c6ad636b181ed92b9e889949afbe11c3",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -14417,10 +14707,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tags.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "eb99a2e5605436f7ea2ac384d75221ad7e92cd1008ce350699b02d312284d62b",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -15442,10 +15742,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflows.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "039e96a3713347ebc18b85c96f815af3aeff1e35043ca6cd36f23536108450b8",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,
@@ -15516,10 +15826,20 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-workflows.test.ts"
+        },
+        {
+          "kind": "acceptance",
+          "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
+          "sourceDigest": "039e96a3713347ebc18b85c96f815af3aeff1e35043ca6cd36f23536108450b8",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          },
+          "ref": "scripts/acceptance/p19-live-batch1.mjs"
         }
       ],
-      "status": "implemented-unverified",
-      "statusReason": null,
+      "status": "accepted",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
       "gaps": [],
       "needsReview": [],
       "notes": null,

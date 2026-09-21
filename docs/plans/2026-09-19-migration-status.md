@@ -294,3 +294,16 @@ M01a 已交付 table/tool/writer/file-source 四份机器可读账本、cutover-
 - 仍开放（承接上轮）：ToB/ToC 预备（Q1–Q3 未确认）；ACP PG；
   跨进程 `acp-host-grant`；P14-5c 六格式；P15/P17/P18、P19 剩余批次
   （约 223 条 implemented-unverified）、P21c/d、P23/P24/P25e。
+
+## 2026-09-22 校正（第三十三轮，P19 batch 15）
+
+- P19 batch 15 完成：knowledge 自面别名 13 条晋级（引擎边界修复后双跑
+  exit 0）。验收配置补 `knowledge.engine: embedded`——缺该段时知识面
+  引擎恒 503（此前 batch 4 的栈有此配置，重建时丢失）。详见
+  [2026-09-21-p19-round1.md](../verification/2026-09-21-p19-round1.md)
+  第十五轮节。
+- 账本工作区副本含并行会话 batch14 在途晋级（gateway/service-accounts/
+  branding 等 27 条），按其惯例留给它的再生成提交携带。
+- 仍开放（承接上轮）：ToB/ToC 预备（Q1–Q3 未确认）；ACP PG；
+  跨进程 `acp-host-grant`；P14-5c；P15/P17/P18、P19 剩余批次、
+  P21c/d、P23/P24/P25e。

@@ -54,6 +54,8 @@ import {
   type AgentSkillInstruction
 } from './context.js';
 
+const PROCESS_SHUTDOWN_ABORT = new Error('agent runtime process shutdown');
+
 export interface ServiceObservation {
   layer: 'L1' | 'L2' | 'L3';
   level: 'info' | 'warn' | 'error';
@@ -253,6 +255,7 @@ export class AgentRunService {
   private readonly leaseTtlMs: number;
   private readonly maxConcurrentAttempts: number;
   private readonly leaseRenewIntervalMs: number;
+  private closing = false;
   /**
    * O05: attempts this service has claimed and not yet settled. Shared across
    * overlapping dispatchAll calls so the capacity bound is per-service, never
@@ -1210,6 +1213,7 @@ export class AgentRunService {
    * 1, which reproduces the historical sequential dispatch exactly.
    */
   dispatchAll(limit = 64): Promise<number> {
+    if (this.closing) return Promise.resolve(0);
     const pass = this.dispatchPass.then(() => this.dispatchAvailable(limit));
     this.dispatchPass = pass.catch(() => undefined);
     return pass;
@@ -1218,7 +1222,12 @@ export class AgentRunService {
   private async dispatchAvailable(limit: number): Promise<number> {
     let dispatched = 0;
     for (;;) {
+      if (this.closing) {
+        await Promise.allSettled([...this.dispatchTasks]);
+        return dispatched;
+      }
       while (dispatched < limit && this.dispatchTasks.size < this.maxConcurrentAttempts) {
+        if (this.closing) break;
         const claim = await this.store.claimDispatch({
           skipUnserviceable: this.skipUnserviceable,
           workerId: this.workerId,
@@ -1238,9 +1247,14 @@ export class AgentRunService {
       if (dispatched >= limit) break;
       // Capacity is full: wait for any in-flight attempt to settle, then
       // refill — its receipt may have unblocked the run's next call.
-      await Promise.race(this.dispatchTasks);
+      try {
+        await Promise.race(this.dispatchTasks);
+      } catch (error) {
+        if (!this.closing) throw error;
+      }
     }
-    await Promise.all([...this.dispatchTasks]);
+    if (this.closing) await Promise.allSettled([...this.dispatchTasks]);
+    else await Promise.all([...this.dispatchTasks]);
     return dispatched;
   }
 
@@ -1411,6 +1425,7 @@ export class AgentRunService {
     // Cancellation signal (E01 round-6): aborts when the run is canceled,
     // so the executor — model wire call or plugin operation — can stop.
     const controller = new AbortController();
+    if (this.closing) controller.abort(PROCESS_SHUTDOWN_ABORT);
     const runControllers = this.inflight.get(claim.run.id) ?? new Set<AbortController>();
     this.inflight.set(claim.run.id, runControllers);
     runControllers.add(controller);
@@ -1475,11 +1490,15 @@ export class AgentRunService {
         },
         { signal: controller.signal }
       );
+    } catch (error) {
+      if (this.closing || controller.signal.reason === PROCESS_SHUTDOWN_ABORT) return;
+      throw error;
     } finally {
       clearInterval(heartbeat);
       runControllers.delete(controller);
       if (runControllers.size === 0) this.inflight.delete(claim.run.id);
     }
+    if (this.closing || controller.signal.reason === PROCESS_SHUTDOWN_ABORT) return;
     await this.submitReceipt(claim.attempt.id, receipt);
   }
 
@@ -1676,6 +1695,20 @@ export class AgentRunService {
       if (dispatched === 0) break;
     }
     return total;
+  }
+
+  /**
+   * Process-shutdown fence: stop claiming durable work, abort every operation
+   * this process currently owns, and wait for their dispatch chains to
+   * relinquish local resources. No run is marked canceled; unfinished ledger
+   * leases remain the recovery authority for the next worker.
+   */
+  async quiesce(): Promise<void> {
+    this.closing = true;
+    for (const controllers of this.inflight.values())
+      for (const controller of controllers) controller.abort(PROCESS_SHUTDOWN_ABORT);
+    await this.dispatchPass.catch(() => undefined);
+    await Promise.allSettled([...this.dispatchTasks]);
   }
 
   /** Applies an executor receipt (from any worker, any generation) and continues. */

@@ -223,6 +223,47 @@ describe('run API', () => {
     expect(settled.output).toBe('late answer');
   });
 
+  it('aborts an owned model attempt so application shutdown is bounded', async () => {
+    let markStarted: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    let aborted = false;
+    const blockingModel: ModelClient = {
+      id: 'shutdown-aware',
+      generate(request) {
+        markStarted();
+        return new Promise((_, reject) => {
+          const stop = () => {
+            aborted = true;
+            reject(new Error('shutdown'));
+          };
+          if (request.signal?.aborted) stop();
+          else request.signal?.addEventListener('abort', stop, { once: true });
+        });
+      }
+    };
+    const built = await buildApp(config(), { modelClient: blockingModel });
+    cleanup.push(() => built.app.close());
+    const submitted = await built.app.inject({
+      method: 'POST',
+      url: '/api/v1/runs',
+      payload: { idempotencyKey: 'api-shutdown-0001', prompt: 'slow run', tools: [] }
+    });
+    expect(submitted.statusCode).toBe(202);
+    await started;
+
+    await expect(
+      Promise.race([
+        built.app.close(),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('application close timed out')), 2_000)
+        )
+      ])
+    ).resolves.toBeUndefined();
+    expect(aborted).toBe(true);
+  });
+
   it('bridges run observations into the monitor diagnostics ring', async () => {
     const { app: server, monitor } = await buildApp(config());
     cleanup.push(() => server.close());

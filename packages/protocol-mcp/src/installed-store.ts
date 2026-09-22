@@ -57,6 +57,12 @@ export interface InstalledMcpBinding {
   fingerprint: string;
   context: StandardResourceContext;
   ownerId: string;
+  /**
+   * Durable takeover boundary for a lease-aware owner. The owner stops new
+   * admission one cleanup deadline before this instant. `null` denotes a
+   * pre-lease row and is deliberately never treated as expired.
+   */
+  ownerLeaseUntil: string | null;
   packageKey: string | null;
   approvalId: string | null;
   approvalRevision: number | null;
@@ -74,8 +80,8 @@ export interface InstalledMcpStore {
   readonly durability: 'memory' | 'postgres';
   /** Synchronous mutation under one tenant-scoped durable transaction; throwing rolls back. */
   transact<T>(tenantId: string, mutate: (state: InstalledMcpState) => T): Promise<T>;
-  /** Startup index of cleanly suspended bindings (ids only); resume re-verifies each one. */
-  listSuspended(): Promise<{ tenantId: string; id: string }[]>;
+  /** Startup index of clean suspensions and lease-expired live owners. */
+  listRecoverable(at: string): Promise<{ tenantId: string; id: string }[]>;
 }
 export class InMemoryInstalledMcpStore implements InstalledMcpStore {
   readonly durability = 'memory' as const;
@@ -87,11 +93,19 @@ export class InMemoryInstalledMcpStore implements InstalledMcpStore {
     this.states.set(tenantId, structuredClone(state));
     return result;
   }
-  async listSuspended(): Promise<{ tenantId: string; id: string }[]> {
+  async listRecoverable(at: string): Promise<{ tenantId: string; id: string }[]> {
+    const boundary = Date.parse(at);
+    if (!Number.isFinite(boundary)) throw new Error('Invalid MCP recovery boundary');
     const rows: { tenantId: string; id: string }[] = [];
     for (const [tenantId, state] of this.states)
       for (const binding of state.bindings)
-        if (binding.state === 'suspended') rows.push({ tenantId, id: binding.id });
+        if (
+          binding.state === 'suspended' ||
+          ((binding.state === 'preparing' || binding.state === 'ready') &&
+            binding.ownerLeaseUntil !== null &&
+            Date.parse(binding.ownerLeaseUntil) <= boundary)
+        )
+          rows.push({ tenantId, id: binding.id });
     return rows;
   }
   /** Test/inspection only: a defensive copy of the persisted tenant partition. */
@@ -107,9 +121,18 @@ const TABLES = [
 export class PgInstalledMcpStore implements InstalledMcpStore {
   readonly durability = 'postgres' as const;
   constructor(private readonly pool: Pool) {}
-  async listSuspended(): Promise<{ tenantId: string; id: string }[]> {
+  async listRecoverable(at: string): Promise<{ tenantId: string; id: string }[]> {
     const result = await this.pool.query<{ tenant_id: string; id: string }>(
-      "SELECT tenant_id, id FROM mcp_installed_bindings WHERE facts->>'state'='suspended' ORDER BY tenant_id, id"
+      `SELECT tenant_id, id
+       FROM mcp_installed_bindings
+       WHERE facts->>'state'='suspended'
+          OR (
+            facts->>'state' IN ('preparing','ready')
+            AND jsonb_typeof(facts->'ownerLeaseUntil')='string'
+            AND facts->>'ownerLeaseUntil' <= $1
+          )
+       ORDER BY tenant_id, id`,
+      [at]
     );
     return result.rows.map((row) => ({ tenantId: row.tenant_id, id: row.id }));
   }

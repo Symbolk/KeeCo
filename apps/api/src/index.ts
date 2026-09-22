@@ -13,13 +13,17 @@ async function main() {
       process.exit(1);
     }, 10000);
     force.unref();
+    let closed = false;
     try {
       await app.close();
+      closed = true;
     } catch {
       console.error('Shutdown failed');
       process.exitCode = 1;
     } finally {
-      clearTimeout(force);
+      // A rejected close is not a cleanup receipt. Keep the final process
+      // fence armed while any failed owner still holds an active handle.
+      if (closed) clearTimeout(force);
     }
   };
   process.once('SIGTERM', () => {

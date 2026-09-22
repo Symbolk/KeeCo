@@ -180,7 +180,7 @@ describePg(
         ).record.state
       ).toBe('succeeded');
       await a.owner.close();
-      expect(await a.installedStore.listSuspended()).toEqual([
+      expect(await a.installedStore.listRecoverable(new Date().toISOString())).toEqual([
         { tenantId: actor.tenantId, id: stored!['id'] }
       ]);
       expect(await peer.connections()).toBe(0);
@@ -195,7 +195,7 @@ describePg(
         { value: 'again' }
       );
       expect(outcome.record.state).toBe('succeeded');
-      expect(await b.installedStore.listSuspended()).toEqual([]);
+      expect(await b.installedStore.listRecoverable(new Date().toISOString())).toEqual([]);
       // A third process cannot adopt what B still owns; a new runtime observes the persisted send
       // facts without resending.
       const c = pgHarness();

@@ -424,6 +424,11 @@ export async function buildApp(
     channelBotLink?: FeishuBotLinkResolver | null;
   } = {}
 ) {
+  // The process entrypoint has a ten-second final watchdog. Resource owners
+  // receive a smaller shared budget so app.close() can identify the exact
+  // overdue owner and fail before the process-level fence fires.
+  const cleanupBudgetMs = 8_000;
+  const mcpOwnerCloseTimeoutMs = 5_000;
   const uiDirectory = resolve(options.uiDirectory ?? 'dist/client');
   const hasUI = existsSync(resolve(uiDirectory, 'index.html'));
   // Single-port development: a configured upstream replaces the built bundle
@@ -885,7 +890,19 @@ export async function buildApp(
           policy: mcpPolicy,
           secrets: secretsBox,
           intents: new PgMcpIntentStore(pool),
-          decisions: mcpInputDecisions
+          decisions: mcpInputDecisions,
+          limits: { closeTimeoutMs: mcpOwnerCloseTimeoutMs },
+          ownerLeaseTtlMs: 30_000,
+          ownerLeaseRenewMs: 5_000,
+          onOwnerDiagnostic: (event) => {
+            monitor.record({
+              layer: 'L3',
+              level: event.name === 'lease_renew_failed' ? 'warn' : 'error',
+              component: 'protocol-mcp',
+              name: `installed_mcp.${event.name}`,
+              message: `${event.bindingId} (tenant ${event.tenantId}): ${event.message}`
+            });
+          }
         })
       : null;
   const standardPluginStore = pool ? new PgPluginPlatformStore(pool) : null;
@@ -919,7 +936,7 @@ export async function buildApp(
         createMcpPluginExecutor({ owner: installedMcp, pluginKey: packageKey }).executor
       );
     }
-    const resumed = await installedMcp.resumeSuspended();
+    const resumed = await installedMcp.resumeRecoverable();
     for (const failure of resumed.failed) {
       monitor.record({
         layer: 'L3',
@@ -1780,6 +1797,10 @@ export async function buildApp(
     genReqId: () => randomUUID(),
     requestIdHeader: false,
     bodyLimit: 65536,
+    // Every long-lived surface owns an explicit preClose hook (SSE, WebSocket,
+    // dispatch). Once those hooks settle, remaining browser HTTP connections
+    // are passive/stale and must not hold the process past its shutdown fence.
+    forceCloseConnections: true,
     // Legacy chi had no param length cap; the plugin tool surface validates
     // path values itself at ≤256 chars, so the router must let them through.
     maxParamLength: 256,
@@ -2022,20 +2043,48 @@ export async function buildApp(
     });
   });
   app.addHook('preClose', async () => {
+    const preCloseStarted = performance.now();
+    const preCloseDeadline = Date.now() + 7_000;
+    const settlePhase = async (name: string, work: Promise<unknown>): Promise<void> => {
+      const phaseStarted = performance.now();
+      const remaining = Math.max(1, preCloseDeadline - Date.now());
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      try {
+        await Promise.race([
+          work,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error(`Pre-close phase ${name} exceeded shutdown deadline`)),
+              remaining
+            );
+          })
+        ]);
+        app.log.info(
+          {
+            component: 'shutdown',
+            phase: name,
+            durationMs: Math.round(performance.now() - phaseStarted)
+          },
+          'Pre-close phase settled'
+        );
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
     for (const close of streams) close();
     clearInterval(dispatcher);
     if (channelOutboundTick) clearInterval(channelOutboundTick);
     if (channelReconcileTick) clearInterval(channelReconcileTick);
     if (knowledgePollTick) clearInterval(knowledgePollTick);
     if (traceArchiveTick) clearInterval(traceArchiveTick);
-    // Shutdown convergence: stop accepting kicks, wait out the in-flight pass,
-    // then drain what settled receipts left dispatchable and converge outer
-    // runs once more. Drain failures must not mask resource cleanup.
+    // Shutdown convergence: stop accepting kicks, abort and await work owned
+    // by this process, then converge collaboration projections once more.
+    // Durable unfinished leases recover in the next worker; shutdown must not
+    // claim new outbox work merely to empty the queue.
     pumpClosing = true;
-    await pumpSettled;
+    await settlePhase('agent-dispatch', Promise.all([service.quiesce(), pumpSettled]));
     try {
-      await service.drain();
-      await collaboration.reconcileAll();
+      await settlePhase('collaboration-reconcile', collaboration.reconcileAll());
     } catch (error) {
       monitor.record({
         layer: 'L3',
@@ -2045,57 +2094,95 @@ export async function buildApp(
         message: error instanceof Error ? error.message : 'shutdown drain failed'
       });
     }
+    app.log.info(
+      {
+        component: 'shutdown',
+        durationMs: Math.round(performance.now() - preCloseStarted)
+      },
+      'Application pre-close settled'
+    );
   });
   app.addHook('onClose', async () => {
     usageFlusher?.stop();
     if (cleanupTick) clearInterval(cleanupTick);
     mcpInputDecisions?.close();
+    const cleanupDeadline = Date.now() + cleanupBudgetMs;
+    const releaseOwner = async (
+      owner: string,
+      release: () => Promise<unknown> | unknown
+    ): Promise<void> => {
+      const ownerStarted = performance.now();
+      const remaining = Math.max(1, cleanupDeadline - Date.now());
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      try {
+        await Promise.race([
+          Promise.resolve().then(release),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error(`Resource owner ${owner} exceeded shutdown deadline`)),
+              remaining
+            );
+          })
+        ]);
+        const durationMs = Math.round(performance.now() - ownerStarted);
+        monitor.record({
+          layer: 'L5',
+          level: 'info',
+          component: 'api',
+          name: 'resource.cleanup_complete',
+          message: `${owner} released in ${durationMs}ms`
+        });
+        app.log.info({ component: 'shutdown', owner, durationMs }, 'Resource owner released');
+      } catch (error) {
+        const durationMs = Math.round(performance.now() - ownerStarted);
+        const message = error instanceof Error ? error.message : 'resource cleanup failed';
+        monitor.record({
+          layer: 'L5',
+          level: 'error',
+          component: 'api',
+          name: 'resource.cleanup_failed',
+          message: `${owner} after ${durationMs}ms: ${message}`
+        });
+        app.log.error(
+          { component: 'shutdown', owner, durationMs, err: error },
+          'Resource owner cleanup failed'
+        );
+        throw error;
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
     // Borrowers drain before the infrastructure owners. One failed owner must
     // not skip the other releases or strand the database pool.
     const businessRelease = await Promise.allSettled([
-      cleanupPass,
+      releaseOwner('personal-space-cleanup', () => cleanupPass),
       // Cordis disposal reports callback failures through its logger; await the
       // resource owner directly as well so shutdown failure remains observable.
-      automation?.close(),
-      automationFiber?.dispose(),
-      nonModelUsage?.close(),
-      installedMcp?.close(),
-      (async () => {
-        const officeRelease = await Promise.allSettled([officeRuntime?.close()]);
+      releaseOwner('automation', () => automation?.close()),
+      releaseOwner('automation-fiber', () => automationFiber?.dispose()),
+      releaseOwner('usage-metering', () => nonModelUsage?.close()),
+      releaseOwner('installed-mcp', () => installedMcp?.close()),
+      releaseOwner('office-runtime', async () => {
         if (officeRuntime) unregisterTrustedPluginExecutorInstance(officeRuntime.executor);
-        const computeRelease = await Promise.allSettled([officeComputeHost?.dispose()]);
-        const failures = [...officeRelease, ...computeRelease].filter(
-          (result): result is PromiseRejectedResult => result.status === 'rejected'
-        );
-        if (failures.length)
-          throw new AggregateError(
-            failures.map((result) => result.reason),
-            'Office cleanup failed'
-          );
-      })(),
-      teamSpaceFiber?.dispose(),
-      accountIdentityFiber?.dispose(),
-      memoryFiber?.dispose(),
-      memoryWorkbenchFiber?.dispose()
+        await officeRuntime?.close();
+      }),
+      releaseOwner('office-compute-host', () => officeComputeHost?.dispose()),
+      releaseOwner('team-space-fiber', () => teamSpaceFiber?.dispose()),
+      releaseOwner('account-identity-fiber', () => accountIdentityFiber?.dispose()),
+      releaseOwner('memory-fiber', () => memoryFiber?.dispose()),
+      releaseOwner('memory-workbench-fiber', () => memoryWorkbenchFiber?.dispose())
     ]);
     const infrastructureRelease = await Promise.allSettled([
-      runtime.close(),
-      sandbox?.close(),
-      redisConnection?.close()
+      releaseOwner('cordis-runtime', () => runtime.close()),
+      releaseOwner('sandbox', () => sandbox?.close()),
+      releaseOwner('redis', () => redisConnection?.close())
     ]);
-    const poolRelease = await Promise.allSettled([pool?.end()]);
+    const poolRelease = await Promise.allSettled([
+      releaseOwner('postgres-pool', () => pool?.end())
+    ]);
     const failed = [...businessRelease, ...infrastructureRelease, ...poolRelease].filter(
       (result): result is PromiseRejectedResult => result.status === 'rejected'
     );
-    for (const failure of failed)
-      monitor.record({
-        layer: 'L5',
-        level: 'error',
-        component: 'api',
-        name: 'resource.cleanup_failed',
-        message:
-          failure.reason instanceof Error ? failure.reason.message : 'resource cleanup failed'
-      });
     if (failed.length)
       throw new AggregateError(
         failed.map((result) => result.reason),
@@ -3563,8 +3650,19 @@ export async function buildApp(
       // terminate the transport here; collaboration state is already durable
       // and reconnect/replay is the recovery contract.
       preClose(done) {
+        const started = performance.now();
         for (const client of this.websocketServer.clients) client.terminate();
-        this.websocketServer.close(done);
+        this.websocketServer.close((error) => {
+          this.log.info(
+            {
+              component: 'shutdown',
+              phase: 'collaboration-websocket',
+              durationMs: Math.round(performance.now() - started)
+            },
+            'Pre-close phase settled'
+          );
+          done(error);
+        });
       }
     });
     registerCollaborationWebSockets(app, {
@@ -3666,14 +3764,24 @@ export async function buildApp(
             if (!socket.destroyed) socket.destroy();
           });
       } else if (bridgeUpgrade) {
-        bridgeUpgrade(request, socket, head);
+        bridgeUpgrade.handle(request, socket, head);
       } else {
         socket.destroy();
       }
     };
     app.server.on('upgrade', onUpgrade);
     app.addHook('preClose', async () => {
+      const started = performance.now();
       app.server.off('upgrade', onUpgrade);
+      await bridgeUpgrade?.close();
+      app.log.info(
+        {
+          component: 'shutdown',
+          phase: 'upgrade-router',
+          durationMs: Math.round(performance.now() - started)
+        },
+        'Pre-close phase settled'
+      );
     });
     if (!pool)
       monitor.record({

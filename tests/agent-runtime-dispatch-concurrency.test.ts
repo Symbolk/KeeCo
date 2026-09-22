@@ -185,6 +185,28 @@ describe('O05 bounded dispatch concurrency', () => {
     expect(await dispatching).toBe(2);
     expect(model.max).toBe(1);
   });
+
+  it('quiesces owned attempts on process shutdown without claiming more work', async () => {
+    const handle: StoreHandle = { store: new InMemoryRunStore() };
+    const model = new BlockingModel();
+    const { service } = makeService(handle, model);
+    const first = runOf(
+      await service.submit({ idempotencyKey: 'shutdown-1', prompt: 'slow', tools: [] })
+    );
+    const second = runOf(
+      await service.submit({ idempotencyKey: 'shutdown-2', prompt: 'queued', tools: [] })
+    );
+    const dispatching = service.dispatchAll();
+    await model.waitStarted(1);
+
+    await service.quiesce();
+    expect(await dispatching).toBe(1);
+    expect(model.aborted).toBe(1);
+    expect(model.started).toBe(1);
+    expect(await service.dispatchAll()).toBe(0);
+    expect((await handle.store.getRun(first.id))?.status).toBe('running');
+    expect((await handle.store.getRun(second.id))?.usage.attemptsCreated).toBe(0);
+  });
 });
 
 describe('O05 dispatch lease renewal', () => {

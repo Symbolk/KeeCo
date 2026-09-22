@@ -65,6 +65,20 @@ export interface InstalledMcpOptions {
   /** Deadline for one activation/resume (artifact read + approval + catalog probe). Default 30s. */
   activationTimeoutMs?: number;
   /**
+   * Durable owner takeover boundary. The owner stops admission and starts IO
+   * cleanup `closeTimeoutMs` before expiry. Default 90s.
+   */
+  ownerLeaseTtlMs?: number;
+  /** Lease renewal cadence. Default 10s; must leave one full cleanup deadline. */
+  ownerLeaseRenewMs?: number;
+  /** Optional bounded diagnostic sink; it is never an execution authority. */
+  onOwnerDiagnostic?(event: {
+    name: 'lease_renew_failed' | 'lease_lost' | 'lease_cleanup_failed';
+    tenantId: string;
+    bindingId: string;
+    message: string;
+  }): void;
+  /**
    * Trusted owner-routing receipt for a binding still marked live by ANOTHER owner
    * process (crash without suspend). Absence never implies that process has closed.
    */

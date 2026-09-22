@@ -166,7 +166,10 @@ export interface HarnessOptions {
   artifacts?: ArtifactService;
   limits?: InstalledMcpOptions['limits'];
   activationTimeoutMs?: number;
+  ownerLeaseTtlMs?: number;
+  ownerLeaseRenewMs?: number;
   remoteRelease?: InstalledMcpOptions['remoteRelease'];
+  onOwnerDiagnostic?: InstalledMcpOptions['onOwnerDiagnostic'];
   /** Elicitation decision port passed through to every runtime the owner creates. */
   decisions?: McpInputDecisionPort;
   /** Wrap the real owner before handing it to the platform (concurrency probes). */
@@ -222,7 +225,10 @@ export function harness(options: HarnessOptions = {}) {
     intents,
     ...(options.limits ? { limits: options.limits } : {}),
     ...(options.activationTimeoutMs ? { activationTimeoutMs: options.activationTimeoutMs } : {}),
+    ...(options.ownerLeaseTtlMs ? { ownerLeaseTtlMs: options.ownerLeaseTtlMs } : {}),
+    ...(options.ownerLeaseRenewMs ? { ownerLeaseRenewMs: options.ownerLeaseRenewMs } : {}),
     ...(options.remoteRelease ? { remoteRelease: options.remoteRelease } : {}),
+    ...(options.onOwnerDiagnostic ? { onOwnerDiagnostic: options.onOwnerDiagnostic } : {}),
     ...(options.decisions ? { decisions: options.decisions } : {})
   });
   owners['mcp-server'] = options.ownerWrapper ? options.ownerWrapper(owner) : owner;

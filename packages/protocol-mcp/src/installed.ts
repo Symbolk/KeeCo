@@ -47,6 +47,8 @@ interface LiveBinding {
   ready: boolean;
   packageKey: string | null;
   tools: McpTool[];
+  leaseUntilMs: number | null;
+  leaseTimer: ReturnType<typeof setTimeout> | null;
 }
 interface DerivedConfiguration {
   url: string;
@@ -137,17 +139,181 @@ export class InstalledMcpOwner implements StandardResourceOwner {
   private closed = false;
   private readonly closeTimeoutMs: number;
   private readonly activationTimeoutMs: number;
+  private readonly ownerLeaseTtlMs: number;
+  private readonly ownerLeaseRenewMs: number;
+  private readonly ownerLeaseTick: ReturnType<typeof setInterval>;
+  private leaseRenewal: Promise<void> | null = null;
   constructor(private readonly options: InstalledMcpOptions) {
     this.closeTimeoutMs = options.limits?.closeTimeoutMs ?? 30_000;
     this.activationTimeoutMs = options.activationTimeoutMs ?? 30_000;
-    for (const value of [this.closeTimeoutMs, this.activationTimeoutMs])
+    this.ownerLeaseTtlMs = options.ownerLeaseTtlMs ?? 90_000;
+    this.ownerLeaseRenewMs = options.ownerLeaseRenewMs ?? 10_000;
+    for (const value of [
+      this.closeTimeoutMs,
+      this.activationTimeoutMs,
+      this.ownerLeaseTtlMs,
+      this.ownerLeaseRenewMs
+    ])
       if (!Number.isSafeInteger(value) || value < 1) denied('invalid_limits');
+    if (this.ownerLeaseTtlMs <= this.closeTimeoutMs + this.ownerLeaseRenewMs)
+      denied('invalid_limits');
+    this.ownerLeaseTick = setInterval(() => {
+      this.scheduleLeaseRenewal();
+    }, this.ownerLeaseRenewMs);
+    this.ownerLeaseTick.unref();
   }
 
   /** Current-process liveness fence for catalog projections; durable `ready` alone is insufficient. */
   isOwnedReady(bindingId: string): boolean {
     const binding = this.live.get(bindingId);
-    return binding?.ready === true && !binding.stop.signal.aborted;
+    return (
+      binding?.ready === true &&
+      !binding.stop.signal.aborted &&
+      binding.leaseUntilMs !== null &&
+      Date.now() < binding.leaseUntilMs - this.closeTimeoutMs
+    );
+  }
+
+  private reportOwnerDiagnostic(
+    name: 'lease_renew_failed' | 'lease_lost' | 'lease_cleanup_failed',
+    live: LiveBinding,
+    message: string
+  ): void {
+    try {
+      this.options.onOwnerDiagnostic?.({
+        name,
+        tenantId: live.context.actor.tenantId,
+        bindingId: live.id,
+        message
+      });
+    } catch {
+      // Diagnostics are bounded observations, never owner authority.
+    }
+  }
+
+  private leaseExpired(binding: InstalledMcpBinding, at = Date.now()): boolean {
+    if (binding.ownerLeaseUntil === null) return false;
+    const leaseUntil = Date.parse(binding.ownerLeaseUntil);
+    return Number.isFinite(leaseUntil) && leaseUntil <= at;
+  }
+
+  private leaseAdmits(binding: InstalledMcpBinding, at = Date.now()): boolean {
+    if (binding.ownerLeaseUntil === null) return false;
+    const leaseUntil = Date.parse(binding.ownerLeaseUntil);
+    return Number.isFinite(leaseUntil) && at < leaseUntil - this.closeTimeoutMs;
+  }
+
+  private newLeaseUntil(at = Date.now()): string {
+    return new Date(at + this.ownerLeaseTtlMs).toISOString();
+  }
+
+  private armLease(live: LiveBinding, leaseUntil: string): void {
+    const leaseUntilMs = Date.parse(leaseUntil);
+    if (!Number.isFinite(leaseUntilMs)) denied('owner_lease_invalid');
+    if (live.leaseTimer) clearTimeout(live.leaseTimer);
+    live.leaseUntilMs = leaseUntilMs;
+    const delay = Math.max(0, leaseUntilMs - Date.now() - this.closeTimeoutMs);
+    live.leaseTimer = setTimeout(() => {
+      void this.expireLocalLease(live);
+    }, delay);
+    live.leaseTimer.unref();
+  }
+
+  private async expireLocalLease(live: LiveBinding): Promise<void> {
+    if (this.live.get(live.id) !== live || live.stop.signal.aborted) return;
+    live.ready = false;
+    live.stop.abort();
+    this.reportOwnerDiagnostic(
+      'lease_lost',
+      live,
+      'MCP owner lease reached its local admission deadline'
+    );
+    try {
+      await raceAbort(this.quiesce(live), AbortSignal.timeout(this.closeTimeoutMs));
+      if (this.live.get(live.id) === live) this.live.delete(live.id);
+    } catch (error) {
+      try {
+        await this.options.store.transact(live.context.actor.tenantId, (state) => {
+          const binding = state.bindings.find((row) => row.id === live.id);
+          if (
+            !binding ||
+            binding.ownerId !== this.ownerId ||
+            (binding.state !== 'preparing' && binding.state !== 'ready')
+          )
+            return;
+          binding.state = 'failed';
+          binding.failure = 'cleanup_unconfirmed';
+          binding.tools = [];
+          binding.updatedAt = now();
+        });
+      } catch {
+        // If the durable store is also unavailable, the expired lease remains
+        // the only takeover boundary. Diagnostics retain the unresolved cleanup.
+      }
+      this.reportOwnerDiagnostic(
+        'lease_cleanup_failed',
+        live,
+        error instanceof Error ? error.message : 'MCP lease cleanup failed'
+      );
+    }
+  }
+
+  private async renewOwnedLeases(): Promise<void> {
+    if (this.closed || this.live.size === 0) return;
+    const tenants = new Map<string, LiveBinding[]>();
+    for (const live of this.live.values()) {
+      const tenantId = live.context.actor.tenantId;
+      const rows = tenants.get(tenantId) ?? [];
+      rows.push(live);
+      tenants.set(tenantId, rows);
+    }
+    for (const [tenantId, lives] of tenants) {
+      const at = Date.now();
+      const nextLease = this.newLeaseUntil(at);
+      try {
+        const renewed = await this.options.store.transact(tenantId, (state) => {
+          const ids: string[] = [];
+          for (const live of lives) {
+            const binding = state.bindings.find((row) => row.id === live.id);
+            if (
+              !binding ||
+              binding.ownerId !== this.ownerId ||
+              (binding.state !== 'preparing' && binding.state !== 'ready') ||
+              !this.leaseAdmits(binding, at)
+            )
+              continue;
+            binding.ownerLeaseUntil = nextLease;
+            binding.updatedAt = new Date(at).toISOString();
+            ids.push(binding.id);
+          }
+          return ids;
+        });
+        const renewedIds = new Set(renewed);
+        for (const live of lives) {
+          if (this.live.get(live.id) !== live || this.closed) continue;
+          if (renewedIds.has(live.id)) this.armLease(live, nextLease);
+          else void this.expireLocalLease(live);
+        }
+      } catch (error) {
+        for (const live of lives)
+          this.reportOwnerDiagnostic(
+            'lease_renew_failed',
+            live,
+            error instanceof Error ? error.message : 'MCP owner lease renewal failed'
+          );
+        // The existing local deadline remains armed. A transient store
+        // failure may recover; otherwise this owner self-fences before the
+        // durable takeover boundary.
+      }
+    }
+  }
+
+  private scheduleLeaseRenewal(): void {
+    if (this.closed || this.leaseRenewal) return;
+    const renewal = this.renewOwnedLeases().finally(() => {
+      if (this.leaseRenewal === renewal) this.leaseRenewal = null;
+    });
+    this.leaseRenewal = renewal;
   }
 
   // ---------------------------------------------------------------- policy
@@ -483,6 +649,8 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       ready: false,
       packageKey: null,
       tools: [],
+      leaseUntilMs: null,
+      leaseTimer: null,
       preparing: Promise.resolve({ resourceId: id, acquisitionKey: context.acquisitionKey })
     };
     this.live.set(id, live);
@@ -500,8 +668,9 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       AbortSignal.timeout(this.activationTimeoutMs)
     ]);
     try {
-      await this.options.store.transact(tenantId, (state) => {
+      const ownerLeaseUntil = await this.options.store.transact(tenantId, (state) => {
         const old = state.bindings.find((row) => row.id === id);
+        const nextLease = this.newLeaseUntil();
         if (!old) {
           if (live.mode === 'resume') denied('binding_missing');
           state.bindings.push({
@@ -511,6 +680,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
             fingerprint,
             context,
             ownerId: this.ownerId,
+            ownerLeaseUntil: nextLease,
             packageKey: null,
             approvalId: null,
             approvalRevision: null,
@@ -520,22 +690,32 @@ export class InstalledMcpOwner implements StandardResourceOwner {
             createdAt: now(),
             updatedAt: now()
           });
-          return;
+          return nextLease;
         }
         if (old.fingerprint !== fingerprint) denied('binding_conflict');
         if (old.state === 'released' || old.state === 'releasing') denied('binding_revoked');
         if (live.mode === 'resume') {
-          if (old.state !== 'suspended') denied('binding_not_resumable');
+          if (
+            old.state !== 'suspended' &&
+            !((old.state === 'preparing' || old.state === 'ready') && this.leaseExpired(old))
+          )
+            denied('binding_not_resumable');
           old.ownerId = this.ownerId;
+          old.ownerLeaseUntil = nextLease;
           old.state = 'preparing';
           old.tools = [];
           old.failure = null;
           old.updatedAt = now();
-          return;
+          return nextLease;
         }
         if (old.ownerId !== this.ownerId) denied('owner_unconfirmed');
         if (old.state !== 'preparing') denied('binding_requires_release');
+        if (!this.leaseAdmits(old)) denied('owner_lease_expired');
+        old.ownerLeaseUntil = nextLease;
+        old.updatedAt = now();
+        return nextLease;
       });
+      this.armLease(live, ownerLeaseUntil);
       const packageKey = await this.recheck(live);
       const principal =
         (await raceAbort(this.options.policy.activationPrincipal(context, signal), signal)) ??
@@ -640,10 +820,17 @@ export class InstalledMcpOwner implements StandardResourceOwner {
             binding.state = 'failed';
             binding.failure = cleanup ?? failure.code;
             binding.tools = [];
+            if (cleanup === null) binding.ownerLeaseUntil = null;
             binding.updatedAt = now();
           }
         })
         .catch(() => undefined);
+      if (cleanup === null) {
+        if (live.leaseTimer) clearTimeout(live.leaseTimer);
+        live.leaseTimer = null;
+        live.leaseUntilMs = null;
+        if (this.live.get(id) === live) this.live.delete(id);
+      }
       throw failure;
     }
   }
@@ -651,6 +838,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     const binding = state.bindings.find((row) => row.id === id) ?? denied('binding_missing');
     if (binding.ownerId !== this.ownerId) denied('owner_unconfirmed');
     if (binding.state !== expected) denied('binding_revoked');
+    if (!this.leaseAdmits(binding)) denied('owner_lease_expired');
     return binding;
   }
   private activationInvocation(
@@ -695,6 +883,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       const binding = state.bindings.find((row) => row.id === id) ?? denied('binding_missing');
       if (binding.ownerId !== this.ownerId) denied('owner_unconfirmed');
       if (binding.state !== 'preparing' && binding.state !== 'ready') denied('binding_revoked');
+      if (!this.leaseAdmits(binding)) denied('owner_lease_expired');
       const approval =
         state.approvals.find(
           (row) =>
@@ -815,10 +1004,16 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     if (stored.fingerprint !== fingerprintOf(context)) denied('binding_conflict');
     let live = this.live.get(id);
     if (!live) {
-      // A cleanly suspended binding may be resumed by this process after re-verification;
-      // a binding another process still marks live is refused until that owner confirms.
-      if (stored.state === 'preparing' || stored.state === 'ready') denied('owner_unconfirmed');
-      if (stored.state !== 'suspended') denied('binding_revoked');
+      // A clean suspension or an expired lease may be claimed only through the
+      // durable owner-token transition in prepare(). A pre-lease live row is
+      // deliberately not recoverable without a trusted release receipt.
+      if (
+        stored.state !== 'suspended' &&
+        !((stored.state === 'preparing' || stored.state === 'ready') && this.leaseExpired(stored))
+      ) {
+        if (stored.state === 'preparing' || stored.state === 'ready') denied('owner_unconfirmed');
+        denied('binding_revoked');
+      }
       live = this.publish(id, stored.context, 'resume');
     }
     await live.preparing;
@@ -860,18 +1055,27 @@ export class InstalledMcpOwner implements StandardResourceOwner {
    * Startup recovery: re-verify and resume every binding a previous process suspended
    * cleanly. Each failure is reported (and persisted as `failed`), never hidden.
    */
-  async resumeSuspended(): Promise<{
+  async resumeRecoverable(): Promise<{
     resumed: string[];
     failed: { id: string; tenantId: string; code: string }[];
   }> {
     if (this.closed) denied('closed');
     const resumed: string[] = [];
     const failed: { id: string; tenantId: string; code: string }[] = [];
-    for (const { tenantId, id } of await this.options.store.listSuspended()) {
+    for (const { tenantId, id } of await this.options.store.listRecoverable(now())) {
       const stored = await this.options.store.transact(tenantId, (state) =>
         structuredClone(state.bindings.find((row) => row.id === id) ?? null)
       );
-      if (!stored || stored.state !== 'suspended' || stored.tenantId !== tenantId) continue;
+      if (
+        !stored ||
+        stored.tenantId !== tenantId ||
+        (stored.state !== 'suspended' &&
+          !(
+            (stored.state === 'preparing' || stored.state === 'ready') &&
+            this.leaseExpired(stored)
+          ))
+      )
+        continue;
       const live = this.live.get(id) ?? this.publish(id, stored.context, 'resume');
       try {
         await live.preparing;
@@ -882,11 +1086,25 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     }
     return { resumed, failed };
   }
+  /** Backward-compatible name; recovery now also includes expired owner leases. */
+  resumeSuspended(): Promise<{
+    resumed: string[];
+    failed: { id: string; tenantId: string; code: string }[];
+  }> {
+    return this.resumeRecoverable();
+  }
   /** Components this process currently serves; a synchronous projection for executor operation lists. */
   readyComponents(): InstalledMcpReadyComponent[] {
     const rows: InstalledMcpReadyComponent[] = [];
     for (const live of this.live.values()) {
-      if (!live.ready || !live.runtime || live.packageKey === null) continue;
+      if (
+        !live.ready ||
+        !live.runtime ||
+        live.packageKey === null ||
+        live.leaseUntilMs === null ||
+        Date.now() >= live.leaseUntilMs - this.closeTimeoutMs
+      )
+        continue;
       rows.push({
         tenantId: live.context.actor.tenantId,
         installationId: live.context.installationId,
@@ -928,6 +1146,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
         fingerprint,
         context: copied,
         ownerId: this.ownerId,
+        ownerLeaseUntil: null,
         packageKey: null,
         approvalId: null,
         approvalRevision: null,
@@ -945,7 +1164,9 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     // confirmed all IO closed; every other live state needs this process or a receipt.
     const confirmedClosed =
       fenced.previous === 'suspended' ||
-      (fenced.previous === 'failed' && fenced.row.failure !== 'cleanup_unconfirmed');
+      (fenced.previous === 'failed' && fenced.row.failure !== 'cleanup_unconfirmed') ||
+      ((fenced.previous === 'preparing' || fenced.previous === 'ready') &&
+        this.leaseExpired(fenced.row));
     try {
       if (fenced.row.ownerId === this.ownerId) {
         const live = this.live.get(id);
@@ -960,6 +1181,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
         const row = state.bindings.find((value) => value.id === id) ?? denied('binding_missing');
         if (row.state !== 'releasing') denied('binding_changed');
         row.state = 'released';
+        row.ownerLeaseUntil = null;
         row.tools = [];
         row.updatedAt = now();
       });
@@ -1015,6 +1237,10 @@ export class InstalledMcpOwner implements StandardResourceOwner {
   }
   /** Stop admission, wait the activation to settle, then confirm the runtime released its IO. */
   private async quiesce(live: LiveBinding): Promise<void> {
+    if (live.leaseTimer) {
+      clearTimeout(live.leaseTimer);
+      live.leaseTimer = null;
+    }
     live.ready = false;
     live.stop.abort();
     await live.preparing.catch(() => undefined);
@@ -1033,6 +1259,8 @@ export class InstalledMcpOwner implements StandardResourceOwner {
    */
   async close(): Promise<void> {
     this.closed = true;
+    clearInterval(this.ownerLeaseTick);
+    await this.leaseRenewal?.catch(() => undefined);
     const results = await Promise.allSettled(
       [...this.live.values()].map((live) => this.suspend(live))
     );
@@ -1043,10 +1271,13 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     await this.options.store.transact(live.context.actor.tenantId, (state) => {
       const row = state.bindings.find((value) => value.id === live.id);
       if (!row || row.ownerId !== this.ownerId) return;
-      if (row.state === 'ready') row.state = 'suspended';
-      else if (row.state === 'preparing') {
+      if (row.state === 'ready') {
+        row.state = 'suspended';
+        row.ownerLeaseUntil = null;
+      } else if (row.state === 'preparing') {
         row.state = 'failed';
         row.failure = 'owner_closed';
+        row.ownerLeaseUntil = null;
       }
       row.updatedAt = now();
     });

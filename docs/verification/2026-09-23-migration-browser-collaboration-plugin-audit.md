@@ -79,12 +79,12 @@ not composed.
 ## Validation evidence
 
 - `npm run check`: passed.
-- Backend Vitest: 298 files passed, 2 skipped; 3407 tests passed, 38 skipped.
+- Backend Vitest: 298 files passed, 2 skipped; 3424 tests passed, 26 skipped.
 - Frontend Vitest: 390 files passed; 2984 tests passed.
 - Server and unchanged client production builds: passed.
 - ESLint, architecture guards, TypeScript project build and Prettier check: passed.
-- Focused standard-MCP catalog, Agent-plugin resolution, storage failure-boundary and API shutdown
-  tests: 5 files, 45 tests passed.
+- Final focused MCP ownership, storage, dispatch and API/browser shutdown tests: 5 files, 42 tests
+  passed.
 - API coverage ledger validation: passed with the incompleteness counts recorded above.
 - Real browser: the active package appeared as `probe · mcp:probe` in the installed-plugin chooser.
 - Database socket failure boundary: checked-out PostgreSQL clients retain an error listener for
@@ -93,30 +93,23 @@ not composed.
 - WebSocket shutdown boundary: established browser sockets are terminated during Fastify
   `preClose`, before resource owners and the database pool are disposed. The focused production
   wiring test closes an application with a live collaboration socket within its two-second bound.
+- MCP owner recovery: migration `0107_mcp_owner_leases.sql` adds a durable takeover boundary.
+  Lease-aware owners renew while live, stop admission one cleanup deadline before expiry, close
+  their real transport, and only then permit a new owner token to resume after re-verification.
+- Real-browser shutdown: with both the collaboration WebSocket and Vite HMR upgrade open, SIGINT
+  completed in roughly 2.5 seconds. The trace showed agent dispatch at 0ms, collaboration
+  reconciliation at 2.37s, both upgrade owners at 2ms, every business owner at 2–3ms, and the
+  PostgreSQL pool at 80ms; the ten-second watchdog did not fire.
 
 The frontend test run still emits its existing jsdom limitations for CSS parsing, pseudo-element
 `getComputedStyle`, canvas and `window.open`; these messages did not fail the suite.
 
+Existing live rows created before migration `0107` are backfilled with a null lease and remain
+fail-closed: null is not treated as expiry proof. They still require a trusted remote-release
+receipt or an operator procedure that independently proves the old process is dead. The exercised
+database currently contains only released MCP tombstones and no live pre-lease row.
+
 ## Remaining migration gaps
-
-### P0 — Abnormal MCP owner recovery and bounded process shutdown
-
-A real PostgreSQL read timeout killed the pre-fix API process while a live MCP acceptance package
-was active. The operating system closed that process's sockets, but the durable binding correctly
-remained `ready` under the dead owner ID because the current schema has no owner lease, heartbeat or
-remote-release receipt. A replacement process therefore hid the stale component from the catalog
-and refused to claim or release it. The exact test binding was repaired only after independently
-confirming the owner process had exited, then it was resumed and tombstoned through the formal API.
-
-Production needs an explicit ownership protocol: a renewable owner lease or a trusted remote owner
-router, expiry fencing, takeover proof, and cleanup receipts. It must never infer cleanup merely
-from process-local absence.
-
-The CLI's ten-second shutdown watchdog also still fired intermittently with the full real database
-configuration, even after WebSocket pre-close was bounded. Direct `buildApp → listen → close`
-measurements completed in roughly two to four seconds, including a live test WebSocket, so the
-remaining slow path is environmental/background-owner dependent. Add per-owner shutdown timing and
-deadlines before changing the global watchdog or claiming graceful shutdown closure.
 
 ### P0 — Collaboration plugin selection and execution binding
 
@@ -192,14 +185,13 @@ A deterministic local fixture or controlled source is needed for repeatable acce
 
 ## Recommended next implementation order
 
-1. Add durable MCP owner liveness/takeover receipts and per-owner bounded shutdown diagnostics.
-2. Compose dynamic executor discovery for active standard MCP bindings and consume exact candidate
+1. Compose dynamic executor discovery for active standard MCP bindings and consume exact candidate
    provider pins in the published Agent runtime.
-3. Add collaboration selection pins and execute one real tool call with persisted result,
+2. Add collaboration selection pins and execute one real tool call with persisted result,
    reconnect and cancellation coverage.
-4. Route plugin-market install plans into the same standard lifecycle, and add a controlled browser
+3. Route plugin-market install plans into the same standard lifecycle, and add a controlled browser
    fixture for discovery, install, activation and retirement.
-5. Add the standard `agent-skill` owner, then close the browser CSP issue independently.
+4. Add the standard `agent-skill` owner, then close the browser CSP issue independently.
 
 The broader migration remains active. In particular, S4-style migration completion cannot be
 claimed without old-data reconciliation, credential/byte verification, writer stop, cutover and

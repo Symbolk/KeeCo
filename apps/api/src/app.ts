@@ -33,15 +33,19 @@ import {
 } from '@keeco/agent-runtime';
 import { InMemoryImportStore, PgImportStore } from '@keeco/imports';
 import {
+  ChannelBindingError,
+  ChannelBindingService,
   IdentityAuthorizationService,
   IdentityService,
   LoginThrottle,
+  PgExternalIdentityBindingRepository,
   PgIdentityAuditWriter,
   PgIdentityStore,
   PgIdentityTransactor,
   PgRoleDirectoryStore,
   PgServiceAccountStore,
   ServiceAccountService,
+  resolveChannelActor,
   INSTALLED_MCP_ACTION_PERMISSIONS,
   STANDARD_ACTION_PERMISSIONS
 } from '@keeco/identity';
@@ -143,6 +147,7 @@ import { createWecomChannelAdapter } from './channels-wecom.js';
 import { createDingtalkChannelAdapter } from './channels-dingtalk.js';
 import { createWechatChannelAdapter } from './channels-wechat.js';
 import { createTelegramChannelAdapter } from './channels-telegram.js';
+import { RedisChannelBindingCodeStore } from './channel-binding-redis.js';
 import { registerChannelHostRoutes, type ChannelHostBinder } from './channel-host.js';
 import { DocumentHostAttachments } from './document-attachments.js';
 import { registerDocumentHostRoutes } from './document-host.js';
@@ -362,6 +367,9 @@ export async function buildApp(
     channelLauncher?: RunLauncher;
     channelAdmissionLimiter?: ChannelAdmissionLimiter | null;
     channelBinder?: ChannelHostBinder | null;
+    channelBindingIssuer?: {
+      issue(actor: { tenantId: string; userId: string }, provider: string): Promise<string>;
+    } | null;
     channelBotLink?: FeishuBotLinkResolver | null;
   } = {}
 ) {
@@ -1123,8 +1131,128 @@ export async function buildApp(
     options.channelAdmissionLimiter !== undefined
       ? options.channelAdmissionLimiter
       : wiredChannelLimiter;
+  // P01 channel binding plane (P19 batch 42): composed on the durable stores
+  // — PG binding table (single source of truth) + Redis single-use codes
+  // (the failure-lockout bound of record). Without the database, or without
+  // Redis for the code store, the plane stays unwired and every binding
+  // surface keeps its legacy bounded answer (503 channel_binding_unavailable
+  // on issue/bind) — the gap is reported, never faked.
+  const channelBindingService =
+    pool && redisConnection && config.redis
+      ? new ChannelBindingService({
+          codes: new RedisChannelBindingCodeStore(
+            redisConnection,
+            new RedisNamespace(config.redis.keyPrefix)
+          ),
+          bindings: new PgExternalIdentityBindingRepository(pool),
+          users: {
+            credentialById: async (tenantId, userId) => {
+              const result = await pool.query(
+                `SELECT id, tenant_id, status FROM identity_users WHERE id = $1 AND tenant_id = $2`,
+                [userId, tenantId]
+              );
+              const row = result.rows[0];
+              return row === undefined
+                ? null
+                : {
+                    userId: String(row['id']),
+                    tenantId: String(row['tenant_id']),
+                    status: String(row['status'])
+                  };
+            }
+          },
+          audit: {
+            record: async (entry) => {
+              // Legacy channel binding audit is best-effort and not
+              // transactional with the bind (service audits around the
+              // repository write), so a direct pool insert is faithful.
+              await pool.query(
+                `INSERT INTO identity_audit_log
+                   (tenant_id, actor_user_id, action, resource_type, resource_id, payload, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, now())`,
+                [
+                  entry.tenantId ?? '',
+                  entry.actorUserId ?? '',
+                  entry.action,
+                  entry.resourceType,
+                  entry.resourceId,
+                  JSON.stringify(entry.payload)
+                ]
+              );
+            }
+          }
+        })
+      : null;
+  const channelBindingUserReader = {
+    credentialById: async (tenantId: string, userId: string) => {
+      if (!pool) return null;
+      const result = await pool.query(
+        `SELECT id, tenant_id, status FROM identity_users WHERE id = $1 AND tenant_id = $2`,
+        [userId, tenantId]
+      );
+      const row = result.rows[0];
+      return row === undefined
+        ? null
+        : {
+            userId: String(row['id']),
+            tenantId: String(row['tenant_id']),
+            status: String(row['status'])
+          };
+    }
+  };
+  // Identity resolution for admission (P01 batch 42): channel-only providers
+  // resolve through the durable binding; the enterprise corp-tenant mapping
+  // (feishu/wecom/dingtalk enabled-provider tenants) is the remaining
+  // enterprise-authorization gap, so those providers stay bounded unbound
+  // rather than resolving through a mapping that does not exist yet.
+  const channelIdentityResolver: ChannelIdentityResolver = pool
+    ? {
+        resolveActor: async (provider, providerTenantId, providerUserId) => {
+          try {
+            return await resolveChannelActor(
+              {
+                bindings: new PgExternalIdentityBindingRepository(pool),
+                users: channelBindingUserReader,
+                tenants: {
+                  getById: async (tenantId) => {
+                    const result = await pool.query(
+                      `SELECT id, status FROM identity_tenants WHERE id = $1`,
+                      [tenantId]
+                    );
+                    const row = result.rows[0];
+                    return row === undefined
+                      ? null
+                      : { id: String(row['id']), status: String(row['status']) };
+                  }
+                },
+                enterprise: null
+              },
+              provider,
+              providerTenantId,
+              providerUserId
+            );
+          } catch (error) {
+            if (error instanceof ChannelBindingError && error.code === 'channel_identity_unbound')
+              throw new ChannelError(
+                'channel_identity_unbound',
+                'messaging: channel identity is not bound'
+              );
+            throw new ChannelError(
+              'channel_unavailable',
+              'messaging: channel identity resolution is unavailable'
+            );
+          }
+        }
+      }
+    : unwiredChannelIdentities;
+  const channelBinder: ChannelHostBinder | null = channelBindingService
+    ? {
+        bindChannelIdentity: (provider, providerUserId, displayName, code) =>
+          channelBindingService.bind(provider, providerUserId, displayName, code)
+      }
+    : null;
   const channelInbound = new InboundService({
-    identities: options.channelIdentities ?? unwiredChannelIdentities,
+    identities: options.channelIdentities ?? channelIdentityResolver,
     conversations: options.channelConversations ?? unwiredConversationStarter,
     launcher: channelCompletion && channelReconciler ? (options.channelLauncher ?? null) : null,
     completion: channelCompletion,
@@ -2119,7 +2247,11 @@ export async function buildApp(
                     : null;
                 },
                 authorize: async (actor, permission) =>
-                  hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission)
+                  hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+                channelBindingIssuer:
+                  options.channelBindingIssuer !== undefined
+                    ? options.channelBindingIssuer
+                    : channelBindingService
               });
             }
           }
@@ -2848,7 +2980,9 @@ export async function buildApp(
       registry: channelRegistry,
       inbound: channelInbound,
       botLink: options.channelBotLink ?? null,
-      requireAdmin: isCatalogAdmin
+      requireAdmin: isCatalogAdmin,
+      binder: options.channelBinder ?? channelBinder,
+      bindingLimiter: channelAdmissionLimiter
     });
     // Channel Host callbacks: sealed bearer token surface, mounted only with a
     // configured host token key (same rule as the document Host surface). The
@@ -2861,7 +2995,7 @@ export async function buildApp(
           config.channels.hostTokenTtlMs
         ),
         inbound: channelInbound,
-        binder: options.channelBinder ?? null,
+        binder: options.channelBinder ?? channelBinder,
         limiter: channelAdmissionLimiter
       });
     }

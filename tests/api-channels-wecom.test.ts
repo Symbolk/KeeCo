@@ -127,19 +127,21 @@ describePg(
       });
       expect(bad.statusCode).toBe(401);
 
-      // A correctly signed text message decodes; admission then fails bounded
-      // on the deliberately unwired identity port (503
-      // channel_admission_unavailable) — never a fabricated session.
+      // A correctly signed text message decodes; the wired identity plane
+      // finds no binding for the sender — 200 ignored identity_unbound
+      // (never a fabricated session).
       const message = await built.app.inject({
         method: 'POST',
         url: `/integrations/wecom/events?timestamp=${text.query['timestamp']}&nonce=${text.query['nonce']}&msg_signature=${text.query['msg_signature']}`,
         headers: { 'content-type': 'application/xml' },
         payload: text.envelope
       });
-      expect(message.statusCode).toBe(503);
-      expect((message.json() as { error: { code: string } }).error.code).toBe(
-        'channel_admission_unavailable'
-      );
+      expect(message.statusCode).toBe(200);
+      expect(message.json()).toMatchObject({
+        accepted: true,
+        status: 'ignored',
+        reason: 'identity_unbound'
+      });
 
       await pool.query(`DELETE FROM channel_credentials WHERE provider = 'wecom'`);
     });

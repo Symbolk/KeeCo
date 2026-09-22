@@ -12,10 +12,10 @@
 // drives:
 //
 //   no row            → 503 channel_event_unavailable (fail closed)
-//   private message   → decodes unsigned; admission bounded 503 (identity unwired)
+//   private message   → decodes unsigned; unbound sender 200 ignored identity_unbound (batch 42)
 //   bot sender        → 200 ignored unsupported_update (legacy policy)
 //   group text        → 200 ignored group_requires_mention
-//   binding code      → 503 channel_binding_unavailable (bounded, not faked)
+//   binding code      → 400 channel_binding_rejected (live code store, unissued code)
 //   no verifier       → 404 channel_not_registered on the echo route
 //
 // Exit 0 = every assertion held.
@@ -110,14 +110,16 @@ try {
     [BOT_TOKEN]
   );
 
-  // A plain private message decodes (legacy verifies nothing); admission
-  // stays bounded on the unwired identity port (503, never a fabricated
-  // session).
+  // A plain private message decodes (legacy verifies nothing); the wired
+  // identity resolver reports the unbound sender as ignored (batch 42),
+  // never a fabricated session.
   const admitted = await postEvents(message);
   check(
-    admitted.status === 503 &&
-      admitted.json?.['error']?.['code'] === 'channel_admission_unavailable',
-    `message admission bounded: ${admitted.status} ${JSON.stringify(admitted.json).slice(0, 160)}`
+    admitted.status === 200 &&
+      admitted.json?.['accepted'] === true &&
+      admitted.json?.['status'] === 'ignored' &&
+      admitted.json?.['reason'] === 'identity_unbound',
+    `message identity unbound: ${admitted.status} ${JSON.stringify(admitted.json).slice(0, 160)}`
   );
 
   // A bot sender is ignored per legacy policy.
@@ -156,8 +158,9 @@ try {
     `group ignored: ${group.status} ${JSON.stringify(group.json).slice(0, 160)}`
   );
 
-  // A binding code is reported bounded, never acknowledged as bound — and
-  // the binding check precedes the group policy (legacy order).
+  // An unissued binding code is rejected (batch 42 wired binder: the code
+  // store is live on the acceptance stack, so this is a real rejection) —
+  // and the binding check precedes the group policy (legacy order).
   const binding = await postEvents(
     updateBody({
       message: {
@@ -169,9 +172,9 @@ try {
     })
   );
   check(
-    binding.status === 503 &&
-      binding.json?.['error']?.['code'] === 'channel_binding_unavailable',
-    `binding bounded: ${binding.status} ${JSON.stringify(binding.json).slice(0, 160)}`
+    binding.status === 400 &&
+      binding.json?.['error']?.['code'] === 'channel_binding_rejected',
+    `binding rejected: ${binding.status} ${JSON.stringify(binding.json).slice(0, 160)}`
   );
 
   // Telegram has no console URL-verification surface in legacy: the echo
@@ -200,5 +203,5 @@ if (failures > 0) {
   process.exit(1);
 }
 console.log(
-  'batch 39: legacy-fidelity telegram adapter live-verified (unsigned decode, ignored policies, bounded binding + admission, absent verifier)'
+  'batch 39: legacy-fidelity telegram adapter live-verified (unsigned decode, ignored policies, unbound ignored + rejected binding, absent verifier)'
 );

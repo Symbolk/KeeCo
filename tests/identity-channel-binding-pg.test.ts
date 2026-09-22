@@ -103,5 +103,6 @@ describePg('PG external identity binding repository (PostgreSQL)', () => {
     expect(taken).toMatchObject({ userId: other.id, tenantId: other.tenantId });
 
     await pool.query(`DELETE FROM identity_external_identities WHERE provider = 'telegram'`);
+    await pool.query(`DELETE FROM identity_users WHERE id IN ('b41-user-1','b41-user-2')`);
   });
 });

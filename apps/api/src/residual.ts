@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
+import {
+  CHANNEL_BINDING_CODE_TTL_MS,
+  ChannelBindingError,
+  channelBindingProvider
+} from '@keeco/identity';
 
 /**
  * Residual endpoint batch — every remaining pending-migration endpoint in
@@ -18,6 +23,14 @@ export interface ResidualRouteOptions {
   pool: Pool;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
   authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
+  /**
+   * P01 channel binding plane (batch 42): issues single-use binding codes
+   * for the channel-only providers. Null keeps the legacy bounded 503 —
+   * the gap is reported, never faked.
+   */
+  channelBindingIssuer?: {
+    issue(actor: { tenantId: string; userId: string }, provider: string): Promise<string>;
+  } | null;
 }
 
 export function registerResidualRoutes(app: FastifyInstance, options: ResidualRouteOptions): void {
@@ -221,14 +234,38 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   });
 
   app.post('/api/self/v1/channel-bindings/issue', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return reply.code(503).send({
-      error: {
-        code: 'channel_binding_unavailable',
-        message: 'Channel binding requires the channel plane.'
-      }
-    });
+    const actor = await auth(request, reply);
+    if (!actor) return reply;
+    // Legacy IssueChannelBinding: nil plane → bounded 503; missing/unsupported
+    // provider → 400 channel_binding_invalid; success → the wire contract
+    // { provider, code, expiresInSeconds: 600 }.
+    const issuer = options.channelBindingIssuer ?? null;
+    if (issuer === null)
+      return reply.code(503).send({
+        error: {
+          code: 'channel_binding_unavailable',
+          message: 'Channel binding requires the channel plane.'
+        }
+      });
+    const body = (request.body ?? {}) as { provider?: unknown };
+    const provider = typeof body['provider'] === 'string' ? body['provider'].trim() : '';
+    if (!channelBindingProvider(provider))
+      return reply.code(400).send({
+        error: { code: 'channel_binding_invalid', message: 'Provider is required.' }
+      });
+    let code: string;
+    try {
+      code = await issuer.issue(actor, provider);
+    } catch (error) {
+      if (error instanceof ChannelBindingError)
+        return reply.code(400).send({
+          error: { code: 'channel_binding_invalid', message: 'Provider is required.' }
+        });
+      return reply.code(503).send({
+        error: { code: 'channel_binding_unavailable', message: 'Channel binding is unavailable.' }
+      });
+    }
+    return reply.send({ provider, code, expiresInSeconds: CHANNEL_BINDING_CODE_TTL_MS / 1000 });
   });
 
   // self external-identities

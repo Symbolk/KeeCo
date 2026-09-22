@@ -15,8 +15,8 @@
 //   no row            → 503 channel_event_unavailable (fail closed)
 //   verify echo       → 200 text/plain decrypted echostr
 //   bad signature     → 401 channel_event_unauthorized
-//   encrypted message → decodes; admission bounded 503 (identity unwired)
-//   binding code      → 503 channel_binding_unavailable (bounded, not faked)
+//   encrypted message → decodes; unbound sender 200 ignored identity_unbound (batch 42)
+//   binding code      → 400 channel_binding_rejected (live code store, unissued code)
 //   unknown provider  → 404 channel_not_registered (unchanged seam rule)
 //
 // Exit 0 = every assertion held.
@@ -132,15 +132,21 @@ try {
     `bad signature: ${bad.status} ${JSON.stringify(bad.json).slice(0, 160)}`
   );
 
-  // A correctly signed text message decodes; admission stays bounded on the
-  // unwired identity port (503, never a fabricated session).
+  // A correctly signed text message decodes; the wired identity resolver
+  // reports the unbound sender as ignored (batch 42), never a fabricated
+  // session.
   const message = await postEvents(goodQuery, envelope);
   check(
-    message.status === 503 && message.json?.['error']?.['code'] === 'channel_admission_unavailable',
-    `message admission bounded: ${message.status} ${JSON.stringify(message.json).slice(0, 160)}`
+    message.status === 200 &&
+      message.json?.['accepted'] === true &&
+      message.json?.['status'] === 'ignored' &&
+      message.json?.['reason'] === 'identity_unbound',
+    `message identity unbound: ${message.status} ${JSON.stringify(message.json).slice(0, 160)}`
   );
 
-  // A binding code is reported bounded, never acknowledged as bound.
+  // An unissued binding code is rejected (batch 42 wired binder: the code
+  // store is live on the acceptance stack, so this is a real rejection, not
+  // a bounded 503).
   const bindingInner = INNER_TEXT.replace(
     '<Content>hello from the live wechat adapter</Content>',
     '<Content>bind a1b2c3</Content>'
@@ -150,8 +156,9 @@ try {
   const bindingQuery = `timestamp=1700000003&nonce=n0nce38b&signature=${wechatSignature(TOKEN, '1700000003', 'n0nce38b', bindingCipher)}`;
   const binding = await postEvents(bindingQuery, bindingEnvelope);
   check(
-    binding.status === 503 && binding.json?.['error']?.['code'] === 'channel_binding_unavailable',
-    `binding bounded: ${binding.status} ${JSON.stringify(binding.json).slice(0, 160)}`
+    binding.status === 400 &&
+      binding.json?.['error']?.['code'] === 'channel_binding_rejected',
+    `binding rejected: ${binding.status} ${JSON.stringify(binding.json).slice(0, 160)}`
   );
 
   const unknown = await httpFetch(`${url}/integrations/bogus/events`, {
@@ -173,5 +180,5 @@ if (failures > 0) {
   process.exit(1);
 }
 console.log(
-  'batch 38: legacy-fidelity wechat adapter live-verified (verify echo, signature, encrypted decode, bounded binding + admission)'
+  'batch 38: legacy-fidelity wechat adapter live-verified (verify echo, signature, encrypted decode, unbound ignored + rejected binding)'
 );

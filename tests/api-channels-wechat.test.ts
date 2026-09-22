@@ -110,21 +110,24 @@ describePg(
       });
       expect(bad.statusCode).toBe(401);
 
-      // A correctly signed text message decodes; admission fails bounded on
-      // the unwired identity port (503, never a fabricated session).
+      // A correctly signed text message decodes; the wired identity plane
+      // finds no binding — 200 ignored identity_unbound (never fabricated).
       const message = await built.app.inject({
         method: 'POST',
         url: `/integrations/wechat/events?${query}`,
         headers: { 'content-type': 'application/xml' },
         payload: envelope
       });
-      expect(message.statusCode).toBe(503);
-      expect((message.json() as { error: { code: string } }).error.code).toBe(
-        'channel_admission_unavailable'
-      );
+      expect(message.statusCode).toBe(200);
+      expect(message.json()).toMatchObject({
+        accepted: true,
+        status: 'ignored',
+        reason: 'identity_unbound'
+      });
 
-      // A binding code is detected and reported bounded — never acknowledged
-      // as bound (the identity binding plane is the P01 gap).
+      // A binding code is detected and reported bounded — the test profile
+      // has no Redis, so the binder stays unwired and the branch keeps its
+      // legacy 503 (never acknowledged as bound).
       const bindingInner = INNER_TEXT.replace(
         '<Content>hello from wechat</Content>',
         '<Content>bind a1b2c3</Content>'

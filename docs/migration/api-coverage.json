@@ -37,7 +37,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:379",
+        "locator": "apps/api/src/admin-surfaces.ts:408",
         "route": "GET /api/center/v1/audit"
       },
       "evidence": [
@@ -49,7 +49,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -57,10 +57,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:290 → apps/api/src/admin-surfaces.ts:379); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:290 → apps/api/src/admin-surfaces.ts:379); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:379 → apps/api/src/admin-surfaces.ts:408, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -88,7 +88,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:220",
+        "locator": "apps/api/src/auth.ts:298",
         "route": "POST /api/center/v1/auth/change-password"
       },
       "evidence": [
@@ -100,7 +100,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "56f8ff14f2e0235268dd89233a1834886b71f0e309e8ac365614764ea62e41e6",
+          "sourceDigest": "6896bd23539a4bb78e65bda986dc6980f287dffae06f5518eee7e6a14d68a4da",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -108,10 +108,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 31 live acceptance (2026-09-22): wrong current password 400 with the legacy flat envelope {error, code E100002}; invalid body 400; anonymous 401. The positive rotation path is covered by tests/api-auth.test.ts.",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): wrong current password 400 with the legacy flat envelope {error, code E100002}; invalid body 400; anonymous 401. The positive rotation path is covered by tests/api-auth.test.ts.; re-verified 2026-09-22 (S2 slice B: additive /api/v1/auth/register route added above existing handlers, behavior identical — p19-live-batch1 re-run on 4313 exit 0, 32 endpoints accepted)",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance source drift 2026-09-22 (node apps/api/src/auth.ts:220 → apps/api/src/auth.ts:298, additive register route); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": []
       },
@@ -596,7 +596,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:204",
+        "locator": "apps/api/src/auth.ts:282",
         "route": "POST /api/center/v1/auth/logout"
       },
       "evidence": [
@@ -611,7 +611,7 @@
         {
           "kind": "acceptance",
           "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
-          "sourceDigest": "56f8ff14f2e0235268dd89233a1834886b71f0e309e8ac365614764ea62e41e6",
+          "sourceDigest": "6896bd23539a4bb78e65bda986dc6980f287dffae06f5518eee7e6a14d68a4da",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -620,10 +620,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs; re-verified 2026-09-22 (S2 slice B: additive /api/v1/auth/register route added above existing handlers, behavior identical — p19-live-batch1 re-run on 4313 exit 0, 32 endpoints accepted)",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance source drift 2026-09-22 (node apps/api/src/auth.ts:204 → apps/api/src/auth.ts:282, additive register route); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -962,7 +962,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/channels.ts:235",
+        "locator": "apps/api/src/channels.ts:302",
         "route": "GET /api/center/v1/integrations/feishu/bot-link"
       },
       "evidence": [
@@ -974,7 +974,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "bb5bdc1beda2b77ad1a0f58c2024fffb93e4dde9e968d2c3061818febef46b00",
+          "sourceDigest": "fb68b0cba9a19e952e9870a0024db35c40b87a89e4b624410340f0566a614d3b",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -1008,7 +1008,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:505",
+        "locator": "apps/api/src/residual.ts:542",
         "route": "GET /api/center/v1/integrations/feishu/events"
       },
       "evidence": [
@@ -1020,7 +1020,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -1059,7 +1059,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:216",
+        "locator": "apps/api/src/auth.ts:294",
         "route": "GET /api/center/v1/me"
       },
       "evidence": [
@@ -1074,7 +1074,7 @@
         {
           "kind": "acceptance",
           "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
-          "sourceDigest": "56f8ff14f2e0235268dd89233a1834886b71f0e309e8ac365614764ea62e41e6",
+          "sourceDigest": "6896bd23539a4bb78e65bda986dc6980f287dffae06f5518eee7e6a14d68a4da",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -1083,10 +1083,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs; re-verified 2026-09-22 (S2 slice B: additive /api/v1/auth/register route added above existing handlers, behavior identical — p19-live-batch1 re-run on 4313 exit 0, 32 endpoints accepted)",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance source drift 2026-09-22 (node apps/api/src/auth.ts:216 → apps/api/src/auth.ts:294, additive register route); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -1318,7 +1318,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:522",
+        "locator": "apps/api/src/residual.ts:559",
         "route": "POST /api/center/v1/observability/alerts/actions"
       },
       "evidence": [
@@ -1330,7 +1330,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -1367,7 +1367,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:527",
+        "locator": "apps/api/src/residual.ts:564",
         "route": "POST /api/center/v1/observability/notification-channels/upsert"
       },
       "evidence": [
@@ -1379,7 +1379,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -1416,7 +1416,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:511",
+        "locator": "apps/api/src/residual.ts:548",
         "route": "GET /api/center/v1/observability/summary"
       },
       "evidence": [
@@ -1428,7 +1428,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch19-mirrors.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch19-mirrors.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -2603,7 +2603,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/tenants.ts:110",
+        "locator": "apps/api/src/tenants.ts:112",
         "route": "GET /api/center/v1/tenants"
       },
       "evidence": [
@@ -2615,7 +2615,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "4d1712b14f66a2056e81efc15da7a0bd00096f9c316baba38782baf1b9130199",
+          "sourceDigest": "52b0e7c1d419d4f7d74eed49deecd8a7ff7e95677eea3df9acd85aaf2b02d6ca",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -2623,10 +2623,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 9 live acceptance, re-verified 2026-09-21 after formatting-only source drift (locator invalidated by prettier, behavior identical — script re-run exit 0): tenants lifecycle/governance/quota + ops projections and audit-trail actions; plugin-market six re-verified — scripts/acceptance/p19-live-batch9-tenants-ops.mjs; PG integration tests/api-tenants-ops.test.ts",
+      "statusReason": "P19 batch 9 live acceptance, re-verified 2026-09-21 after formatting-only source drift (locator invalidated by prettier, behavior identical — script re-run exit 0): tenants lifecycle/governance/quota + ops projections and audit-trail actions; plugin-market six re-verified — scripts/acceptance/p19-live-batch9-tenants-ops.mjs; PG integration tests/api-tenants-ops.test.ts; re-verified 2026-09-22 (0073 tenant kind: additive `kind` field on the tenant/governance wire responses, routing and behavior identical — p19-live-batch9 re-run on 4313 exit 0 + PG integration tests/api-tenants-ops.test.ts kind assertions)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:112 → apps/api/src/tenants.ts:110); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:112 → apps/api/src/tenants.ts:110); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/tenants.ts:110 → apps/api/src/tenants.ts:112, additive kind field); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -2654,7 +2654,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/tenants.ts:119",
+        "locator": "apps/api/src/tenants.ts:121",
         "route": "POST /api/center/v1/tenants"
       },
       "evidence": [
@@ -2666,7 +2666,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "4d1712b14f66a2056e81efc15da7a0bd00096f9c316baba38782baf1b9130199",
+          "sourceDigest": "52b0e7c1d419d4f7d74eed49deecd8a7ff7e95677eea3df9acd85aaf2b02d6ca",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -2674,10 +2674,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 9 live acceptance, re-verified 2026-09-21 after formatting-only source drift (locator invalidated by prettier, behavior identical — script re-run exit 0): tenants lifecycle/governance/quota + ops projections and audit-trail actions; plugin-market six re-verified — scripts/acceptance/p19-live-batch9-tenants-ops.mjs; PG integration tests/api-tenants-ops.test.ts",
+      "statusReason": "P19 batch 9 live acceptance, re-verified 2026-09-21 after formatting-only source drift (locator invalidated by prettier, behavior identical — script re-run exit 0): tenants lifecycle/governance/quota + ops projections and audit-trail actions; plugin-market six re-verified — scripts/acceptance/p19-live-batch9-tenants-ops.mjs; PG integration tests/api-tenants-ops.test.ts; re-verified 2026-09-22 (0073 tenant kind: additive `kind` field on the tenant/governance wire responses, routing and behavior identical — p19-live-batch9 re-run on 4313 exit 0 + PG integration tests/api-tenants-ops.test.ts kind assertions)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:121 → apps/api/src/tenants.ts:119); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:121 → apps/api/src/tenants.ts:119); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/tenants.ts:119 → apps/api/src/tenants.ts:121, additive kind field); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -2705,7 +2705,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/tenants.ts:222",
+        "locator": "apps/api/src/tenants.ts:224",
         "route": "GET /api/center/v1/tenants/governance-config"
       },
       "evidence": [
@@ -2717,7 +2717,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "4d1712b14f66a2056e81efc15da7a0bd00096f9c316baba38782baf1b9130199",
+          "sourceDigest": "52b0e7c1d419d4f7d74eed49deecd8a7ff7e95677eea3df9acd85aaf2b02d6ca",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -2725,10 +2725,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 9 live acceptance, re-verified 2026-09-21 after formatting-only source drift (locator invalidated by prettier, behavior identical — script re-run exit 0): tenants lifecycle/governance/quota + ops projections and audit-trail actions; plugin-market six re-verified — scripts/acceptance/p19-live-batch9-tenants-ops.mjs; PG integration tests/api-tenants-ops.test.ts",
+      "statusReason": "P19 batch 9 live acceptance, re-verified 2026-09-21 after formatting-only source drift (locator invalidated by prettier, behavior identical — script re-run exit 0): tenants lifecycle/governance/quota + ops projections and audit-trail actions; plugin-market six re-verified — scripts/acceptance/p19-live-batch9-tenants-ops.mjs; PG integration tests/api-tenants-ops.test.ts; re-verified 2026-09-22 (0073 tenant kind: additive `kind` field on the tenant/governance wire responses, routing and behavior identical — p19-live-batch9 re-run on 4313 exit 0 + PG integration tests/api-tenants-ops.test.ts kind assertions)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:224 → apps/api/src/tenants.ts:222); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:224 → apps/api/src/tenants.ts:222); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/tenants.ts:222 → apps/api/src/tenants.ts:224, additive kind field); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -2756,7 +2756,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/tenants.ts:240",
+        "locator": "apps/api/src/tenants.ts:242",
         "route": "POST /api/center/v1/tenants/governance-config/update"
       },
       "evidence": [
@@ -2768,7 +2768,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "4d1712b14f66a2056e81efc15da7a0bd00096f9c316baba38782baf1b9130199",
+          "sourceDigest": "52b0e7c1d419d4f7d74eed49deecd8a7ff7e95677eea3df9acd85aaf2b02d6ca",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -2776,10 +2776,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 9 live acceptance, re-verified 2026-09-21 after formatting-only source drift (locator invalidated by prettier, behavior identical — script re-run exit 0): tenants lifecycle/governance/quota + ops projections and audit-trail actions; plugin-market six re-verified — scripts/acceptance/p19-live-batch9-tenants-ops.mjs; PG integration tests/api-tenants-ops.test.ts",
+      "statusReason": "P19 batch 9 live acceptance, re-verified 2026-09-21 after formatting-only source drift (locator invalidated by prettier, behavior identical — script re-run exit 0): tenants lifecycle/governance/quota + ops projections and audit-trail actions; plugin-market six re-verified — scripts/acceptance/p19-live-batch9-tenants-ops.mjs; PG integration tests/api-tenants-ops.test.ts; re-verified 2026-09-22 (0073 tenant kind: additive `kind` field on the tenant/governance wire responses, routing and behavior identical — p19-live-batch9 re-run on 4313 exit 0 + PG integration tests/api-tenants-ops.test.ts kind assertions)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:242 → apps/api/src/tenants.ts:240); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:242 → apps/api/src/tenants.ts:240); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/tenants.ts:240 → apps/api/src/tenants.ts:242, additive kind field); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -2807,7 +2807,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/tenants.ts:295",
+        "locator": "apps/api/src/tenants.ts:297",
         "route": "GET /api/center/v1/tenants/quota"
       },
       "evidence": [
@@ -2819,7 +2819,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "4d1712b14f66a2056e81efc15da7a0bd00096f9c316baba38782baf1b9130199",
+          "sourceDigest": "52b0e7c1d419d4f7d74eed49deecd8a7ff7e95677eea3df9acd85aaf2b02d6ca",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -2827,10 +2827,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 9 live acceptance, re-verified 2026-09-21 after formatting-only source drift (locator invalidated by prettier, behavior identical — script re-run exit 0): tenants lifecycle/governance/quota + ops projections and audit-trail actions; plugin-market six re-verified — scripts/acceptance/p19-live-batch9-tenants-ops.mjs; PG integration tests/api-tenants-ops.test.ts",
+      "statusReason": "P19 batch 9 live acceptance, re-verified 2026-09-21 after formatting-only source drift (locator invalidated by prettier, behavior identical — script re-run exit 0): tenants lifecycle/governance/quota + ops projections and audit-trail actions; plugin-market six re-verified — scripts/acceptance/p19-live-batch9-tenants-ops.mjs; PG integration tests/api-tenants-ops.test.ts; re-verified 2026-09-22 (0073 tenant kind: additive `kind` field on the tenant/governance wire responses, routing and behavior identical — p19-live-batch9 re-run on 4313 exit 0 + PG integration tests/api-tenants-ops.test.ts kind assertions)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:297 → apps/api/src/tenants.ts:295); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:297 → apps/api/src/tenants.ts:295); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/tenants.ts:295 → apps/api/src/tenants.ts:297, additive kind field); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -2858,7 +2858,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/tenants.ts:321",
+        "locator": "apps/api/src/tenants.ts:323",
         "route": "POST /api/center/v1/tenants/quota/update"
       },
       "evidence": [
@@ -2870,7 +2870,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "4d1712b14f66a2056e81efc15da7a0bd00096f9c316baba38782baf1b9130199",
+          "sourceDigest": "52b0e7c1d419d4f7d74eed49deecd8a7ff7e95677eea3df9acd85aaf2b02d6ca",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -2878,10 +2878,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 9 live acceptance, re-verified 2026-09-21 after formatting-only source drift (locator invalidated by prettier, behavior identical — script re-run exit 0): tenants lifecycle/governance/quota + ops projections and audit-trail actions; plugin-market six re-verified — scripts/acceptance/p19-live-batch9-tenants-ops.mjs; PG integration tests/api-tenants-ops.test.ts",
+      "statusReason": "P19 batch 9 live acceptance, re-verified 2026-09-21 after formatting-only source drift (locator invalidated by prettier, behavior identical — script re-run exit 0): tenants lifecycle/governance/quota + ops projections and audit-trail actions; plugin-market six re-verified — scripts/acceptance/p19-live-batch9-tenants-ops.mjs; PG integration tests/api-tenants-ops.test.ts; re-verified 2026-09-22 (0073 tenant kind: additive `kind` field on the tenant/governance wire responses, routing and behavior identical — p19-live-batch9 re-run on 4313 exit 0 + PG integration tests/api-tenants-ops.test.ts kind assertions)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:323 → apps/api/src/tenants.ts:321); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:323 → apps/api/src/tenants.ts:321); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/tenants.ts:321 → apps/api/src/tenants.ts:323, additive kind field); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -2909,7 +2909,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/tenants.ts:199",
+        "locator": "apps/api/src/tenants.ts:201",
         "route": "POST /api/center/v1/tenants/suspend"
       },
       "evidence": [
@@ -2921,7 +2921,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "4d1712b14f66a2056e81efc15da7a0bd00096f9c316baba38782baf1b9130199",
+          "sourceDigest": "52b0e7c1d419d4f7d74eed49deecd8a7ff7e95677eea3df9acd85aaf2b02d6ca",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -2929,10 +2929,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 9 live acceptance, re-verified 2026-09-21 after formatting-only source drift (locator invalidated by prettier, behavior identical — script re-run exit 0): tenants lifecycle/governance/quota + ops projections and audit-trail actions; plugin-market six re-verified — scripts/acceptance/p19-live-batch9-tenants-ops.mjs; PG integration tests/api-tenants-ops.test.ts",
+      "statusReason": "P19 batch 9 live acceptance, re-verified 2026-09-21 after formatting-only source drift (locator invalidated by prettier, behavior identical — script re-run exit 0): tenants lifecycle/governance/quota + ops projections and audit-trail actions; plugin-market six re-verified — scripts/acceptance/p19-live-batch9-tenants-ops.mjs; PG integration tests/api-tenants-ops.test.ts; re-verified 2026-09-22 (0073 tenant kind: additive `kind` field on the tenant/governance wire responses, routing and behavior identical — p19-live-batch9 re-run on 4313 exit 0 + PG integration tests/api-tenants-ops.test.ts kind assertions)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:201 → apps/api/src/tenants.ts:199); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:201 → apps/api/src/tenants.ts:199); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/tenants.ts:199 → apps/api/src/tenants.ts:201, additive kind field); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -2960,7 +2960,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/tenants.ts:143",
+        "locator": "apps/api/src/tenants.ts:145",
         "route": "POST /api/center/v1/tenants/update"
       },
       "evidence": [
@@ -2972,7 +2972,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch9-tenants-ops.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch9-tenants-ops.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "4d1712b14f66a2056e81efc15da7a0bd00096f9c316baba38782baf1b9130199",
+          "sourceDigest": "52b0e7c1d419d4f7d74eed49deecd8a7ff7e95677eea3df9acd85aaf2b02d6ca",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -2980,10 +2980,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 9 live acceptance, re-verified 2026-09-21 after formatting-only source drift (locator invalidated by prettier, behavior identical — script re-run exit 0): tenants lifecycle/governance/quota + ops projections and audit-trail actions; plugin-market six re-verified — scripts/acceptance/p19-live-batch9-tenants-ops.mjs; PG integration tests/api-tenants-ops.test.ts",
+      "statusReason": "P19 batch 9 live acceptance, re-verified 2026-09-21 after formatting-only source drift (locator invalidated by prettier, behavior identical — script re-run exit 0): tenants lifecycle/governance/quota + ops projections and audit-trail actions; plugin-market six re-verified — scripts/acceptance/p19-live-batch9-tenants-ops.mjs; PG integration tests/api-tenants-ops.test.ts; re-verified 2026-09-22 (0073 tenant kind: additive `kind` field on the tenant/governance wire responses, routing and behavior identical — p19-live-batch9 re-run on 4313 exit 0 + PG integration tests/api-tenants-ops.test.ts kind assertions)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:145 → apps/api/src/tenants.ts:143); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/tenants.ts:145 → apps/api/src/tenants.ts:143); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/tenants.ts:143 → apps/api/src/tenants.ts:145, additive kind field); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -3011,7 +3011,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:533",
+        "locator": "apps/api/src/residual.ts:570",
         "route": "GET /api/center/v1/usage/statistics"
       },
       "evidence": [
@@ -3023,7 +3023,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -3565,7 +3565,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:96",
+        "locator": "apps/api/src/auth.ts:102",
         "route": "GET /api/public/v1/login-config"
       },
       "evidence": [
@@ -3580,7 +3580,7 @@
         {
           "kind": "acceptance",
           "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
-          "sourceDigest": "56f8ff14f2e0235268dd89233a1834886b71f0e309e8ac365614764ea62e41e6",
+          "sourceDigest": "6896bd23539a4bb78e65bda986dc6980f287dffae06f5518eee7e6a14d68a4da",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -3589,10 +3589,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs; re-verified 2026-09-22 (S2 slice B: additive /api/v1/auth/register route added above existing handlers, behavior identical — p19-live-batch1 re-run on 4313 exit 0, 32 endpoints accepted)",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance source drift 2026-09-22 (node apps/api/src/auth.ts:96 → apps/api/src/auth.ts:102, additive register route); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -4069,7 +4069,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:540",
+        "locator": "apps/api/src/residual.ts:577",
         "route": "GET /api/runtime/v1/collaboration-plugins"
       },
       "evidence": [
@@ -4081,7 +4081,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -4636,7 +4636,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:545",
+        "locator": "apps/api/src/residual.ts:582",
         "route": "POST /api/runtime/v1/human-tasks/decisions"
       },
       "evidence": [
@@ -4648,7 +4648,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -4734,7 +4734,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:198",
+        "locator": "apps/api/src/residual.ts:211",
         "route": "POST /api/self/v1/aaas/requests"
       },
       "evidence": [
@@ -4746,7 +4746,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -5152,7 +5152,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:206",
+        "locator": "apps/api/src/residual.ts:219",
         "route": "POST /api/self/v1/agent-center/agents/favorite/update"
       },
       "evidence": [
@@ -5164,7 +5164,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -5204,7 +5204,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:212",
+        "locator": "apps/api/src/residual.ts:225",
         "route": "POST /api/self/v1/agent-center/agents/launch"
       },
       "evidence": [
@@ -5216,7 +5216,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -5901,7 +5901,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:223",
+        "locator": "apps/api/src/residual.ts:236",
         "route": "POST /api/self/v1/channel-bindings/issue"
       },
       "evidence": [
@@ -5913,7 +5913,17 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
+          "result": {
+            "outcome": "pass",
+            "exitCode": 0
+          }
+        },
+        {
+          "kind": "acceptance",
+          "ref": "scripts/acceptance/p19-live-batch42-channel-binding.mjs",
+          "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch42-channel-binding.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -5921,10 +5931,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 30 live acceptance (2026-09-22): channel binding answers an explicit 503 channel_binding_unavailable — the channel plane is not composed (real channels remain a tracked gap).",
+      "statusReason": "P19 batch 42 live acceptance (2026-09-22): the channel binding plane is composed (Redis code store + PG binding repository) — a real login session issues a real 10-hex single-use code with expiresInSeconds 600 (batch 30 script re-verified; batch 42 script closes the loop: issue → webhook bind → single-use replay rejection → identity gate).",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "batch 42 (2026-09-22): behavior realigned from bounded 503 to live issue; re-verified live on the 4313 stack",
       "reviewOverrides": {
         "resolvedFlags": []
       },
@@ -5995,7 +6005,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:67",
+        "locator": "apps/api/src/residual.ts:80",
         "route": "GET /api/self/v1/collaboration-activities"
       },
       "evidence": [
@@ -6007,7 +6017,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -6466,7 +6476,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:112",
+        "locator": "apps/api/src/residual.ts:125",
         "route": "GET /api/self/v1/collaboration-memory/update"
       },
       "evidence": [
@@ -6482,7 +6492,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -6621,7 +6631,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:84",
+        "locator": "apps/api/src/residual.ts:97",
         "route": "GET /api/self/v1/collaboration-resource-history"
       },
       "evidence": [
@@ -6633,7 +6643,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -6680,7 +6690,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:78",
+        "locator": "apps/api/src/residual.ts:91",
         "route": "GET /api/self/v1/collaboration-resources"
       },
       "evidence": [
@@ -6692,7 +6702,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -6727,7 +6737,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:118",
+        "locator": "apps/api/src/residual.ts:131",
         "route": "POST /api/self/v1/collaboration-resources/reconcile"
       },
       "evidence": [
@@ -6739,7 +6749,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -6876,7 +6886,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:124",
+        "locator": "apps/api/src/residual.ts:137",
         "route": "POST /api/self/v1/collaboration-runs/delete"
       },
       "evidence": [
@@ -6888,7 +6898,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -6923,7 +6933,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:130",
+        "locator": "apps/api/src/residual.ts:143",
         "route": "GET /api/self/v1/collaboration-runs/plugins"
       },
       "evidence": [
@@ -6935,7 +6945,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -6970,7 +6980,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:136",
+        "locator": "apps/api/src/residual.ts:149",
         "route": "POST /api/self/v1/collaboration-runs/plugins/revisions"
       },
       "evidence": [
@@ -6982,7 +6992,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -7187,7 +7197,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:90",
+        "locator": "apps/api/src/residual.ts:103",
         "route": "GET /api/self/v1/collaboration-usage"
       },
       "evidence": [
@@ -7199,7 +7209,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -7299,7 +7309,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:142",
+        "locator": "apps/api/src/residual.ts:155",
         "route": "POST /api/self/v1/collaborations"
       },
       "evidence": [
@@ -7315,7 +7325,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -7980,7 +7990,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:154",
+        "locator": "apps/api/src/residual.ts:167",
         "route": "GET /api/self/v1/entry-capabilities"
       },
       "evidence": [
@@ -7992,7 +8002,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -8027,7 +8037,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:160",
+        "locator": "apps/api/src/residual.ts:173",
         "route": "GET /api/self/v1/entry-context"
       },
       "evidence": [
@@ -8039,7 +8049,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -8074,7 +8084,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:166",
+        "locator": "apps/api/src/residual.ts:179",
         "route": "POST /api/self/v1/entry/resolve"
       },
       "evidence": [
@@ -8086,7 +8096,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -8121,7 +8131,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:235",
+        "locator": "apps/api/src/residual.ts:272",
         "route": "GET /api/self/v1/external-identities"
       },
       "evidence": [
@@ -8133,7 +8143,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -8168,7 +8178,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:249",
+        "locator": "apps/api/src/residual.ts:286",
         "route": "POST /api/self/v1/external-identities/delete"
       },
       "evidence": [
@@ -8180,7 +8190,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -9583,7 +9593,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:257",
+        "locator": "apps/api/src/residual.ts:294",
         "route": "GET /api/self/v1/maas/model-specs"
       },
       "evidence": [
@@ -9595,7 +9605,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -9834,7 +9844,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:271",
+        "locator": "apps/api/src/residual.ts:308",
         "route": "GET /api/self/v1/maas/protocol-specs"
       },
       "evidence": [
@@ -9846,7 +9856,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -10660,7 +10670,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:283",
+        "locator": "apps/api/src/residual.ts:320",
         "route": "GET /api/self/v1/matter-impact"
       },
       "evidence": [
@@ -10672,7 +10682,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -10967,7 +10977,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:289",
+        "locator": "apps/api/src/residual.ts:326",
         "route": "GET /api/self/v1/matter-message-assignments"
       },
       "evidence": [
@@ -10983,7 +10993,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -11022,7 +11032,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:294",
+        "locator": "apps/api/src/residual.ts:331",
         "route": "POST /api/self/v1/matter-message-assignments"
       },
       "evidence": [
@@ -11038,7 +11048,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -11227,7 +11237,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:299",
+        "locator": "apps/api/src/residual.ts:336",
         "route": "POST /api/self/v1/matter-relations"
       },
       "evidence": [
@@ -11239,7 +11249,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -11874,7 +11884,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:306",
+        "locator": "apps/api/src/residual.ts:343",
         "route": "GET /api/self/v1/models/protocol-route-graph"
       },
       "evidence": [
@@ -11886,7 +11896,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -11921,7 +11931,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:318",
+        "locator": "apps/api/src/residual.ts:355",
         "route": "GET /api/self/v1/models/revisions"
       },
       "evidence": [
@@ -11933,7 +11943,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -12394,7 +12404,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:218",
+        "locator": "apps/api/src/auth.ts:296",
         "route": "GET /api/self/v1/profile"
       },
       "evidence": [
@@ -12405,7 +12415,7 @@
         {
           "kind": "acceptance",
           "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
-          "sourceDigest": "56f8ff14f2e0235268dd89233a1834886b71f0e309e8ac365614764ea62e41e6",
+          "sourceDigest": "6896bd23539a4bb78e65bda986dc6980f287dffae06f5518eee7e6a14d68a4da",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -12414,10 +12424,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs; re-verified 2026-09-22 (S2 slice B: additive /api/v1/auth/register route added above existing handlers, behavior identical — p19-live-batch1 re-run on 4313 exit 0, 32 endpoints accepted)",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance source drift 2026-09-22 (node apps/api/src/auth.ts:218 → apps/api/src/auth.ts:296, additive register route); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -12445,7 +12455,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:325",
+        "locator": "apps/api/src/residual.ts:362",
         "route": "GET /api/self/v1/quota"
       },
       "evidence": [
@@ -12457,7 +12467,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -12970,7 +12980,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:331",
+        "locator": "apps/api/src/residual.ts:368",
         "route": "GET /api/self/v1/workflows"
       },
       "evidence": [
@@ -12982,7 +12992,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch13-workflows.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch13-workflows.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -13022,7 +13032,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:337",
+        "locator": "apps/api/src/residual.ts:374",
         "route": "GET /api/self/v1/workspace/sandbox"
       },
       "evidence": [
@@ -13034,7 +13044,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -13073,7 +13083,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:355",
+        "locator": "apps/api/src/residual.ts:392",
         "route": "GET /api/self/v1/workspace/sandboxes/:sandboxId/services/:serviceName/:scope"
       },
       "evidence": [
@@ -13085,7 +13095,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch28-collaboration-matter-sandbox.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -13124,7 +13134,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:369",
+        "locator": "apps/api/src/residual.ts:406",
         "route": "GET /api/v1/agent-center/agents"
       },
       "evidence": [
@@ -13136,7 +13146,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -13341,7 +13351,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:374",
+        "locator": "apps/api/src/residual.ts:411",
         "route": "GET /api/v1/agent-center/releases"
       },
       "evidence": [
@@ -13353,7 +13363,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -13399,7 +13409,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:379",
+        "locator": "apps/api/src/residual.ts:416",
         "route": "POST /api/v1/agent-center/releases/grants"
       },
       "evidence": [
@@ -13411,7 +13421,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -13451,7 +13461,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:384",
+        "locator": "apps/api/src/residual.ts:421",
         "route": "POST /api/v1/agent-center/sandbox-packages/install"
       },
       "evidence": [
@@ -13463,7 +13473,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch17-agent-center.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch17-agent-center.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -15500,7 +15510,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:373",
+        "locator": "apps/api/src/admin-surfaces.ts:402",
         "route": "GET /api/v1/audit"
       },
       "evidence": [
@@ -15512,7 +15522,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -15520,10 +15530,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:284 → apps/api/src/admin-surfaces.ts:373); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:284 → apps/api/src/admin-surfaces.ts:373); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:373 → apps/api/src/admin-surfaces.ts:402, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -15551,7 +15561,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:177",
+        "locator": "apps/api/src/auth.ts:255",
         "route": "POST /api/v1/auth/active"
       },
       "evidence": [
@@ -15563,7 +15573,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "56f8ff14f2e0235268dd89233a1834886b71f0e309e8ac365614764ea62e41e6",
+          "sourceDigest": "6896bd23539a4bb78e65bda986dc6980f287dffae06f5518eee7e6a14d68a4da",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -15571,10 +15581,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 31 live acceptance (2026-09-22): legacy two-step activation binds surface app and echoes the session tenant; bogus surface 401 activationInvalid.",
+      "statusReason": "P19 batch 31 live acceptance (2026-09-22): legacy two-step activation binds surface app and echoes the session tenant; bogus surface 401 activationInvalid.; re-verified 2026-09-22 (S2 slice B: additive /api/v1/auth/register route added above existing handlers, behavior identical — p19-live-batch1 re-run on 4313 exit 0, 32 endpoints accepted)",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance source drift 2026-09-22 (node apps/api/src/auth.ts:177 → apps/api/src/auth.ts:255, additive register route); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": []
       },
@@ -15598,7 +15608,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:110",
+        "locator": "apps/api/src/auth.ts:188",
         "route": "POST /api/v1/auth/login"
       },
       "evidence": [
@@ -15625,7 +15635,7 @@
         {
           "kind": "acceptance",
           "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
-          "sourceDigest": "56f8ff14f2e0235268dd89233a1834886b71f0e309e8ac365614764ea62e41e6",
+          "sourceDigest": "6896bd23539a4bb78e65bda986dc6980f287dffae06f5518eee7e6a14d68a4da",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -15634,10 +15644,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs; re-verified 2026-09-22 (S2 slice B: additive /api/v1/auth/register route added above existing handlers, behavior identical — p19-live-batch1 re-run on 4313 exit 0, 32 endpoints accepted)",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance source drift 2026-09-22 (node apps/api/src/auth.ts:110 → apps/api/src/auth.ts:188, additive register route); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -16069,7 +16079,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:343",
+        "locator": "apps/api/src/admin-surfaces.ts:372",
         "route": "GET /api/v1/billing/calibrations"
       },
       "evidence": [
@@ -16081,7 +16091,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -16089,10 +16099,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:263 → apps/api/src/admin-surfaces.ts:343); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:263 → apps/api/src/admin-surfaces.ts:343); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:343 → apps/api/src/admin-surfaces.ts:372, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -16120,7 +16130,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:333",
+        "locator": "apps/api/src/admin-surfaces.ts:362",
         "route": "GET /api/v1/billing/exchange-rates"
       },
       "evidence": [
@@ -16132,7 +16142,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -16140,10 +16150,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:253 → apps/api/src/admin-surfaces.ts:333); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:253 → apps/api/src/admin-surfaces.ts:333); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:333 → apps/api/src/admin-surfaces.ts:362, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -16171,7 +16181,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:338",
+        "locator": "apps/api/src/admin-surfaces.ts:367",
         "route": "POST /api/v1/billing/exchange-rates/sync"
       },
       "evidence": [
@@ -16183,7 +16193,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -16191,10 +16201,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:258 → apps/api/src/admin-surfaces.ts:338); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:258 → apps/api/src/admin-surfaces.ts:338); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:338 → apps/api/src/admin-surfaces.ts:367, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -16222,7 +16232,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:348",
+        "locator": "apps/api/src/admin-surfaces.ts:377",
         "route": "GET /api/v1/billing/provider-bills"
       },
       "evidence": [
@@ -16234,7 +16244,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -16242,10 +16252,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:268 → apps/api/src/admin-surfaces.ts:348); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:268 → apps/api/src/admin-surfaces.ts:348); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:348 → apps/api/src/admin-surfaces.ts:377, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -16273,7 +16283,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:366",
+        "locator": "apps/api/src/admin-surfaces.ts:395",
         "route": "POST /api/v1/billing/provider-bills"
       },
       "evidence": [
@@ -16285,7 +16295,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -16293,10 +16303,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:277 → apps/api/src/admin-surfaces.ts:366); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:277 → apps/api/src/admin-surfaces.ts:366); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:366 → apps/api/src/admin-surfaces.ts:395, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -16371,7 +16381,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:48",
+        "locator": "apps/api/src/residual.ts:61",
         "route": "GET /api/v1/gateway/security-policy"
       },
       "evidence": [
@@ -16383,7 +16393,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -16418,7 +16428,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:53",
+        "locator": "apps/api/src/residual.ts:66",
         "route": "POST /api/v1/gateway/security-policy/upsert"
       },
       "evidence": [
@@ -16430,7 +16440,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -16465,7 +16475,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:396",
+        "locator": "apps/api/src/residual.ts:433",
         "route": "GET /api/v1/identity/members-governance"
       },
       "evidence": [
@@ -16477,7 +16487,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -16567,7 +16577,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:401",
+        "locator": "apps/api/src/residual.ts:438",
         "route": "GET /api/v1/identity/sso-governance"
       },
       "evidence": [
@@ -16579,7 +16589,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -17452,7 +17462,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:385",
+        "locator": "apps/api/src/admin-surfaces.ts:414",
         "route": "GET /api/v1/login-events"
       },
       "evidence": [
@@ -17464,7 +17474,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -17472,10 +17482,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:296 → apps/api/src/admin-surfaces.ts:385); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:296 → apps/api/src/admin-surfaces.ts:385); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:385 → apps/api/src/admin-surfaces.ts:414, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -17503,7 +17513,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:217",
+        "locator": "apps/api/src/auth.ts:295",
         "route": "GET /api/v1/me"
       },
       "evidence": [
@@ -17514,7 +17524,7 @@
         {
           "kind": "acceptance",
           "command": "KEECO_P19_PASSWORD=<dev smoke admin password> node scripts/acceptance/p19-live-batch1.mjs --url http://127.0.0.1:4312 --email smoke-admin@keeco.local",
-          "sourceDigest": "56f8ff14f2e0235268dd89233a1834886b71f0e309e8ac365614764ea62e41e6",
+          "sourceDigest": "6896bd23539a4bb78e65bda986dc6980f287dffae06f5518eee7e6a14d68a4da",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -17523,10 +17533,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs",
+      "statusReason": "P19 batch 1 live acceptance (2026-09-21): real login session against the full stack (built client + gateway + dev PostgreSQL), exact-status + JSON assertions via scripts/acceptance/p19-live-batch1.mjs; re-verified 2026-09-22 (S2 slice B: additive /api/v1/auth/register route added above existing handlers, behavior identical — p19-live-batch1 re-run on 4313 exit 0, 32 endpoints accepted)",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "acceptance source drift 2026-09-22 (node apps/api/src/auth.ts:217 → apps/api/src/auth.ts:295, additive register route); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -19934,7 +19944,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:418",
+        "locator": "apps/api/src/residual.ts:455",
         "route": "POST /api/v1/org/sync/apply"
       },
       "evidence": [
@@ -19946,7 +19956,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -19981,7 +19991,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:408",
+        "locator": "apps/api/src/residual.ts:445",
         "route": "POST /api/v1/org/sync/preview"
       },
       "evidence": [
@@ -19993,7 +20003,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -23111,7 +23121,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:404",
+        "locator": "apps/api/src/admin-surfaces.ts:433",
         "route": "GET /api/v1/protocol-specs"
       },
       "evidence": [
@@ -23123,7 +23133,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -23131,10 +23141,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:306 → apps/api/src/admin-surfaces.ts:404); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:306 → apps/api/src/admin-surfaces.ts:404); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:404 → apps/api/src/admin-surfaces.ts:433, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -23162,7 +23172,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:295",
+        "locator": "apps/api/src/admin-surfaces.ts:324",
         "route": "GET /api/v1/quota"
       },
       "evidence": [
@@ -23174,7 +23184,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -23182,10 +23192,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:215 → apps/api/src/admin-surfaces.ts:295); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:215 → apps/api/src/admin-surfaces.ts:295); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:295 → apps/api/src/admin-surfaces.ts:324, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -23213,7 +23223,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:305",
+        "locator": "apps/api/src/admin-surfaces.ts:334",
         "route": "POST /api/v1/quota/actions"
       },
       "evidence": [
@@ -23225,7 +23235,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -23233,10 +23243,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:225 → apps/api/src/admin-surfaces.ts:305); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:225 → apps/api/src/admin-surfaces.ts:305); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:305 → apps/api/src/admin-surfaces.ts:334, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -23264,7 +23274,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:310",
+        "locator": "apps/api/src/admin-surfaces.ts:339",
         "route": "POST /api/v1/quota/policies/upsert"
       },
       "evidence": [
@@ -23276,7 +23286,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -23284,10 +23294,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:230 → apps/api/src/admin-surfaces.ts:310); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:230 → apps/api/src/admin-surfaces.ts:310); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:310 → apps/api/src/admin-surfaces.ts:339, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -23315,7 +23325,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:321",
+        "locator": "apps/api/src/admin-surfaces.ts:350",
         "route": "GET /api/v1/quota/risks"
       },
       "evidence": [
@@ -23327,7 +23337,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -23335,10 +23345,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:241 → apps/api/src/admin-surfaces.ts:321); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:241 → apps/api/src/admin-surfaces.ts:321); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:321 → apps/api/src/admin-surfaces.ts:350, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -23366,7 +23376,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:300",
+        "locator": "apps/api/src/admin-surfaces.ts:329",
         "route": "POST /api/v1/quota/update"
       },
       "evidence": [
@@ -23378,7 +23388,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -23386,10 +23396,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:220 → apps/api/src/admin-surfaces.ts:300); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:220 → apps/api/src/admin-surfaces.ts:300); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:300 → apps/api/src/admin-surfaces.ts:329, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -23417,7 +23427,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:326",
+        "locator": "apps/api/src/admin-surfaces.ts:355",
         "route": "POST /api/v1/quota/usage/reset"
       },
       "evidence": [
@@ -23429,7 +23439,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -23437,10 +23447,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:246 → apps/api/src/admin-surfaces.ts:326); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:246 → apps/api/src/admin-surfaces.ts:326); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:326 → apps/api/src/admin-surfaces.ts:355, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -24221,7 +24231,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:430",
+        "locator": "apps/api/src/residual.ts:467",
         "route": "GET /api/v1/settings/default-initial-password"
       },
       "evidence": [
@@ -24233,7 +24243,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -24268,7 +24278,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:435",
+        "locator": "apps/api/src/residual.ts:472",
         "route": "POST /api/v1/settings/default-initial-password/upsert"
       },
       "evidence": [
@@ -24280,7 +24290,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -24315,7 +24325,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:440",
+        "locator": "apps/api/src/residual.ts:477",
         "route": "GET /api/v1/settings/email-domains"
       },
       "evidence": [
@@ -24327,7 +24337,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -24362,7 +24372,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:445",
+        "locator": "apps/api/src/residual.ts:482",
         "route": "POST /api/v1/settings/email-domains/upsert"
       },
       "evidence": [
@@ -24374,7 +24384,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -24837,7 +24847,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:452",
+        "locator": "apps/api/src/residual.ts:489",
         "route": "POST /api/v1/skill-imports"
       },
       "evidence": [
@@ -24849,7 +24859,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -24884,7 +24894,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:459",
+        "locator": "apps/api/src/residual.ts:496",
         "route": "GET /api/v1/skill-imports/markets"
       },
       "evidence": [
@@ -24896,7 +24906,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -24931,7 +24941,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:464",
+        "locator": "apps/api/src/residual.ts:501",
         "route": "POST /api/v1/skill-imports/preview"
       },
       "evidence": [
@@ -24943,7 +24953,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -24978,7 +24988,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:469",
+        "locator": "apps/api/src/residual.ts:506",
         "route": "POST /api/v1/skill-imports/search"
       },
       "evidence": [
@@ -24990,7 +25000,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -25625,7 +25635,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:189",
+        "locator": "apps/api/src/admin-surfaces.ts:218",
         "route": "GET /api/v1/teams"
       },
       "evidence": [
@@ -25637,7 +25647,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -25645,10 +25655,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:146 → apps/api/src/admin-surfaces.ts:189); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:146 → apps/api/src/admin-surfaces.ts:189); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:189 → apps/api/src/admin-surfaces.ts:218, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -25676,7 +25686,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:206",
+        "locator": "apps/api/src/admin-surfaces.ts:235",
         "route": "POST /api/v1/teams"
       },
       "evidence": [
@@ -25688,7 +25698,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -25696,10 +25706,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:159 → apps/api/src/admin-surfaces.ts:206); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:159 → apps/api/src/admin-surfaces.ts:206); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:206 → apps/api/src/admin-surfaces.ts:235, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -25727,7 +25737,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:251",
+        "locator": "apps/api/src/admin-surfaces.ts:280",
         "route": "POST /api/v1/teams/delete"
       },
       "evidence": [
@@ -25739,7 +25749,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -25747,10 +25757,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:185 → apps/api/src/admin-surfaces.ts:251); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:185 → apps/api/src/admin-surfaces.ts:251); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:251 → apps/api/src/admin-surfaces.ts:280, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -25778,7 +25788,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:264",
+        "locator": "apps/api/src/admin-surfaces.ts:293",
         "route": "POST /api/v1/teams/members"
       },
       "evidence": [
@@ -25790,7 +25800,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -25798,10 +25808,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:194 → apps/api/src/admin-surfaces.ts:264); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:194 → apps/api/src/admin-surfaces.ts:264); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:264 → apps/api/src/admin-surfaces.ts:293, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -25829,7 +25839,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:283",
+        "locator": "apps/api/src/admin-surfaces.ts:312",
         "route": "POST /api/v1/teams/members/delete"
       },
       "evidence": [
@@ -25841,7 +25851,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -25849,10 +25859,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:206 → apps/api/src/admin-surfaces.ts:283); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:206 → apps/api/src/admin-surfaces.ts:283); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:283 → apps/api/src/admin-surfaces.ts:312, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -25880,7 +25890,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:227",
+        "locator": "apps/api/src/admin-surfaces.ts:256",
         "route": "POST /api/v1/teams/update"
       },
       "evidence": [
@@ -25892,7 +25902,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -25900,10 +25910,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:173 → apps/api/src/admin-surfaces.ts:227); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:173 → apps/api/src/admin-surfaces.ts:227); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:227 → apps/api/src/admin-surfaces.ts:256, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -25931,7 +25941,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:476",
+        "locator": "apps/api/src/residual.ts:513",
         "route": "POST /api/v1/usage/exports"
       },
       "evidence": [
@@ -25943,7 +25953,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -25978,7 +25988,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:481",
+        "locator": "apps/api/src/residual.ts:518",
         "route": "GET /api/v1/usage/exports/detail"
       },
       "evidence": [
@@ -25990,7 +26000,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -26025,7 +26035,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:486",
+        "locator": "apps/api/src/residual.ts:523",
         "route": "GET /api/v1/usage/health"
       },
       "evidence": [
@@ -26037,7 +26047,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -26072,7 +26082,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:491",
+        "locator": "apps/api/src/residual.ts:528",
         "route": "POST /api/v1/usage/recalculations"
       },
       "evidence": [
@@ -26084,7 +26094,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -26375,7 +26385,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:46",
+        "locator": "apps/api/src/admin-surfaces.ts:75",
         "route": "GET /api/v1/users"
       },
       "evidence": [
@@ -26387,7 +26397,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -26395,10 +26405,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:44 → apps/api/src/admin-surfaces.ts:46); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:44 → apps/api/src/admin-surfaces.ts:46); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:46 → apps/api/src/admin-surfaces.ts:75, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -26426,7 +26436,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:65",
+        "locator": "apps/api/src/admin-surfaces.ts:94",
         "route": "POST /api/v1/users"
       },
       "evidence": [
@@ -26438,7 +26448,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -26446,10 +26456,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:57 → apps/api/src/admin-surfaces.ts:65); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:57 → apps/api/src/admin-surfaces.ts:65); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:65 → apps/api/src/admin-surfaces.ts:94, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -26477,7 +26487,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:149",
+        "locator": "apps/api/src/admin-surfaces.ts:178",
         "route": "POST /api/v1/users/clear-login-failures"
       },
       "evidence": [
@@ -26489,7 +26499,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -26497,10 +26507,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:115 → apps/api/src/admin-surfaces.ts:149); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:115 → apps/api/src/admin-surfaces.ts:149); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:149 → apps/api/src/admin-surfaces.ts:178, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -26528,7 +26538,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:155",
+        "locator": "apps/api/src/admin-surfaces.ts:184",
         "route": "GET /api/v1/users/deactivation-impact"
       },
       "evidence": [
@@ -26540,7 +26550,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -26548,10 +26558,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:121 → apps/api/src/admin-surfaces.ts:155); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:121 → apps/api/src/admin-surfaces.ts:155); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:155 → apps/api/src/admin-surfaces.ts:184, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -26579,7 +26589,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:100",
+        "locator": "apps/api/src/admin-surfaces.ts:129",
         "route": "POST /api/v1/users/delete"
       },
       "evidence": [
@@ -26591,7 +26601,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -26599,10 +26609,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:75 → apps/api/src/admin-surfaces.ts:100); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:75 → apps/api/src/admin-surfaces.ts:100); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:100 → apps/api/src/admin-surfaces.ts:129, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -26630,7 +26640,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:143",
+        "locator": "apps/api/src/admin-surfaces.ts:172",
         "route": "GET /api/v1/users/delivery"
       },
       "evidence": [
@@ -26642,7 +26652,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -26650,10 +26660,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:109 → apps/api/src/admin-surfaces.ts:143); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:109 → apps/api/src/admin-surfaces.ts:143); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:143 → apps/api/src/admin-surfaces.ts:172, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -26681,7 +26691,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:161",
+        "locator": "apps/api/src/admin-surfaces.ts:190",
         "route": "GET /api/v1/users/external-identities"
       },
       "evidence": [
@@ -26693,7 +26703,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -26701,10 +26711,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:127 → apps/api/src/admin-surfaces.ts:161); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:127 → apps/api/src/admin-surfaces.ts:161); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:161 → apps/api/src/admin-surfaces.ts:190, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -26732,7 +26742,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:175",
+        "locator": "apps/api/src/admin-surfaces.ts:204",
         "route": "POST /api/v1/users/external-identities/delete"
       },
       "evidence": [
@@ -26744,7 +26754,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -26752,10 +26762,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:137 → apps/api/src/admin-surfaces.ts:175); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:137 → apps/api/src/admin-surfaces.ts:175); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:175 → apps/api/src/admin-surfaces.ts:204, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -26783,7 +26793,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:137",
+        "locator": "apps/api/src/admin-surfaces.ts:166",
         "route": "POST /api/v1/users/import"
       },
       "evidence": [
@@ -26795,7 +26805,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -26803,10 +26813,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:103 → apps/api/src/admin-surfaces.ts:137); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:103 → apps/api/src/admin-surfaces.ts:137); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:137 → apps/api/src/admin-surfaces.ts:166, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -26834,7 +26844,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:130",
+        "locator": "apps/api/src/admin-surfaces.ts:159",
         "route": "POST /api/v1/users/reset-password"
       },
       "evidence": [
@@ -26846,7 +26856,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -26854,10 +26864,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:96 → apps/api/src/admin-surfaces.ts:130); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:96 → apps/api/src/admin-surfaces.ts:130); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:130 → apps/api/src/admin-surfaces.ts:159, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -26885,7 +26895,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:120",
+        "locator": "apps/api/src/admin-surfaces.ts:149",
         "route": "POST /api/v1/users/restore"
       },
       "evidence": [
@@ -26897,7 +26907,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -26905,10 +26915,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:89 → apps/api/src/admin-surfaces.ts:120); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:89 → apps/api/src/admin-surfaces.ts:120); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:120 → apps/api/src/admin-surfaces.ts:149, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -26987,7 +26997,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/admin-surfaces.ts:110",
+        "locator": "apps/api/src/admin-surfaces.ts:139",
         "route": "POST /api/v1/users/suspend"
       },
       "evidence": [
@@ -26999,7 +27009,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch10-admin-settings.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch10-admin-settings.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
-          "sourceDigest": "c617271aa7887fb283626d19b1d551ac4a441ee22b1e3627a6fa9be931abf890",
+          "sourceDigest": "d2097a1822c48d0419d394d0fee0e40528ce532633a1180a85898ddb2bb4bb16",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -27007,10 +27017,10 @@
         }
       ],
       "status": "accepted",
-      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts",
+      "statusReason": "P19 batch 10 live acceptance (2026-09-21): admin surfaces (user lifecycle proven through the list, teams+membership, quota/billing/audit/login-events/protocol-specs), login-host CRUD with sealed SMTP password and per-host OAuth, tenant SSO settings with sealed client secrets — scripts/acceptance/p19-live-batch10-admin-settings.mjs (re-run post-format, exit 0); PG integration tests/api-admin-settings.test.ts; re-verified 2026-09-22 (S2 slice C: D7 personal-space guard helper added to users/teams admin surfaces, organization behavior identical — p19-live-batch10 re-run on 4313 exit 0)",
       "gaps": [],
       "needsReview": [],
-      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:82 → apps/api/src/admin-surfaces.ts:110); historical acceptance evidence retained, re-verify before accepting again",
+      "notes": "acceptance invalidated 2026-09-21 (node apps/api/src/admin-surfaces.ts:82 → apps/api/src/admin-surfaces.ts:110); historical acceptance evidence retained, re-verify before accepting again | acceptance source drift 2026-09-22 (node apps/api/src/admin-surfaces.ts:110 → apps/api/src/admin-surfaces.ts:139, additive personal-space guard); re-verified same day, acceptance evidence digest renewed",
       "reviewOverrides": {
         "resolvedFlags": [
           "literal-context",
@@ -27313,7 +27323,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:498",
+        "locator": "apps/api/src/residual.ts:535",
         "route": "GET /api/v1/workflow-materials/security"
       },
       "evidence": [
@@ -27325,7 +27335,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch30-residual-honest-boundaries.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -28609,7 +28619,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:177",
+        "locator": "apps/api/src/residual.ts:190",
         "route": "GET /prometheus/api/v1/query"
       },
       "evidence": [
@@ -28621,7 +28631,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch27-plugin-tools-prometheus.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch27-plugin-tools-prometheus.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -28667,7 +28677,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:186",
+        "locator": "apps/api/src/residual.ts:199",
         "route": "GET /prometheus/api/v1/query_range"
       },
       "evidence": [
@@ -28679,7 +28689,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch27-plugin-tools-prometheus.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch27-plugin-tools-prometheus.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "6e19ad4f70ebd02c4ebf239938e0bf72fa01ccb94cd895a8a909dd8311993cf6",
+          "sourceDigest": "1c821898516250a0348b48f1de0ed44280c7538ebb39acb9cd8a021f43103ad2",
           "result": {
             "outcome": "pass",
             "exitCode": 0

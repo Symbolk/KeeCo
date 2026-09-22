@@ -185,12 +185,15 @@ describePg(
         headers: headers(sign(encryptedMessage)),
         payload: encryptedMessage
       });
-      // Decoded; admission then fails bounded on the deliberately unwired
-      // identity port (503 channel_admission_unavailable) — never fabricated.
-      expect(message.statusCode).toBe(503);
-      expect((message.json() as { error: { code: string } }).error.code).toBe(
-        'channel_admission_unavailable'
-      );
+      // Decoded; the identity plane resolves the sender and finds no
+      // binding — the honest legacy answer is 200 ignored identity_unbound
+      // (P12 keeps conversations unwired, but identity itself is wired).
+      expect(message.statusCode).toBe(200);
+      expect(message.json()).toMatchObject({
+        accepted: true,
+        status: 'ignored',
+        reason: 'identity_unbound'
+      });
 
       // A correctly signed envelope with the wrong verification token is
       // rejected 401 (the seeded row requires the token).

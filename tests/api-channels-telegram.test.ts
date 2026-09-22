@@ -93,22 +93,24 @@ describePg(
         [BOT_TOKEN]
       );
 
-      // A plain private message decodes (legacy verifies nothing); admission
-      // fails bounded on the unwired identity port (503, never a fabricated
-      // session).
+      // A plain private message decodes (legacy verifies nothing); the wired
+      // identity plane finds no binding — 200 ignored identity_unbound.
       const admitted = await built.app.inject({
         method: 'POST',
         url: '/integrations/telegram/events',
         headers: { 'content-type': 'application/json' },
         payload: message
       });
-      expect(admitted.statusCode).toBe(503);
-      expect((admitted.json() as { error: { code: string } }).error.code).toBe(
-        'channel_admission_unavailable'
-      );
+      expect(admitted.statusCode).toBe(200);
+      expect(admitted.json()).toMatchObject({
+        accepted: true,
+        status: 'ignored',
+        reason: 'identity_unbound'
+      });
 
-      // A binding code is detected and reported bounded — never acknowledged
-      // as bound (the identity binding plane is the P01 gap).
+      // A binding code is detected and reported bounded — the test profile
+      // has no Redis, so the code store (and with it the binder) is unwired
+      // and the branch keeps its legacy 503 (never acknowledged as bound).
       const binding = await built.app.inject({
         method: 'POST',
         url: '/integrations/telegram/events',

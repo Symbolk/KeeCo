@@ -5,6 +5,8 @@
 // accepted echoes for fire-and-forget commands, explicit 503 envelopes
 // where a required adapter is missing, and real catalog rows where the
 // database holds them (maas model-specs). No response fabricates records.
+// (Batch 42 update: channel-bindings/issue now issues a real code — the
+// binding plane is composed on the acceptance stack.)
 //
 // Exit 0 = every assertion held.
 //
@@ -104,8 +106,9 @@ const contracts = [
   [
     'POST',
     '/api/self/v1/channel-bindings/issue',
-    503,
-    { error: { code: 'channel_binding_unavailable' } }
+    200,
+    'CHANNEL_BINDING_CODE',
+    { provider: 'telegram' }
   ],
   ['GET', '/api/v1/gateway/security-policy', 200, { policies: [] }],
   ['POST', '/api/v1/gateway/security-policy/upsert', 200, { status: 'accepted' }],
@@ -182,6 +185,17 @@ for (const [method, path, expectedStatus, expectedBody, payload] of contracts) {
           fail(`${method} ${path}: malformed graph edge ${JSON.stringify(edge)}`);
         }
       }
+    }
+  } else if (expectedBody === 'CHANNEL_BINDING_CODE') {
+    // Batch 42 wired the channel binding plane: the acceptance stack issues
+    // a real single-use code (the Redis code store backs it live).
+    if (
+      body?.['provider'] !== 'telegram' ||
+      typeof body?.['code'] !== 'string' ||
+      !/^[0-9a-f]{10}$/.test(body['code']) ||
+      body?.['expiresInSeconds'] !== 600
+    ) {
+      fail(`${method} ${path}: binding code envelope ${JSON.stringify(body).slice(0, 200)}`);
     }
   } else if (expectedBody === 'SKILL_IMPORT') {
     if (

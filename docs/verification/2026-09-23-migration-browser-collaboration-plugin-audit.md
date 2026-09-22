@@ -8,7 +8,7 @@ compatibility. A capability is only called usable when authorization, durable st
 ownership, failure behavior and cleanup have been exercised.
 
 The API coverage checker currently reports 537 entries: 96 `implemented-unverified`, 440
-`partial` and 1 `explicitly-unsupported`, with 157 Node-only routes and 2 dynamically constructed
+`partial` and 1 `explicitly-unsupported`, with 158 Node-only routes and 2 dynamically constructed
 WebSocket call sites. These figures are discovery bookkeeping, not migration completion.
 
 ## Completed and exercised in this batch
@@ -97,6 +97,35 @@ result, then revokes the installation and verifies that capability discovery dis
 authority test proves that the real package installation is sealed under a synthetic component
 capability and that policy/provider revision drift refuses dispatch.
 
+### Collaboration plugin selection and published-Agent admission
+
+The collaboration plugin catalog is no longer a placeholder. The canonical
+`GET /api/v1/collaboration-plugins` route and the unchanged frontend's thin
+`GET /api/runtime/v1/collaboration-plugins` alias project the same current-process-owned,
+approved and ready standard MCP catalog. An unavailable catalog returns 503 instead of a fake
+empty success, and the browser wire shape is the existing `{items:[...]}` contract.
+
+Entry-plan plugin selection now remains inside the published Agent authority:
+
+- free runs cannot gain plugin capabilities;
+- every global selection and per-Agent override must be present in each affected Agent's durable
+  candidate configuration;
+- the immutable plan stores the UI-safe provider revision refs and an exact non-secret
+  provider/source closure for each Agent;
+- confirmation re-parses those facts, checks selection/ref agreement, re-resolves the same
+  publication and refuses Agent or provider drift before creating a run;
+- the branch submission carries only the selected `plugin.*` capabilities while retaining
+  non-plugin tools from the published Agent; and
+- execution admission treats an explicit tool list as a narrowing of the published release, never
+  as authority to widen it. Dispatch retains the existing provider, installation, owner, policy
+  and operation revalidation.
+
+Focused tests cover canonical/legacy catalog projection, no-catalog fail-closed behavior, free-run
+rejection, exact plan refs, successful branch binding, provider drift and execution-tool narrowing.
+The unchanged browser was exercised with a new real personal account: the runtime WebSocket
+connected, the plugin dialog loaded the new endpoint without an API error and truthfully displayed
+no plugins because that account owns no active installation.
+
 ## Validation evidence
 
 - `npm run check`: passed.
@@ -108,6 +137,12 @@ capability and that policy/provider revision drift refuses dispatch.
   passed.
 - Published-provider and dynamic MCP execution focus: 4 files, 120 tests passed; the full gate then
   exercised the same additions in the 3426-test backend suite.
+- Collaboration-plan/plugin focus: 5 files, 131 tests passed; WebSocket and API-ledger follow-up:
+  2 files, 72 tests passed.
+- Current full backend suite: 299 files passed, 2 skipped; 3431 tests passed, 26 skipped.
+- The first current frontend full-suite run had one unrelated timeout in
+  `WorkflowCanvas.render.test.tsx` after 2983 passes. The exact 50-test file then passed, followed by
+  a clean full rerun: 390 files and 2984 tests passed. Production build and Prettier check passed.
 - API coverage ledger validation: passed with the incompleteness counts recorded above.
 - Real browser: the active package appeared as `probe · mcp:probe` in the installed-plugin chooser.
 - Database socket failure boundary: checked-out PostgreSQL clients retain an error listener for
@@ -134,31 +169,22 @@ database currently contains only released MCP tombstones and no live pre-lease r
 
 ## Remaining migration gaps
 
-### P0 — Collaboration plugin selection and execution binding
+### P0 — Browser collaboration still has no executable runtime mechanism
 
-`GET /api/runtime/v1/collaboration-plugins` still returns an empty collection. This is currently
-truthful: `CollaborationService.confirmPlan` rejects every non-empty plugin or agent-override
-selection with `plan-selection-unavailable:plugins`.
+The real browser displayed a database model preference (`sophnet/qwen3.7-plus`) but every runtime
+mechanism remained disabled. ReAct reported missing `harness.model.v1` and `harness.planner.v1`;
+the other modes reported their own missing contracts. Sending was therefore correctly blocked with
+“请选择可用的执行机制后发送”, before any run was fabricated. A model catalog label is not proof that
+the API process has an executable provider/client and planner contract.
 
-Do not expose the newly visible MCP package in this selector until the server owns all of the
-following:
+The next browser acceptance must compose a real database-backed model provider/credential/route
+and user grant that makes the native ReAct readiness contracts true, then publish an Agent whose
+candidate configuration pins an active standard MCP component. Only then can the original page
+exercise plan selection through an actual tool result.
 
-- an authorized collaboration-plugin projection;
-- exact installation, revision, component, policy and operation pins in the accepted plan;
-- projection of the implemented candidate provider closure into the accepted plan;
-- revalidation at execution and recovery boundaries;
-- durable tool-call results, cancellation and idempotency semantics; and
-- confirmed resource cleanup and revocation behavior.
-
-The browser can now see a real installed MCP plugin in Agent authoring, but collaboration cannot
-yet invoke it. Treating visibility as collaboration execution would be a false success.
-
-### P0 — Usable model data for browser collaboration acceptance
-
-The exercised browser tenant had no authorized model grant. The collaboration path therefore
-settled as `model_unavailable`, as designed. A complete human-visible run still needs a database
-model provider, credential, catalog entry, route and user grant. These records belong in the
-database and must not be replaced with YAML inventory or a fake response.
+The post-start `GET /api/self/v1/collaboration-runs/plugins` projection and revision endpoint also
+remain placeholders. They must project the sealed branch/plugin state and allow changes only at a
+real durable revision boundary; the current implementation does not claim mid-run plugin editing.
 
 ### P1 — Plugin market and standard package lifecycle are not unified
 
@@ -202,9 +228,10 @@ A deterministic local fixture or controlled source is needed for repeatable acce
 
 ## Recommended next implementation order
 
-1. Add collaboration selection pins and execute one real tool call with persisted result,
-   reconnect and cancellation coverage.
-2. Compose the independent worker with fenced MCP ownership and prove parity with API execution.
+1. Compose an executable database-backed model route, publish a plugin-pinned Agent and complete
+   the original browser flow through a persisted real tool result, reconnect and cancellation.
+2. Implement the post-start collaboration plugin projection/revision boundary, then compose the
+   independent worker with fenced MCP ownership and prove parity with API execution.
 3. Route plugin-market install plans into the same standard lifecycle, and add a controlled browser
    fixture for discovery, install, activation and retirement.
 4. Add the standard `agent-skill` owner, then close the browser CSP issue independently.

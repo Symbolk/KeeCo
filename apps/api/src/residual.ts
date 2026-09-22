@@ -631,11 +631,6 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   });
 
   // ==================== runtime misc ====================
-  app.get('/api/runtime/v1/collaboration-plugins', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return empty(reply);
-  });
   app.post('/api/runtime/v1/human-tasks/decisions', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;

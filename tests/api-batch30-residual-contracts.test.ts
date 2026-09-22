@@ -280,7 +280,6 @@ const contracts: ContractCase[] = [
     body: { currentPeriod: {}, previousPeriod: {}, trend: [] }
   },
   // runtime misc
-  { method: 'GET', url: '/api/runtime/v1/collaboration-plugins', status: 200, body: { data: [] } },
   {
     method: 'POST',
     url: '/api/runtime/v1/human-tasks/decisions',

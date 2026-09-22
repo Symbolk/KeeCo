@@ -271,6 +271,7 @@ export interface RequestDigestInput {
   contextPolicy?: 'smart' | 'isolated' | 'explicit';
   agents?: string[] | null;
   agentRevisions?: { agentId: string; revisionId: string; revisionDigest: string }[];
+  agentPlugins?: { agentId: string; plugins: Record<string, unknown>[] }[];
   /** Submitting principal (E01): same requestKey from another principal is a conflict. */
   principal?: { kind: 'user' | 'service'; id: string; source: string } | null;
 }
@@ -316,6 +317,18 @@ export function requestDigest(input: RequestDigestInput): string {
               agentRevisions: [...input.agentRevisions].sort((a, b) =>
                 a.agentId < b.agentId ? -1 : a.agentId > b.agentId ? 1 : 0
               )
+            }
+          : {}),
+        ...(input.agentPlugins
+          ? {
+              agentPlugins: [...input.agentPlugins]
+                .sort((a, b) => (a.agentId < b.agentId ? -1 : a.agentId > b.agentId ? 1 : 0))
+                .map((entry) => ({
+                  agentId: entry.agentId,
+                  plugins: [...entry.plugins].sort((a, b) =>
+                    String(a['pluginKey']).localeCompare(String(b['pluginKey']))
+                  )
+                }))
             }
           : {}),
         principal: input.principal ?? null,

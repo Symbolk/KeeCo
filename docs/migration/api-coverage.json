@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-22T18:08:40.610Z",
+  "updatedAt": "2026-09-22T22:30:00.936Z",
   "source": {
     "frontendScan": ["src/client/shared", "src/client/app", "src/client/admin"],
     "nodeScan": "apps/api/src",
@@ -3760,13 +3760,17 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:634",
+        "locator": "apps/api/src/collaboration-plugins.ts:84",
         "route": "GET /api/runtime/v1/collaboration-plugins"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-collaboration-plugins.test.ts"
         },
         {
           "kind": "acceptance",
@@ -4277,7 +4281,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:639",
+        "locator": "apps/api/src/residual.ts:634",
         "route": "POST /api/runtime/v1/human-tasks/decisions"
       },
       "evidence": [
@@ -27477,19 +27481,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:2290"
+      "locator": "apps/api/src/app.ts:2397"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:2301"
+      "locator": "apps/api/src/app.ts:2408"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:3693"
+      "locator": "apps/api/src/app.ts:3837"
     },
     {
       "method": "POST",
@@ -27622,6 +27626,12 @@
       "path": "/api/v1/collaboration-activities",
       "matchPath": "/api/v1/collaboration-activities",
       "locator": "apps/api/src/collaboration-observations.ts:81"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/collaboration-plugins",
+      "matchPath": "/api/v1/collaboration-plugins",
+      "locator": "apps/api/src/collaboration-plugins.ts:83"
     },
     {
       "method": "POST",

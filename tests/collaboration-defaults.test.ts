@@ -205,22 +205,7 @@ describe('execution preference intent and default snapshots', () => {
       goal: 'Keep plugin intent',
       principal
     });
-    if (pluginPlan.outcome !== 'drafted') throw new Error(JSON.stringify(pluginPlan));
-    expect(pluginPlan.plan.content['plugins']).toEqual({
-      collaborationPluginIds: ['unavailable-plugin'],
-      agentOverrides: []
-    });
-    expect(
-      await service.confirmPlan(
-        col.id,
-        {
-          planId: pluginPlan.plan.planId,
-          planRevision: pluginPlan.plan.planRevision,
-          digest: pluginPlan.plan.digest
-        },
-        principal
-      )
-    ).toEqual({ outcome: 'rejected', reason: 'plan-selection-unavailable:plugins' });
+    expect(pluginPlan).toEqual({ outcome: 'rejected', reason: 'plan-plugins-require-agent' });
     expect(await store.listOuterRuns({ limit: 10 })).toHaveLength(2);
   });
 });

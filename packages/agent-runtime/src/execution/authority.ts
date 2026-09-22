@@ -506,6 +506,10 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           'unknown_capability',
           `requested tool(s) ${widened.join(', ')} are not part of the installed release's authorized configuration; refusing instead of widening the published tool surface`
         );
+      if (submission.tools !== undefined) {
+        const requested = new Set(submission.tools);
+        sealedTools = releaseTools.filter((tool) => requested.has(tool.capability));
+      }
     } else {
       const tools = this.toolFacts(submission.tools ?? [], targetRequirements);
       if (!tools.ok) return tools;

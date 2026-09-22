@@ -1,5 +1,9 @@
-import { AgentPlatformError, type AgentLifecycleService } from '@keeco/agent-platform';
-import type { PublishedAgentResolver } from '@keeco/collaboration';
+import {
+  AgentPlatformError,
+  type AgentLifecycleService,
+  type CandidateConfigurationService
+} from '@keeco/agent-platform';
+import type { BranchPluginBinding, PublishedAgentResolver } from '@keeco/collaboration';
 
 /**
  * Production published-agent resolver for the collaboration fan-out (O04).
@@ -16,7 +20,10 @@ import type { PublishedAgentResolver } from '@keeco/collaboration';
  * the installation pin and the binding authority seals the release's
  * model/skill/plugin closure from the durable configuration.
  */
-export function publishedAgentResolverOf(lifecycle: AgentLifecycleService): PublishedAgentResolver {
+export function publishedAgentResolverOf(
+  lifecycle: AgentLifecycleService,
+  configurations: CandidateConfigurationService | null = null
+): PublishedAgentResolver {
   return {
     async resolve({ agentId, scope, outerPrompt }) {
       let resolved;
@@ -33,10 +40,41 @@ export function publishedAgentResolverOf(lifecycle: AgentLifecycleService): Publ
         throw error;
       }
       const system = resolved.canonicalSpec.instructions.system.trim();
+      let plugins: BranchPluginBinding[] = [];
+      if (configurations && resolved.revision.candidateId !== null) {
+        try {
+          const configuration = await configurations.getCandidateConfiguration(
+            { tenantId: scope.tenantId, userId: resolved.installation.installedBy },
+            agentId,
+            resolved.revision.candidateId
+          );
+          plugins = configuration.plugins
+            .filter((pin) => pin.allowedOperations.length > 0)
+            .map((pin) => ({
+              pluginKey: pin.pluginKey,
+              capability: `plugin.${pin.pluginKey}`,
+              definitionRevisionDigest: pin.definitionRevisionDigest,
+              providerRevisionId: pin.providerRevisionId,
+              providerRevisionDigest: pin.providerRevisionDigest,
+              providerKind: pin.providerKind,
+              providerProtocol: pin.providerProtocol,
+              sourceId: pin.sourceId,
+              sourceRevisionId: pin.sourceRevisionId,
+              sourceRevisionDigest: pin.sourceRevisionDigest,
+              interfaceSchemaDigest: pin.interfaceSchemaDigest,
+              policyDigest: pin.policyDigest,
+              allowedOperations: [...pin.allowedOperations]
+            }));
+        } catch (error) {
+          if (error instanceof AgentPlatformError) return null;
+          throw error;
+        }
+      }
       return {
         agentId,
         prompt: system ? `${system}\n\n${outerPrompt}` : outerPrompt,
-        tools: [],
+        tools: plugins.map((plugin) => plugin.capability),
+        plugins,
         pin: {
           installationId: resolved.installation.id,
           installationVersion: resolved.installation.version,

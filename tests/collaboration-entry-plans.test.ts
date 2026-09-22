@@ -767,6 +767,85 @@ function planContract(
       expect(await handle.collab.listOuterRuns({ limit: 10 })).toHaveLength(0);
     });
 
+    it('binds selected plugins to each published agent and refuses provider drift', async () => {
+      const handle = await make();
+      let providerRevisionId = 'provider-revision-1';
+      const binding = () => ({
+        pluginKey: 'plugin-one',
+        capability: 'plugin.plugin-one',
+        definitionRevisionDigest: `sha256:${'1'.repeat(64)}`,
+        providerRevisionId,
+        providerRevisionDigest: `sha256:${(providerRevisionId === 'provider-revision-1'
+          ? '2'
+          : '3'
+        ).repeat(64)}`,
+        providerKind: 'package' as const,
+        providerProtocol: 'mcp' as const,
+        sourceId: 'source-1',
+        sourceRevisionId: 'source-revision-1',
+        sourceRevisionDigest: `sha256:${'4'.repeat(64)}`,
+        interfaceSchemaDigest: `sha256:${'5'.repeat(64)}`,
+        policyDigest: `sha256:${'6'.repeat(64)}`,
+        allowedOperations: ['search.query']
+      });
+      const { collab } = await makeStack(handle, {
+        async resolve({ agentId, outerPrompt }) {
+          const plugin = binding();
+          return {
+            agentId,
+            prompt: outerPrompt,
+            tools: [plugin.capability],
+            plugins: [plugin],
+            pin: {
+              installationId: 'inst-plugin',
+              installationVersion: 1,
+              releaseId: 'release-plugin',
+              revisionId: 'revision-plugin',
+              revisionDigest: `sha256:${'7'.repeat(64)}`
+            }
+          };
+        }
+      });
+      const col = await collab.createCollaboration({
+        kind: 'group',
+        purpose: 'general',
+        title: 'Plugin plan',
+        ownerId: 'user-1'
+      });
+      const selected = await collab.draftPlan({
+        collaborationId: col.id,
+        requestKey: 'plugin-selected',
+        goal: 'Use one plugin',
+        agentIds: ['agent-plugin'],
+        plugins: { collaborationPluginIds: ['plugin-one'], agentOverrides: [] }
+      });
+      if (selected.outcome !== 'drafted') throw new Error(JSON.stringify(selected));
+      expect(selected.plan.content['pluginCapabilities']).toEqual([
+        {
+          id: 'plugin-one',
+          revision: 'provider-revision-1',
+          digest: `sha256:${'2'.repeat(64)}`
+        }
+      ]);
+      const confirmed = await collab.confirmPlan(col.id, refOf(selected.plan));
+      if (confirmed.outcome !== 'confirmed') throw new Error(JSON.stringify(confirmed));
+      expect(confirmed.run.branches?.[0]?.tools).toEqual(['plugin.plugin-one']);
+
+      const drifting = await collab.draftPlan({
+        collaborationId: col.id,
+        requestKey: 'plugin-drift',
+        goal: 'Detect plugin drift',
+        agentIds: ['agent-plugin'],
+        plugins: { collaborationPluginIds: ['plugin-one'], agentOverrides: [] }
+      });
+      if (drifting.outcome !== 'drafted') throw new Error(JSON.stringify(drifting));
+      providerRevisionId = 'provider-revision-2';
+      expect(await collab.confirmPlan(col.id, refOf(drifting.plan))).toMatchObject({
+        outcome: 'rejected',
+        reason: 'plan-agents-invalid'
+      });
+    });
+
     it('does not accept unconsumed plan selections or a modified stored plan', async () => {
       const handle = await make();
       const { collab } = await makeStack(handle);
@@ -779,7 +858,6 @@ function planContract(
       const selections: Array<Partial<Parameters<CollaborationService['draftPlan']>[0]>> = [
         { attachmentIds: ['attachment'] },
         { knowledgeGrants: [{ knowledgeId: 'selected' }] },
-        { plugins: { collaborationPluginIds: ['plugin'], agentOverrides: [] } },
         { thinkingEffort: 'high' },
         { speedPreference: 'fast' }
       ];
@@ -803,6 +881,14 @@ function planContract(
           reason: expect.stringContaining('plan-selection-unavailable:')
         });
       }
+      expect(
+        await collab.draftPlan({
+          collaborationId: col.id,
+          requestKey: 'plugin-without-agent',
+          goal: 'Do not attach plugins to a free run',
+          plugins: { collaborationPluginIds: ['plugin'], agentOverrides: [] }
+        })
+      ).toMatchObject({ outcome: 'rejected', reason: 'plan-plugins-require-agent' });
       const original = await collab.draftPlan({
         collaborationId: col.id,
         requestKey: 'integrity-plan',

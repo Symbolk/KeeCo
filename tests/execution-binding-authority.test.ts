@@ -2057,6 +2057,33 @@ describe('execution-binding authority: sealed tool surface reaches the model (ro
     expect(fixture.target.modelRequests).toEqual([]);
   });
 
+  it('an explicit submission tool list narrows the published release surface', async () => {
+    const fixture = pluginAuthorityFixture({
+      specOperations: ['search.query'],
+      grantOperations: ['search.query']
+    });
+    const withoutPlugins = await fixture.service.submit(
+      { idempotencyKey: 'r5-narrow-empty-0001', prompt: 'hello', tools: [] },
+      { principal: PRINCIPAL, agent: AGENT }
+    );
+    if (withoutPlugins.outcome !== 'created') throw new Error(JSON.stringify(withoutPlugins));
+    expect(withoutPlugins.run.binding?.tools).toEqual([]);
+
+    const withPublishedPlugin = await fixture.service.submit(
+      {
+        idempotencyKey: 'r5-narrow-plugin-0001',
+        prompt: 'hello',
+        tools: [`plugin.${PLUGIN.packageKey}`]
+      },
+      { principal: PRINCIPAL, agent: AGENT }
+    );
+    if (withPublishedPlugin.outcome !== 'created')
+      throw new Error(JSON.stringify(withPublishedPlugin));
+    expect(withPublishedPlugin.run.binding?.tools.map((tool) => tool.capability)).toEqual([
+      `plugin.${PLUGIN.packageKey}`
+    ]);
+  });
+
   it('recovery re-dispatches the SAME sealed toolset after a worker crash', async () => {
     const clock = { now: new Date('2026-09-19T00:00:00.000Z') };
     const fixture = pluginAuthorityFixture({

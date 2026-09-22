@@ -93,6 +93,8 @@ export interface BranchBinding {
   agentId: string;
   prompt: string;
   tools: string[];
+  /** Exact non-secret plugin provider closures available on this publication. */
+  plugins?: BranchPluginBinding[];
   /**
    * Installed-agent pin facts (E01): proven by the production resolver through
    * resolveInstalledConfig (installation → release → revision → candidate →
@@ -100,6 +102,99 @@ export interface BranchBinding {
    * ORIGINAL revisions — a new publication can never drift an accepted branch.
    */
   pin?: BranchAgentBinding | null;
+}
+
+export interface BranchPluginBinding {
+  pluginKey: string;
+  capability: string;
+  definitionRevisionDigest: string;
+  providerRevisionId: string;
+  providerRevisionDigest: string;
+  providerKind: 'platform' | 'package' | 'skill' | 'agent';
+  providerProtocol: 'builtin' | 'http' | 'mcp' | 'agent';
+  sourceId: string;
+  sourceRevisionId: string;
+  sourceRevisionDigest: string;
+  interfaceSchemaDigest: string;
+  policyDigest: string;
+  allowedOperations: string[];
+}
+
+export interface PlanAgentPluginBindings {
+  agentId: string;
+  plugins: BranchPluginBinding[];
+}
+
+const pluginBindingValue = (plugin: BranchPluginBinding): Record<string, unknown> => ({
+  pluginKey: plugin.pluginKey,
+  capability: plugin.capability,
+  definitionRevisionDigest: plugin.definitionRevisionDigest,
+  providerRevisionId: plugin.providerRevisionId,
+  providerRevisionDigest: plugin.providerRevisionDigest,
+  providerKind: plugin.providerKind,
+  providerProtocol: plugin.providerProtocol,
+  sourceId: plugin.sourceId,
+  sourceRevisionId: plugin.sourceRevisionId,
+  sourceRevisionDigest: plugin.sourceRevisionDigest,
+  interfaceSchemaDigest: plugin.interfaceSchemaDigest,
+  policyDigest: plugin.policyDigest,
+  allowedOperations: [...plugin.allowedOperations]
+});
+
+const pluginBindingDigest = (plugin: BranchPluginBinding): string =>
+  createHash('sha256')
+    .update(JSON.stringify(pluginBindingValue(plugin)))
+    .digest('hex');
+
+function isBranchPluginBinding(value: unknown): value is BranchPluginBinding {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const row = value as Record<string, unknown>;
+  const digest = (candidate: unknown) =>
+    typeof candidate === 'string' && /^sha256:[0-9a-f]{64}$/.test(candidate);
+  const operations = row['allowedOperations'];
+  return (
+    typeof row['pluginKey'] === 'string' &&
+    row['pluginKey'].trim() === row['pluginKey'] &&
+    row['pluginKey'].length > 0 &&
+    row['capability'] === `plugin.${row['pluginKey']}` &&
+    digest(row['definitionRevisionDigest']) &&
+    typeof row['providerRevisionId'] === 'string' &&
+    row['providerRevisionId'].length > 0 &&
+    digest(row['providerRevisionDigest']) &&
+    ['platform', 'package', 'skill', 'agent'].includes(String(row['providerKind'])) &&
+    ['builtin', 'http', 'mcp', 'agent'].includes(String(row['providerProtocol'])) &&
+    typeof row['sourceId'] === 'string' &&
+    row['sourceId'].length > 0 &&
+    typeof row['sourceRevisionId'] === 'string' &&
+    row['sourceRevisionId'].length > 0 &&
+    digest(row['sourceRevisionDigest']) &&
+    digest(row['interfaceSchemaDigest']) &&
+    digest(row['policyDigest']) &&
+    Array.isArray(operations) &&
+    operations.length > 0 &&
+    operations.every((operation) => typeof operation === 'string' && operation.length > 0) &&
+    new Set(operations).size === operations.length
+  );
+}
+
+function planAgentPluginBindings(value: unknown): PlanAgentPluginBindings[] | null {
+  if (!Array.isArray(value)) return null;
+  const result: PlanAgentPluginBindings[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return null;
+    const row = entry as Record<string, unknown>;
+    if (
+      typeof row['agentId'] !== 'string' ||
+      !Array.isArray(row['plugins']) ||
+      !row['plugins'].every(isBranchPluginBinding)
+    )
+      return null;
+    result.push({
+      agentId: row['agentId'],
+      plugins: row['plugins'].map((plugin) => structuredClone(plugin))
+    });
+  }
+  return result;
 }
 
 export interface PublishedAgentResolver {
@@ -504,6 +599,8 @@ export class CollaborationService {
     agents?: string[] | undefined;
     /** Exact participant revisions from a server-owned entry plan. */
     agentRevisions?: { agentId: string; revisionId: string; revisionDigest: string }[];
+    /** Exact plugin provider closures selected by a server-owned entry plan. */
+    agentPlugins?: PlanAgentPluginBindings[];
     /** Submitting principal (E01); persisted and inherited by every continuation. */
     principal?: OuterRunPrincipal | null;
     approvalMode?: OuterRunRecord['approvalMode'];
@@ -544,6 +641,14 @@ export class CollaborationService {
       ...(input.contextPolicy ? { contextPolicy: input.contextPolicy } : {}),
       agents: input.agents ?? null,
       ...(input.agentRevisions ? { agentRevisions: input.agentRevisions } : {}),
+      ...(input.agentPlugins
+        ? {
+            agentPlugins: input.agentPlugins.map((entry) => ({
+              agentId: entry.agentId,
+              plugins: entry.plugins.map(pluginBindingValue)
+            }))
+          }
+        : {}),
       principal: input.principal
         ? {
             kind: input.principal.subjectKind,
@@ -622,6 +727,14 @@ export class CollaborationService {
           input.agentRevisions.length)
     )
       return { outcome: 'rejected-agents' };
+    if (
+      input.agentPlugins &&
+      (input.agentPlugins.length !== input.agents?.length ||
+        input.agentPlugins.some((entry) => !input.agents?.includes(entry.agentId)) ||
+        new Set(input.agentPlugins.map((entry) => entry.agentId)).size !==
+          input.agentPlugins.length)
+    )
+      return { outcome: 'rejected-agents' };
     let branches: OuterBranch[] | null = null;
     if (input.agents && input.agents.length >= 1) {
       branches = [];
@@ -643,12 +756,30 @@ export class CollaborationService {
               expected.revisionDigest)
         )
           return { outcome: 'rejected-agents' };
+        const selectedPlugins = input.agentPlugins?.find((entry) => entry.agentId === agentId);
+        if (selectedPlugins) {
+          const available = new Map(
+            (binding.plugins ?? []).map((plugin) => [plugin.pluginKey, plugin] as const)
+          );
+          if (
+            selectedPlugins.plugins.some((plugin) => {
+              const current = available.get(plugin.pluginKey);
+              return !current || pluginBindingDigest(current) !== pluginBindingDigest(plugin);
+            })
+          )
+            return { outcome: 'rejected-agents' };
+        }
         branches.push({
           agentId: binding.agentId,
           innerRunId: null,
           status: 'queued',
           prompt: binding.prompt,
-          tools: [...binding.tools],
+          tools: selectedPlugins
+            ? [
+                ...binding.tools.filter((capability) => !capability.startsWith('plugin.')),
+                ...selectedPlugins.plugins.map((plugin) => plugin.capability)
+              ]
+            : [...binding.tools],
           binding: binding.pin ?? null,
           output: null
         });
@@ -1929,6 +2060,7 @@ export class CollaborationService {
     }> = [];
     let degradationReason = '';
     const unresolved: string[] = [];
+    const publishedBindings = new Map<string, BranchBinding>();
     for (const agentId of input.agentIds ?? []) {
       const binding = await this.publishedAgents.resolve({
         agentId,
@@ -1946,6 +2078,7 @@ export class CollaborationService {
         unresolved.push(agentId);
         continue;
       }
+      publishedBindings.set(agentId, binding);
       executionAgents.push({ agentId, installationId: pin.installationId, expected: pin });
       participants.push({
         capability: {
@@ -1958,6 +2091,65 @@ export class CollaborationService {
       });
     }
     if (unresolved.length) degradationReason = `agent-pin-unresolved: ${unresolved.join(',')}`;
+
+    const pluginSelection = input.plugins ?? {
+      collaborationPluginIds: [],
+      agentOverrides: []
+    };
+    const pluginIds = pluginSelection.collaborationPluginIds;
+    if (
+      pluginIds.length > 64 ||
+      pluginIds.some((id) => !id.trim()) ||
+      new Set(pluginIds).size !== pluginIds.length ||
+      pluginSelection.agentOverrides.length > 8 ||
+      new Set(pluginSelection.agentOverrides.map((entry) => entry.agentId)).size !==
+        pluginSelection.agentOverrides.length ||
+      pluginSelection.agentOverrides.some(
+        (entry) =>
+          !publishedBindings.has(entry.agentId) ||
+          entry.addPluginIds.some((id) => !id.trim()) ||
+          entry.excludePluginIds.some((id) => !id.trim()) ||
+          new Set(entry.addPluginIds).size !== entry.addPluginIds.length ||
+          new Set(entry.excludePluginIds).size !== entry.excludePluginIds.length ||
+          entry.excludePluginIds.some((id) => !pluginIds.includes(id)) ||
+          entry.addPluginIds.some((id) => entry.excludePluginIds.includes(id))
+      )
+    )
+      return { outcome: 'rejected', reason: 'plan-plugins-invalid' };
+    const pluginsRequested =
+      pluginIds.length > 0 ||
+      pluginSelection.agentOverrides.some(
+        (entry) => entry.addPluginIds.length > 0 || entry.excludePluginIds.length > 0
+      );
+    if (pluginsRequested && publishedBindings.size === 0)
+      return { outcome: 'rejected', reason: 'plan-plugins-require-agent' };
+    const selectedPluginBindings: PlanAgentPluginBindings[] = [];
+    const pluginCapabilities = new Map<string, { id: string; revision: string; digest: string }>();
+    for (const [agentId, binding] of publishedBindings) {
+      const effective = new Set(pluginIds);
+      const override = pluginSelection.agentOverrides.find((entry) => entry.agentId === agentId);
+      for (const id of override?.addPluginIds ?? []) effective.add(id);
+      for (const id of override?.excludePluginIds ?? []) effective.delete(id);
+      const available = new Map(
+        (binding.plugins ?? []).map((plugin) => [plugin.pluginKey, plugin] as const)
+      );
+      const selected: BranchPluginBinding[] = [];
+      for (const id of [...effective].sort()) {
+        const plugin = available.get(id);
+        if (!plugin) return { outcome: 'rejected', reason: `plan-plugin-unavailable:${id}` };
+        selected.push(structuredClone(plugin));
+        const reference = {
+          id: plugin.pluginKey,
+          revision: plugin.providerRevisionId,
+          digest: plugin.providerRevisionDigest
+        };
+        const known = pluginCapabilities.get(plugin.pluginKey);
+        if (known && (known.revision !== reference.revision || known.digest !== reference.digest))
+          return { outcome: 'rejected', reason: `plan-plugin-conflict:${plugin.pluginKey}` };
+        pluginCapabilities.set(plugin.pluginKey, reference);
+      }
+      selectedPluginBindings.push({ agentId, plugins: selected });
+    }
 
     let model: ModelSubmissionReference | undefined;
     if (
@@ -2009,8 +2201,9 @@ export class CollaborationService {
       collaborationId: input.collaborationId,
       contextPolicy: input.contextPolicy ?? 'smart',
       participants,
-      plugins: input.plugins ?? { collaborationPluginIds: [], agentOverrides: [] },
-      pluginCapabilities: [],
+      plugins: pluginSelection,
+      pluginCapabilities: [...pluginCapabilities.values()].sort((a, b) => a.id.localeCompare(b.id)),
+      pluginBindings: selectedPluginBindings,
       knowledgeGrants: input.knowledgeGrants ?? [],
       runtimeMode: input.runtimeMode ?? null,
       permissionMode,
@@ -2121,7 +2314,15 @@ export class CollaborationService {
       return { outcome: 'rejected', reason: 'plan-runtime-mode-invalid' };
     const goal = typeof content.goal === 'string' ? content.goal : '';
     const plugins = plan.content['plugins'] as
-      { collaborationPluginIds?: unknown[]; agentOverrides?: unknown[] } | undefined;
+      | {
+          collaborationPluginIds?: unknown[];
+          agentOverrides?: Array<{
+            agentId?: unknown;
+            addPluginIds?: unknown[];
+            excludePluginIds?: unknown[];
+          }>;
+        }
+      | undefined;
     const preferences = plan.content['preferences'] as
       | {
           modelPreference?: string;
@@ -2132,10 +2333,6 @@ export class CollaborationService {
         }
       | undefined;
     const unavailable = [
-      [
-        'plugins',
-        (plugins?.collaborationPluginIds?.length ?? 0) + (plugins?.agentOverrides?.length ?? 0) > 0
-      ],
       [
         'attachments',
         Array.isArray(plan.content['attachmentIds']) && plan.content['attachmentIds'].length > 0
@@ -2193,6 +2390,84 @@ export class CollaborationService {
       });
     }
     const agents = agentRevisions.map((pin) => pin.agentId);
+    const pluginBindings = planAgentPluginBindings(plan.content['pluginBindings']);
+    const selectedPluginIds = Array.isArray(plugins?.collaborationPluginIds)
+      ? plugins.collaborationPluginIds
+      : [];
+    const overrides = Array.isArray(plugins?.agentOverrides) ? plugins.agentOverrides : [];
+    if (
+      !selectedPluginIds.every((id): id is string => typeof id === 'string') ||
+      !overrides.every(
+        (entry) =>
+          typeof entry.agentId === 'string' &&
+          Array.isArray(entry.addPluginIds) &&
+          entry.addPluginIds.every((id): id is string => typeof id === 'string') &&
+          Array.isArray(entry.excludePluginIds) &&
+          entry.excludePluginIds.every((id): id is string => typeof id === 'string')
+      )
+    )
+      return { outcome: 'rejected', reason: 'plan-plugins-invalid' };
+    const pluginsRequested =
+      selectedPluginIds.length > 0 ||
+      overrides.some(
+        (entry) =>
+          (entry.addPluginIds?.length ?? 0) > 0 || (entry.excludePluginIds?.length ?? 0) > 0
+      );
+    if (!pluginBindings) {
+      if (pluginsRequested) return { outcome: 'rejected', reason: 'plan-plugins-unpinned' };
+    } else if (
+      pluginBindings.length !== agents.length ||
+      new Set(pluginBindings.map((entry) => entry.agentId)).size !== pluginBindings.length ||
+      pluginBindings.some((entry) => !agents.includes(entry.agentId))
+    ) {
+      return { outcome: 'rejected', reason: 'plan-plugins-invalid' };
+    }
+    const capabilityRefs = plan.content['pluginCapabilities'];
+    if (!Array.isArray(capabilityRefs))
+      return { outcome: 'rejected', reason: 'plan-plugins-invalid' };
+    const selectedBindings = pluginBindings ?? agents.map((agentId) => ({ agentId, plugins: [] }));
+    const expectedRefs = new Map<string, { revision: string; digest: string }>();
+    for (const entry of selectedBindings) {
+      const effective = new Set(selectedPluginIds);
+      const override = overrides.find((candidate) => candidate.agentId === entry.agentId);
+      for (const id of override?.addPluginIds ?? []) effective.add(String(id));
+      for (const id of override?.excludePluginIds ?? []) effective.delete(String(id));
+      if (
+        entry.plugins.length !== effective.size ||
+        entry.plugins.some((plugin) => !effective.has(plugin.pluginKey))
+      )
+        return { outcome: 'rejected', reason: 'plan-plugins-invalid' };
+      for (const plugin of entry.plugins) {
+        const known = expectedRefs.get(plugin.pluginKey);
+        if (
+          known &&
+          (known.revision !== plugin.providerRevisionId ||
+            known.digest !== plugin.providerRevisionDigest)
+        )
+          return { outcome: 'rejected', reason: 'plan-plugins-invalid' };
+        expectedRefs.set(plugin.pluginKey, {
+          revision: plugin.providerRevisionId,
+          digest: plugin.providerRevisionDigest
+        });
+      }
+    }
+    const seenCapabilityRefs = new Set<string>();
+    if (
+      capabilityRefs.length !== expectedRefs.size ||
+      capabilityRefs.some((reference) => {
+        if (typeof reference !== 'object' || reference === null || Array.isArray(reference))
+          return true;
+        const row = reference as Record<string, unknown>;
+        const id = typeof row['id'] === 'string' ? row['id'] : '';
+        const expected = expectedRefs.get(id);
+        if (seenCapabilityRefs.has(id)) return true;
+        seenCapabilityRefs.add(id);
+        return (
+          !expected || row['revision'] !== expected.revision || row['digest'] !== expected.digest
+        );
+      })
+    )
+      return { outcome: 'rejected', reason: 'plan-plugins-invalid' };
     const submitted = await this.submitRunInternal(
       {
         collaborationId,
@@ -2202,7 +2477,7 @@ export class CollaborationService {
         ...(runtimeMode ? { runtimeMode: runtimeMode as OuterRunRecord['runtimeMode'] } : {}),
         approvalMode: content.permissionMode ?? 'on_demand',
         contextPolicy: content.contextPolicy ?? 'smart',
-        ...(agents.length >= 1 ? { agents, agentRevisions } : {}),
+        ...(agents.length >= 1 ? { agents, agentRevisions, agentPlugins: selectedBindings } : {}),
         ...(principal ? { principal } : {})
       },
       ref

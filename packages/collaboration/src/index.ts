@@ -8,6 +8,8 @@ export { PgCollaborationStore } from './pg.js';
 export {
   CollaborationService,
   type BranchBinding,
+  type BranchPluginBinding,
+  type PlanAgentPluginBindings,
   type CollaborationServiceOptions,
   type ChannelRunProjection,
   type PublishedAgentResolver,

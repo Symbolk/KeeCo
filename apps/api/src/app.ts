@@ -212,6 +212,7 @@ import { registerTeamSpaceRoutes } from './team-spaces.js';
 import { registerResidualRoutes } from './residual.js';
 import { registerSkillRoutes } from './skill.js';
 import { publishedAgentResolverOf } from './collaboration-agents.js';
+import { registerCollaborationPluginRoutes } from './collaboration-plugins.js';
 import {
   OpenVikingMemoryPlugin,
   PgMemoryWorkbenchStore,
@@ -528,6 +529,7 @@ export async function buildApp(
     '/api/v1/team-spaces',
     '/api/v1/collaborations',
     '/api/v1/collaboration-defaults',
+    '/api/v1/collaboration-plugins',
     '/api/v1/account',
     '/api/v1/automation-tasks',
     '/api/v1/automation-runs',
@@ -1675,7 +1677,9 @@ export async function buildApp(
     // (installation → release pin → revision digest → candidate → live
     // decision), never the default stand-in. Trusted-local (no database)
     // keeps the documented default resolver.
-    ...(agentLifecycle ? { publishedAgents: publishedAgentResolverOf(agentLifecycle) } : {}),
+    ...(agentLifecycle
+      ? { publishedAgents: publishedAgentResolverOf(agentLifecycle, candidateConfigurations) }
+      : {}),
     onObservation: (observation) =>
       monitor.record({
         layer: observation.layer,
@@ -3541,6 +3545,14 @@ export async function buildApp(
         }
       });
     }
+    registerCollaborationPluginRoutes(app, {
+      catalog: standardMcpCatalog,
+      workspaceId: config.runtime.workspaceId,
+      resolveActor: (request) => {
+        const principal = request.sessionPrincipal;
+        return principal ? { tenantId: principal.user.tenantId, userId: principal.user.id } : null;
+      }
+    });
     if (pluginResolutions) {
       registerAgentPluginResolutionRoutes(app, {
         resolutions: pluginResolutions,

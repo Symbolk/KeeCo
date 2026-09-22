@@ -1010,7 +1010,7 @@ describe('P06 legacy runtime commands', () => {
     socket.close();
   });
 
-  it('preserves selected plan plugins and refuses confirmation until they can execute', async () => {
+  it('refuses selected plan plugins unless a published Agent authorizes them', async () => {
     const stack = await makeStack();
     const collaborationId = await makeCollaboration(stack.collab);
     const socket = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
@@ -1036,17 +1036,8 @@ describe('P06 legacy runtime commands', () => {
     const drafted = (await socket.until((frame) => frame['correlationId'] === 'selected-plan')).at(
       -1
     )!;
-    expect(drafted['kind']).toBe('ack');
-    const plan = (drafted['payload'] as Record<string, unknown>)['plan'] as Record<string, unknown>;
-    expect((plan['content'] as Record<string, unknown>)['plugins']).toEqual(plugins);
-    socket.send(
-      command('selected-confirm', 'plan.confirm', { ref: plan['ref'] }, { collaborationId })
-    );
-    const confirmed = (
-      await socket.until((frame) => frame['correlationId'] === 'selected-confirm')
-    ).at(-1)!;
-    expect(confirmed['kind']).toBe('error');
-    expect(confirmed['payload']).toMatchObject({ code: 'confirmation_invalid' });
+    expect(drafted['kind']).toBe('error');
+    expect(drafted['payload']).toMatchObject({ code: 'plan_draft_rejected' });
     expect(await stack.runStore.listRuns(SCOPE, { limit: 10 })).toEqual([]);
     expect(await stack.collab.listOuterRuns(collaborationId, 10)).toEqual([]);
     for (const [index, invalid] of [

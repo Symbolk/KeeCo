@@ -167,6 +167,38 @@ describe('session guard (business surfaces)', () => {
     tool.socket.close();
   });
 
+  it('closes the application promptly with an established browser socket', async () => {
+    const server = await appWithIdentity();
+    await server.listen({ port: 0, host: '127.0.0.1' });
+    const address = server.server.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+    const base = `127.0.0.1:${port}`;
+    const cookie = await loginCookie(server);
+    const connected = await connect(`ws://${base}${RUNTIME_PATH}`, {
+      cookie,
+      origin: `http://${base}`
+    });
+    expect(connected.opened).toBe(true);
+    const socketClosed = new Promise<void>((resolvePromise) => {
+      connected.socket.once('close', () => resolvePromise());
+    });
+
+    await new Promise<void>((resolvePromise, reject) => {
+      const timeout = setTimeout(() => reject(new Error('application close timed out')), 2_000);
+      void server.close().then(
+        () => {
+          clearTimeout(timeout);
+          resolvePromise();
+        },
+        (error: unknown) => {
+          clearTimeout(timeout);
+          reject(error);
+        }
+      );
+    });
+    await socketClosed;
+  });
+
   it('revokes both established sockets through the actual HTTP logout and app wiring', async () => {
     const server = await appWithIdentity();
     const cookie = await loginCookie(server);

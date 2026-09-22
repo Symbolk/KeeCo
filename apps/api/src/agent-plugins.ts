@@ -10,10 +10,10 @@ import {
  * legacy Go `agent/transport/http/plugin_handler.go`:
  * - `GET /api/v1/plugins` — member-readable (workspace.access), all scopes;
  * - `GET /api/self/v1/plugins` — self audience (usage.view_self), own scopes.
- * The catalog port has no adapter in this profile (the plugin-platform
- * projection plane lands with a later P10 batch), so both endpoints fail
- * bounded with 503 plugin_catalog_unavailable — the exact legacy nil-port
- * branch. `limit` parses like legacy: non-numeric → 400
+ * The production adapter projects only active standard MCP installations with
+ * an exact live approval and current-process resource ownership. Profiles
+ * without that composed adapter still fail bounded with 503
+ * plugin_catalog_unavailable. `limit` parses like legacy: non-numeric → 400
  * plugin_catalog_query_invalid; absent/0 = unbounded.
  */
 

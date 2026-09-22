@@ -1,5 +1,16 @@
-import type { AgentPluginView, PluginAudience, PluginCatalog } from '@keeco/agent-platform';
-import { AgentPlatformError } from '@keeco/agent-platform';
+import {
+  AgentPlatformError,
+  normalizePluginOperations,
+  pluginDefinitionDigest,
+  type AgentPluginView,
+  type PackageProviderSelection,
+  type PackageProviderSource,
+  type PackageProviderSourceResolver,
+  type PluginAudience,
+  type PluginBinder,
+  type PluginBinding,
+  type PluginCatalog
+} from '@keeco/agent-platform';
 import type { StandardPluginStore } from '@keeco/plugin-platform';
 import { digest, type InstalledMcpStore } from '@keeco/protocol-mcp';
 
@@ -11,11 +22,10 @@ export interface StandardMcpCatalogOptions {
 }
 
 const sha256 = (value: unknown): string => `sha256:${digest(value)}`;
-const keyPart = (value: string): string =>
-  value
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '') || 'plugin';
+interface ActiveMcpProjection {
+  view: AgentPluginView;
+  source: PackageProviderSource;
+}
 
 /**
  * Agent-facing projection of the production standard-package + installed-MCP chain.
@@ -25,7 +35,9 @@ const keyPart = (value: string): string =>
  * approval revision. This adapter never treats imported or merely persisted
  * package metadata as executable.
  */
-export class StandardMcpPluginCatalog implements PluginCatalog {
+export class StandardMcpPluginCatalog
+  implements PluginCatalog, PackageProviderSourceResolver, PluginBinder
+{
   constructor(private readonly options: StandardMcpCatalogOptions) {}
 
   async listPlugins(audience: PluginAudience, limit: number): Promise<readonly AgentPluginView[]> {
@@ -36,6 +48,77 @@ export class StandardMcpPluginCatalog implements PluginCatalog {
       );
     }
 
+    const projections = await this.activeProjections(audience);
+    const views = projections.map(({ view }) => view);
+    return limit === 0 ? views : views.slice(0, limit);
+  }
+
+  async resolvePackageProviderSource(
+    actor: { tenantId: string; userId: string },
+    selection: PackageProviderSelection
+  ): Promise<PackageProviderSource> {
+    const projections = await this.activeProjections({
+      tenantId: actor.tenantId,
+      userId: actor.userId,
+      workspaceIds: [],
+      includeAllScopes: false
+    });
+    const installation = projections.filter(
+      ({ view }) =>
+        view.installationHandle === selection.installationHandle &&
+        view.componentKey === selection.componentKey
+    );
+    if (installation.length === 0)
+      throw new AgentPlatformError(
+        'plugin_provider_revoked',
+        'Plugin package provider is no longer active.'
+      );
+    const definition = installation.find(
+      ({ view }) => view.definitionRevisionDigest === selection.definitionRevisionDigest
+    );
+    if (!definition)
+      throw new AgentPlatformError(
+        'plugin_definition_mismatch',
+        'Plugin definition no longer matches the selected package component.'
+      );
+    if (definition.view.projectionDigest !== selection.projectionDigest)
+      throw new AgentPlatformError(
+        'plugin_provider_conflict',
+        'Plugin package projection changed before it could be bound.'
+      );
+    return structuredClone(definition.source);
+  }
+
+  async bindPlugin(
+    actor: { tenantId: string; userId: string },
+    binding: PluginBinding
+  ): Promise<void> {
+    const projections = await this.activeProjections({
+      tenantId: actor.tenantId,
+      userId: actor.userId,
+      workspaceIds: [],
+      includeAllScopes: false
+    });
+    const projection = projections.find(
+      ({ view, source }) =>
+        view.installationHandle === binding.installationHandle &&
+        view.componentKey === binding.componentKey &&
+        view.pluginKey === binding.pluginKey &&
+        view.projectionDigest === binding.projectionDigest &&
+        view.policyReceiptDigest === binding.policyReceiptDigest &&
+        view.interfaceSchemaDigest === binding.descriptorDigest &&
+        source.endpoint === binding.endpoint &&
+        source.protocol === binding.protocol &&
+        binding.allowedOperations.every((operation) => source.operations.includes(operation))
+    );
+    if (!projection)
+      throw new AgentPlatformError(
+        'plugin_resolution_binding_conflict',
+        'Plugin package binding changed before it could be sealed.'
+      );
+  }
+
+  private async activeProjections(audience: PluginAudience): Promise<ActiveMcpProjection[]> {
     const snapshots = await this.options.standard.transactStandard(audience.tenantId, (state) =>
       state.installations
         .filter(
@@ -55,7 +138,7 @@ export class StandardMcpPluginCatalog implements PluginCatalog {
       bindings: state.bindings
     }));
 
-    const views: AgentPluginView[] = [];
+    const projections: ActiveMcpProjection[] = [];
     for (const snapshot of snapshots) {
       const { installation, revision, control } = snapshot;
       if (!revision || !control || control.phase !== 'idle') continue;
@@ -101,14 +184,40 @@ export class StandardMcpPluginCatalog implements PluginCatalog {
           .filter((tool) => approval.tools.includes(tool.name))
           .sort((left, right) => left.name.localeCompare(right.name));
         if (tools.length === 0) continue;
-        const pluginKey = `plugin-${keyPart(revision.packageKey)}-${keyPart(component.name)}-${digest(
-          [revision.digest, component.id]
-        ).slice(0, 32)}`;
+        const operations = normalizePluginOperations(tools.map((tool) => tool.name));
+        if (!operations || operations.length !== tools.length) continue;
+        const pluginKey = `plugin-${digest([revision.packageKey, component.id]).slice(0, 40)}`;
         const description =
           typeof revision.originalManifest['description'] === 'string'
             ? revision.originalManifest['description']
             : '';
-        views.push({
+        const interfaceSchemaDigest = sha256(
+          tools.map((tool) => ({
+            name: tool.name,
+            inputSchema: tool.inputSchema,
+            ...(tool.outputSchema ? { outputSchema: tool.outputSchema } : {})
+          }))
+        );
+        const definitionRevisionDigest = pluginDefinitionDigest({
+          key: pluginKey,
+          interfaceSchemaDigest,
+          operations
+        });
+        const projectionDigest = sha256({
+          installationId: installation.id,
+          controlVersion: installation.controlVersion,
+          revisionDigest: revision.digest,
+          component,
+          acquisitionKey: acquisition.key,
+          bindingFingerprint: binding.fingerprint,
+          tools
+        });
+        const policyReceiptDigest = sha256({
+          approvalId: approval.id,
+          approvalRevision: approval.revision,
+          approvedTools: approval.tools
+        });
+        const view: AgentPluginView = {
           installationHandle: installation.id,
           packageKey: revision.packageKey,
           packageVersion:
@@ -117,43 +226,48 @@ export class StandardMcpPluginCatalog implements PluginCatalog {
           pluginKey,
           displayName: component.name,
           description,
-          projectionDigest: sha256({
-            installationId: installation.id,
-            controlVersion: installation.controlVersion,
-            revisionDigest: revision.digest,
-            component,
-            acquisitionKey: acquisition.key,
-            bindingFingerprint: binding.fingerprint,
-            tools
-          }),
-          policyReceiptDigest: sha256({
-            approvalId: approval.id,
-            approvalRevision: approval.revision,
-            approvedTools: approval.tools
-          }),
+          projectionDigest,
+          policyReceiptDigest,
           componentKey: component.id,
           componentKind: 'mcp_server',
-          definitionRevisionDigest: revision.digest,
-          interfaceSchemaDigest: sha256(
-            tools.map((tool) => ({
-              name: tool.name,
-              inputSchema: tool.inputSchema,
-              ...(tool.outputSchema ? { outputSchema: tool.outputSchema } : {})
-            }))
-          ),
-          operations: tools.map((tool) => tool.name),
+          definitionRevisionDigest,
+          interfaceSchemaDigest,
+          operations,
           protocol: 'mcp'
+        };
+        projections.push({
+          view,
+          source: {
+            installationHandle: installation.id,
+            projectionDigest,
+            componentKey: component.id,
+            pluginKey,
+            definitionRevisionDigest,
+            interfaceSchemaDigest,
+            operations,
+            protocol: 'mcp',
+            policyDigest: policyReceiptDigest,
+            endpoint: approval.url,
+            mcp: {
+              serverIdentity: `mcp-${digest([revision.packageKey, component.id]).slice(0, 40)}`,
+              transport: 'streamable-http',
+              endpoint: approval.url,
+              authorizationPolicyRef: `${approval.id}:${approval.revision}`,
+              discoverySchemaDigest: interfaceSchemaDigest,
+              allowedMethods: operations
+            }
+          }
         });
       }
     }
 
-    views.sort(
+    projections.sort(
       (left, right) =>
-        left.packageKey.localeCompare(right.packageKey) ||
-        left.componentKey.localeCompare(right.componentKey) ||
-        left.installationHandle.localeCompare(right.installationHandle)
+        left.view.packageKey.localeCompare(right.view.packageKey) ||
+        left.view.componentKey.localeCompare(right.view.componentKey) ||
+        left.view.installationHandle.localeCompare(right.view.installationHandle)
     );
-    return limit === 0 ? views : views.slice(0, limit);
+    return projections;
   }
 
   private visibleTo(

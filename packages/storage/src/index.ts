@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import pg from 'pg';
 import type { DatabaseConfig } from '@keeco/config';
 
-export function createPool(config: DatabaseConfig, onError: () => void): pg.Pool {
+export function createPool(config: DatabaseConfig, onError: (error?: Error) => void): pg.Pool {
   const pool = new pg.Pool({
     connectionString: config.connectionString,
     max: config.maxConnections,
@@ -17,6 +17,15 @@ export function createPool(config: DatabaseConfig, onError: () => void): pg.Pool
     // Every table we manage lives in the configured schema, so unqualified SQL
     // never resolves into a co-tenant's tables in a shared database.
     options: `-c search_path=${config.schema}`
+  });
+  // pg-pool owns the error listener only while a client is idle. It removes
+  // that listener while the client is checked out, so a socket failure during
+  // a manual transaction rejects the query AND emits an otherwise-unhandled
+  // Client `error` event. Keep one listener for the physical client's entire
+  // lifetime; the transaction still receives the rejection and releases the
+  // now-unqueryable client, while the process remains alive to recover.
+  pool.on('connect', (client) => {
+    client.on('error', onError);
   });
   pool.on('error', onError);
   return pool;

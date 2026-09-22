@@ -58,6 +58,13 @@ The Agent catalog projection fails closed unless all of the following still matc
 A durable `ready` row left by a dead process is therefore not advertised as executable. Imported,
 installed-only, disabled, releasing, stale or unapproved packages are also excluded.
 
+The projection now also serves as the candidate package-source resolver and binding-time verifier.
+Its plugin definition digest is computed from the stable plugin key, interface schema digest and
+normalized operations; the standard package content digest is not reused for that different
+semantic purpose. Candidate materialization re-reads the active installation, approval, acquired
+resource and process ownership, then refuses definition, projection, policy, endpoint or operation
+drift before sealing the immutable provider revision.
+
 The reusable live acceptance command is:
 
 ```sh
@@ -72,18 +79,44 @@ not composed.
 ## Validation evidence
 
 - `npm run check`: passed.
-- Backend Vitest: 297 files passed, 2 skipped; 3404 tests passed, 38 skipped.
+- Backend Vitest: 298 files passed, 2 skipped; 3407 tests passed, 38 skipped.
 - Frontend Vitest: 390 files passed; 2984 tests passed.
 - Server and unchanged client production builds: passed.
 - ESLint, architecture guards, TypeScript project build and Prettier check: passed.
-- Focused standard-MCP catalog, installed-MCP and Agent-plugin API tests: 3 files, 21 tests passed.
+- Focused standard-MCP catalog, Agent-plugin resolution, storage failure-boundary and API shutdown
+  tests: 5 files, 45 tests passed.
 - API coverage ledger validation: passed with the incompleteness counts recorded above.
 - Real browser: the active package appeared as `probe · mcp:probe` in the installed-plugin chooser.
+- Database socket failure boundary: checked-out PostgreSQL clients retain an error listener for
+  their full physical lifetime. A socket timeout still rejects the transaction and retires the
+  unqueryable client, but no longer exits the Node process through an unhandled `Client` event.
+- WebSocket shutdown boundary: established browser sockets are terminated during Fastify
+  `preClose`, before resource owners and the database pool are disposed. The focused production
+  wiring test closes an application with a live collaboration socket within its two-second bound.
 
 The frontend test run still emits its existing jsdom limitations for CSS parsing, pseudo-element
 `getComputedStyle`, canvas and `window.open`; these messages did not fail the suite.
 
 ## Remaining migration gaps
+
+### P0 — Abnormal MCP owner recovery and bounded process shutdown
+
+A real PostgreSQL read timeout killed the pre-fix API process while a live MCP acceptance package
+was active. The operating system closed that process's sockets, but the durable binding correctly
+remained `ready` under the dead owner ID because the current schema has no owner lease, heartbeat or
+remote-release receipt. A replacement process therefore hid the stale component from the catalog
+and refused to claim or release it. The exact test binding was repaired only after independently
+confirming the owner process had exited, then it was resumed and tombstoned through the formal API.
+
+Production needs an explicit ownership protocol: a renewable owner lease or a trusted remote owner
+router, expiry fencing, takeover proof, and cleanup receipts. It must never infer cleanup merely
+from process-local absence.
+
+The CLI's ten-second shutdown watchdog also still fired intermittently with the full real database
+configuration, even after WebSocket pre-close was bounded. Direct `buildApp → listen → close`
+measurements completed in roughly two to four seconds, including a live test WebSocket, so the
+remaining slow path is environmental/background-owner dependent. Add per-owner shutdown timing and
+deadlines before changing the global watchdog or claiming graceful shutdown closure.
 
 ### P0 — Collaboration plugin selection and execution binding
 
@@ -122,15 +155,13 @@ The next implementation should translate an admitted market release and immutabl
 into the standard package service instead of creating a second lifecycle or retaining a permanent
 503 branch.
 
-### P1 — Candidate plugin resolution and immutable binding
+### P1 — Published runtime consumption of candidate plugin bindings
 
-The Agent platform defines `PackageProviderSourceResolver` and `PluginBinder`, but the production
-adapter from a selected standard MCP projection to the candidate's immutable provider snapshot and
-binding is still absent. Catalog listing alone does not make published Agent revisions executable.
-
-The resolver must verify the same live approval and binding facts as the catalog, copy the exact
-endpoint/provider snapshot into the candidate resolution, and fail on any projection or policy
-digest drift. The binder must then seal that identity before admission.
+Package-source resolution and immutable candidate binding now use the production standard MCP
+projection. The remaining gap is consuming that sealed provider revision in the published Agent
+runtime. Execution must resolve the exact provider/component identity from the candidate closure,
+not fall back to the mutable catalog or an operator YAML package list, and must reject approval,
+installation or resource drift immediately before every invocation.
 
 ### P1 — Dynamic MCP executor composition
 
@@ -161,14 +192,14 @@ A deterministic local fixture or controlled source is needed for repeatable acce
 
 ## Recommended next implementation order
 
-1. Implement exact candidate package-source resolution and immutable plugin binding on top of the
-   standard MCP catalog and approval records.
-2. Compose dynamic executor discovery for active standard MCP bindings, then add collaboration
-   selection pins and execute one real tool call with persisted result, reconnect and cancellation
-   coverage.
-3. Route plugin-market install plans into the same standard lifecycle, and add a controlled browser
+1. Add durable MCP owner liveness/takeover receipts and per-owner bounded shutdown diagnostics.
+2. Compose dynamic executor discovery for active standard MCP bindings and consume exact candidate
+   provider pins in the published Agent runtime.
+3. Add collaboration selection pins and execute one real tool call with persisted result,
+   reconnect and cancellation coverage.
+4. Route plugin-market install plans into the same standard lifecycle, and add a controlled browser
    fixture for discovery, install, activation and retirement.
-4. Add the standard `agent-skill` owner, then close the browser CSP issue independently.
+5. Add the standard `agent-skill` owner, then close the browser CSP issue independently.
 
 The broader migration remains active. In particular, S4-style migration completion cannot be
 claimed without old-data reconciliation, credential/byte verification, writer stop, cutover and

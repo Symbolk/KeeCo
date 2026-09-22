@@ -1139,13 +1139,15 @@ export async function buildApp(
     });
     registerOrReplaceTrustedPluginExecutor(officeRuntime.executor);
   }
-  // Candidate plugin resolution (P12c batch 6 b-4b): the package-source
-  // resolver, binder and source-validator ports have no adapter in this
-  // profile (P10 projection plane), so package selections answer the legacy
-  // bounded 503 plugin_materialization_unavailable; provider-revision
-  // selections resolve against the durable plugin_* rows.
+  // Candidate plugin resolution: standard MCP package selections are resolved
+  // and re-bound through the same live projection used by the catalog. Stale
+  // projection/policy/resource facts fail closed before an immutable candidate
+  // provider revision is accepted.
   const pluginResolutions = agentPlatformStore
-    ? new CandidatePluginResolutionService(agentPlatformStore)
+    ? new CandidatePluginResolutionService(agentPlatformStore, {
+        packageSources: standardMcpCatalog,
+        binder: standardMcpCatalog
+      })
     : null;
   // Model pins resolve against durable non-secret snapshots and live access.
   // Skill pins prove exact revisions and bytes; Agent dependencies still refuse.
@@ -3554,6 +3556,15 @@ export async function buildApp(
               : protocols.has(ASR_STREAM_PROTOCOL)
                 ? ASR_STREAM_PROTOCOL
                 : false
+      },
+      // A graceful WebSocket close waits for every browser to answer the close
+      // handshake. During process shutdown that can hold Fastify's underlying
+      // HTTP server open past the bounded shutdown deadline. Stop admission and
+      // terminate the transport here; collaboration state is already durable
+      // and reconnect/replay is the recovery contract.
+      preClose(done) {
+        for (const client of this.websocketServer.clients) client.terminate();
+        this.websocketServer.close(done);
       }
     });
     registerCollaborationWebSockets(app, {
@@ -3661,9 +3672,8 @@ export async function buildApp(
       }
     };
     app.server.on('upgrade', onUpgrade);
-    app.addHook('onClose', async () => {
+    app.addHook('preClose', async () => {
       app.server.off('upgrade', onUpgrade);
-      wsDispatch.close();
     });
     if (!pool)
       monitor.record({

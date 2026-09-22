@@ -146,6 +146,21 @@ The original client no longer defaults a signed-in account to the hard-coded
 automatic selection and the runtime-mode catalog remains the authoritative execution gate. This
 removes a misleading label without making an unavailable model executable.
 
+### Independent worker MCP ownership and lease format
+
+The independent execution worker now assembles the same standard MCP owner, identity-backed
+resource permissions and dynamic component executor as the API. Each dispatch pass first resumes
+recoverable bindings; shutdown waits for MCP transport release and its durable suspended receipt
+before closing the shared database pool. The executor lives in `@keeco/protocol-mcp` so both
+processes use one operation and outcome mapping.
+
+A private-schema PostgreSQL test found that migration `0107` rejected valid owner lease timestamps:
+its regular expression used doubled backslashes in a standard SQL string. Migration `0108`
+replaces that check with an unambiguous numeric date pattern. The regression activates a real
+loopback MCP package through the API, rejects a malformed lease, closes the API, recovers the
+component in an independent worker, observes its dynamic capability and tool discovery, then
+confirms worker shutdown suspends the binding and closes the transport.
+
 ## Validation evidence
 
 - `npm run check`: passed.
@@ -159,7 +174,10 @@ removes a misleading label without making an unavailable model executable.
   exercised the same additions in the 3426-test backend suite.
 - Collaboration-plan/plugin focus: 5 files, 131 tests passed; WebSocket and API-ledger follow-up:
   2 files, 72 tests passed.
-- Current full backend suite: 300 files passed, 2 skipped; 3435 tests passed, 26 skipped.
+- Previous full backend suite: 300 files passed, 2 skipped; 3435 tests passed, 26 skipped.
+- Latest full `npm run check` after worker ownership and lease-format changes: 301 backend files
+  passed, 2 skipped; 3436 backend tests passed, 26 skipped; 390 frontend files and 2984 tests
+  passed. Lint, architecture guards, TypeScript, production builds and Prettier passed.
 - The first current frontend full-suite run had one unrelated timeout in
   `WorkflowCanvas.render.test.tsx` after 2983 passes. The exact 50-test file then passed, followed by
   a clean full rerun: 390 files and 2984 tests passed. Production build and Prettier check passed.
@@ -168,6 +186,9 @@ removes a misleading label without making an unavailable model executable.
 - Current browser regression: the authenticated personal session showed `自动选择`, the collaboration
   WebSocket connected, and the plugin chooser truthfully showed no available plugins for its empty
   tenant catalog. The browser console had no warnings or errors.
+- Independent worker MCP recovery: a real package was activated through authenticated API routes
+  in a private database schema, then resumed after API shutdown. Its dynamic capability was
+  available to worker admission and released on worker shutdown; an invalid lease was rejected.
 - Database socket failure boundary: checked-out PostgreSQL clients retain an error listener for
   their full physical lifetime. A socket timeout still rejects the transaction and retires the
   unqueryable client, but no longer exits the Node process through an unhandled `Client` event.
@@ -216,14 +237,13 @@ The next implementation should translate an admitted market release and immutabl
 into the standard package service instead of creating a second lifecycle or retaining a permanent
 503 branch.
 
-### P1 — Independent worker parity for owned MCP resources
+### P1 — Full published-Agent worker parity
 
-The API composition now consumes exact candidate provider pins and dynamically resolves owned
-standard MCP components. The independent worker still does not assemble an `InstalledMcpOwner` or
-participate in the same owner-lease takeover lifecycle, so a published Agent that requires a
-standard MCP component cannot yet be claimed by an arbitrary worker with API-equivalent behavior.
-Worker ownership, takeover fencing, instruction/tool parity and terminal result handling need a
-dedicated integration test before API/worker parity can be claimed.
+The independent worker now assembles an `InstalledMcpOwner`, resumes released or expired leases,
+and projects the same dynamic standard MCP component capability as the API. The private-schema
+test proves ownership transfer and cleanup. A published Agent's complete model → MCP tool → model
+run has not yet been exercised on the worker, including sealed instruction/tool parity and
+terminal result handling; that acceptance remains open.
 
 ### P1 — Standard `agent-skill` resource ownership
 
@@ -249,7 +269,8 @@ A deterministic local fixture or controlled source is needed for repeatable acce
 
 1. Compose an executable database-backed model route, publish a plugin-pinned Agent and complete
    the original browser flow through a persisted real tool result, reconnect and cancellation.
-2. Compose the independent worker with fenced MCP ownership and prove parity with API execution.
+2. Prove a published Agent's complete model → MCP tool → model run on the independent worker,
+   including recovery, cancellation and terminal result handling.
 3. Route plugin-market install plans into the same standard lifecycle, and add a controlled browser
    fixture for discovery, install, activation and retirement.
 4. Add the standard `agent-skill` owner, then close the browser CSP issue independently.

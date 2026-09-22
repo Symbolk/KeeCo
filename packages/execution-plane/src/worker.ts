@@ -49,7 +49,9 @@ import {
   PgIdentityTransactor,
   PgRoleDirectoryStore,
   PgServiceAccountStore,
-  ServiceAccountService
+  ServiceAccountService,
+  INSTALLED_MCP_ACTION_PERMISSIONS,
+  STANDARD_ACTION_PERMISSIONS
 } from '@keeco/identity';
 import { SecretsBox } from '@keeco/secrets';
 import {
@@ -61,7 +63,19 @@ import {
   type ModelPrincipal
 } from '@keeco/model-gateway';
 import { PgSkillStore, SkillService } from '@keeco/skills';
-import { PluginPlatformService, PgPluginPlatformStore } from '@keeco/plugin-platform';
+import {
+  PluginPlatformService,
+  PgPluginPlatformStore,
+  StandardPluginService,
+  type StandardAuthority
+} from '@keeco/plugin-platform';
+import {
+  InstalledMcpOwner,
+  PgInstalledMcpStore,
+  PgMcpIntentStore,
+  createMcpPluginExecutorResolver,
+  type InstalledMcpPolicy
+} from '@keeco/protocol-mcp';
 import {
   ArtifactService,
   FsBlobStore,
@@ -96,8 +110,9 @@ import {
  * - The worker ALWAYS requires a database: an execution worker without the
  *   shared ledger is not a worker, it is a second in-process runtime.
  * - First-party Office is registered when its Document/artifact dependencies
- *   exist, through the same adapter as the API. Unsupported plugins remain
- *   unavailable; registering an executor does not grant an installation.
+ *   exist. Standard MCP components are recovered through the same owner and
+ *   executor as the API when artifacts, secrets and identity are composed.
+ *   Unsupported plugins remain unavailable; an executor alone grants nothing.
  * - Catalog model calls use shared authorization, quota, usage and trace
  *   decorators, with history and context assembled by the same domain ports.
  */
@@ -303,6 +318,7 @@ export async function composeExecutionWorker(
   // Binding authority over the SAME read adapters as the API (O06 parity).
   let resolver: ExecutionBindingAuthority | null = null;
   let lifecycle: AgentLifecycleService | null = null;
+  let installedMcp: InstalledMcpOwner | null = null;
   if (!options.trustedLocal) {
     const identityStore = new PgIdentityStore(pool);
     const identity = new IdentityService({
@@ -330,6 +346,72 @@ export async function composeExecutionWorker(
       transactor: identityTransactor,
       audit: identityAudit
     });
+    if (artifacts && secretsBox) {
+      const standardStore = new PgPluginPlatformStore(pool);
+      const standardAuthority: StandardAuthority = {
+        authorize: (actor, action, _target) =>
+          userAuthorization
+            .authorize({
+              subjectId: actor.subjectId,
+              subjectKind: actor.subjectKind,
+              scope: { kind: 'tenant', tenantId: actor.tenantId },
+              permission: STANDARD_ACTION_PERMISSIONS[action]
+            })
+            .then((decision) => decision.allowed)
+      };
+      const mcpPolicy: InstalledMcpPolicy = {
+        activationPrincipal: (context) =>
+          Promise.resolve({
+            tenantId: context.actor.tenantId,
+            workspaceId: scope.workspaceId,
+            subjectId: context.actor.subjectId,
+            subjectKind: context.actor.subjectKind,
+            source: 'trusted-local'
+          }),
+        authorize: ({ principal, operation }) =>
+          userAuthorization
+            .authorize({
+              subjectId: principal.subjectId,
+              subjectKind: principal.subjectKind,
+              scope: { kind: 'tenant', tenantId: principal.tenantId },
+              permission: INSTALLED_MCP_ACTION_PERMISSIONS[operation]
+            })
+            .then((decision) => decision.allowed)
+      };
+      const standardPluginsRef: { current: StandardPluginService | null } = { current: null };
+      installedMcp = new InstalledMcpOwner({
+        store: new PgInstalledMcpStore(pool),
+        platform: {
+          inspect: (actor, id) => {
+            const service = standardPluginsRef.current;
+            if (!service) throw new Error('Standard plugin service is not assembled');
+            return service.inspect(actor, id);
+          },
+          authorizeComponent: (actor, id, componentId, expected, digest) => {
+            const service = standardPluginsRef.current;
+            if (!service) throw new Error('Standard plugin service is not assembled');
+            return service.authorizeComponent(actor, id, componentId, expected, digest);
+          }
+        },
+        artifacts,
+        policy: mcpPolicy,
+        secrets: secretsBox,
+        intents: new PgMcpIntentStore(pool),
+        limits: { closeTimeoutMs: 5_000 },
+        ownerLeaseTtlMs: 30_000,
+        ownerLeaseRenewMs: 5_000,
+        onOwnerDiagnostic: (event) =>
+          log(`installed MCP ${event.name} (${event.bindingId}): ${event.message}`)
+      });
+      standardPluginsRef.current = new StandardPluginService(standardStore, {
+        artifacts,
+        authority: standardAuthority,
+        owners: { 'mcp-server': installedMcp }
+      });
+      targets[1] = createPluginTarget(office ? [office.executor] : [], 'plugin-platform', [
+        createMcpPluginExecutorResolver(installedMcp)
+      ]);
+    }
     const agentPlatformStore = new PgAgentPlatformStore(pool);
     lifecycle = new AgentLifecycleService(agentPlatformStore);
     const skills = new SkillService(
@@ -414,6 +496,11 @@ export async function composeExecutionWorker(
         }
       };
       await schedule();
+      if (installedMcp) {
+        const resumed = await installedMcp.resumeRecoverable();
+        for (const failure of resumed.failed)
+          log(`installed MCP resume failed (${failure.id}): ${failure.code}`);
+      }
       await service.recover();
       const dispatched = await service.dispatchAll();
       await schedule();
@@ -484,6 +571,9 @@ export async function composeExecutionWorker(
         // awaited every attempt it started (O05 drain semantics).
         await pass;
         const automationRelease = await Promise.allSettled([automation?.close()]);
+        // MCP release persists a suspended binding and confirms transport
+        // cleanup. The shared pool must stay open until that receipt settles.
+        const mcpRelease = installedMcp ? await Promise.allSettled([installedMcp.close()]) : [];
         let flushFailure: unknown;
         try {
           await usageFlusher.close();
@@ -517,6 +607,18 @@ export async function composeExecutionWorker(
                   }
                 ]
               : []),
+            ...mcpRelease.flatMap((result) =>
+              result.status === 'rejected'
+                ? [
+                    {
+                      name: 'installed-mcp',
+                      close: async () => {
+                        throw result.reason;
+                      }
+                    }
+                  ]
+                : []
+            ),
             ...(sandbox ? [{ name: 'sandbox', close: () => sandbox.close() }] : []),
             ...(office && officeCompute
               ? [

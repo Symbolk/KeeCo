@@ -29,6 +29,9 @@
       "path": "../plugin-platform"
     },
     {
+      "path": "../protocol-mcp"
+    },
+    {
       "path": "../secrets"
     },
     {

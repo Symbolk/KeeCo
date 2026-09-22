@@ -20,6 +20,7 @@
     "@keeco/identity": "0.1.0",
     "@keeco/model-gateway": "0.1.0",
     "@keeco/plugin-platform": "0.1.0",
+    "@keeco/protocol-mcp": "0.1.0",
     "@keeco/secrets": "0.1.0",
     "@keeco/skills": "0.1.0",
     "@keeco/storage": "0.1.0",

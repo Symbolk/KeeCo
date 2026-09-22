@@ -12,7 +12,9 @@ import {
   type PluginCatalog
 } from '@keeco/agent-platform';
 import type { StandardPluginStore } from '@keeco/plugin-platform';
-import { digest, type InstalledMcpStore } from '@keeco/protocol-mcp';
+import { digest, standardMcpPluginKey, type InstalledMcpStore } from '@keeco/protocol-mcp';
+
+export { standardMcpPluginKey } from '@keeco/protocol-mcp';
 
 export interface StandardMcpCatalogOptions {
   standard: StandardPluginStore;
@@ -22,10 +24,6 @@ export interface StandardMcpCatalogOptions {
 }
 
 const sha256 = (value: unknown): string => `sha256:${digest(value)}`;
-
-/** Stable capability key shared by candidate projection and live execution. */
-export const standardMcpPluginKey = (packageKey: string, componentId: string): string =>
-  `plugin-${digest([packageKey, componentId]).slice(0, 40)}`;
 
 interface ActiveMcpProjection {
   view: AgentPluginView;

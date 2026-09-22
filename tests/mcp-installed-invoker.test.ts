@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { executionReceiptSchema, type ExecutionCommand } from '@keeco/contracts';
 import { createPluginTarget, type PluginExecutionTarget } from '@keeco/agent-runtime';
-import { createMcpPluginExecutor, mapMcpOutcome } from '../apps/api/src/mcp-invoker.js';
+import {
+  createMcpPluginExecutor,
+  createMcpPluginExecutorResolver,
+  mapMcpOutcome
+} from '../apps/api/src/mcp-invoker.js';
+import { standardMcpPluginKey } from '../apps/api/src/standard-mcp-catalog.js';
 import {
   registerTrustedPluginExecutor,
   trustedPluginExecutors
@@ -31,13 +36,14 @@ function commandFor(
   invocation: ReturnType<typeof invocationFor>,
   operation: string,
   args: Record<string, unknown> | undefined,
-  extra: Record<string, unknown> = {}
+  extra: Record<string, unknown> = {},
+  capability = CAPABILITY
 ): ExecutionCommand {
   return {
     callId: `call_${invocation.callId.replace(/[^A-Za-z0-9]/g, '')}00000001`,
     attemptId: invocation.attemptId,
     leaseGeneration: invocation.generation,
-    capabilityId: CAPABILITY,
+    capabilityId: capability,
     capabilityVersion: '1.0.0',
     idempotencyKey: `${invocation.callId}:${invocation.attemptId}`,
     deadlineMs: 5_000,
@@ -52,7 +58,7 @@ function commandFor(
       operation,
       ...(args === undefined ? {} : { arguments: args }),
       ...extra,
-      invocation: { ...invocation, tool: { ...invocation.tool, capability: CAPABILITY } }
+      invocation: { ...invocation, tool: { ...invocation.tool, capability } }
     }
   };
 }
@@ -127,6 +133,53 @@ describe('MCP plugin executor: PluginExecutionTarget → InstalledMcpOwner → l
     expect(who.outcome).toBe('succeeded');
     expect(JSON.stringify(who)).not.toContain(OPERATOR_SECRET);
     expect(JSON.stringify(who)).toContain('[REDACTED]');
+  });
+
+  it('projects exact package components dynamically and removes the capability when ownership ends', async () => {
+    const dynamic = createPluginTarget([], 'dynamic-mcp', [
+      createMcpPluginExecutorResolver(h.owner)
+    ]);
+    const componentId = buildSupply(peer.url).components[0]!.id;
+    const pluginKey = standardMcpPluginKey(PACKAGE_KEY, componentId);
+    const capability = `plugin.${pluginKey}`;
+    expect(dynamic.canExecute(capability)).toBe(false);
+
+    const { revision, row } = await activate(h, peer);
+    expect(dynamic.canExecute(capability)).toBe(true);
+    const base = invocationFor(row, revision, {
+      callId: 'dynamic',
+      attemptId: 'att_dynamic0001'
+    });
+    const invocation = {
+      ...base,
+      tool: {
+        ...base.tool!,
+        capability,
+        plugin: {
+          ...base.tool!.plugin!,
+          provider: {
+            definitionRevisionDigest: revision.digest,
+            providerRevisionId: componentId,
+            providerRevisionDigest: revision.digest,
+            kind: 'package' as const,
+            protocol: 'mcp' as const,
+            sourceId: row.id,
+            sourceRevisionId: componentId,
+            sourceRevisionDigest: revision.digest,
+            interfaceSchemaDigest: revision.digest,
+            policyDigest: revision.digest
+          }
+        }
+      }
+    };
+    const receipt = await dynamic.execute(
+      commandFor(invocation, 'echo', { value: 'dynamic component' }, {}, capability)
+    );
+    expect(receipt.outcome).toBe('succeeded');
+    expect(JSON.stringify(receipt.output)).toContain('dynamic component');
+
+    await h.service.revoke(actor, row.id, row.controlVersion, 'owner released');
+    expect(dynamic.canExecute(capability)).toBe(false);
   });
 
   it('maps a persistent unknown outcome to an external-unknown receipt and never re-sends it', async () => {

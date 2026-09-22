@@ -22,6 +22,11 @@ export interface StandardMcpCatalogOptions {
 }
 
 const sha256 = (value: unknown): string => `sha256:${digest(value)}`;
+
+/** Stable capability key shared by candidate projection and live execution. */
+export const standardMcpPluginKey = (packageKey: string, componentId: string): string =>
+  `plugin-${digest([packageKey, componentId]).slice(0, 40)}`;
+
 interface ActiveMcpProjection {
   view: AgentPluginView;
   source: PackageProviderSource;
@@ -186,7 +191,7 @@ export class StandardMcpPluginCatalog
         if (tools.length === 0) continue;
         const operations = normalizePluginOperations(tools.map((tool) => tool.name));
         if (!operations || operations.length !== tools.length) continue;
-        const pluginKey = `plugin-${digest([revision.packageKey, component.id]).slice(0, 40)}`;
+        const pluginKey = standardMcpPluginKey(revision.packageKey, component.id);
         const description =
           typeof revision.originalManifest['description'] === 'string'
             ? revision.originalManifest['description']

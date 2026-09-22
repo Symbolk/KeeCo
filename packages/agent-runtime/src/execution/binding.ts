@@ -382,10 +382,27 @@ export interface BoundPlugin {
   /** P10 installation control_version — the actual installed generation. */
   readonly installationControlVersion: number;
   readonly packageKey: string;
-  /** Content-addressed package version (never 'latest'). */
+  /** Exact package revision label (legacy semver or standard content address; never 'latest'). */
   readonly packageVersion: string;
   /** P10 package content digest the installation resolves to. */
   readonly packageDigest: string;
+  /**
+   * Exact candidate provider closure. Optional only for historical bindings
+   * and first-party executors that predate provider revisions. Standard MCP
+   * candidate bindings always carry it.
+   */
+  readonly provider?: {
+    readonly definitionRevisionDigest: string;
+    readonly providerRevisionId: string;
+    readonly providerRevisionDigest: string;
+    readonly kind: 'platform' | 'package' | 'skill' | 'agent';
+    readonly protocol: 'builtin' | 'http' | 'mcp' | 'agent';
+    readonly sourceId: string;
+    readonly sourceRevisionId: string;
+    readonly sourceRevisionDigest: string;
+    readonly interfaceSchemaDigest: string;
+    readonly policyDigest: string;
+  };
 }
 
 export interface BoundTool {
@@ -503,8 +520,8 @@ export type DispatchRevalidation =
  *    - subject id: identity-minted user id or config workerId (1..200);
  *    - model identifier: model-gateway modelId/legacyModelIds (1..256);
  *    - capability id: contracts capabilitySchema/runSubmit tools (1..120);
- *    - plugin packageKey (1..256) / packageVersion (1..64, 'latest' forbidden
- *      by the plugin domain's own assertValidVersion).
+ *    - plugin packageKey (1..256) / packageVersion (1..128, 'latest'
+ *      forbidden; standard packages use `content:sha256:<64 hex>` labels).
  */
 const ROW_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{5,127}$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
@@ -665,12 +682,44 @@ export function buildExecutionBinding(
         throw new Error('execution binding: plugin.installationControlVersion must be ≥ 1');
       // plugin-platform packageKey schema: opaque 1..256.
       assertOpaqueString(tool.plugin.packageKey, 'tool.plugin.packageKey', 1, 256);
-      // plugin-platform version schema: 1..64; the domain's assertValidVersion
-      // additionally forbids 'latest' — mirrored here, not reinvented.
-      assertOpaqueString(tool.plugin.packageVersion, 'tool.plugin.packageVersion', 1, 64);
+      // Legacy packages use semver while the standard platform uses a full
+      // content-address label (`content:sha256:<64 hex>`), hence the shared
+      // binding bound is 128 rather than the legacy domain's 64.
+      assertOpaqueString(tool.plugin.packageVersion, 'tool.plugin.packageVersion', 1, 128);
       if (tool.plugin.packageVersion === 'latest')
         throw new Error('execution binding: plugin.packageVersion must be explicit, never latest');
       assertDigest(tool.plugin.packageDigest, 'plugin.packageDigest');
+      const provider = tool.plugin.provider;
+      if (provider) {
+        assertDigest(
+          provider.definitionRevisionDigest,
+          'tool.plugin.provider.definitionRevisionDigest'
+        );
+        assertOpaqueString(
+          provider.providerRevisionId,
+          'tool.plugin.provider.providerRevisionId',
+          1,
+          256
+        );
+        assertDigest(
+          provider.providerRevisionDigest,
+          'tool.plugin.provider.providerRevisionDigest'
+        );
+        if (!['platform', 'package', 'skill', 'agent'].includes(provider.kind))
+          throw new Error('execution binding: plugin.provider.kind is invalid');
+        if (!['builtin', 'http', 'mcp', 'agent'].includes(provider.protocol))
+          throw new Error('execution binding: plugin.provider.protocol is invalid');
+        assertOpaqueString(provider.sourceId, 'tool.plugin.provider.sourceId', 1, 256);
+        assertOpaqueString(
+          provider.sourceRevisionId,
+          'tool.plugin.provider.sourceRevisionId',
+          1,
+          256
+        );
+        assertDigest(provider.sourceRevisionDigest, 'tool.plugin.provider.sourceRevisionDigest');
+        assertDigest(provider.interfaceSchemaDigest, 'tool.plugin.provider.interfaceSchemaDigest');
+        assertDigest(provider.policyDigest, 'tool.plugin.provider.policyDigest');
+      }
     }
   }
   for (const skill of source.skills) {
@@ -768,6 +817,7 @@ export interface InvocationContext {
       readonly packageKey: string;
       readonly packageVersion: string;
       readonly packageDigest: string;
+      readonly provider?: NonNullable<BoundPlugin['provider']>;
     } | null;
     readonly operations: readonly string[];
   } | null;

@@ -48,6 +48,18 @@ export interface PluginOperationContext {
     readonly packageKey: string;
     readonly packageVersion: string;
     readonly packageDigest: string;
+    readonly provider?: {
+      readonly definitionRevisionDigest: string;
+      readonly providerRevisionId: string;
+      readonly providerRevisionDigest: string;
+      readonly kind: 'platform' | 'package' | 'skill' | 'agent';
+      readonly protocol: 'builtin' | 'http' | 'mcp' | 'agent';
+      readonly sourceId: string;
+      readonly sourceRevisionId: string;
+      readonly sourceRevisionDigest: string;
+      readonly interfaceSchemaDigest: string;
+      readonly policyDigest: string;
+    };
   } | null;
 }
 
@@ -119,6 +131,15 @@ export interface PluginOperationExecutor {
    */
   readonly inputSchema?: Record<string, unknown>;
   readonly operations: readonly PluginOperation[];
+}
+
+/**
+ * Synchronous bootstrap-owned lookup for executors whose capability appears
+ * and disappears with a separately owned resource lifecycle. Resolving is a
+ * projection only: the resolver may not activate packages or acquire IO.
+ */
+export interface PluginOperationExecutorResolver {
+  resolve(pluginKey: string): PluginOperationExecutor | null;
 }
 
 /**
@@ -215,8 +236,22 @@ export class PluginExecutionTarget implements ExecutionTarget {
   readonly trusted = true;
   private readonly executors = new Map<string, PluginOperationExecutor>();
 
-  constructor(id = 'plugin-platform') {
+  constructor(
+    id = 'plugin-platform',
+    private readonly resolvers: readonly PluginOperationExecutorResolver[] = []
+  ) {
     this.id = id;
+  }
+
+  private executorFor(pluginKey: string): PluginOperationExecutor | null {
+    const candidates = [
+      this.executors.get(pluginKey) ?? null,
+      ...this.resolvers.map((resolver) => resolver.resolve(pluginKey))
+    ].filter((executor): executor is PluginOperationExecutor => executor !== null);
+    // Two bootstrap owners answering the same key is an authority ambiguity,
+    // not precedence. Refuse the capability until composition is corrected.
+    if (candidates.length !== 1 || candidates[0]!.pluginKey !== pluginKey) return null;
+    return candidates[0]!;
   }
 
   /** Register a first-party executor (allow-list by construction: callers are
@@ -233,13 +268,13 @@ export class PluginExecutionTarget implements ExecutionTarget {
   canExecute(capabilityId: string): boolean {
     return (
       capabilityId.startsWith(PLUGIN_CAPABILITY_PREFIX) &&
-      this.executors.has(capabilityId.slice(PLUGIN_CAPABILITY_PREFIX.length))
+      this.executorFor(capabilityId.slice(PLUGIN_CAPABILITY_PREFIX.length)) !== null
     );
   }
 
   describeCapability(capabilityId: string): ToolCapability | null {
     if (!capabilityId.startsWith(PLUGIN_CAPABILITY_PREFIX)) return null;
-    const executor = this.executors.get(capabilityId.slice(PLUGIN_CAPABILITY_PREFIX.length));
+    const executor = this.executorFor(capabilityId.slice(PLUGIN_CAPABILITY_PREFIX.length));
     if (!executor) return null;
     const operations = executor.operations.map((operation) => operation.name);
     return {
@@ -276,7 +311,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
         }
       });
     const pluginKey = command.capabilityId.slice(PLUGIN_CAPABILITY_PREFIX.length);
-    const executor = this.executors.get(pluginKey);
+    const executor = this.executorFor(pluginKey);
     if (!executor)
       return commandReceipt(command, 'failed', {
         error: {
@@ -325,14 +360,35 @@ export class PluginExecutionTarget implements ExecutionTarget {
         }
       });
     const installation = sealedTool['plugin'];
+    const provider = isRecord(installation) ? installation['provider'] : null;
+    const providerKinds = ['platform', 'package', 'skill', 'agent'] as const;
+    const providerProtocols = ['builtin', 'http', 'mcp', 'agent'] as const;
+    const providerOk =
+      provider === undefined ||
+      (isRecord(provider) &&
+        typeof provider['definitionRevisionDigest'] === 'string' &&
+        typeof provider['providerRevisionId'] === 'string' &&
+        typeof provider['providerRevisionDigest'] === 'string' &&
+        providerKinds.some((kind) => kind === provider['kind']) &&
+        providerProtocols.some((protocol) => protocol === provider['protocol']) &&
+        typeof provider['sourceId'] === 'string' &&
+        typeof provider['sourceRevisionId'] === 'string' &&
+        typeof provider['sourceRevisionDigest'] === 'string' &&
+        typeof provider['interfaceSchemaDigest'] === 'string' &&
+        typeof provider['policyDigest'] === 'string');
     const installationOk =
       isRecord(installation) &&
-      installation['packageKey'] === pluginKey &&
       typeof installation['installationId'] === 'string' &&
       typeof installation['installationControlVersion'] === 'number' &&
       typeof installation['packageVersion'] === 'string' &&
       typeof installation['packageDigest'] === 'string' &&
-      typeof sealedTool['capabilityVersion'] === 'string';
+      typeof sealedTool['capabilityVersion'] === 'string' &&
+      providerOk &&
+      (provider === undefined || !isRecord(provider)
+        ? installation['packageKey'] === pluginKey
+        : provider['kind'] === 'package'
+          ? provider['sourceId'] === installation['installationId']
+          : installation['packageKey'] === pluginKey);
     if (!installationOk)
       return commandReceipt(command, 'failed', {
         error: {
@@ -442,7 +498,23 @@ export class PluginExecutionTarget implements ExecutionTarget {
               : 0,
           packageKey: stringOf(installation['packageKey']) ?? '',
           packageVersion: stringOf(installation['packageVersion']) ?? '',
-          packageDigest: stringOf(installation['packageDigest']) ?? ''
+          packageDigest: stringOf(installation['packageDigest']) ?? '',
+          ...(isRecord(provider)
+            ? {
+                provider: {
+                  definitionRevisionDigest: stringOf(provider['definitionRevisionDigest']) ?? '',
+                  providerRevisionId: stringOf(provider['providerRevisionId']) ?? '',
+                  providerRevisionDigest: stringOf(provider['providerRevisionDigest']) ?? '',
+                  kind: provider['kind'] as 'platform' | 'package' | 'skill' | 'agent',
+                  protocol: provider['protocol'] as 'builtin' | 'http' | 'mcp' | 'agent',
+                  sourceId: stringOf(provider['sourceId']) ?? '',
+                  sourceRevisionId: stringOf(provider['sourceRevisionId']) ?? '',
+                  sourceRevisionDigest: stringOf(provider['sourceRevisionDigest']) ?? '',
+                  interfaceSchemaDigest: stringOf(provider['interfaceSchemaDigest']) ?? '',
+                  policyDigest: stringOf(provider['policyDigest']) ?? ''
+                }
+              }
+            : {})
         },
         operations: sealedOperations
       }
@@ -502,9 +574,10 @@ export class PluginExecutionTarget implements ExecutionTarget {
 /** Assembly helper: a target pre-loaded with trusted first-party executors. */
 export function createPluginTarget(
   executors: readonly PluginOperationExecutor[],
-  id = 'plugin-platform'
+  id = 'plugin-platform',
+  resolvers: readonly PluginOperationExecutorResolver[] = []
 ): PluginExecutionTarget {
-  const target = new PluginExecutionTarget(id);
+  const target = new PluginExecutionTarget(id, resolvers);
   for (const executor of executors) target.register(executor);
   return target;
 }

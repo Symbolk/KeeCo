@@ -21,6 +21,7 @@ import {
 import type {
   BoundAgent,
   BoundModel,
+  BoundPlugin,
   BoundSkill,
   BoundTool,
   ServiceScopeCeiling,
@@ -49,6 +50,20 @@ import {
   type ExecutionTarget
 } from './target.js';
 import type { DispatchClaim, RunScope } from '../store/port.js';
+
+function declaredPluginOperations(capability: {
+  readonly inputSchema?: Record<string, unknown>;
+}): readonly string[] | null {
+  const properties = capability.inputSchema?.['properties'];
+  if (typeof properties !== 'object' || properties === null || Array.isArray(properties))
+    return null;
+  const operation = (properties as Record<string, unknown>)['operation'];
+  if (typeof operation !== 'object' || operation === null || Array.isArray(operation)) return null;
+  const values = (operation as Record<string, unknown>)['enum'];
+  return Array.isArray(values) && values.every((value) => typeof value === 'string')
+    ? values
+    : null;
+}
 
 /**
  * E01 production execution-binding authority — the DOMAIN admission compiler
@@ -171,6 +186,8 @@ export interface ReleaseConfigurationView {
     readonly pluginKey: string;
     readonly definitionRevisionDigest: string;
     readonly allowedOperations: readonly string[];
+    /** Exact provider/source closure selected by candidate resolution. */
+    readonly provider?: NonNullable<BoundPlugin['provider']>;
   }[];
 }
 
@@ -1202,6 +1219,14 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           'missing_service',
           `plugin dependency ${dep.id} has no matching resolved revision; run refused`
         );
+      if (
+        resolution.provider &&
+        resolution.provider.definitionRevisionDigest !== resolution.definitionRevisionDigest
+      )
+        return refuse(
+          'plugin_operation_revoked',
+          `plugin dependency ${dep.id} carries a provider for a different definition revision; run refused`
+        );
       const excess = binding.operations.filter(
         (operation) => !resolution.allowedOperations.includes(operation)
       );
@@ -1210,20 +1235,33 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           'plugin_operation_revoked',
           `plugin binding ${binding.id} declares operations outside the resolved grant (${excess.join('/')})`
         );
-      const pkg = packages.find((entry) => entry.packageKey === resolution.pluginKey);
+      const exactPackageProvider = resolution.provider?.kind === 'package';
+      const installation = exactPackageProvider
+        ? installations.find((entry) => entry.id === resolution.provider?.sourceId)
+        : undefined;
+      const pkg = exactPackageProvider
+        ? packages.find((entry) => entry.id === installation?.packageId)
+        : packages.find((entry) => entry.packageKey === resolution.pluginKey);
       if (!pkg || pkg.status === 'withdrawn')
         return refuse(
           'plugin_operation_revoked',
           `plugin ${resolution.pluginKey} has no live package; run refused`
         );
-      const installation = installations.find(
-        (entry) =>
-          entry.packageId === pkg.id &&
-          entry.revokedAt === null &&
-          entry.desiredState === 'enabled' &&
-          entry.observedState === 'active'
-      );
-      if (!installation)
+      const liveInstallation =
+        installation ??
+        installations.find(
+          (entry) =>
+            entry.packageId === pkg.id &&
+            entry.revokedAt === null &&
+            entry.desiredState === 'enabled' &&
+            entry.observedState === 'active'
+        );
+      if (
+        !liveInstallation ||
+        liveInstallation.revokedAt !== null ||
+        liveInstallation.desiredState !== 'enabled' ||
+        liveInstallation.observedState !== 'active'
+      )
         return refuse(
           'plugin_operation_revoked',
           `plugin ${resolution.pluginKey} has no live enabled installation; run refused`
@@ -1241,15 +1279,25 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           'unknown_capability',
           `plugin ${resolution.pluginKey} requires capability ${capability} but no execution target satisfying the binding requirements declares it; run refused`
         );
+      const declaredOperations = declaredPluginOperations(admissible.capability);
+      const unavailable = binding.operations.filter(
+        (operation) => !declaredOperations?.includes(operation)
+      );
+      if (!declaredOperations || unavailable.length > 0)
+        return refuse(
+          'plugin_operation_revoked',
+          `plugin ${resolution.pluginKey} no longer exposes the resolved operations ${unavailable.join('/') || '(unknown)'}; run refused`
+        );
       tools.push({
         capability,
         capabilityVersion: admissible.capability.version,
         plugin: {
-          installationId: installation.id,
-          installationControlVersion: installation.controlVersion,
+          installationId: liveInstallation.id,
+          installationControlVersion: liveInstallation.controlVersion,
           packageKey: pkg.packageKey,
           packageVersion: pkg.version,
-          packageDigest: pkg.digest
+          packageDigest: pkg.digest,
+          ...(resolution.provider ? { provider: structuredClone(resolution.provider) } : {})
         },
         operations: [...binding.operations]
       });
@@ -1638,12 +1686,36 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         const narrowed = tool.operations.filter(
           (operation) => !grant?.allowedOperations.includes(operation)
         );
-        if (!grant || narrowed.length > 0)
+        const providerDrift =
+          pin?.provider !== undefined &&
+          (!grant?.provider || stableJSON(grant.provider) !== stableJSON(pin.provider));
+        if (!grant || narrowed.length > 0 || providerDrift)
           return refuse(
             'plugin_operation_revoked',
             !grant
               ? `plugin ${pluginKey} no longer has a resolved operation grant; call refused`
-              : `plugin ${pluginKey} operations ${narrowed.join('/')} are outside the current grant; call refused instead of executing revoked operations`
+              : providerDrift
+                ? `plugin ${pluginKey} no longer matches the sealed provider revision; call refused`
+                : `plugin ${pluginKey} operations ${narrowed.join('/')} are outside the current grant; call refused instead of executing revoked operations`
+          );
+        const admissible = admissibleCapabilityTarget(
+          this.deps.targets,
+          tool.capability,
+          binding.targetRequirements
+        );
+        if (!admissible?.capability || admissible.capability.version !== tool.capabilityVersion)
+          return refuse(
+            'plugin_operation_revoked',
+            `plugin ${pluginKey} no longer has the execution target version sealed by this run; call refused`
+          );
+        const declaredOperations = declaredPluginOperations(admissible.capability);
+        const unavailable = tool.operations.filter(
+          (operation) => !declaredOperations?.includes(operation)
+        );
+        if (!declaredOperations || unavailable.length > 0)
+          return refuse(
+            'plugin_operation_revoked',
+            `plugin ${pluginKey} no longer exposes the sealed operations ${unavailable.join('/') || '(unknown)'}; call refused`
           );
       }
     }

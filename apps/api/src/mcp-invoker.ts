@@ -3,13 +3,15 @@ import {
   type PluginExternalUnknownResult,
   type PluginOperation,
   type PluginOperationContext,
-  type PluginOperationExecutor
+  type PluginOperationExecutor,
+  type PluginOperationExecutorResolver
 } from '@keeco/agent-runtime';
 import type {
   InstalledMcpOwner,
   InstalledMcpReadyComponent,
   McpCallOutcome
 } from '@keeco/protocol-mcp';
+import { standardMcpPluginKey } from './standard-mcp-catalog.js';
 
 /**
  * P25d — the MCP adapter for the E01 plugin execution seam
@@ -37,6 +39,10 @@ export interface McpExecutorOptions {
   owner: InstalledMcpOwner;
   /** Standard package key; the executor answers capability `plugin.<pluginKey>`. */
   pluginKey: string;
+  /** Actual standard package key when pluginKey is the component capability key. */
+  packageKey?: string;
+  /** Exact package component exposed by a projected candidate provider. */
+  componentId?: string;
   /** Capability version the target declares; defaults to '1.0.0'. */
   version?: string;
   description?: string;
@@ -86,15 +92,17 @@ function boundaryCode(error: unknown): string | null {
 /** Components of this package served for the sealed installation, keyed by tool name. */
 function componentsFor(
   owner: InstalledMcpOwner,
-  pluginKey: string,
-  installationId?: string
+  packageKey: string,
+  installationId?: string,
+  componentId?: string
 ): InstalledMcpReadyComponent[] {
   return owner
     .readyComponents()
     .filter(
       (component) =>
-        component.packageKey === pluginKey &&
-        (installationId === undefined || component.installationId === installationId)
+        component.packageKey === packageKey &&
+        (installationId === undefined || component.installationId === installationId) &&
+        (componentId === undefined || component.componentId === componentId)
     );
 }
 
@@ -135,7 +143,19 @@ async function runMcpOperation(
 ): Promise<Record<string, unknown> | PluginExternalUnknownResult> {
   const { invocation, installation, signal } = context;
   if (!installation) refuse('mcp_installation_pin_missing');
-  if (installation.packageKey !== options.pluginKey) refuse('mcp_installation_pin_mismatch');
+  const packageKey = options.packageKey ?? options.pluginKey;
+  if (installation.packageKey !== packageKey) refuse('mcp_installation_pin_mismatch');
+  if (options.componentId) {
+    const provider = installation.provider;
+    if (
+      !provider ||
+      provider.kind !== 'package' ||
+      provider.protocol !== 'mcp' ||
+      provider.sourceId !== installation.installationId ||
+      provider.sourceRevisionId !== options.componentId
+    )
+      refuse('mcp_provider_pin_mismatch');
+  }
   // The model may send exactly `operation` (already dispatched by the target) and `arguments`.
   if (context.input['operation'] !== toolName) refuse('mcp_operation_mismatch');
   const keys = Object.keys(context.input);
@@ -145,8 +165,9 @@ async function runMcpOperation(
   if (!isPlainObject(args)) refuse('mcp_arguments_invalid');
   const candidates = componentsFor(
     options.owner,
-    options.pluginKey,
-    installation.installationId
+    packageKey,
+    installation.installationId,
+    options.componentId
   ).filter(
     (component) =>
       component.controlVersion === installation.installationControlVersion &&
@@ -181,6 +202,7 @@ async function runMcpOperation(
 export function createMcpPluginExecutor(options: McpExecutorOptions): McpExecutorRuntime {
   if (!options.owner) throw new Error('mcp: executor requires the real InstalledMcpOwner');
   if (!options.pluginKey) throw new Error('mcp: executor requires the standard package key');
+  const packageKey = options.packageKey ?? options.pluginKey;
   const operationFor = (name: string): PluginOperation => ({
     name,
     // Every remote tools/call is an external effect whose completion this process cannot prove.
@@ -192,17 +214,27 @@ export function createMcpPluginExecutor(options: McpExecutorOptions): McpExecuto
     version: options.version ?? '1.0.0',
     description:
       options.description ??
-      `MCP tools of standard package ${options.pluginKey}: operations are the approved tool names currently served by this process.`,
+      `MCP tools of standard package ${packageKey}: operations are the approved tool names currently served by this process.`,
     inputSchema: ARGUMENTS_SCHEMA,
     // Live projection: tools of ready components for this package; a tool name that
     // two ready components of one installation both expose is excluded (ambiguous).
     get operations(): readonly PluginOperation[] {
       const names = new Map<string, number>();
-      for (const component of componentsFor(options.owner, options.pluginKey))
+      for (const component of componentsFor(
+        options.owner,
+        packageKey,
+        undefined,
+        options.componentId
+      ))
         for (const tool of component.tools) names.set(tool.name, (names.get(tool.name) ?? 0) + 1);
       const perInstallation = new Map<string, Set<string>>();
       const ambiguous = new Set<string>();
-      for (const component of componentsFor(options.owner, options.pluginKey)) {
+      for (const component of componentsFor(
+        options.owner,
+        packageKey,
+        undefined,
+        options.componentId
+      )) {
         const seen = perInstallation.get(component.installationId) ?? new Set<string>();
         for (const tool of component.tools) {
           if (seen.has(tool.name)) ambiguous.add(tool.name);
@@ -221,5 +253,61 @@ export function createMcpPluginExecutor(options: McpExecutorOptions): McpExecuto
     owner: options.owner,
     resume: () => options.owner.resumeSuspended(),
     close: () => options.owner.close()
+  };
+}
+
+/**
+ * Live standard-MCP capability projection. It never acquires resources: a
+ * capability exists only while the owner already holds at least one ready
+ * binding for the exact package component, and disappears immediately when
+ * the owner releases or loses that binding.
+ */
+export function createMcpPluginExecutorResolver(
+  owner: InstalledMcpOwner
+): PluginOperationExecutorResolver {
+  const cache = new Map<
+    string,
+    { packageKey: string; componentId: string; executor: PluginOperationExecutor }
+  >();
+  return {
+    resolve(pluginKey) {
+      const matches = owner
+        .readyComponents()
+        .filter(
+          (component) =>
+            standardMcpPluginKey(component.packageKey, component.componentId) === pluginKey
+        );
+      if (matches.length === 0) {
+        cache.delete(pluginKey);
+        return null;
+      }
+      const first = matches[0]!;
+      if (
+        matches.some(
+          (component) =>
+            component.packageKey !== first.packageKey || component.componentId !== first.componentId
+        )
+      )
+        return null;
+      let cached = cache.get(pluginKey);
+      if (
+        !cached ||
+        cached.packageKey !== first.packageKey ||
+        cached.componentId !== first.componentId
+      ) {
+        cached = {
+          packageKey: first.packageKey,
+          componentId: first.componentId,
+          executor: createMcpPluginExecutor({
+            owner,
+            pluginKey,
+            packageKey: first.packageKey,
+            componentId: first.componentId
+          }).executor
+        };
+        cache.set(pluginKey, cached);
+      }
+      return cached.executor;
+    }
   };
 }

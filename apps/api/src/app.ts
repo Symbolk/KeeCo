@@ -361,7 +361,7 @@ import {
   unregisterTrustedPluginExecutorInstance,
   trustedPluginExecutors
 } from './plugin-execution.js';
-import { createMcpPluginExecutor } from './mcp-invoker.js';
+import { createMcpPluginExecutor, createMcpPluginExecutorResolver } from './mcp-invoker.js';
 import { registerAgentAttachmentRoutes } from './agent-attachments.js';
 import {
   createOfficePluginExecutor,
@@ -1545,7 +1545,11 @@ export async function buildApp(
   // execution (E01): the resolver admits a capability only on a target in this
   // array, and the dispatcher executes on the same instances — sealed facts and
   // executed calls can never disagree.
-  const pluginTarget = createPluginTarget(trustedPluginExecutors);
+  const pluginTarget = createPluginTarget(
+    trustedPluginExecutors,
+    'plugin-platform',
+    installedMcp ? [createMcpPluginExecutorResolver(installedMcp)] : []
+  );
   const targets = [
     new LocalTrustedTarget(modelClient, builtinTestCapabilities()),
     pluginTarget,

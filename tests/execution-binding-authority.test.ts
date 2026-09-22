@@ -23,6 +23,7 @@ import {
   type AccountAuthority,
   type AgentSubmissionReference,
   type AgentPinAuthority,
+  type BoundPlugin,
   type DispatchClaim,
   type DriverTranscriptEntry,
   type ExecutionBinding,
@@ -265,7 +266,13 @@ const pluginCapability: ToolCapability = {
   version: '0.0.1',
   sideEffect: 'none',
   description: 'Harness-declared plugin execution capability',
-  inputSchema: { type: 'object' },
+  inputSchema: {
+    type: 'object',
+    properties: {
+      operation: { type: 'string', enum: ['search.query', 'extra.op', 'fs.write'] }
+    },
+    required: ['operation']
+  },
   async run() {
     return { ok: true };
   }
@@ -777,7 +784,7 @@ interface PluginFixture extends AuthorityFixture {
   readonly pluginRuns: { operation: string; input: Record<string, unknown> }[];
   readonly spec: ReleaseSpecView;
   /** Replace the CURRENT grant (post-acceptance narrowing/revocation). */
-  reGrant(allowedOperations: string[]): void;
+  reGrant(allowedOperations: string[], provider?: NonNullable<BoundPlugin['provider']>): void;
 }
 
 /** Agent release with one plugin binding; the executor is FIRST-PARTY real. */
@@ -788,6 +795,8 @@ function pluginAuthorityFixture(options: {
   executorVersion?: string;
   /** Round-6: a custom first-party executor (e.g. trusted-context capture). */
   executor?: PluginOperationExecutor;
+  pluginKey?: string;
+  provider?: NonNullable<BoundPlugin['provider']>;
   now?: (() => Date) | undefined;
 }): PluginFixture {
   const pluginRuns: { operation: string; input: Record<string, unknown> }[] = [];
@@ -807,15 +816,19 @@ function pluginAuthorityFixture(options: {
       { id: PLUGIN.dependencyId, kind: 'plugin', revisionDigest: PLUGIN.definitionDigest }
     ]
   };
-  const configurationOf = (allowedOperations: string[]): ReleaseConfigurationView => ({
+  const configurationOf = (
+    allowedOperations: string[],
+    provider = options.provider
+  ): ReleaseConfigurationView => ({
     models: [],
     skills: [],
     plugins: [
       {
         dependencyId: PLUGIN.dependencyId,
-        pluginKey: PLUGIN.packageKey,
+        pluginKey: options.pluginKey ?? PLUGIN.packageKey,
         definitionRevisionDigest: PLUGIN.definitionDigest,
-        allowedOperations
+        allowedOperations,
+        ...(provider ? { provider } : {})
       }
     ]
   });
@@ -831,10 +844,10 @@ function pluginAuthorityFixture(options: {
     ...fixture,
     pluginRuns,
     spec,
-    reGrant(allowedOperations: string[]) {
+    reGrant(allowedOperations: string[], provider = options.provider) {
       fixture.state.release = releaseView({
         spec,
-        configuration: configurationOf(allowedOperations)
+        configuration: configurationOf(allowedOperations, provider)
       });
     }
   };
@@ -2085,6 +2098,46 @@ describe('execution-binding authority: sealed tool surface reaches the model (ro
 // ---------------------------------------------------------------------------
 
 describe('execution-binding authority: current operation grants at dispatch (round-5 item 2)', () => {
+  it('seals an exact package-provider source and refuses provider revision drift', async () => {
+    const pluginKey = 'plugin-standard-mcp-component-001';
+    const provider: NonNullable<BoundPlugin['provider']> = {
+      definitionRevisionDigest: PLUGIN.definitionDigest,
+      providerRevisionId: 'pvr_standardmcp001',
+      providerRevisionDigest: digest(32),
+      kind: 'package',
+      protocol: 'mcp',
+      sourceId: PLUGIN.installationId,
+      sourceRevisionId: 'component-mcp-001',
+      sourceRevisionDigest: digest(33),
+      interfaceSchemaDigest: digest(34),
+      policyDigest: digest(35)
+    };
+    const fixture = pluginAuthorityFixture({
+      specOperations: ['search.query'],
+      grantOperations: ['search.query'],
+      pluginKey,
+      provider,
+      executor: { ...harnessPluginExecutor([]), pluginKey }
+    });
+    const accepted = await submit(fixture, { agent: AGENT });
+    const pin = bindingOf(accepted).tools[0]?.plugin;
+    expect(pin).toMatchObject({
+      installationId: PLUGIN.installationId,
+      packageKey: PLUGIN.packageKey,
+      provider
+    });
+
+    const claim = await claimRun(fixture, {
+      key: 'r5-provider-drift-0001',
+      agent: AGENT
+    });
+    fixture.reGrant(['search.query'], { ...provider, policyDigest: digest(36) });
+    expect(await fixture.authority.revalidateForDispatch(claim)).toMatchObject({
+      ok: false,
+      reason: 'plugin_operation_revoked'
+    });
+  });
+
   it('emptying the current grant after acceptance refuses dispatch — zero handler runs', async () => {
     const fixture = pluginAuthorityFixture({
       specOperations: ['search.query'],

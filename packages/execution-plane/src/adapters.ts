@@ -174,7 +174,19 @@ export function agentPinAuthorityOf(
               dependencyId: pin.dependencyId,
               pluginKey: pin.pluginKey,
               definitionRevisionDigest: pin.definitionRevisionDigest,
-              allowedOperations: [...pin.allowedOperations]
+              allowedOperations: [...pin.allowedOperations],
+              provider: {
+                definitionRevisionDigest: pin.definitionRevisionDigest,
+                providerRevisionId: pin.providerRevisionId,
+                providerRevisionDigest: pin.providerRevisionDigest,
+                kind: pin.providerKind,
+                protocol: pin.providerProtocol,
+                sourceId: pin.sourceId,
+                sourceRevisionId: pin.sourceRevisionId,
+                sourceRevisionDigest: pin.sourceRevisionDigest,
+                interfaceSchemaDigest: pin.interfaceSchemaDigest,
+                policyDigest: pin.policyDigest
+              }
             }))
           };
         } catch (error) {

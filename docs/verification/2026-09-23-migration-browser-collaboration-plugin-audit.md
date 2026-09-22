@@ -76,15 +76,38 @@ installation and a revoked approval. The local application requires an artifact 
 ignored `config/local.yaml`; without artifact storage the standard package routes are intentionally
 not composed.
 
+### Published Agent plugin binding and live MCP execution
+
+Published Agent execution now consumes the candidate configuration's exact provider closure
+instead of reducing it to a mutable plugin key and operation list. The immutable execution binding
+seals the provider revision, source installation, source component, projection, interface and
+policy digests alongside the actual package installation generation.
+
+For standard MCP components, the trusted plugin target now resolves the stable component
+capability from the current process owner's live ready bindings. It does not activate or acquire
+resources during lookup. Admission and every dispatch re-check the target version and the live
+operation set; provider, grant, installation or owner drift refuses before the model or MCP wire is
+called. Release or revocation removes the capability immediately. Static operator-declared MCP
+executors remain supported for their legacy package-key capability, but are no longer required for
+published standard-package candidates.
+
+A focused integration test drives the dynamic component capability through the production plugin
+target, real `InstalledMcpOwner` and official SDK loopback peer, observes the actual `tools/call`
+result, then revokes the installation and verifies that capability discovery disappears. A second
+authority test proves that the real package installation is sealed under a synthetic component
+capability and that policy/provider revision drift refuses dispatch.
+
 ## Validation evidence
 
 - `npm run check`: passed.
-- Backend Vitest: 298 files passed, 2 skipped; 3424 tests passed, 26 skipped.
+- Backend Vitest: 298 files passed, 2 skipped; 3426 tests passed, 26 skipped.
 - Frontend Vitest: 390 files passed; 2984 tests passed.
 - Server and unchanged client production builds: passed.
 - ESLint, architecture guards, TypeScript project build and Prettier check: passed.
 - Final focused MCP ownership, storage, dispatch and API/browser shutdown tests: 5 files, 42 tests
   passed.
+- Published-provider and dynamic MCP execution focus: 4 files, 120 tests passed; the full gate then
+  exercised the same additions in the 3426-test backend suite.
 - API coverage ledger validation: passed with the incompleteness counts recorded above.
 - Real browser: the active package appeared as `probe · mcp:probe` in the installed-plugin chooser.
 - Database socket failure boundary: checked-out PostgreSQL clients retain an error listener for
@@ -122,7 +145,7 @@ following:
 
 - an authorized collaboration-plugin projection;
 - exact installation, revision, component, policy and operation pins in the accepted plan;
-- executor resolution from those pins rather than from mutable catalog state;
+- projection of the implemented candidate provider closure into the accepted plan;
 - revalidation at execution and recovery boundaries;
 - durable tool-call results, cancellation and idempotency semantics; and
 - confirmed resource cleanup and revocation behavior.
@@ -148,20 +171,14 @@ The next implementation should translate an admitted market release and immutabl
 into the standard package service instead of creating a second lifecycle or retaining a permanent
 503 branch.
 
-### P1 — Published runtime consumption of candidate plugin bindings
+### P1 — Independent worker parity for owned MCP resources
 
-Package-source resolution and immutable candidate binding now use the production standard MCP
-projection. The remaining gap is consuming that sealed provider revision in the published Agent
-runtime. Execution must resolve the exact provider/component identity from the candidate closure,
-not fall back to the mutable catalog or an operator YAML package list, and must reject approval,
-installation or resource drift immediately before every invocation.
-
-### P1 — Dynamic MCP executor composition
-
-General MCP executors are currently registered only for operator-declared
-`config.mcp.servedPackages`. Dynamically activated standard packages need executor discovery and
-registration tied to the owned binding lifecycle. Invocation must disappear as soon as release or
-revocation is confirmed.
+The API composition now consumes exact candidate provider pins and dynamically resolves owned
+standard MCP components. The independent worker still does not assemble an `InstalledMcpOwner` or
+participate in the same owner-lease takeover lifecycle, so a published Agent that requires a
+standard MCP component cannot yet be claimed by an arbitrary worker with API-equivalent behavior.
+Worker ownership, takeover fencing, instruction/tool parity and terminal result handling need a
+dedicated integration test before API/worker parity can be claimed.
 
 ### P1 — Standard `agent-skill` resource ownership
 
@@ -185,10 +202,9 @@ A deterministic local fixture or controlled source is needed for repeatable acce
 
 ## Recommended next implementation order
 
-1. Compose dynamic executor discovery for active standard MCP bindings and consume exact candidate
-   provider pins in the published Agent runtime.
-2. Add collaboration selection pins and execute one real tool call with persisted result,
+1. Add collaboration selection pins and execute one real tool call with persisted result,
    reconnect and cancellation coverage.
+2. Compose the independent worker with fenced MCP ownership and prove parity with API execution.
 3. Route plugin-market install plans into the same standard lifecycle, and add a controlled browser
    fixture for discovery, install, activation and retirement.
 4. Add the standard `agent-skill` owner, then close the browser CSP issue independently.

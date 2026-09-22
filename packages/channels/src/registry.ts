@@ -22,11 +22,23 @@ export interface ChannelEventHeaders {
   readonly query: Readonly<Record<string, string | string[] | undefined>>;
 }
 
-/** Legacy ChannelDecodeOutcome: exactly one of challenge / message / ignored. */
+/** Legacy ChannelDecodeOutcome: exactly one of challenge / message / ignored,
+ *  plus the WeChat binding-code descriptor (host-side binding is the P01 gap;
+ *  the surface answers it bounded, never faked). */
 export interface ChannelDecodeOutcome {
   readonly challenge?: string;
   readonly message?: import('./types.js').InboundMessage;
   readonly ignored?: string;
+  readonly binding?: ChannelBindingRequest;
+}
+
+/** Legacy WeChat binding outcome: a binding-code command detected in text. */
+export interface ChannelBindingRequest {
+  readonly providerUserId: string;
+  readonly providerTenantId: string;
+  readonly code: string;
+  readonly acknowledgeText: string;
+  readonly providerConversation: string;
 }
 
 /**

@@ -121,6 +121,16 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
       return reply.send({ challenge: outcome.challenge });
     if (outcome.ignored !== undefined && outcome.ignored !== '')
       return reply.send({ accepted: true, provider, status: 'ignored', reason: outcome.ignored });
+    if (outcome.binding !== undefined)
+      // The identity binding plane is the P01 gap: a detected binding code
+      // is reported bounded, never acknowledged as if the bind happened.
+      return fail(
+        reply,
+        request,
+        503,
+        'channel_binding_unavailable',
+        'Channel identity binding is unavailable.'
+      );
     if (!outcome.message)
       return fail(reply, request, 400, 'invalid_channel_event', 'Invalid channel event payload.');
     if (inbound === null)

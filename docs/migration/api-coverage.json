@@ -962,7 +962,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/channels.ts:225",
+        "locator": "apps/api/src/channels.ts:235",
         "route": "GET /api/center/v1/integrations/feishu/bot-link"
       },
       "evidence": [
@@ -974,7 +974,7 @@
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
-          "sourceDigest": "61801876c65229fabf660db21a89634c2ece1e8da7d2d4a2479aea774d2e85a8",
+          "sourceDigest": "bb5bdc1beda2b77ad1a0f58c2024fffb93e4dde9e968d2c3061818febef46b00",
           "result": {
             "outcome": "pass",
             "exitCode": 0
@@ -985,7 +985,7 @@
       "statusReason": "P19 batch 31 live acceptance (2026-09-22): admin session reaches the handler and receives the honest 503 channel_bot_link_unavailable — no feishu channel plane is composed (real channels remain a tracked gap).",
       "gaps": [],
       "needsReview": [],
-      "notes": null,
+      "notes": "re-verified 2026-09-22 (P19 batch 38): channels.ts webhook chain gained the wechat binding branch above this route, shifting the locator 225 → 235 with handler behavior unchanged; batch 31 acceptance script re-run live on :4313 exit 0; source digest re-bound to the current channels.ts.",
       "reviewOverrides": {
         "resolvedFlags": []
       },

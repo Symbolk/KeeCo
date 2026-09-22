@@ -13,6 +13,7 @@ export {
   DuplicateEmailError,
   hashSessionToken,
   normalizeEmail,
+  type CreatePersonalAccountInput,
   type CreateSessionInput,
   type CreateUserInput,
   type IdentityStore,
@@ -33,12 +34,44 @@ export {
   type LegacyPasswordRestoreRow
 } from './legacy-migration.js';
 export { LoginThrottle, type LoginAttemptInfo } from './throttle.js';
+// P19 batch 40: channel identity binding plane (P01) — fidelity port of the
+// legacy identity channel_binding.go / channel_access.go: short-lived
+// single-use binding codes (wechat/telegram) + the durable binding table as
+// the only actor-resolution authority.
+export {
+  CHANNEL_BINDING_CODE_TTL_MS,
+  CHANNEL_BINDING_CODE_INVALID,
+  CHANNEL_IDENTITY_UNBOUND,
+  ChannelBindingError,
+  ChannelBindingService,
+  ENTERPRISE_CHANNEL_PROVIDERS,
+  InMemoryChannelBindingCodeStore,
+  channelBindingProvider,
+  enterpriseChannelProvider,
+  resolveChannelActor,
+  CHANNEL_BINDING_PROVIDERS,
+  type ChannelActor,
+  type ChannelBindingAuditRecord,
+  type ChannelBindingAuditWriter,
+  type ChannelBindingCodeStore,
+  type ChannelBindingErrorCode,
+  type ChannelBindingProvider,
+  type ChannelBindingServiceOptions,
+  type ChannelBindingTenantReader,
+  type ChannelBindingUserReader,
+  type ChannelEnterpriseTenantReader,
+  type EnterpriseChannelProvider,
+  type ExternalIdentityBinding,
+  type ExternalIdentityBindingRepository
+} from './channel-binding.js';
 export {
   IDENTITY_ERRORS,
   IdentityService,
+  REGISTRATION_ERRORS,
   type ChangePasswordResult,
   type IdentityServiceOptions,
-  type LoginResult
+  type LoginResult,
+  type RegisterPersonalAccountResult
 } from './service.js';
 // P01b: role/permission directory, effective-permission authority, governance.
 export {
@@ -48,8 +81,10 @@ export {
   TENANT_ROLE_PERMISSION_TEMPLATES,
   canonicalRoleCode,
   canAssignRoles,
+  isInfrastructurePermission,
   isKnownRoleCode,
   isTenantRoleTemplate,
+  permissionDomain,
   roleScope,
   validateRoleAssignment,
   type DirectoryTx,
@@ -59,14 +94,17 @@ export {
   type IdentityTransactor,
   type PermissionDefinition,
   type PermissionDirectoryEntry,
+  type PermissionDomain,
   type RoleDefinition,
   type RoleDirectoryEntry,
   type RoleDirectoryStore,
   type RoleScope,
   type TenantRoleAssignmentInput,
   type TenantRoleDefinitionInput,
+  type TenantKind,
   type TenantStatusView
 } from './role-directory.js';
+export { TENANT_KINDS } from './role-directory.js';
 export {
   AuthorizationUnavailableError,
   IdentityAuthorizationService,

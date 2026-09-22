@@ -27,6 +27,8 @@ export interface ChannelCredentialsView {
   readonly groupMentions: boolean;
   /** Legacy TimestampWindowSec; <= 0 disables the replay-window check. */
   readonly timestampWindowSec: number;
+  /** Legacy WeCom AgentID; 0 = unset (only the outbound sender needs it). */
+  readonly agentId: number;
 }
 
 export interface ChannelCredentialsReader {
@@ -44,6 +46,7 @@ interface CredentialsRow extends QueryResultRow {
   encrypt_key: string;
   group_mentions: boolean;
   timestamp_window_sec: string | number;
+  agent_id: string | number;
 }
 
 export class PgChannelCredentialsReader implements ChannelCredentialsReader {
@@ -52,7 +55,7 @@ export class PgChannelCredentialsReader implements ChannelCredentialsReader {
   async resolve(provider: ChannelProvider): Promise<ChannelCredentialsView | null> {
     const result = await this.pool.query<CredentialsRow>(
       `SELECT tenant_id, provider, app_id, app_secret, verification_token,
-              bot_open_id, encrypt_key, group_mentions, timestamp_window_sec
+              bot_open_id, encrypt_key, group_mentions, timestamp_window_sec, agent_id
          FROM channel_credentials WHERE provider = $1 ORDER BY tenant_id`,
       [provider]
     );
@@ -72,7 +75,8 @@ export class PgChannelCredentialsReader implements ChannelCredentialsReader {
       botOpenId: row['bot_open_id'],
       encryptKey: row['encrypt_key'],
       groupMentions: row['group_mentions'],
-      timestampWindowSec: Number(row['timestamp_window_sec'])
+      timestampWindowSec: Number(row['timestamp_window_sec']),
+      agentId: Number(row['agent_id'])
     };
   }
 }

@@ -64,6 +64,7 @@ export {
   type ExternalIdentityBinding,
   type ExternalIdentityBindingRepository
 } from './channel-binding.js';
+export { PgExternalIdentityBindingRepository } from './channel-binding-pg.js';
 export {
   IDENTITY_ERRORS,
   IdentityService,

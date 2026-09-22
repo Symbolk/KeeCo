@@ -1091,7 +1091,9 @@ export async function buildApp(
           let result;
           try {
             result = await redisRateLimiter.consume(
-              `channel-inbound:${provider}:${providerUserId}`,
+              // RedisNamespace rejects ':' inside a key segment; '-' keeps the
+              // legacy bucket shape without tripping the separator guard.
+              `channel-inbound-${provider}-${providerUserId}`,
               config.channels?.inboundRateLimit ?? 60,
               config.channels?.inboundRateWindowMs ?? 60_000
             );

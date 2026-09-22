@@ -2,10 +2,13 @@ import type { Pool, QueryResultRow } from 'pg';
 import { ChannelError, type ChannelProvider } from './types.js';
 
 /**
- * Channel credentials plane (P19 batch 34). Provider integration secrets
- * live in the database (migration 0070), one row per (tenant, provider).
- * The webhook ingress carries no tenant context before identity binding, so
- * the decoder resolves the single unambiguous row for a provider:
+ * Channel credentials plane (P19 batches 34/35). Provider integration
+ * secrets live in the database (migrations 0070+0071), one row per
+ * (tenant, provider) — the full legacy webhook material: app identity,
+ * verification token, encrypt key, bot open id, group-admission policy and
+ * the signature timestamp window. The webhook ingress carries no tenant
+ * context before identity binding, so the decoder resolves the single
+ * unambiguous row for a provider:
  *
  *  - zero rows → null → the adapter throws channel_event_credentials (503
  *    channel_event_unavailable) — "not configured" stays honest;
@@ -17,8 +20,13 @@ export interface ChannelCredentialsView {
   readonly tenantId: string;
   readonly provider: ChannelProvider;
   readonly appId: string;
+  readonly appSecret: string;
+  readonly verificationToken: string;
   readonly botOpenId: string;
   readonly encryptKey: string;
+  readonly groupMentions: boolean;
+  /** Legacy TimestampWindowSec; <= 0 disables the replay-window check. */
+  readonly timestampWindowSec: number;
 }
 
 export interface ChannelCredentialsReader {
@@ -30,8 +38,12 @@ interface CredentialsRow extends QueryResultRow {
   tenant_id: string;
   provider: string;
   app_id: string;
+  app_secret: string;
+  verification_token: string;
   bot_open_id: string;
   encrypt_key: string;
+  group_mentions: boolean;
+  timestamp_window_sec: string | number;
 }
 
 export class PgChannelCredentialsReader implements ChannelCredentialsReader {
@@ -39,7 +51,8 @@ export class PgChannelCredentialsReader implements ChannelCredentialsReader {
 
   async resolve(provider: ChannelProvider): Promise<ChannelCredentialsView | null> {
     const result = await this.pool.query<CredentialsRow>(
-      `SELECT tenant_id, provider, app_id, bot_open_id, encrypt_key
+      `SELECT tenant_id, provider, app_id, app_secret, verification_token,
+              bot_open_id, encrypt_key, group_mentions, timestamp_window_sec
          FROM channel_credentials WHERE provider = $1 ORDER BY tenant_id`,
       [provider]
     );
@@ -54,8 +67,12 @@ export class PgChannelCredentialsReader implements ChannelCredentialsReader {
       tenantId: row['tenant_id'],
       provider: row['provider'] as ChannelProvider,
       appId: row['app_id'],
+      appSecret: row['app_secret'],
+      verificationToken: row['verification_token'],
       botOpenId: row['bot_open_id'],
-      encryptKey: row['encrypt_key']
+      encryptKey: row['encrypt_key'],
+      groupMentions: row['group_mentions'],
+      timestampWindowSec: Number(row['timestamp_window_sec'])
     };
   }
 }

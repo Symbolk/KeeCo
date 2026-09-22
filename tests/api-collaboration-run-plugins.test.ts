@@ -140,6 +140,7 @@ describe('collaboration run plugin projection', () => {
                 installationHandle: 'installation-1',
                 pluginKey: 'acme.search',
                 availability: 'unavailable',
+                configurationStatus: 'not_required',
                 selectable: false,
                 removable: false,
                 abilities: [

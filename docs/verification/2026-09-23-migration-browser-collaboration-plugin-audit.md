@@ -161,6 +161,24 @@ loopback MCP package through the API, rejects a malformed lease, closes the API,
 component in an independent worker, observes its dynamic capability and tool discovery, then
 confirms worker shutdown suspends the binding and closes the transport.
 
+The development database did not apply `0108` during API startup. The first live acceptance
+therefore failed at activation on the old check constraint. Running the explicit
+`npm run db:migrate -- --config config/local.yaml` command applied `0108`, after which the same
+real SDK-backed acceptance passed. The failed attempt's exact test-owned installation and approval
+were revoked and tombstoned through the API; successful attempts also cleaned themselves up.
+
+### Browser plugin configuration contract
+
+The real browser exposed a catalog-shape mismatch: standard MCP plugins had
+`configurationRequired: false` but `configurationStatus: configured`. The unchanged client treats
+every status other than `not_required` as configurable, opened a personal-configuration pane and
+received `plugin_configuration_unavailable`. The current catalog, sealed collaboration-run and
+native Agent-execution projections now say `not_required` for configuration-free standard MCP
+components. With an active SDK-backed
+package, the browser showed `probe`, its detail said “无需额外配置”, manual selection changed from zero
+to one, and the console had no errors or warnings. After the acceptance command revoked the
+approval and tombstoned the installation, a fresh browser load showed no available plugins.
+
 ## Validation evidence
 
 - `npm run check`: passed.
@@ -175,9 +193,11 @@ confirms worker shutdown suspends the binding and closes the transport.
 - Collaboration-plan/plugin focus: 5 files, 131 tests passed; WebSocket and API-ledger follow-up:
   2 files, 72 tests passed.
 - Previous full backend suite: 300 files passed, 2 skipped; 3435 tests passed, 26 skipped.
-- Latest full `npm run check` after worker ownership and lease-format changes: 301 backend files
+- Latest full `npm run check` after the browser configuration-status fix: 301 backend files
   passed, 2 skipped; 3436 backend tests passed, 26 skipped; 390 frontend files and 2984 tests
   passed. Lint, architecture guards, TypeScript, production builds and Prettier passed.
+- The configuration-status fix passed its focused catalog and run-projection tests (2 files,
+  6 tests) and a server production build before real-browser retesting.
 - The first current frontend full-suite run had one unrelated timeout in
   `WorkflowCanvas.render.test.tsx` after 2983 passes. The exact 50-test file then passed, followed by
   a clean full rerun: 390 files and 2984 tests passed. Production build and Prettier check passed.

@@ -61,7 +61,7 @@ describe('collaboration plugin catalog route', () => {
             category: 'tool',
             name: 'Office',
             availability: 'ready',
-            configurationStatus: 'configured',
+            configurationStatus: 'not_required',
             configurationRevision: VIEW.projectionDigest,
             selectable: true,
             abilities: [

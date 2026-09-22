@@ -48,7 +48,7 @@ function pluginItems(run: RunRecord) {
       providerName: string;
       availability: 'unavailable';
       configurationRequired: false;
-      configurationStatus: 'configured';
+      configurationStatus: 'not_required';
       configurationSource: 'none';
       configurationRevision: string;
       selectable: false;
@@ -78,7 +78,7 @@ function pluginItems(run: RunRecord) {
       providerName: plugin.provider?.sourceId ?? plugin.packageKey,
       availability: 'unavailable',
       configurationRequired: false,
-      configurationStatus: 'configured',
+      configurationStatus: 'not_required',
       configurationSource: 'none',
       configurationRevision: plugin.packageDigest,
       selectable: false,

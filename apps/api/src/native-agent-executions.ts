@@ -251,7 +251,7 @@ export function registerAgentExecutionRoutes(
         providerName: '',
         availability: 'unavailable',
         configurationRequired: false,
-        configurationStatus: 'configured',
+        configurationStatus: 'not_required',
         configurationRevision: plugin.packageDigest,
         selectable: false,
         removable: false,

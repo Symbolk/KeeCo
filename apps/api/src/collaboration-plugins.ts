@@ -25,7 +25,7 @@ function catalogItem(view: AgentPluginView) {
     providerName: view.packageKey,
     availability: 'ready' as const,
     configurationRequired: false,
-    configurationStatus: 'configured' as const,
+    configurationStatus: 'not_required' as const,
     configurationSource: 'none' as const,
     configurationRevision: view.projectionDigest,
     selectable: true,

@@ -142,6 +142,7 @@ import { createFeishuChannelAdapter } from './channels-feishu.js';
 import { createWecomChannelAdapter } from './channels-wecom.js';
 import { createDingtalkChannelAdapter } from './channels-dingtalk.js';
 import { createWechatChannelAdapter } from './channels-wechat.js';
+import { createTelegramChannelAdapter } from './channels-telegram.js';
 import { registerChannelHostRoutes, type ChannelHostBinder } from './channel-host.js';
 import { DocumentHostAttachments } from './document-attachments.js';
 import { registerDocumentHostRoutes } from './document-host.js';
@@ -911,11 +912,12 @@ export async function buildApp(
   // bridging stay unwired ports until P01/P12 land — admission fails bounded,
   // never faked.
   //
-  // Production profile (P19 batches 34-38): the feishu, wecom and wechat
-  // adapters ARE composed on the database credentials plane (0070+0071+0072)
-  // as fidelity ports of the legacy Go plugins — signature-verified ingress
-  // and the real console verification echoes; the dingtalk adapter is the
-  // legacy send-only plugin's outbound port. With no credential row a
+  // Production profile (P19 batches 34-39): the feishu, wecom, wechat and
+  // telegram adapters ARE composed on the database credentials plane
+  // (0070+0071+0072) as fidelity ports of the legacy Go plugins —
+  // signature-verified ingress (telegram verifies nothing, exactly as
+  // legacy) and the real console verification echoes; the dingtalk adapter
+  // is the legacy send-only plugin's outbound port. With no credential row a
   // provider surface fails closed (channel_event_credentials → 503
   // channel_event_unavailable for ingress; sender_unavailable for the
   // outbox), so registering adapters never widens the admitted set. The
@@ -926,7 +928,8 @@ export async function buildApp(
         createFeishuChannelAdapter({ credentials: channelCredentialsReader }),
         createWecomChannelAdapter({ credentials: channelCredentialsReader }),
         createDingtalkChannelAdapter({ credentials: channelCredentialsReader }),
-        createWechatChannelAdapter({ credentials: channelCredentialsReader })
+        createWechatChannelAdapter({ credentials: channelCredentialsReader }),
+        createTelegramChannelAdapter({ credentials: channelCredentialsReader })
       ]
     : [];
   const channelRegistry = new ChannelRegistry(options.channelAdapters ?? productionChannelAdapters);

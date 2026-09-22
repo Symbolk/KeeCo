@@ -14,7 +14,7 @@ export interface CollaborationDefaults {
 }
 
 export const collaborationDefaultsStorageKey = 'tlaic.app.collaboration-defaults';
-export const DEFAULT_AGENT_MODEL_ID = 'sophnet/qwen3.7-plus';
+export const DEFAULT_AGENT_MODEL_ID = 'auto';
 
 export const defaultCollaborationDefaults: CollaborationDefaults = {
   modelId: DEFAULT_AGENT_MODEL_ID,

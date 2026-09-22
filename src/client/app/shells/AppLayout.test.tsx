@@ -654,7 +654,7 @@ describe('AppLayout', () => {
       speed: 'stable'
     });
     expect(persist).toHaveBeenCalledWith({
-      modelPreference: 'sophnet/qwen3.7-plus',
+      modelPreference: 'auto',
       permissionMode: 'always_ask',
       thinkingEffort: 'high',
       speedPreference: 'stable',

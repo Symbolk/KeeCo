@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-22T22:30:00.936Z",
+  "updatedAt": "2026-09-22T22:47:41.087Z",
   "source": {
     "frontendScan": ["src/client/shared", "src/client/app", "src/client/admin"],
     "nodeScan": "apps/api/src",
@@ -930,7 +930,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:599",
+        "locator": "apps/api/src/residual.ts:587",
         "route": "GET /api/center/v1/integrations/feishu/events"
       },
       "evidence": [
@@ -1216,7 +1216,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:616",
+        "locator": "apps/api/src/residual.ts:604",
         "route": "POST /api/center/v1/observability/alerts/actions"
       },
       "evidence": [
@@ -1263,7 +1263,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:621",
+        "locator": "apps/api/src/residual.ts:609",
         "route": "POST /api/center/v1/observability/notification-channels/upsert"
       },
       "evidence": [
@@ -1310,7 +1310,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:605",
+        "locator": "apps/api/src/residual.ts:593",
         "route": "GET /api/center/v1/observability/summary"
       },
       "evidence": [
@@ -2787,7 +2787,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:627",
+        "locator": "apps/api/src/residual.ts:615",
         "route": "GET /api/center/v1/usage/statistics"
       },
       "evidence": [
@@ -4281,7 +4281,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:634",
+        "locator": "apps/api/src/residual.ts:622",
         "route": "POST /api/runtime/v1/human-tasks/decisions"
       },
       "evidence": [
@@ -4379,7 +4379,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:182",
+        "locator": "apps/api/src/residual.ts:170",
         "route": "POST /api/self/v1/aaas/requests"
       },
       "evidence": [
@@ -4765,7 +4765,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:190",
+        "locator": "apps/api/src/residual.ts:178",
         "route": "POST /api/self/v1/agent-center/agents/favorite/update"
       },
       "evidence": [
@@ -4812,7 +4812,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:196",
+        "locator": "apps/api/src/residual.ts:184",
         "route": "POST /api/self/v1/agent-center/agents/launch"
       },
       "evidence": [
@@ -5456,7 +5456,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:207",
+        "locator": "apps/api/src/residual.ts:195",
         "route": "POST /api/self/v1/channel-bindings/issue"
       },
       "evidence": [
@@ -6510,13 +6510,17 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:114",
+        "locator": "apps/api/src/collaboration-run-plugins.ts:218",
         "route": "GET /api/self/v1/collaboration-runs/plugins"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-batch30-residual-contracts.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-collaboration-run-plugins.test.ts"
         },
         {
           "kind": "acceptance",
@@ -6557,7 +6561,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:120",
+        "locator": "apps/api/src/collaboration-run-plugins.ts:220",
         "route": "POST /api/self/v1/collaboration-runs/plugins/revisions"
       },
       "evidence": [
@@ -6882,7 +6886,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:126",
+        "locator": "apps/api/src/residual.ts:114",
         "route": "POST /api/self/v1/collaborations"
       },
       "evidence": [
@@ -7531,7 +7535,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:138",
+        "locator": "apps/api/src/residual.ts:126",
         "route": "GET /api/self/v1/entry-capabilities"
       },
       "evidence": [
@@ -7578,7 +7582,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:144",
+        "locator": "apps/api/src/residual.ts:132",
         "route": "GET /api/self/v1/entry-context"
       },
       "evidence": [
@@ -7625,7 +7629,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:150",
+        "locator": "apps/api/src/residual.ts:138",
         "route": "POST /api/self/v1/entry/resolve"
       },
       "evidence": [
@@ -7672,7 +7676,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:243",
+        "locator": "apps/api/src/residual.ts:231",
         "route": "GET /api/self/v1/external-identities"
       },
       "evidence": [
@@ -7719,7 +7723,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:257",
+        "locator": "apps/api/src/residual.ts:245",
         "route": "POST /api/self/v1/external-identities/delete"
       },
       "evidence": [
@@ -9024,7 +9028,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:272",
+        "locator": "apps/api/src/residual.ts:260",
         "route": "GET /api/self/v1/maas/model-specs"
       },
       "evidence": [
@@ -9263,7 +9267,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:286",
+        "locator": "apps/api/src/residual.ts:274",
         "route": "GET /api/self/v1/maas/protocol-specs"
       },
       "evidence": [
@@ -10035,7 +10039,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:298",
+        "locator": "apps/api/src/residual.ts:286",
         "route": "GET /api/self/v1/matter-impact"
       },
       "evidence": [
@@ -10317,7 +10321,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:304",
+        "locator": "apps/api/src/residual.ts:292",
         "route": "GET /api/self/v1/matter-message-assignments"
       },
       "evidence": [
@@ -10368,7 +10372,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:309",
+        "locator": "apps/api/src/residual.ts:297",
         "route": "POST /api/self/v1/matter-message-assignments"
       },
       "evidence": [
@@ -10559,7 +10563,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:314",
+        "locator": "apps/api/src/residual.ts:302",
         "route": "POST /api/self/v1/matter-relations"
       },
       "evidence": [
@@ -11152,7 +11156,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:321",
+        "locator": "apps/api/src/residual.ts:309",
         "route": "GET /api/self/v1/models/protocol-route-graph"
       },
       "evidence": [
@@ -11199,7 +11203,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:333",
+        "locator": "apps/api/src/residual.ts:321",
         "route": "GET /api/self/v1/models/revisions"
       },
       "evidence": [
@@ -11710,7 +11714,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:340",
+        "locator": "apps/api/src/residual.ts:328",
         "route": "GET /api/self/v1/quota"
       },
       "evidence": [
@@ -12209,7 +12213,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:346",
+        "locator": "apps/api/src/residual.ts:334",
         "route": "GET /api/self/v1/workflows"
       },
       "evidence": [
@@ -12256,7 +12260,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:352",
+        "locator": "apps/api/src/residual.ts:340",
         "route": "GET /api/self/v1/workspace/sandbox"
       },
       "evidence": [
@@ -12307,7 +12311,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:370",
+        "locator": "apps/api/src/residual.ts:358",
         "route": "GET /api/self/v1/workspace/sandboxes/:sandboxId/services/:serviceName/:scope"
       },
       "evidence": [
@@ -12354,7 +12358,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:384",
+        "locator": "apps/api/src/residual.ts:372",
         "route": "GET /api/v1/agent-center/agents"
       },
       "evidence": [
@@ -12554,7 +12558,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:389",
+        "locator": "apps/api/src/residual.ts:377",
         "route": "GET /api/v1/agent-center/releases"
       },
       "evidence": [
@@ -12607,7 +12611,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:394",
+        "locator": "apps/api/src/residual.ts:382",
         "route": "POST /api/v1/agent-center/releases/grants"
       },
       "evidence": [
@@ -12654,7 +12658,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:399",
+        "locator": "apps/api/src/residual.ts:387",
         "route": "POST /api/v1/agent-center/sandbox-packages/install"
       },
       "evidence": [
@@ -15564,7 +15568,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:411",
+        "locator": "apps/api/src/residual.ts:399",
         "route": "GET /api/v1/identity/members-governance"
       },
       "evidence": [
@@ -15662,7 +15666,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:416",
+        "locator": "apps/api/src/residual.ts:404",
         "route": "GET /api/v1/identity/sso-governance"
       },
       "evidence": [
@@ -18855,7 +18859,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:471",
+        "locator": "apps/api/src/residual.ts:459",
         "route": "POST /api/v1/org/sync/apply"
       },
       "evidence": [
@@ -18902,7 +18906,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:468",
+        "locator": "apps/api/src/residual.ts:456",
         "route": "POST /api/v1/org/sync/preview"
       },
       "evidence": [
@@ -22950,7 +22954,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:476",
+        "locator": "apps/api/src/residual.ts:464",
         "route": "GET /api/v1/settings/default-initial-password"
       },
       "evidence": [
@@ -22997,7 +23001,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:481",
+        "locator": "apps/api/src/residual.ts:469",
         "route": "POST /api/v1/settings/default-initial-password/upsert"
       },
       "evidence": [
@@ -23044,7 +23048,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:486",
+        "locator": "apps/api/src/residual.ts:474",
         "route": "GET /api/v1/settings/email-domains"
       },
       "evidence": [
@@ -23091,7 +23095,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:491",
+        "locator": "apps/api/src/residual.ts:479",
         "route": "POST /api/v1/settings/email-domains/upsert"
       },
       "evidence": [
@@ -23562,7 +23566,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:498",
+        "locator": "apps/api/src/residual.ts:486",
         "route": "POST /api/v1/skill-imports"
       },
       "evidence": [
@@ -23609,7 +23613,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:523",
+        "locator": "apps/api/src/residual.ts:511",
         "route": "GET /api/v1/skill-imports/markets"
       },
       "evidence": [
@@ -23656,7 +23660,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:537",
+        "locator": "apps/api/src/residual.ts:525",
         "route": "POST /api/v1/skill-imports/preview"
       },
       "evidence": [
@@ -23703,7 +23707,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:558",
+        "locator": "apps/api/src/residual.ts:546",
         "route": "POST /api/v1/skill-imports/search"
       },
       "evidence": [
@@ -24639,7 +24643,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:565",
+        "locator": "apps/api/src/residual.ts:553",
         "route": "POST /api/v1/usage/exports"
       },
       "evidence": [
@@ -24686,7 +24690,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:570",
+        "locator": "apps/api/src/residual.ts:558",
         "route": "GET /api/v1/usage/exports/detail"
       },
       "evidence": [
@@ -24733,7 +24737,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:575",
+        "locator": "apps/api/src/residual.ts:563",
         "route": "GET /api/v1/usage/health"
       },
       "evidence": [
@@ -24780,7 +24784,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:585",
+        "locator": "apps/api/src/residual.ts:573",
         "route": "POST /api/v1/usage/recalculations"
       },
       "evidence": [
@@ -25977,7 +25981,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:592",
+        "locator": "apps/api/src/residual.ts:580",
         "route": "GET /api/v1/workflow-materials/security"
       },
       "evidence": [
@@ -27159,7 +27163,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:161",
+        "locator": "apps/api/src/residual.ts:149",
         "route": "GET /prometheus/api/v1/query"
       },
       "evidence": [
@@ -27212,7 +27216,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:170",
+        "locator": "apps/api/src/residual.ts:158",
         "route": "GET /prometheus/api/v1/query_range"
       },
       "evidence": [
@@ -27481,19 +27485,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:2397"
+      "locator": "apps/api/src/app.ts:2398"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:2408"
+      "locator": "apps/api/src/app.ts:2409"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:3837"
+      "locator": "apps/api/src/app.ts:3847"
     },
     {
       "method": "POST",
@@ -27656,6 +27660,18 @@
       "path": "/api/v1/collaboration-resource-history",
       "matchPath": "/api/v1/collaboration-resource-history",
       "locator": "apps/api/src/collaboration-resources.ts:152"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/collaboration-runs/plugins",
+      "matchPath": "/api/v1/collaboration-runs/plugins",
+      "locator": "apps/api/src/collaboration-run-plugins.ts:217"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/collaboration-runs/plugins/revisions",
+      "matchPath": "/api/v1/collaboration-runs/plugins/revisions",
+      "locator": "apps/api/src/collaboration-run-plugins.ts:219"
     },
     {
       "method": "POST",
@@ -28069,13 +28085,13 @@
       "method": "GET",
       "path": "/api/self/v1/workspace/sandboxes/:sandboxId/services/:serviceName",
       "matchPath": "/api/self/v1/workspace/sandboxes/{}/services/{}",
-      "locator": "apps/api/src/residual.ts:374"
+      "locator": "apps/api/src/residual.ts:362"
     },
     {
       "method": "GET",
       "path": "/api/self/v1/workspace/sandboxes/:sandboxId/services/:serviceName",
       "matchPath": "/api/self/v1/workspace/sandboxes/{}/services/{}",
-      "locator": "apps/api/src/residual.ts:378"
+      "locator": "apps/api/src/residual.ts:366"
     },
     {
       "method": "POST",

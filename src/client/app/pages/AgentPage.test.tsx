@@ -3104,7 +3104,7 @@ describe('AgentPage', () => {
     renderPage();
 
     const trigger = screen.getByRole('button', { name: '配置模型与执行偏好' });
-    expect(trigger.textContent).toContain('sophnet/qwen3.7-plus');
+    expect(trigger.textContent).toContain('自动选择');
     expect(trigger.textContent).not.toContain('标准');
     fireEvent.click(trigger);
 
@@ -3369,7 +3369,7 @@ describe('AgentPage', () => {
     expect(mocks.startRun().mutateAsync.mock.calls[0][0]).toMatchObject({
       runtimeMode: { id: 'mode-planned', revision: 'revision-1' },
       agentIds: ['agent-real'],
-      modelPreference: 'sophnet/qwen3.7-plus',
+      modelPreference: 'auto',
       thinkingEffort: 'standard',
       speedPreference: 'balanced',
       permissionMode: 'on_demand',
@@ -3523,7 +3523,7 @@ describe('AgentPage', () => {
       maxParallelism: 3,
       maxReplans: 5,
       permissionMode: 'on_demand',
-      modelPreference: 'sophnet/qwen3.7-plus',
+      modelPreference: 'auto',
       thinkingEffort: 'standard',
       speedPreference: 'balanced'
     });

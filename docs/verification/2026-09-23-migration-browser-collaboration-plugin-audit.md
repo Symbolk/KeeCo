@@ -8,7 +8,7 @@ compatibility. A capability is only called usable when authorization, durable st
 ownership, failure behavior and cleanup have been exercised.
 
 The API coverage checker currently reports 537 entries: 96 `implemented-unverified`, 440
-`partial` and 1 `explicitly-unsupported`, with 158 Node-only routes and 2 dynamically constructed
+`partial` and 1 `explicitly-unsupported`, with 160 Node-only routes and 2 dynamically constructed
 WebSocket call sites. These figures are discovery bookkeeping, not migration completion.
 
 ## Completed and exercised in this batch
@@ -126,6 +126,26 @@ The unchanged browser was exercised with a new real personal account: the runtim
 connected, the plugin dialog loaded the new endpoint without an API error and truthfully displayed
 no plugins because that account owns no active installation.
 
+### Post-start plugin projection and truthful model defaults
+
+The collaboration run plugin surface now reads the exact inner execution bindings rather than
+returning a placeholder empty array. Canonical
+`GET /api/v1/collaboration-runs/plugins` and its thin `/api/self/v1` alias verify tenant,
+workspace and current human membership; verify that the requested outer run belongs to the
+collaboration; then project each branch's sealed plugin package, installation, operations and
+closure token without exposing the private inner Run id. A missing sealed child ledger row returns
+503 instead of being misrepresented as an empty plugin selection.
+
+The current execution closure has no mutable durable revision boundary. Both canonical and legacy
+revision commands therefore return a typed 409 immutable-closure conflict, and every projected
+group reports `canRevise: false`; the implementation does not pretend to support safe mid-run
+attachment changes. New selections continue to belong to a new entry plan/run.
+
+The original client no longer defaults a signed-in account to the hard-coded
+`sophnet/qwen3.7-plus` identifier. It defaults to `auto`, so an empty tenant catalog is shown as
+automatic selection and the runtime-mode catalog remains the authoritative execution gate. This
+removes a misleading label without making an unavailable model executable.
+
 ## Validation evidence
 
 - `npm run check`: passed.
@@ -139,12 +159,15 @@ no plugins because that account owns no active installation.
   exercised the same additions in the 3426-test backend suite.
 - Collaboration-plan/plugin focus: 5 files, 131 tests passed; WebSocket and API-ledger follow-up:
   2 files, 72 tests passed.
-- Current full backend suite: 299 files passed, 2 skipped; 3431 tests passed, 26 skipped.
+- Current full backend suite: 300 files passed, 2 skipped; 3435 tests passed, 26 skipped.
 - The first current frontend full-suite run had one unrelated timeout in
   `WorkflowCanvas.render.test.tsx` after 2983 passes. The exact 50-test file then passed, followed by
   a clean full rerun: 390 files and 2984 tests passed. Production build and Prettier check passed.
 - API coverage ledger validation: passed with the incompleteness counts recorded above.
 - Real browser: the active package appeared as `probe · mcp:probe` in the installed-plugin chooser.
+- Current browser regression: the authenticated personal session showed `自动选择`, the collaboration
+  WebSocket connected, and the plugin chooser truthfully showed no available plugins for its empty
+  tenant catalog. The browser console had no warnings or errors.
 - Database socket failure boundary: checked-out PostgreSQL clients retain an error listener for
   their full physical lifetime. A socket timeout still rejects the transaction and retires the
   unqueryable client, but no longer exits the Node process through an unhandled `Client` event.
@@ -171,20 +194,16 @@ database currently contains only released MCP tombstones and no live pre-lease r
 
 ### P0 — Browser collaboration still has no executable runtime mechanism
 
-The real browser displayed a database model preference (`sophnet/qwen3.7-plus`) but every runtime
-mechanism remained disabled. ReAct reported missing `harness.model.v1` and `harness.planner.v1`;
-the other modes reported their own missing contracts. Sending was therefore correctly blocked with
-“请选择可用的执行机制后发送”, before any run was fabricated. A model catalog label is not proof that
-the API process has an executable provider/client and planner contract.
+The new account's personal tenant has zero models, Providers, routes, grants and preferences. The
+41 enabled migrated models and eight active credentialed Providers belong to the separate `local`
+tenant. The browser now displays `自动选择`; every runtime mechanism remains correctly disabled.
+ReAct reported missing `harness.model.v1` and `harness.planner.v1`; the other modes reported their
+own missing contracts. Sending was blocked with “请选择可用的执行机制后发送” before any run was fabricated.
 
 The next browser acceptance must compose a real database-backed model provider/credential/route
 and user grant that makes the native ReAct readiness contracts true, then publish an Agent whose
 candidate configuration pins an active standard MCP component. Only then can the original page
 exercise plan selection through an actual tool result.
-
-The post-start `GET /api/self/v1/collaboration-runs/plugins` projection and revision endpoint also
-remain placeholders. They must project the sealed branch/plugin state and allow changes only at a
-real durable revision boundary; the current implementation does not claim mid-run plugin editing.
 
 ### P1 — Plugin market and standard package lifecycle are not unified
 
@@ -230,8 +249,7 @@ A deterministic local fixture or controlled source is needed for repeatable acce
 
 1. Compose an executable database-backed model route, publish a plugin-pinned Agent and complete
    the original browser flow through a persisted real tool result, reconnect and cancellation.
-2. Implement the post-start collaboration plugin projection/revision boundary, then compose the
-   independent worker with fenced MCP ownership and prove parity with API execution.
+2. Compose the independent worker with fenced MCP ownership and prove parity with API execution.
 3. Route plugin-market install plans into the same standard lifecycle, and add a controlled browser
    fixture for discovery, install, activation and retirement.
 4. Add the standard `agent-skill` owner, then close the browser CSP issue independently.

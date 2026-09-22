@@ -213,6 +213,7 @@ import { registerResidualRoutes } from './residual.js';
 import { registerSkillRoutes } from './skill.js';
 import { publishedAgentResolverOf } from './collaboration-agents.js';
 import { registerCollaborationPluginRoutes } from './collaboration-plugins.js';
+import { registerCollaborationRunPluginRoutes } from './collaboration-run-plugins.js';
 import {
   OpenVikingMemoryPlugin,
   PgMemoryWorkbenchStore,
@@ -2474,6 +2475,15 @@ export async function buildApp(
       monitor,
       guard: sessionGuard,
       workspaceId: scope.workspaceId
+    });
+    registerCollaborationRunPluginRoutes(app, {
+      service: collaboration,
+      ledger: runStore,
+      workspaceId: scope.workspaceId,
+      resolveActor: (request) => {
+        const principal = request.sessionPrincipal;
+        return principal ? { tenantId: principal.user.tenantId, userId: principal.user.id } : null;
+      }
     });
     registerCollaborationObservationRoutes(app, collaborationObservations);
     registerCollaborationResourceRoutes(app, collaborationResources, resourceProjection);

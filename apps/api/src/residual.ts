@@ -111,18 +111,6 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     return unavailable(reply);
   });
 
-  app.get('/api/self/v1/collaboration-runs/plugins', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return empty(reply);
-  });
-
-  app.post('/api/self/v1/collaboration-runs/plugins/revisions', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return unavailable(reply);
-  });
-
   app.post('/api/self/v1/collaborations', async (request, reply) => {
     const actor = await auth(request, reply);
     if (!actor) return reply;

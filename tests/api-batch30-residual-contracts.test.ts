@@ -66,14 +66,26 @@ const contracts: ContractCase[] = [
   {
     method: 'GET',
     url: '/api/self/v1/collaboration-runs/plugins',
-    status: 200,
-    body: { data: [] }
+    status: 400,
+    body: {
+      error: {
+        code: 'invalid_query',
+        message: expect.any(String),
+        requestId: expect.any(String)
+      }
+    }
   },
   {
     method: 'POST',
     url: '/api/self/v1/collaboration-runs/plugins/revisions',
-    status: 501,
-    body: { error: { code: 'business_operation_not_implemented', message: expect.any(String) } }
+    status: 400,
+    body: {
+      error: {
+        code: 'invalid_request',
+        message: expect.any(String),
+        requestId: expect.any(String)
+      }
+    }
   },
   {
     method: 'POST',

@@ -6,7 +6,7 @@ import {
   LocalTrustedTarget,
   builtinTestCapabilities
 } from '@keeco/agent-runtime';
-import { type RunCompletion, type RunLaunchRequest } from '@keeco/channels';
+import { type OutboundRunCompletion, type RunCompletion, type RunLaunchRequest } from '@keeco/channels';
 import {
   CollaborationService,
   InMemoryCollaborationStore,
@@ -59,12 +59,12 @@ function completionRecorder() {
   const done = new Promise<void>((resolve) => {
     resolveDone = resolve;
   });
-  const completion: RunCompletion = {
+  const completion = {
     runFinished: async (_request, outcome) => {
       calls.push({ outcome });
       resolveDone?.();
     }
-  };
+  } as unknown as OutboundRunCompletion & RunCompletion;
   return { completion, calls, done };
 }
 

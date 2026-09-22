@@ -66,7 +66,7 @@ const check = (condition, message) => {
   if (!condition) fail(message);
 };
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms) => new Promise((resolve) => globalThis.setTimeout(resolve, ms));
 
 async function poll(queryFn, timeoutMs, intervalMs = 1500) {
   const start = Date.now();

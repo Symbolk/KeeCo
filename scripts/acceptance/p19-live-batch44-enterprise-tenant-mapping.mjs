@@ -22,7 +22,8 @@
 //     node scripts/acceptance/p19-live-batch44-enterprise-tenant-mapping.mjs \
 //       --url http://127.0.0.1:4313
 
-import { createCipheriv, createHash, randomBytes } from 'node:crypto';
+import { createCipheriv, createHash } from 'node:crypto';
+import { Buffer } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
 

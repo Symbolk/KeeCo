@@ -127,12 +127,10 @@ export class ChannelRunLauncher implements RunLauncher, RunOutcomeReader {
     completion: OutboundRunCompletion,
     runId: string
   ): Promise<void> {
-    let status: OuterStatus | null = null;
     for (;;) {
       const run = await this.collaboration.reconcile(runId);
       if (!run) return;
-      status = run.status;
-      if (driveSettled(status)) break;
+      if (driveSettled(run.status)) break;
       await this.sleep(this.pollIntervalMs);
     }
     const outcome = await this.projectOutcome(runId);

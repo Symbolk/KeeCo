@@ -12,8 +12,9 @@
 //   no row            → 503 channel_event_unavailable (fail closed)
 //   verify echo       → 200 text/plain decrypted echostr
 //   bad signature     → 401 channel_event_unauthorized
-//   encrypted message → decodes; admission bounded 503 on the unwired
-//                       identity port (never a fabricated session)
+//   encrypted message → decodes; unbound sender 200 ignored
+//                       identity_unbound (batch 42 wired resolver, no
+//                       fabricated session; batch 44 enterprise mapping)
 //   unknown provider  → 404 channel_not_registered (unchanged seam rule)
 //
 // Exit 0 = every assertion held.
@@ -134,12 +135,15 @@ try {
     `bad signature: ${bad.status} ${JSON.stringify(bad.json).slice(0, 160)}`
   );
 
-  // A correctly signed text message decodes; admission then fails bounded
-  // on the unwired identity port (503, never a fabricated session).
+  // A correctly signed text message decodes; the wired identity resolver
+  // reports the unbound sender ignored — never a fabricated session.
   const message = await postEvents(goodQuery, envelope);
   check(
-    message.status === 503 && message.json?.['error']?.['code'] === 'channel_admission_unavailable',
-    `message admission bounded: ${message.status} ${JSON.stringify(message.json).slice(0, 160)}`
+    message.status === 200 &&
+      message.json?.['accepted'] === true &&
+      message.json?.['status'] === 'ignored' &&
+      message.json?.['reason'] === 'identity_unbound',
+    `message identity unbound: ${message.status} ${JSON.stringify(message.json).slice(0, 160)}`
   );
 
   const unknown = await httpFetch(`${url}/integrations/bogus/events`, {

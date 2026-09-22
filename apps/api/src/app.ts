@@ -363,7 +363,8 @@ export async function buildApp(
     pluginActivator?: PluginActivator;
     /** P15 batch 3 test seams: channel adapters (provider decoder/sender
      *  plugins are the batch-5 evaluation), identity/conversation/launcher
-     *  ports (the P01/P12 gaps stay unwired in production), binder, bot-link. */
+     *  ports (all wired by default since P19 batches 42-45; seams remain for
+     *  tests), binder, bot-link. */
     channelAdapters?: ChannelAdapter[];
     channelIdentities?: ChannelIdentityResolver;
     channelConversations?: ConversationStarter;
@@ -919,9 +920,11 @@ export async function buildApp(
       : null;
   // Channels (P15 batch 3): the provider-neutral messaging backbone. Provider
   // adapters arrive through the registry seam (channel plugins are the
-  // batch-5 evaluation); identity resolution and conversation/runtime
-  // bridging stay unwired ports until P01/P12 land — admission fails bounded,
-  // never faked.
+  // batch-5 evaluation); identity resolution, conversation admission and the
+  // run launcher are wired by default since P19 batches 42-45 (PG binding
+  // plane + enterprise corp mapping + P12 conversation bridge +
+  // CollaborationChannelDriver port) — the composition below keeps honest
+  // unwired fallbacks only for the no-database profile.
   //
   // Production profile (P19 batches 34-39): the feishu, wecom, wechat and
   // telegram adapters ARE composed on the database credentials plane
@@ -1534,9 +1537,9 @@ export async function buildApp(
   // through the migrated collaboration service. The starter is the legacy
   // orchestration adapter port: channel session id = collaboration id,
   // command/request-key replay dedupes runs, created=false on exact replay.
-  // Without the collaboration service this falls back to the unwired stub;
-  // the service is always composed (PG or in-memory store), so the default
-  // bridge is live and the identity gate remains the admission boundary.
+  // The bridge is always the default conversations port (the service is
+  // composed for both PG and in-memory stores); the test seam can still
+  // inject a stub, and the identity gate remains the admission boundary.
   const channelInbound = new InboundService({
     identities: options.channelIdentities ?? channelIdentityResolver,
     conversations:

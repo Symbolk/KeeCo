@@ -289,6 +289,7 @@ describe('C3 binding seal: machine provenance consistency', () => {
       'http-session',
       'ws-session',
       'trusted-local',
+      'channel',
       'http-api-key',
       'acp-host-grant',
       'acp-stdio'

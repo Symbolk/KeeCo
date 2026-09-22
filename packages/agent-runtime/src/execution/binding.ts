@@ -23,17 +23,29 @@ export const BINDING_SCHEMA_VERSION = 'execution-binding/v1';
 export const BINDING_COMPILER_VERSION = 'execution-binding-compiler/v1';
 
 /**
- * E01 round-9 (C3 / P01c §4) plus ACP stdio (P25c): the provenance
- * vocabulary. The three legacy literals keep their exact semantics; the two
- * machine literals carry a BoundMachineAuthorization on the principal (see
- * below). A2A inbound provenance reuses 'http-session' (user) /
- * 'http-api-key' (machine) per the P01c plan §4. `'acp-stdio'` is the
- * host-admitted ACP Agent-role channel — a local process is not itself a
- * principal; the host grant is. It is NOT a machine channel (service
- * subjects under a durable host grant use `'acp-host-grant'`).
+ * E01 round-9 (C3 / P01c §4) plus ACP stdio (P25c) plus messaging channels
+ * (P19 batch 45): the provenance vocabulary. The four legacy/user literals
+ * keep their exact semantics; the two machine literals carry a
+ * BoundMachineAuthorization on the principal (see below). A2A inbound
+ * provenance reuses 'http-session' (user) / 'http-api-key' (machine) per the
+ * P01c plan §4. `'acp-stdio'` is the host-admitted ACP Agent-role channel — a
+ * local process is not itself a principal; the host grant is. It is NOT a
+ * machine channel (service subjects under a durable host grant use
+ * `'acp-host-grant'`). `'channel'` is the messaging-channel provenance: a
+ * user resolved through the channel identity binding plane (feishu/wecom/
+ * dingtalk/wechat/telegram admission), driving runs where no browser
+ * connection exists — the server-side twin of the WebSocket run.start
+ * trigger. Like the session literals it is a user channel: no sealed machine
+ * authorization facts.
  */
 export type PrincipalSource =
-  'http-session' | 'ws-session' | 'trusted-local' | 'http-api-key' | 'acp-host-grant' | 'acp-stdio';
+  | 'http-session'
+  | 'ws-session'
+  | 'trusted-local'
+  | 'channel'
+  | 'http-api-key'
+  | 'acp-host-grant'
+  | 'acp-stdio';
 
 /** The machine channels: a principal from one of these always carries machine facts. */
 export type MachinePrincipalSource = 'http-api-key' | 'acp-host-grant';
@@ -42,6 +54,7 @@ export const PRINCIPAL_SOURCES: readonly PrincipalSource[] = [
   'http-session',
   'ws-session',
   'trusted-local',
+  'channel',
   'http-api-key',
   'acp-host-grant',
   'acp-stdio'

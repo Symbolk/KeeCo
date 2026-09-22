@@ -6,6 +6,7 @@ export {
   CollaborationService,
   type BranchBinding,
   type CollaborationServiceOptions,
+  type ChannelRunProjection,
   type PublishedAgentResolver,
   type ServiceObservation,
   type SubmitRunOutcome,

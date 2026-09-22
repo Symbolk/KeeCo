@@ -17,6 +17,7 @@ import type {
   OuterFailureCode,
   OuterRunPrincipal,
   OuterRunRecord,
+  OuterStatus,
   ParticipantRecord
 } from './domain.js';
 import {
@@ -106,6 +107,16 @@ export type SubmitRunOutcome =
 
 export type CommandOutcome =
   { outcome: 'accepted'; run: OuterRunRecord } | { outcome: 'rejected'; reason: string };
+
+/** Legacy ChannelRunOutcome projection (P19 batch 45): durable state + answer. */
+export interface ChannelRunProjection {
+  /** Outer run state; the channels plane compares strings (legacy contract). */
+  state: OuterStatus;
+  /** Projected answer text on succeeded/partial; empty otherwise. */
+  answer: string;
+  /** Bounded failure taxonomy value, never raw provider text. */
+  failureCode: string;
+}
 
 /** Inner agent-runtime failure codes map 1:1 onto the retryable subset here. */
 function mapInnerFailure(code: string): OuterFailureCode {
@@ -608,6 +619,7 @@ export class CollaborationService {
       principal.source !== 'http-session' &&
       principal.source !== 'ws-session' &&
       principal.source !== 'trusted-local' &&
+      principal.source !== 'channel' &&
       principal.source !== 'acp-stdio'
     )
       return null;
@@ -954,6 +966,43 @@ export class CollaborationService {
       if (after && after.status !== before) advanced += 1;
     }
     return advanced;
+  }
+
+  /**
+   * P19 batch 45 (channel run driver port): the legacy
+   * CollaborationChannelDriver.Outcome projection. Reads the durable state of
+   * one channel-admitted outer run and, for success outcomes, its answer text.
+   * The answer is the inner authority run's durable output — the new-repo twin
+   * of the legacy output.delta concatenation (the inner ledger is the only
+   * authority on what the model produced; the outer record never copies it).
+   * Returns null when the run is unknown to this scope.
+   */
+  async projectChannelOutcome(runId: string): Promise<ChannelRunProjection | null> {
+    const run = await this.store.getOuterRun(runId);
+    if (!run) return null;
+    const failureCode = run.failure?.code ?? '';
+    let answer = '';
+    if (run.status === 'succeeded' || run.status === 'partial') {
+      answer = await this.projectedAnswer(run);
+    }
+    return { state: run.status, answer, failureCode };
+  }
+
+  /** Answer text for a terminal success outcome, straight from the inner ledger. */
+  private async projectedAnswer(run: OuterRunRecord): Promise<string> {
+    if (run.branches) {
+      const parts: string[] = [];
+      for (const branch of run.branches) {
+        const output =
+          branch.output ??
+          (branch.innerRunId ? ((await this.runLedger.getRun(branch.innerRunId))?.output ?? null) : null);
+        if (output !== null && output.trim() !== '') parts.push(output.trim());
+      }
+      return parts.join('\n\n');
+    }
+    const innerId = run.continuationRunId ?? run.innerRunId;
+    if (!innerId) return '';
+    return (await this.runLedger.getRun(innerId))?.output ?? '';
   }
 
   async command(runId: string, command: OuterCommand): Promise<CommandOutcome> {

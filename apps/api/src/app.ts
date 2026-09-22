@@ -144,6 +144,7 @@ import {
 } from '@keeco/channels';
 import { registerChannelRoutes } from './channels.js';
 import { ChannelConversationStarter } from './channel-conversations.js';
+import { ChannelRunLauncher } from './channel-launcher.js';
 import { createFeishuChannelAdapter } from './channels-feishu.js';
 import { createWecomChannelAdapter } from './channels-wecom.js';
 import { createDingtalkChannelAdapter } from './channels-dingtalk.js';
@@ -958,16 +959,6 @@ export async function buildApp(
       : null;
   const channelCompletion = channelOutbound ? new OutboundRunCompletion(channelOutbound) : null;
   const channelRouteStore = pool ? new PgRunCompletionRouteStore(pool) : null;
-  // The run outcome reader bridges into the agent runtime (P12 wiring gap);
-  // until then every reconcile pass releases routes for the next scan.
-  const channelOutcomeReader: RunOutcomeReader = {
-    outcome: () =>
-      Promise.reject(new ChannelError('channel_unavailable', 'messaging: channel is unavailable'))
-  };
-  const channelReconciler =
-    channelRouteStore && channelCompletion
-      ? new RunCompletionReconciler(channelRouteStore, channelOutcomeReader, channelCompletion)
-      : null;
   const channelDispatcher =
     channelOutboundStore && channelCipher
       ? new OutboundDispatcher(channelOutboundStore, channelCipher, channelRegistry.senders())
@@ -1527,6 +1518,18 @@ export async function buildApp(
           : observation.message
       })
   });
+  // P19 batch 45: the channel run launcher — the legacy
+  // CollaborationChannelDriver port. Launch watches one admitted run to its
+  // durable boundary and feeds the terminal outcome into the channel reply
+  // loop exactly once; the same projection implements RunOutcomeReader for
+  // the run-completion reconciler, which is the restart-recovery path when
+  // the in-process callback is gone.
+  const channelLauncher = new ChannelRunLauncher({ collaboration });
+  const channelOutcomeReader: RunOutcomeReader = channelLauncher;
+  const channelReconciler =
+    channelRouteStore && channelCompletion
+      ? new RunCompletionReconciler(channelRouteStore, channelOutcomeReader, channelCompletion)
+      : null;
   // P12 (batch 43): the inbound channel plane admits into real conversations
   // through the migrated collaboration service. The starter is the legacy
   // orchestration adapter port: channel session id = collaboration id,
@@ -1542,7 +1545,7 @@ export async function buildApp(
         collaboration,
         scope
       }),
-    launcher: channelCompletion && channelReconciler ? (options.channelLauncher ?? null) : null,
+    launcher: channelCompletion && channelReconciler ? (options.channelLauncher ?? channelLauncher) : null,
     completion: channelCompletion,
     routes: channelReconciler,
     outbound: channelOutbound,

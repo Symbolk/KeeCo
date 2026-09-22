@@ -8,9 +8,9 @@
 //   unbound message    → 200 ignored identity_unbound (wired resolver, no fabricated session)
 //   /start <code>      → 200 {accepted: true, provider, status: 'bound'}
 //   replayed code      → 400 channel_binding_rejected (single-use, live store)
-//   bound message      → 503 channel_admission_unavailable (identity gate
-//                        passed; the P12 conversation starter is the honest
-//                        remaining boundary)
+//   bound message      → 200 admitted (P12 batch 43: real conversation — session
+//                        is the collaboration id, run is the conversation id)
+//   redelivery         → 200 admitted created=false (exact command replay)
 //
 // Credentials are seeded as a DEV-ONLY telegram row (throwaway token,
 // deleted on exit); the seeded binding row is removed on exit too. The
@@ -114,7 +114,10 @@ try {
   const cookie = login.headers.get('set-cookie')?.split(';')[0] ?? '';
   check(login.status === 200 && cookie !== '', `login: ${login.status}`);
   const active = await call('POST', '/api/v1/auth/active', cookie, { surface: 'app' });
-  check(active.status === 200, `active: ${active.status} ${JSON.stringify(active.json).slice(0, 120)}`);
+  check(
+    active.status === 200,
+    `active: ${active.status} ${JSON.stringify(active.json).slice(0, 120)}`
+  );
 
   // Issue a real binding code.
   const issued = await call('POST', '/api/self/v1/channel-bindings/issue', cookie, {
@@ -143,8 +146,7 @@ try {
   // Missing provider is the same bounded 400.
   const issueEmpty = await call('POST', '/api/self/v1/channel-bindings/issue', cookie, {});
   check(
-    issueEmpty.status === 400 &&
-      issueEmpty.json?.['error']?.['code'] === 'channel_binding_invalid',
+    issueEmpty.status === 400 && issueEmpty.json?.['error']?.['code'] === 'channel_binding_invalid',
     `issue empty: ${issueEmpty.status} ${JSON.stringify(issueEmpty.json).slice(0, 160)}`
   );
 
@@ -210,8 +212,10 @@ try {
     `replay: ${replay.status} ${JSON.stringify(replay.json).slice(0, 160)}`
   );
 
-  // The bound sender now passes the identity gate; the conversation starter
-  // (P12) is the honest remaining boundary.
+  // The bound sender passes the identity gate and P12 admits into a real
+  // conversation: the session is the collaboration id, the run is the
+  // conversation id; a provider redelivery replays the command (same run,
+  // created=false).
   const admitted = await postEvents(
     updateBody({
       message: {
@@ -223,9 +227,31 @@ try {
     })
   );
   check(
-    admitted.status === 503 &&
-      admitted.json?.['error']?.['code'] === 'channel_admission_unavailable',
-    `admission boundary: ${admitted.status} ${JSON.stringify(admitted.json).slice(0, 160)}`
+    admitted.status === 200 &&
+      admitted.json?.['accepted'] === true &&
+      admitted.json?.['status'] === 'admitted' &&
+      admitted.json?.['created'] === true &&
+      typeof admitted.json?.['sessionId'] === 'string' &&
+      typeof admitted.json?.['conversationId'] === 'string',
+    `admission: ${admitted.status} ${JSON.stringify(admitted.json).slice(0, 200)}`
+  );
+  const redelivery = await postEvents(
+    updateBody({
+      message: {
+        message_id: 4,
+        from: { id: SENDER_ID, is_bot: false },
+        chat: { id: SENDER_ID, type: 'private' },
+        text: 'hello after binding'
+      }
+    })
+  );
+  check(
+    redelivery.status === 200 &&
+      redelivery.json?.['status'] === 'admitted' &&
+      redelivery.json?.['created'] === false &&
+      redelivery.json?.['sessionId'] === admitted.json?.['sessionId'] &&
+      redelivery.json?.['conversationId'] === admitted.json?.['conversationId'],
+    `redelivery replay: ${redelivery.status} ${JSON.stringify(redelivery.json).slice(0, 200)}`
   );
 } finally {
   await pool
@@ -242,5 +268,5 @@ if (failures > 0) {
   process.exit(1);
 }
 console.log(
-  'batch 42: channel identity binding plane live-verified (real issue → webhook bind → single-use replay → identity gate → honest P12 boundary)'
+  'batch 42: channel identity binding plane live-verified (real issue → webhook bind → single-use replay → identity gate → P12 conversation admission + redelivery replay)'
 );

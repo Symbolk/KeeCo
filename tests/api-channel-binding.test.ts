@@ -227,18 +227,43 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
       'channel_binding_rejected'
     );
 
-    // The bound sender now passes the identity gate; the conversation
-    // starter is the remaining P12 port, so admission fails bounded there.
+    // The bound sender passes the identity gate and P12 admits into a real
+    // conversation: the channel session is the collaboration id, the run is
+    // the conversation id, and a provider redelivery (same message id) is an
+    // exact command replay — same run, created=false.
     const admitted = await built.app.inject({
       method: 'POST',
       url: '/integrations/telegram/events',
       headers: { 'content-type': 'application/json' },
       payload: updateBody('hello after binding')
     });
-    expect(admitted.statusCode).toBe(503);
-    expect((admitted.json() as { error: { code: string } }).error.code).toBe(
-      'channel_admission_unavailable'
-    );
+    expect(admitted.statusCode).toBe(200);
+    expect(admitted.json()).toMatchObject({
+      accepted: true,
+      status: 'admitted',
+      created: true
+    });
+    const admission = admitted.json() as {
+      sessionId: string;
+      conversationId: string;
+    };
+    expect(admission.sessionId.startsWith('channel-session-')).toBe(true);
+    expect(admission.conversationId.length).toBeGreaterThan(0);
+
+    const redelivery = await built.app.inject({
+      method: 'POST',
+      url: '/integrations/telegram/events',
+      headers: { 'content-type': 'application/json' },
+      payload: updateBody('hello after binding')
+    });
+    expect(redelivery.statusCode).toBe(200);
+    expect(redelivery.json()).toMatchObject({
+      accepted: true,
+      status: 'admitted',
+      created: false,
+      sessionId: admission.sessionId,
+      conversationId: admission.conversationId
+    });
 
     // The bind was audited within the issuing tenant's scope.
     const audit = await pool.query(

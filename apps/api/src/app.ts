@@ -142,6 +142,7 @@ import {
   type RunOutcomeReader
 } from '@keeco/channels';
 import { registerChannelRoutes } from './channels.js';
+import { ChannelConversationStarter } from './channel-conversations.js';
 import { createFeishuChannelAdapter } from './channels-feishu.js';
 import { createWecomChannelAdapter } from './channels-wecom.js';
 import { createDingtalkChannelAdapter } from './channels-dingtalk.js';
@@ -1251,17 +1252,8 @@ export async function buildApp(
           channelBindingService.bind(provider, providerUserId, displayName, code)
       }
     : null;
-  const channelInbound = new InboundService({
-    identities: options.channelIdentities ?? channelIdentityResolver,
-    conversations: options.channelConversations ?? unwiredConversationStarter,
-    launcher: channelCompletion && channelReconciler ? (options.channelLauncher ?? null) : null,
-    completion: channelCompletion,
-    routes: channelReconciler,
-    outbound: channelOutbound,
-    statusNotice: config.channels?.statusNoticeEnabled ?? true,
-    admissionLimiter: channelAdmissionLimiter,
-    onWarn: (message, context) => app.log.warn(context, message)
-  });
+  // channelInbound is composed after the collaboration service below (P12
+  // batch 43): the conversation starter bridge consumes that service.
   // Pricing comes from the catalog row itself (0006 models.pricing); an
   // unpriced model meters with a null cost, never a zero.
   const usagePricing: UsagePricingResolver | null = catalogStore
@@ -1533,6 +1525,29 @@ export async function buildApp(
           ? `${observation.message} (collaboration ${observation.collaborationId})`
           : observation.message
       })
+  });
+  // P12 (batch 43): the inbound channel plane admits into real conversations
+  // through the migrated collaboration service. The starter is the legacy
+  // orchestration adapter port: channel session id = collaboration id,
+  // command/request-key replay dedupes runs, created=false on exact replay.
+  // Without the collaboration service this falls back to the unwired stub;
+  // the service is always composed (PG or in-memory store), so the default
+  // bridge is live and the identity gate remains the admission boundary.
+  const channelInbound = new InboundService({
+    identities: options.channelIdentities ?? channelIdentityResolver,
+    conversations:
+      options.channelConversations ??
+      new ChannelConversationStarter({
+        collaboration,
+        scope
+      }),
+    launcher: channelCompletion && channelReconciler ? (options.channelLauncher ?? null) : null,
+    completion: channelCompletion,
+    routes: channelReconciler,
+    outbound: channelOutbound,
+    statusNotice: config.channels?.statusNoticeEnabled ?? true,
+    admissionLimiter: channelAdmissionLimiter,
+    onWarn: (message, context) => app.log.warn(context, message)
   });
   // Core memory (P16 batch 2): self + collaboration memory snapshots and CAS
   // updates over the identity/agent/collaboration memory columns. Database-

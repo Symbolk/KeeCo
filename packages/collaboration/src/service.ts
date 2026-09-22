@@ -204,6 +204,53 @@ export class CollaborationService {
   }
 
   /**
+   * P19 batch 43 (channel conversation starter bridge): legacy runtime
+   * find-or-create by caller-supplied collaboration id. The channel session
+   * id is the stable identity of the conversation workspace; the first
+   * admission creates it, later turns reuse it. `created` is true only in
+   * the transaction that creates the workspace — exactly the legacy
+   * CollaborationCreated contract. An existing row under a DIFFERENT scope
+   * fails closed (the channel session id embeds tenant+user in its hash, so
+   * a mismatch means corruption, never reuse).
+   */
+  async ensureCollaboration(input: {
+    collaborationId: string;
+    kind: CollaborationRecord['kind'];
+    purpose: CollaborationRecord['purpose'];
+    title: string;
+    ownerId: string;
+  }): Promise<{ record: CollaborationRecord; created: boolean }> {
+    const existing = await this.store.getCollaboration(input.collaborationId);
+    if (existing) {
+      if (
+        existing.tenantId !== this.scope.tenantId ||
+        existing.workspaceId !== this.scope.workspaceId
+      )
+        throw new Error(`collaboration scope conflict: ${input.collaborationId}`);
+      return { record: existing, created: false };
+    }
+    const record = await this.store.createCollaboration({
+      collaborationId: input.collaborationId,
+      kind: input.kind,
+      purpose: input.purpose,
+      title: input.title,
+      ownerId: input.ownerId,
+      tenantId: this.scope.tenantId,
+      workspaceId: this.scope.workspaceId,
+      now: this.now()
+    });
+    this.observe({
+      layer: 'L1',
+      level: 'info',
+      component: 'collaboration',
+      name: 'collaboration.created',
+      message: `Collaboration ${record.id} created (${record.kind}/${record.purpose})`,
+      collaborationId: record.id
+    });
+    return { record, created: true };
+  }
+
+  /**
    * Legacy rename (P19 batch 24): CAS-gated title update feeding the old
    * frontend's { collaborationId, name, expectedVersion, expectedName? }
    * contract; the store enforces the version guard and appends the

@@ -91,11 +91,46 @@ export const runBudgetSchema = z.strictObject({
 });
 export type RunBudget = z.infer<typeof runBudgetSchema>;
 
+export const toolApprovalModeSchema = z.enum(['always_ask', 'on_demand', 'full_access']);
+export type ToolApprovalMode = z.infer<typeof toolApprovalModeSchema>;
+
+export const toolApprovalDecisionSchema = z.strictObject({
+  requestDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  decision: z.enum(['approved', 'rejected'])
+});
+
+export const modelParameterSelectionsSchema = z
+  .record(
+    z
+      .string()
+      .max(96)
+      .regex(/^[a-z][A-Za-z0-9]*(?:\.[a-z][A-Za-z0-9]*)+$/),
+    z.union([z.string().max(1024), z.number().finite(), z.boolean()])
+  )
+  .refine((value) => Object.keys(value).length <= 32);
+
+export const thinkingEffortSchema = z.enum(['low', 'standard', 'high']);
+export const speedPreferenceSchema = z.enum(['fast', 'balanced', 'stable']);
+export const collaborationDefaultsSchema = z.strictObject({
+  modelPreference: z.string().trim().max(256),
+  permissionMode: toolApprovalModeSchema,
+  thinkingEffort: thinkingEffortSchema,
+  speedPreference: speedPreferenceSchema,
+  pluginIds: z.array(z.string().trim().min(1).max(256)).max(64).default([])
+});
+export type CollaborationDefaults = z.infer<typeof collaborationDefaultsSchema>;
+
 export const runSubmitSchema = z.strictObject({
   idempotencyKey: z.string().min(8).max(200),
   prompt: z.string().min(1).max(20_000),
+  modelPreference: z.string().trim().min(1).max(256).optional(),
+  modelParameters: modelParameterSelectionsSchema.optional(),
+  modelParameterProfileRevision: z.string().trim().min(1).max(128).optional(),
+  thinkingEffort: thinkingEffortSchema.optional(),
+  speedPreference: speedPreferenceSchema.optional(),
   budget: runBudgetSchema.partial().optional(),
-  tools: z.array(z.string().min(1).max(120)).max(32).optional()
+  tools: z.array(z.string().min(1).max(120)).max(32).optional(),
+  approvalMode: toolApprovalModeSchema.optional()
 });
 export type RunSubmit = z.infer<typeof runSubmitSchema>;
 
@@ -349,10 +384,17 @@ export type MessagePublic = z.infer<typeof messagePublicSchema>;
 export const outerRunSubmitSchema = z.strictObject({
   requestKey: z.string().min(8).max(200),
   prompt: z.string().min(1).max(20_000),
-  /** Parallel branch fan-out (2–8 unique agent ids); omitted = single branch. */
+  modelPreference: z.string().trim().min(1).max(256).optional(),
+  modelParameters: modelParameterSelectionsSchema.optional(),
+  modelParameterProfileRevision: z.string().trim().min(1).max(128).optional(),
+  thinkingEffort: thinkingEffortSchema.optional(),
+  speedPreference: speedPreferenceSchema.optional(),
+  approvalMode: toolApprovalModeSchema.optional(),
+  contextPolicy: z.enum(['smart', 'isolated', 'explicit']).optional(),
+  /** Selected published Agents (1–8 unique ids); omitted = free execution. */
   agents: z
     .array(z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/))
-    .min(2)
+    .min(1)
     .max(8)
     .refine((agents) => new Set(agents).size === agents.length, {
       message: 'agent ids must be unique'

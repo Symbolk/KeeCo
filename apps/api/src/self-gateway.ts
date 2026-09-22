@@ -1,6 +1,11 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
-import type { GatewayKeyService } from '@keeco/model-gateway';
+import {
+  securityPolicyRefusal,
+  type GatewaySecurityPolicyService,
+  type GatewayKeyService
+} from '@keeco/model-gateway';
+import { TLSSocket } from 'node:tls';
 
 /**
  * Self-service MaaS gateway — the session-authenticated inference surface
@@ -19,6 +24,7 @@ import type { GatewayKeyService } from '@keeco/model-gateway';
 export interface SelfGatewayRouteOptions {
   pool: Pool;
   keys: GatewayKeyService | null;
+  securityPolicies?: GatewaySecurityPolicyService;
   /**
    * Ad-hoc (non-dispatched) session inference: per-request principal AND
    * identifier, resolved through the same single verified resolution as
@@ -184,6 +190,17 @@ export function registerSelfGatewayRoutes(
         error: { code: 'invalid_request', message: 'messages must be a non-empty array.' }
       });
     }
+    const policy = await options.securityPolicies?.get(actor.tenantId);
+    if (policy) {
+      const refusal = securityPolicyRefusal(policy, {
+        body: request.body,
+        mtls: request.raw.socket instanceof TLSSocket && request.raw.socket.authorized
+      });
+      if (refusal)
+        return reply.code(refusal === 'body_too_large' ? 413 : 403).send({
+          error: { code: refusal, message: 'Gateway security policy denied the request.' }
+        });
+    }
     // Map the OpenAI wire shape to the runtime's transcript format, execute
     // through the dispatch client, and map back. Non-streaming only here;
     // SSE assembly composes with the streaming adapter set.
@@ -191,6 +208,11 @@ export function registerSelfGatewayRoutes(
       role: msg.role === 'assistant' ? 'assistant' : msg.role === 'system' ? 'system' : 'user',
       content: [{ type: 'text', text: String(msg.content ?? '') }]
     }));
+    if (policy?.systemPrompt)
+      transcript.unshift({
+        role: 'system',
+        content: [{ type: 'text', text: policy.systemPrompt }]
+      });
     try {
       const response = await modelCall({
         tenantId: actor.tenantId,
@@ -198,6 +220,20 @@ export function registerSelfGatewayRoutes(
         modelIdentifier: model,
         generate: { transcript, tools: [], stream: false }
       });
+      if (
+        policy &&
+        securityPolicyRefusal(policy, {
+          body: request.body,
+          mtls: false,
+          output: response.content ?? ''
+        })
+      )
+        return reply.code(403).send({
+          error: {
+            code: 'security_rule_denied',
+            message: 'Gateway security policy denied the response.'
+          }
+        });
       return reply.send({
         id: `chatcmpl_${Date.now().toString(36)}`,
         object: 'chat.completion',

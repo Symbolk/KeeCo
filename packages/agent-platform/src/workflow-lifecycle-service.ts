@@ -27,13 +27,13 @@ import {
 import {
   canonicalizeWorkflowSpec,
   fingerprintWorkflowSpec,
-  validateWorkflowSpec,
-  WORKFLOW_CANONICAL_COMPILER_VERSION
+  validateWorkflowSpec
 } from './workflow-spec.js';
 import { editorViewDigest, newRevisionId } from './authoring.js';
 import type { ReleaseChannel } from './lifecycle.js';
 import type { AgentPlatformStore } from './store.js';
 import { AgentPlatformError, type WorkflowRevisionRecord } from './types.js';
+import { isGraphWorkflowSpec } from './graph-definition/index.js';
 
 /**
  * Workflow production chain service (P12c batch 4). Chain: draft (P12c batch
@@ -136,7 +136,7 @@ export class WorkflowLifecycleService {
       canonicalSpec: structuredClone(draft.spec),
       behaviorDigest: canonical.digest,
       candidateDigest,
-      compilerVersion: WORKFLOW_CANONICAL_COMPILER_VERSION,
+      compilerVersion: canonical.compilerVersion,
       schemaVersion: 'workflow-candidate.tlaic.io/v1',
       requiredSuites: declared.length > 0 ? declared : [SPEC_CANONICAL_SUITE],
       createdBy: input.actor.trim(),
@@ -276,10 +276,11 @@ export class WorkflowLifecycleService {
         'candidate already approved; revoke the decision before re-admitting'
       );
     const evidence = await this.store.listWorkflowEvidence(input.tenantId, candidate.id);
-    const { outcome, reasonCodes } = admissionOutcomeFromEvidence(
-      candidate.requiredSuites,
-      evidence
-    );
+    // Definition compatibility is not runtime conformance. Operator attestations
+    // cannot approve a graph for which this backend has no execution engine.
+    const { outcome, reasonCodes } = isGraphWorkflowSpec(candidate.canonicalSpec)
+      ? { outcome: 'denied' as const, reasonCodes: ['workflow_graph_unsupported'] }
+      : admissionOutcomeFromEvidence(candidate.requiredSuites, evidence);
     const base = {
       tenantId: input.tenantId,
       workflowId: input.workflowId,

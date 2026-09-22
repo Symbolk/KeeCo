@@ -14,6 +14,7 @@ import {
   type RoleDirectoryEntry,
   type RoleDirectoryStore,
   type TenantRoleAssignmentInput,
+  type TenantKind,
   type TenantRoleDefinitionInput,
   type TenantStatusView
 } from './role-directory.js';
@@ -185,6 +186,7 @@ export class InMemoryRoleDirectoryStore implements RoleDirectoryStore {
   private readonly permissions: PermissionDirectoryEntry[];
   private readonly grants = new Map<string, string[]>();
   private readonly tenants = new Map<string, 'active' | 'suspended'>();
+  private readonly tenantKinds = new Map<string, TenantKind>();
   private readonly tenantRoles = new Map<string, TenantRoleRow>();
   private readonly assignments: TenantRoleAssignmentRow[] = [];
 
@@ -305,6 +307,16 @@ export class InMemoryRoleDirectoryStore implements RoleDirectoryStore {
     // tenant is never flipped back), '' is never anchored, and a default
     // store records nothing — the pinned unknown-tenant semantics hold.
     return this.users.hasTenantAnchor(tenantId) ? 'active' : null;
+  }
+
+  /** Explicit kind wins; otherwise the users store's anchor record (D7). */
+  async getTenantKind(tenantId: string): Promise<TenantKind | null> {
+    return this.tenantKinds.get(tenantId) ?? this.users.tenantKind(tenantId);
+  }
+
+  /** Explicit kind override for governance-guard tests (PG authority: 0073). */
+  defineTenantKind(tenantId: string, kind: TenantKind): void {
+    this.tenantKinds.set(tenantId, kind);
   }
 
   async lockGovernanceSubject(userId: string, tx: DirectoryTx): Promise<boolean> {

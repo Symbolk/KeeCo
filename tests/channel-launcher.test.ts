@@ -6,7 +6,11 @@ import {
   LocalTrustedTarget,
   builtinTestCapabilities
 } from '@keeco/agent-runtime';
-import { type OutboundRunCompletion, type RunCompletion, type RunLaunchRequest } from '@keeco/channels';
+import {
+  type OutboundRunCompletion,
+  type RunCompletion,
+  type RunLaunchRequest
+} from '@keeco/channels';
 import {
   CollaborationService,
   InMemoryCollaborationStore,
@@ -60,7 +64,10 @@ function completionRecorder() {
     resolveDone = resolve;
   });
   const completion = {
-    runFinished: async (_request, outcome) => {
+    runFinished: async (
+      _request: RunLaunchRequest,
+      outcome: { state: string; answer: string; failureCode: string }
+    ) => {
       calls.push({ outcome });
       resolveDone?.();
     }
@@ -229,10 +236,7 @@ describe('channel run launcher (CollaborationChannelDriver port)', () => {
     const launcher = new ChannelRunLauncher({ collaboration: collab });
     const run = await submit();
     await expect(
-      launcher.launch(
-        { ...launchRequest(run.id), runId: '  ' },
-        completionRecorder().completion
-      )
+      launcher.launch({ ...launchRequest(run.id), runId: '  ' }, completionRecorder().completion)
     ).rejects.toMatchObject({ code: 'channel_invalid' });
     await expect(
       launcher.launch(launchRequest('run_missing'), completionRecorder().completion)

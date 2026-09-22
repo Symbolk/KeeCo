@@ -44,6 +44,11 @@ export interface DocumentHostRouteOptions {
   store: DocumentStore;
   attachments: DocumentAttachments;
   tokens: DocumentHostTokenResolver;
+  /** Recheck the sealed user's account, membership and tenant on EVERY callback.
+   * A signature proves delegation, not continuing membership. Authority failures
+   * must throw (503); inactive/mismatched subjects return false (403).
+   */
+  authorizeActor(actor: DocumentActor): Promise<boolean>;
 }
 
 interface AttachmentWire {
@@ -611,6 +616,15 @@ export function registerDocumentHostRoutes(
         }
         if (!validHostClaims(claims)) {
           writeHostError(reply, INVALID, 401);
+          return null;
+        }
+        try {
+          if (!(await options.authorizeActor(claims.actor))) {
+            writeHostError(reply, INVALID, 403);
+            return null;
+          }
+        } catch {
+          writeHostError(reply, new Error('Document subject authority unavailable'));
           return null;
         }
         return claims;

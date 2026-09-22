@@ -7,6 +7,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./graph-definition": {
+      "types": "./dist/graph-definition.d.ts",
+      "import": "./dist/graph-definition.js"
     }
   },
   "files": [

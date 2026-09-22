@@ -1,15 +1,29 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { runSubmitSchema } from '@keeco/contracts';
+const modelParameterRequestSchema = runSubmitSchema.pick({
+  thinkingEffort: true,
+  speedPreference: true,
+  modelParameters: true,
+  modelParameterProfileRevision: true
+});
 import type { FastifyInstance } from 'fastify';
 import '@fastify/websocket';
 import type { WebSocket } from 'ws';
 import type { MonitorService } from '@keeco/monitor';
 import type {
   CollaborationEventRow,
+  CollaborationRunObservation,
   CollaborationService,
+  EntryPlanRef,
   OuterRunRecord,
+  OuterRuntimeModeBinding,
   OuterStatus
 } from '@keeco/collaboration';
-import { roleAllowed, type CollaborationAction } from '@keeco/collaboration';
+import {
+  approvalDecisionDigest,
+  roleAllowed,
+  type CollaborationAction
+} from '@keeco/collaboration';
 
 /**
  * Compatibility layer for the legacy frontend's two collaboration WebSockets.
@@ -72,17 +86,6 @@ export const SESSION_REVALIDATION_TIMEOUT_MS = 5_000;
  */
 const MAX_PENDING_COMMANDS = 32;
 
-/** Legacy commands we recognize but deliberately do not implement. */
-const UNSUPPORTED_COMMANDS = new Set([
-  'input.append',
-  'input.provide',
-  'approval.decide',
-  'plan.draft',
-  'plan.get',
-  'plan.confirm',
-  'context.compact'
-]);
-
 const RUN_COMMANDS: Record<
   string,
   'cancel' | 'pause' | 'continue' | 'interrupt' | 'resume' | 'retry'
@@ -102,7 +105,7 @@ export interface SessionRevalidation {
    * user active). Throws on infrastructure failure — every throw fails the
    * connection closed (1011), never degrades to "assume valid".
    */
-  validate: (token: string) => Promise<boolean>;
+  validate: (token: string, contextId?: string) => Promise<boolean>;
   /** Background re-check cadence; defaults to SESSION_REVALIDATION_INTERVAL_MS. */
   intervalMs?: number;
   /** Single-check budget; a hang beyond it closes the socket (1011). */
@@ -118,6 +121,14 @@ export interface CollaborationWebSocketOptions {
    * never stalls this connection's serialized command pipeline.
    */
   kickExecution: () => void;
+  /** Resolve a user-scoped wire selection to an executable semantic binding. */
+  resolveRuntimeMode?: (input: {
+    tenantId: string | null;
+    userId: string | null;
+    selection: { id: string; revision?: string };
+  }) => Promise<OuterRuntimeModeBinding | null> | OuterRuntimeModeBinding | null;
+  /** Deployment workspace fact paired with the authenticated tenant. */
+  workspaceId?: string;
   /** Concurrent websocket connections across both endpoints; excess closed. */
   maxConnections?: number;
   /**
@@ -147,6 +158,35 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
+}
+
+function entryPlanPlugins(
+  value: unknown
+): Parameters<CollaborationService['draftPlan']>[0]['plugins'] | null {
+  const strings = (items: unknown): items is string[] =>
+    Array.isArray(items) &&
+    items.every((item) => typeof item === 'string' && item.trim().length > 0);
+  const input = asRecord(value);
+  if (!strings(input['collaborationPluginIds']) || !Array.isArray(input['agentOverrides']))
+    return null;
+  const agentOverrides: { agentId: string; addPluginIds: string[]; excludePluginIds: string[] }[] =
+    [];
+  for (const value of input['agentOverrides']) {
+    const entry = asRecord(value);
+    if (
+      typeof entry['agentId'] !== 'string' ||
+      !entry['agentId'].trim() ||
+      !strings(entry['addPluginIds']) ||
+      !strings(entry['excludePluginIds'])
+    )
+      return null;
+    agentOverrides.push({
+      agentId: entry['agentId'],
+      addPluginIds: entry['addPluginIds'],
+      excludePluginIds: entry['excludePluginIds']
+    });
+  }
+  return { collaborationPluginIds: input['collaborationPluginIds'], agentOverrides };
 }
 
 function text(value: unknown): string {
@@ -210,29 +250,113 @@ function allowedActions(status: OuterStatus): string[] {
  * runFromValue() accepts: status, presentation, goal, steps, usage and
  * timestamps are all mandatory there, anything else passes through. Shared by
  * the WS envelopes and the /api/self/v1 REST read models.
+ *
+ * P06: a pending wait is also projected as the legacy interaction views —
+ * approvalRequest for approval waits, inputRequests for input waits — carrying
+ * the durable interactionId, the run version as expectedVersion and the
+ * server-issued decision digests the client echoes on approval.decide.
  */
-export function toLegacyRunView(run: OuterRunRecord): Record<string, unknown> {
+export function toLegacyRunView(
+  run: OuterRunRecord,
+  observation?: CollaborationRunObservation | null
+): Record<string, unknown> {
   const presentation = PRESENTATION_BY_STATUS[run.status];
+  const waiting = run.waiting;
+  const approval =
+    run.status === 'waiting_input' && waiting?.kind === 'approval' && waiting.interactionId
+      ? {
+          type: 'approval_request',
+          status: 'pending',
+          interactionId: waiting.interactionId,
+          title: waiting.question,
+          description: waiting.question,
+          details: waiting.nativeCall
+            ? [
+                { label: '工具', value: waiting.nativeCall.capabilityId },
+                { label: '调用', value: waiting.nativeCall.callId }
+              ]
+            : [],
+          ...(waiting.nativeCall
+            ? {
+                scope: 'operation',
+                stepId: waiting.nativeCall.callId,
+                review: {
+                  operation: waiting.nativeCall.capabilityId,
+                  preview: waiting.nativeCall.preview,
+                  previewTruncated: waiting.nativeCall.previewTruncated
+                }
+              }
+            : {}),
+          expectedVersion: run.version,
+          approve: {
+            label: '批准',
+            decisionKey: 'approve',
+            decisionDigest: approvalDecisionDigest({
+              runId: run.id,
+              interactionId: waiting.interactionId,
+              expectedVersion: run.version,
+              decisionKey: 'approve'
+            })
+          },
+          reject: {
+            label: '拒绝',
+            decisionKey: 'reject',
+            decisionDigest: approvalDecisionDigest({
+              runId: run.id,
+              interactionId: waiting.interactionId,
+              expectedVersion: run.version,
+              decisionKey: 'reject'
+            })
+          }
+        }
+      : null;
+  const inputRequests =
+    waiting && waiting.kind !== 'approval' && waiting.interactionId
+      ? [
+          {
+            type: 'input_request',
+            status: 'pending',
+            interactionId: waiting.interactionId,
+            stepId: '',
+            agentName: '',
+            prompt: waiting.question,
+            options: [],
+            expectedVersion: run.version,
+            requestedAt: waiting.askedAt,
+            deadline: ''
+          }
+        ]
+      : null;
   return {
     collaborationId: run.collaborationId,
     runId: run.id,
-    status: run.status,
+    status: approval ? 'waiting_approval' : run.status,
     collaborationMode: 'adaptive',
     presentation: {
       lifecycle: presentation.lifecycle,
       stage: presentation.stage,
-      label: presentation.label,
+      label: approval ? '等待审批' : presentation.label,
       detail: run.failure ? run.failure.message : '',
       activity: presentation.activity,
       tone: 'neutral',
       allowedActions: allowedActions(run.status)
     },
+    ...(run.model ? { modelPreference: run.model.identifier } : {}),
+    ...(run.model?.thinkingEffort ? { thinkingEffort: run.model.thinkingEffort } : {}),
+    ...(run.model?.speedPreference ? { speedPreference: run.model.speedPreference } : {}),
+    ...(run.model?.parameters ? { modelParameters: run.model.parameters } : {}),
+    ...(run.model?.parameterProfileRevision
+      ? { modelParameterProfileRevision: run.model.parameterProfileRevision }
+      : {}),
     goal: { id: run.id },
     steps: [],
     usage: { modelCalls: 0, toolCalls: 0, attempts: run.attemptCount },
+    ...(observation ?? {}),
     ...(run.branches ? { agents: run.branches.map((branch) => branch.agentId) } : {}),
     ...(run.failure ? { failure: run.failure } : {}),
-    ...(run.waiting ? { waitingInput: run.waiting } : {}),
+    ...(waiting ? { waitingInput: waiting } : {}),
+    ...(approval ? { approvalRequest: approval } : {}),
+    ...(inputRequests ? { inputRequests } : {}),
     createdAt: run.createdAt.toISOString(),
     updatedAt: run.updatedAt.toISOString()
   };
@@ -616,7 +740,26 @@ export function registerCollaborationWebSockets(
   app: FastifyInstance,
   options: CollaborationWebSocketOptions
 ): void {
-  const { service, monitor, kickExecution, sessionRevalidation } = options;
+  const {
+    service,
+    monitor,
+    kickExecution,
+    resolveRuntimeMode,
+    sessionRevalidation,
+    workspaceId = 'default'
+  } = options;
+  const canRead = async (
+    request: import('node:http').IncomingMessage,
+    collaborationId: string
+  ): Promise<boolean> => {
+    const principal = request.sessionPrincipal;
+    if (!principal) return sessionRevalidation === undefined;
+    const record = await service.getCollaboration(collaborationId);
+    return (
+      record?.tenantId === principal.user.tenantId &&
+      (await service.membership(collaborationId, 'human', principal.user.id))?.status === 'active'
+    );
+  };
   const maxConnections = options.maxConnections ?? 64;
   const live = new Set<SocketChannel>();
 
@@ -643,7 +786,8 @@ export function registerCollaborationWebSockets(
    */
   const startSessionWatch = (
     channel: SocketChannel,
-    token: string | undefined
+    token: string | undefined,
+    contextId?: string
   ): SessionWatch | null => {
     if (!sessionRevalidation) return null;
     if (!token) {
@@ -663,7 +807,10 @@ export function registerCollaborationWebSockets(
     }
     const watch = new SessionWatch(
       token,
-      sessionRevalidation,
+      {
+        ...sessionRevalidation,
+        validate: (value) => sessionRevalidation.validate(value, contextId)
+      },
       (code, reason) => channel.close(code, reason),
       (name, message) =>
         monitor.record({
@@ -707,10 +854,18 @@ export function registerCollaborationWebSockets(
     }
     // Read-only push still stops for revoked sessions: the background watch
     // closes idle sockets within the revalidation window.
-    if (identityActive && startSessionWatch(channel, request.raw.sessionToken) === null) return;
+    if (
+      identityActive &&
+      startSessionWatch(
+        channel,
+        request.raw.sessionToken,
+        request.raw.sessionPrincipal?.user.id
+      ) === null
+    )
+      return;
     void (async () => {
       const record = await service.getCollaboration(collaborationId);
-      if (!record) {
+      if (!record || !(await canRead(request.raw, collaborationId))) {
         channel.close(1008, 'collaboration not found');
         return;
       }
@@ -720,18 +875,24 @@ export function registerCollaborationWebSockets(
       // late tail subscribed after the connection is already gone.
       channel.onClose(() => subscriptions.clear());
       const tail = tailEvents(service, collaborationId, afterSequence, (event) => {
-        // The legacy client drops any frame whose actor is absent.
-        channel.send(
-          JSON.stringify({
-            eventId: `${event.collaborationId}:${event.seq}`,
-            collaborationId: event.collaborationId,
-            sequence: event.seq,
-            type: event.type,
-            actor: { type: 'service', id: 'keeco' },
-            payload: event.payload,
-            occurredAt: event.occurredAt.toISOString()
-          })
-        );
+        channel.serialize(async () => {
+          if (!(await canRead(request.raw, collaborationId))) {
+            channel.close(1008, 'membership revoked');
+            return;
+          }
+          // The legacy client drops any frame whose actor is absent.
+          channel.send(
+            JSON.stringify({
+              eventId: `${event.collaborationId}:${event.seq}`,
+              collaborationId: event.collaborationId,
+              sequence: event.seq,
+              type: event.type,
+              actor: { type: 'service', id: 'keeco' },
+              payload: event.payload,
+              occurredAt: event.occurredAt.toISOString()
+            })
+          );
+        });
       });
       if (!subscriptions.add(collaborationId, tail.unsubscribe)) {
         // The socket died while getCollaboration was in flight; unwind the
@@ -761,7 +922,11 @@ export function registerCollaborationWebSockets(
     // Connection-lifetime revocation: null on trusted-local connections, which
     // keep the legacy ungated semantics with no timers and no checks. With
     // identity active, null means the connection was rejected (closed 1011).
-    const sessionWatch = startSessionWatch(channel, request.raw.sessionToken);
+    const sessionWatch = startSessionWatch(
+      channel,
+      request.raw.sessionToken,
+      request.raw.sessionPrincipal?.user.id
+    );
     if (identityActive && sessionWatch === null) return;
 
     /**
@@ -784,7 +949,8 @@ export function registerCollaborationWebSockets(
     ): Promise<string | null> => {
       if (!principal) return null;
       const member = await service.membership(collaborationId, 'human', actorId);
-      if (!member) return 'not a participant of this collaboration';
+      if (!member || !(await canRead(request.raw, collaborationId)))
+        return 'not a participant of this collaboration';
       if (!roleAllowed(member.role, action)) return `role ${member.role} may not perform ${action}`;
       return null;
     };
@@ -802,7 +968,7 @@ export function registerCollaborationWebSockets(
      * subscription ack can never overtake the backlog it acknowledges —
      * the legacy client advances its cursor per event, not per ack.
      */
-    const ack = (command: RuntimeEnvelope, payload: unknown): void => {
+    const ack = (command: RuntimeEnvelope, payload: unknown, runId?: string): void => {
       channel.serialize(async () => {
         sendEnvelope({
           version: 1,
@@ -811,6 +977,7 @@ export function registerCollaborationWebSockets(
           id: `ack_${randomUUID()}`,
           scope: command.scope,
           ...(command.collaborationId ? { collaborationId: command.collaborationId } : {}),
+          ...(runId ? { runId } : {}),
           correlationId: command.id,
           sentAt: nowIso(),
           payload
@@ -846,7 +1013,7 @@ export function registerCollaborationWebSockets(
       if (runId) {
         const run = await service.getOuterRun(runId);
         if (run && run.collaborationId === event.collaborationId)
-          payload['run'] = toLegacyRunView(run);
+          payload['run'] = toLegacyRunView(run, await service.runObservations(run.id));
       }
       const sent = sendEnvelope({
         version: 1,
@@ -885,8 +1052,15 @@ export function registerCollaborationWebSockets(
       afterSequence: number
     ): Promise<'ok' | 'missing' | 'limit'> => {
       const record = await service.getCollaboration(collaborationId);
-      if (!record) return 'missing';
-      const emit = (row: CollaborationEventRow): void => channel.serialize(() => forwardEvent(row));
+      if (!record || !(await canRead(request.raw, collaborationId))) return 'missing';
+      const emit = (row: CollaborationEventRow): void =>
+        channel.serialize(async () => {
+          if (!(await canRead(request.raw, collaborationId))) {
+            subscriptions.remove(collaborationId);
+            return;
+          }
+          await forwardEvent(row);
+        });
       if (!subscriptions.has(collaborationId)) {
         const tail = tailEvents(service, collaborationId, afterSequence, emit);
         if (!subscriptions.add(collaborationId, tail.unsubscribe)) {
@@ -937,7 +1111,7 @@ export function registerCollaborationWebSockets(
         return;
       }
       const scope = text(envelope['scope']) === 'collaboration' ? 'collaboration' : 'connection';
-      const collaborationId = text(envelope['collaborationId']).trim();
+      let collaborationId = text(envelope['collaborationId']).trim();
       const command: RuntimeEnvelope = {
         version: 1,
         kind: 'command',
@@ -966,6 +1140,137 @@ export function registerCollaborationWebSockets(
       if (sessionWatch && !(await gateSession(sessionWatch))) return;
 
       const payload = asRecord(command.payload);
+      let runtimeMode: OuterRuntimeModeBinding | undefined;
+      if (
+        ['run.start', 'message.send', 'input.append', 'plan.draft'].includes(type) &&
+        payload['runtimeMode'] !== undefined &&
+        payload['runtimeMode'] !== null
+      ) {
+        const selected = asRecord(payload['runtimeMode']);
+        const selectedId = selected['id'];
+        const selectedRevision = selected['revision'];
+        if (
+          typeof selectedId !== 'string' ||
+          selectedId.trim() === '' ||
+          (selectedRevision !== undefined &&
+            (typeof selectedRevision !== 'string' || selectedRevision.trim() === ''))
+        ) {
+          rejectCommand(command, 'command_invalid', 'runtimeMode selection is invalid');
+          return;
+        }
+        runtimeMode =
+          resolveRuntimeMode === undefined
+            ? undefined
+            : ((await resolveRuntimeMode({
+                tenantId: principal?.user.tenantId ?? null,
+                userId: principal?.user.id ?? null,
+                selection: {
+                  id: selectedId.trim(),
+                  ...(typeof selectedRevision === 'string'
+                    ? { revision: selectedRevision.trim() }
+                    : {})
+                }
+              })) ?? undefined);
+        if (runtimeMode === undefined) {
+          rejectCommand(
+            command,
+            'runtime_mode_unavailable',
+            'The selected runtime mode has no composed executor'
+          );
+          return;
+        }
+      }
+      if (
+        ['run.start', 'message.send', 'input.append'].includes(type) &&
+        payload['planRef'] !== undefined
+      ) {
+        rejectCommand(
+          command,
+          'command_invalid',
+          'planRef requires plan.confirm; it cannot authorize a direct run'
+        );
+        return;
+      }
+      let selectedAgents: string[] | undefined;
+      if (['run.start', 'message.send', 'input.append'].includes(type)) {
+        const single = payload['agentId'];
+        const many = payload['agentIds'];
+        if (
+          (single !== undefined && (typeof single !== 'string' || !single.trim())) ||
+          (many !== undefined &&
+            (!Array.isArray(many) ||
+              many.some((value) => typeof value !== 'string' || !value.trim())))
+        ) {
+          rejectCommand(command, 'command_invalid', 'invalid Agent selection');
+          return;
+        }
+        const listed = Array.isArray(many) ? many.map((value: string) => value.trim()) : [];
+        // The original contract unions the direct Agent with explicit selections.
+        if (typeof single === 'string') listed.push(single.trim());
+        if (listed.length) selectedAgents = [...new Set(listed)];
+      }
+      const requestedContextPolicy = payload['contextPolicy'];
+      if (
+        ['run.start', 'message.send', 'input.append', 'plan.draft'].includes(type) &&
+        requestedContextPolicy !== undefined &&
+        requestedContextPolicy !== 'smart' &&
+        requestedContextPolicy !== 'isolated' &&
+        requestedContextPolicy !== 'explicit'
+      ) {
+        rejectCommand(command, 'command_invalid', 'contextPolicy is invalid');
+        return;
+      }
+      const contextPolicy =
+        requestedContextPolicy === 'smart' ||
+        requestedContextPolicy === 'isolated' ||
+        requestedContextPolicy === 'explicit'
+          ? requestedContextPolicy
+          : undefined;
+      const requestedModel = payload['modelPreference'];
+      if (
+        ['run.start', 'message.send', 'input.append', 'plan.draft'].includes(type) &&
+        requestedModel !== undefined &&
+        (typeof requestedModel !== 'string' || requestedModel.length > 256)
+      ) {
+        rejectCommand(command, 'command_invalid', 'modelPreference must be a model identifier');
+        return;
+      }
+      const modelPreference = typeof requestedModel === 'string' ? requestedModel.trim() : '';
+      const parameterOptions = modelParameterRequestSchema.safeParse({
+        ...(payload['thinkingEffort'] !== undefined
+          ? { thinkingEffort: payload['thinkingEffort'] }
+          : {}),
+        ...(payload['speedPreference'] !== undefined
+          ? { speedPreference: payload['speedPreference'] }
+          : {}),
+        ...(payload['modelParameters'] !== undefined
+          ? { modelParameters: payload['modelParameters'] }
+          : {}),
+        ...(payload['modelParameterProfileRevision'] !== undefined
+          ? { modelParameterProfileRevision: payload['modelParameterProfileRevision'] }
+          : {})
+      });
+      if (!parameterOptions.success) {
+        rejectCommand(command, 'command_invalid', 'model parameters are invalid');
+        return;
+      }
+      const permissionMode = payload['permissionMode'];
+      if (
+        ['run.start', 'message.send', 'input.append', 'plan.draft'].includes(type) &&
+        permissionMode !== undefined &&
+        permissionMode !== 'always_ask' &&
+        permissionMode !== 'on_demand' &&
+        permissionMode !== 'full_access'
+      ) {
+        rejectCommand(command, 'command_invalid', 'permissionMode is invalid');
+        return;
+      }
+      const approvalMode =
+        permissionMode === 'always_ask' ||
+        permissionMode === 'on_demand' ||
+        permissionMode === 'full_access'
+          ? permissionMode
+          : undefined;
 
       if (type === 'connection.resume') {
         const subsRaw = payload['subscriptions'];
@@ -1020,15 +1325,6 @@ export function registerCollaborationWebSockets(
       }
 
       if (type === 'run.start' || type === 'message.send') {
-        if (!collaborationId) {
-          rejectCommand(command, 'command_invalid', 'collaboration scope required');
-          return;
-        }
-        const deniedSubmit = await gateAction(collaborationId, 'run.submit');
-        if (deniedSubmit) {
-          rejectCommand(command, 'forbidden', deniedSubmit);
-          return;
-        }
         const input = asRecord(payload['input']);
         const prompt = text(input['text']).trim();
         if (!prompt || Array.from(prompt).length > PROMPT_MAX_CHARS) {
@@ -1039,6 +1335,49 @@ export function registerCollaborationWebSockets(
           );
           return;
         }
+        if (!collaborationId) {
+          if (type !== 'run.start') {
+            rejectCommand(command, 'command_invalid', 'collaboration scope required');
+            return;
+          }
+          const requestedPurpose = text(payload['purpose']).trim();
+          if (
+            requestedPurpose &&
+            !['general', 'conversion', 'automation'].includes(requestedPurpose)
+          ) {
+            rejectCommand(command, 'command_invalid', 'collaboration purpose is invalid');
+            return;
+          }
+          const identity = principal
+            ? `${principal.user.tenantId}:${principal.user.id}`
+            : `trusted-local:${actorId}`;
+          const implicitId = `colb_${createHash('sha256')
+            .update(`${identity}:${text(payload['requestKey']).trim() || id}`)
+            .digest('hex')
+            .slice(0, 24)}`;
+          const characters = Array.from(prompt);
+          const title = characters.length > 42 ? `${characters.slice(0, 42).join('')}…` : prompt;
+          const ensured = await service.ensureCollaboration(
+            {
+              collaborationId: implicitId,
+              kind: 'group',
+              purpose:
+                requestedPurpose === 'conversion' || requestedPurpose === 'automation'
+                  ? requestedPurpose
+                  : 'general',
+              title,
+              ownerId: actorId
+            },
+            principal ? { tenantId: principal.user.tenantId, workspaceId } : undefined
+          );
+          collaborationId = ensured.record.id;
+          command.collaborationId = collaborationId;
+        }
+        const deniedSubmit = await gateAction(collaborationId, 'run.submit');
+        if (deniedSubmit) {
+          rejectCommand(command, 'forbidden', deniedSubmit);
+          return;
+        }
         // message.send during a waiting_input run answers it instead of
         // opening a second task — that is the only steering our model defines.
         if (type === 'message.send') {
@@ -1047,8 +1386,28 @@ export function registerCollaborationWebSockets(
           if (waiting) {
             const answered = await service.submitInput(waiting.id, {
               authorId: actorId,
+              ...(modelPreference ? { modelPreference } : {}),
+              ...(parameterOptions.data.thinkingEffort
+                ? { thinkingEffort: parameterOptions.data.thinkingEffort }
+                : {}),
+              ...(parameterOptions.data.speedPreference
+                ? { speedPreference: parameterOptions.data.speedPreference }
+                : {}),
+              ...(parameterOptions.data.modelParameters
+                ? { modelParameters: parameterOptions.data.modelParameters }
+                : {}),
+              ...(parameterOptions.data.modelParameterProfileRevision
+                ? {
+                    modelParameterProfileRevision:
+                      parameterOptions.data.modelParameterProfileRevision
+                  }
+                : {}),
               answer: prompt
             });
+            if (answered.outcome === 'rejected' && answered.reason === 'model-selection-mismatch') {
+              rejectCommand(command, 'model_selection_refused', answered.reason);
+              return;
+            }
             if (answered.outcome === 'accepted') {
               kick();
               const inputId = `in_${answered.run.id}:a${answered.run.attemptCount}`;
@@ -1067,10 +1426,6 @@ export function registerCollaborationWebSockets(
             }
           }
         }
-        const agentIdsRaw = payload['agentIds'];
-        const agentIds = Array.isArray(agentIdsRaw)
-          ? agentIdsRaw.map((value) => text(value).trim()).filter(Boolean)
-          : undefined;
         const requestKey = text(payload['requestKey']).trim() || id;
         // E01: WS run.start derives the outer principal from the
         // upgrade-arbitrated session on the socket — a claimed identity in
@@ -1079,7 +1434,23 @@ export function registerCollaborationWebSockets(
           collaborationId,
           requestKey,
           prompt,
-          ...(agentIds ? { agents: agentIds } : {}),
+          ...(modelPreference ? { modelPreference } : {}),
+          ...(parameterOptions.data.thinkingEffort
+            ? { thinkingEffort: parameterOptions.data.thinkingEffort }
+            : {}),
+          ...(parameterOptions.data.speedPreference
+            ? { speedPreference: parameterOptions.data.speedPreference }
+            : {}),
+          ...(parameterOptions.data.modelParameters
+            ? { modelParameters: parameterOptions.data.modelParameters }
+            : {}),
+          ...(parameterOptions.data.modelParameterProfileRevision
+            ? { modelParameterProfileRevision: parameterOptions.data.modelParameterProfileRevision }
+            : {}),
+          ...(approvalMode ? { approvalMode } : {}),
+          ...(contextPolicy ? { contextPolicy } : {}),
+          ...(runtimeMode ? { runtimeMode } : {}),
+          ...(selectedAgents ? { agents: selectedAgents } : {}),
           ...(principal
             ? {
                 principal: {
@@ -1098,6 +1469,10 @@ export function registerCollaborationWebSockets(
           );
           return;
         }
+        if (submitted.outcome === 'rejected-model') {
+          rejectCommand(command, 'model_selection_refused', submitted.reason);
+          return;
+        }
         if (submitted.outcome === 'rejected-agents') {
           rejectCommand(
             command,
@@ -1112,7 +1487,7 @@ export function registerCollaborationWebSockets(
         ack(command, {
           collaborationId,
           runId: submitted.run.id,
-          run: toLegacyRunView(submitted.run)
+          run: toLegacyRunView(submitted.run, await service.runObservations(submitted.run.id))
         });
         return;
       }
@@ -1140,7 +1515,7 @@ export function registerCollaborationWebSockets(
           return;
         }
         kick();
-        const view = toLegacyRunView(outcome.run);
+        const view = toLegacyRunView(outcome.run, await service.runObservations(outcome.run.id));
         ack(command, {
           collaborationId,
           runId,
@@ -1152,14 +1527,514 @@ export function registerCollaborationWebSockets(
         return;
       }
 
-      if (UNSUPPORTED_COMMANDS.has(type)) {
-        rejectCommand(
+      if (type === 'input.provide' || type === 'approval.decide') {
+        const runId = text(envelope['runId']).trim();
+        if (!collaborationId || !runId) {
+          rejectCommand(command, 'command_invalid', 'collaboration and run scope required');
+          return;
+        }
+        const deniedInput = await gateAction(collaborationId, 'run.input');
+        if (deniedInput) {
+          rejectCommand(command, 'forbidden', deniedInput);
+          return;
+        }
+        const interactionId = text(payload['interactionId']).trim();
+        const expectedVersion = payload['expectedVersion'];
+        if (
+          !interactionId ||
+          interactionId.length > 64 ||
+          !Number.isSafeInteger(expectedVersion) ||
+          (expectedVersion as number) < 0
+        ) {
+          rejectCommand(
+            command,
+            'command_invalid',
+            'interactionId and a valid expectedVersion are required'
+          );
+          return;
+        }
+        const target = await service.getOuterRun(runId);
+        if (!target || target.collaborationId !== collaborationId) {
+          rejectCommand(command, 'run_not_found', 'no such run in this collaboration');
+          return;
+        }
+        if (type === 'input.provide') {
+          const answer = text(payload['answer']);
+          if (!answer.trim() || Array.from(answer).length > PROMPT_MAX_CHARS) {
+            rejectCommand(
+              command,
+              'command_invalid',
+              `answer must be 1–${PROMPT_MAX_CHARS} characters`
+            );
+            return;
+          }
+          const provided = await service.submitInput(runId, {
+            authorId: actorId,
+            answer,
+            interactionId,
+            expectedVersion: expectedVersion as number
+          });
+          if (provided.outcome !== 'accepted') {
+            rejectCommand(
+              command,
+              provided.reason === 'input-mismatch'
+                ? 'input_expected_run_mismatch'
+                : 'input_not_expected',
+              `input.provide rejected: ${provided.reason}`
+            );
+            return;
+          }
+          kick();
+          ack(command, { accepted: true, collaborationId, runId }, runId);
+          return;
+        }
+        const approved = payload['approved'];
+        if (typeof approved !== 'boolean') {
+          rejectCommand(command, 'command_invalid', 'approved must be a boolean');
+          return;
+        }
+        const decided = await service.decideApproval(runId, {
+          authorId: actorId,
+          approved,
+          interactionId,
+          expectedVersion: expectedVersion as number,
+          decisionKey: text(payload['decisionKey']),
+          decisionDigest: text(payload['decisionDigest'])
+        });
+        if (decided.outcome !== 'accepted') {
+          rejectCommand(
+            command,
+            decided.reason === 'approval-mismatch'
+              ? 'approval_decision_mismatch'
+              : 'approval_not_expected',
+            `approval.decide rejected: ${decided.reason}`
+          );
+          return;
+        }
+        kick();
+        ack(command, { accepted: true, collaborationId, runId }, runId);
+        return;
+      }
+
+      if (type === 'input.append') {
+        if (!collaborationId) {
+          rejectCommand(command, 'command_invalid', 'collaboration scope required');
+          return;
+        }
+        const deniedAppend = await gateAction(collaborationId, 'run.input');
+        if (deniedAppend) {
+          rejectCommand(command, 'forbidden', deniedAppend);
+          return;
+        }
+        const mode = text(payload['mode']);
+        const source = text(payload['source']) || 'composer';
+        const clientMessageId = text(payload['clientMessageId']);
+        const appendInput = asRecord(payload['input']);
+        const appendText = text(appendInput['text']).trim();
+        const expectedRunId = text(envelope['runId']).trim();
+        if (
+          !['steer', 'queue', 'auto'].includes(mode) ||
+          !['composer', 'form', 'meeting_transcript', 'meeting_end'].includes(source) ||
+          !appendText ||
+          Array.from(appendText).length > PROMPT_MAX_CHARS ||
+          clientMessageId.length > 256 ||
+          (mode === 'steer' && !expectedRunId)
+        ) {
+          rejectCommand(command, 'collaboration_input_invalid', 'invalid input.append payload');
+          return;
+        }
+        const receipt = (
+          run: OuterRunRecord,
+          requestedMode: string,
+          delivery: string,
+          status: string,
+          messageId: string,
+          created: boolean
+        ): Record<string, unknown> => ({
+          accepted: true,
+          created,
+          collaborationId,
+          inputId: messageId,
+          messageId,
+          ...(clientMessageId ? { clientMessageId } : {}),
+          requestedMode,
+          delivery,
+          status,
+          sourceRunId: run.id,
+          targetRunId: run.id,
+          createdAt: nowIso()
+        });
+        // Steering is defined exactly for a durably waiting run; anything
+        // mid-flight is honestly refused instead of pretending to interject.
+        const waitingTarget = async (): Promise<OuterRunRecord | null> => {
+          if (mode === 'steer') {
+            const target = await service.getOuterRun(expectedRunId);
+            return target && target.collaborationId === collaborationId ? target : null;
+          }
+          const active = await service.listOuterRuns(collaborationId, 32);
+          return (
+            active.find(
+              (run) => run.status === 'waiting_input' && run.waiting?.kind !== 'approval'
+            ) ?? null
+          );
+        };
+        const target = await waitingTarget();
+        if (target && target.status === 'waiting_input' && target.waiting?.kind !== 'approval') {
+          const answered = await service.submitInput(target.id, {
+            authorId: actorId,
+            ...(modelPreference ? { modelPreference } : {}),
+            ...(parameterOptions.data.thinkingEffort
+              ? { thinkingEffort: parameterOptions.data.thinkingEffort }
+              : {}),
+            ...(parameterOptions.data.speedPreference
+              ? { speedPreference: parameterOptions.data.speedPreference }
+              : {}),
+            ...(parameterOptions.data.modelParameters
+              ? { modelParameters: parameterOptions.data.modelParameters }
+              : {}),
+            ...(parameterOptions.data.modelParameterProfileRevision
+              ? {
+                  modelParameterProfileRevision: parameterOptions.data.modelParameterProfileRevision
+                }
+              : {}),
+            answer: appendText
+          });
+          if (answered.outcome === 'rejected' && answered.reason === 'model-selection-mismatch') {
+            rejectCommand(command, 'model_selection_refused', answered.reason);
+            return;
+          }
+          if (answered.outcome === 'accepted') {
+            kick();
+            const messageId =
+              answered.messageId ?? `in_${answered.run.id}:a${answered.run.attemptCount}`;
+            ack(
+              command,
+              receipt(
+                answered.run,
+                mode,
+                mode === 'steer' ? 'next_step' : 'next_turn',
+                'applied',
+                messageId,
+                true
+              ),
+              answered.run.id
+            );
+            return;
+          }
+        }
+        if (mode === 'steer') {
+          rejectCommand(
+            command,
+            'input_not_steerable',
+            'target run is not waiting for input; mid-flight steering is not defined'
+          );
+          return;
+        }
+        // queue/auto with no waiting run promotes the input into a new run —
+        // the same admission path as message.send.
+        const submitted = await service.submitRun({
+          collaborationId,
+          requestKey: clientMessageId || id,
+          prompt: appendText,
+          ...(selectedAgents ? { agents: selectedAgents } : {}),
+          ...(modelPreference ? { modelPreference } : {}),
+          ...(parameterOptions.data.thinkingEffort
+            ? { thinkingEffort: parameterOptions.data.thinkingEffort }
+            : {}),
+          ...(parameterOptions.data.speedPreference
+            ? { speedPreference: parameterOptions.data.speedPreference }
+            : {}),
+          ...(parameterOptions.data.modelParameters
+            ? { modelParameters: parameterOptions.data.modelParameters }
+            : {}),
+          ...(parameterOptions.data.modelParameterProfileRevision
+            ? { modelParameterProfileRevision: parameterOptions.data.modelParameterProfileRevision }
+            : {}),
+          ...(approvalMode ? { approvalMode } : {}),
+          ...(contextPolicy ? { contextPolicy } : {}),
+          ...(runtimeMode ? { runtimeMode } : {}),
+          ...(principal
+            ? {
+                principal: {
+                  subjectKind: 'user' as const,
+                  subjectId: principal.user.id,
+                  source: 'ws-session'
+                }
+              }
+            : {})
+        });
+        if (submitted.outcome === 'conflict') {
+          rejectCommand(
+            command,
+            'request_conflict',
+            'request key already used with a different prompt'
+          );
+          return;
+        }
+        if (submitted.outcome === 'rejected-model') {
+          rejectCommand(command, 'model_selection_refused', submitted.reason);
+          return;
+        }
+        if (submitted.outcome === 'rejected-agents') {
+          rejectCommand(command, 'command_invalid', 'invalid agent set');
+          return;
+        }
+        kick();
+        const messageId = `in_${submitted.run.id}:a${submitted.run.attemptCount}`;
+        ack(
           command,
-          'command_unsupported',
-          'command recognized but not implemented by KeeCo yet'
+          receipt(
+            submitted.run,
+            mode,
+            'next_turn',
+            'promoted',
+            messageId,
+            submitted.outcome === 'created'
+          ),
+          submitted.run.id
         );
         return;
       }
+
+      if (type === 'plan.draft' || type === 'plan.get' || type === 'plan.confirm') {
+        if (!collaborationId) {
+          rejectCommand(command, 'command_invalid', 'collaboration scope required');
+          return;
+        }
+        const refOf = (value: unknown): EntryPlanRef | null => {
+          const record = asRecord(value);
+          const planId = text(record['planId']).trim();
+          const planRevision = record['planRevision'];
+          const digest = text(record['digest']);
+          if (
+            !planId ||
+            planId.length > 64 ||
+            !Number.isSafeInteger(planRevision) ||
+            (planRevision as number) < 1 ||
+            (planRevision as number) > 1_000_000 ||
+            !/^sha256:[0-9a-f]{64}$/.test(digest)
+          )
+            return null;
+          return { planId, planRevision: planRevision as number, digest };
+        };
+        const planView = (plan: {
+          planId: string;
+          planRevision: number;
+          digest: string;
+          supersedes: EntryPlanRef | null;
+          createdAt: Date;
+          content: Record<string, unknown>;
+        }): Record<string, unknown> => ({
+          ref: { planId: plan.planId, planRevision: plan.planRevision, digest: plan.digest },
+          supersedes: plan.supersedes,
+          createdAt: plan.createdAt.toISOString(),
+          content: plan.content
+        });
+        if (type === 'plan.get') {
+          const ref = refOf(payload['ref']);
+          if (!ref) {
+            rejectCommand(command, 'command_invalid', 'invalid plan ref');
+            return;
+          }
+          const found = await service.getPlan(collaborationId, ref);
+          if (found.outcome !== 'found') {
+            rejectCommand(command, 'plan_not_found', `plan.get rejected: ${found.reason}`);
+            return;
+          }
+          ack(command, { plan: planView(found.plan) });
+          return;
+        }
+        const deniedPlan = await gateAction(collaborationId, 'run.submit');
+        if (deniedPlan) {
+          rejectCommand(command, 'forbidden', deniedPlan);
+          return;
+        }
+        if (type === 'plan.draft') {
+          const selectedPlugins =
+            payload['plugins'] === undefined ? undefined : entryPlanPlugins(payload['plugins']);
+          if (
+            selectedPlugins === null ||
+            (payload['thinkingEffort'] !== undefined &&
+              !['low', 'standard', 'high'].includes(String(payload['thinkingEffort']))) ||
+            (payload['speedPreference'] !== undefined &&
+              !['fast', 'balanced', 'stable'].includes(String(payload['speedPreference'])))
+          ) {
+            rejectCommand(command, 'command_invalid', 'invalid plan preferences or plugins');
+            return;
+          }
+          const requestKey = text(payload['requestKey']).trim() || id;
+          const goal = text(payload['goal']).trim();
+          if (!goal || Array.from(goal).length > PROMPT_MAX_CHARS) {
+            rejectCommand(
+              command,
+              'command_invalid',
+              `goal must be 1–${PROMPT_MAX_CHARS} characters`
+            );
+            return;
+          }
+          const expectedRaw = payload['expected'];
+          const expected = expectedRaw === undefined ? undefined : refOf(expectedRaw);
+          if (expectedRaw !== undefined && !expected) {
+            rejectCommand(command, 'command_invalid', 'invalid expected plan ref');
+            return;
+          }
+          const permissionMode = text(payload['permissionMode']);
+          const agentIdsRaw = payload['agentIds'];
+          const knowledgeGrantsRaw = payload['knowledgeGrants'];
+          const attachmentIdsRaw = payload['attachmentIds'];
+          const validIds = (value: unknown): boolean =>
+            value === undefined ||
+            (Array.isArray(value) &&
+              value.every((item) => typeof item === 'string' && item.trim().length > 0) &&
+              new Set(value).size === value.length);
+          if (
+            !validIds(agentIdsRaw) ||
+            !validIds(attachmentIdsRaw) ||
+            (knowledgeGrantsRaw !== undefined &&
+              (!Array.isArray(knowledgeGrantsRaw) ||
+                knowledgeGrantsRaw.some(
+                  (item) => !item || typeof item !== 'object' || Array.isArray(item)
+                )))
+          ) {
+            rejectCommand(command, 'command_invalid', 'invalid plan resource selections');
+            return;
+          }
+          const drafted = await service.draftPlan({
+            collaborationId,
+            ...(principal
+              ? {
+                  principal: {
+                    subjectKind: 'user' as const,
+                    subjectId: principal.user.id,
+                    source: 'ws-session'
+                  }
+                }
+              : {}),
+            ...(selectedPlugins ? { plugins: selectedPlugins } : {}),
+            requestKey,
+            goal,
+            ...(expected ? { expected } : {}),
+            ...(contextPolicy ? { contextPolicy } : {}),
+            ...(runtimeMode ? { runtimeMode } : {}),
+            ...(Array.isArray(agentIdsRaw)
+              ? {
+                  agentIds: agentIdsRaw.map((value) => text(value).trim()).filter(Boolean)
+                }
+              : {}),
+            ...(permissionMode &&
+            ['always_ask', 'on_demand', 'full_access'].includes(permissionMode)
+              ? { permissionMode: permissionMode as 'always_ask' | 'on_demand' | 'full_access' }
+              : {}),
+            ...(modelPreference ? { modelPreference } : {}),
+            ...(parameterOptions.data.thinkingEffort
+              ? { thinkingEffort: parameterOptions.data.thinkingEffort }
+              : {}),
+            ...(parameterOptions.data.speedPreference
+              ? { speedPreference: parameterOptions.data.speedPreference }
+              : {}),
+            ...(parameterOptions.data.modelParameters
+              ? { modelParameters: parameterOptions.data.modelParameters }
+              : {}),
+            ...(parameterOptions.data.modelParameterProfileRevision
+              ? {
+                  modelParameterProfileRevision: parameterOptions.data.modelParameterProfileRevision
+                }
+              : {}),
+            ...(Array.isArray(knowledgeGrantsRaw)
+              ? { knowledgeGrants: knowledgeGrantsRaw.map(asRecord) }
+              : {}),
+            ...(Array.isArray(attachmentIdsRaw)
+              ? {
+                  attachmentIds: attachmentIdsRaw.map((value) => text(value).trim()).filter(Boolean)
+                }
+              : {})
+          });
+          if (drafted.outcome !== 'drafted') {
+            rejectCommand(command, 'plan_draft_rejected', `plan.draft rejected: ${drafted.reason}`);
+            return;
+          }
+          ack(command, { plan: planView(drafted.plan), created: drafted.created });
+          return;
+        }
+        // plan.confirm: binds the revision to exactly one run (idempotent).
+        const ref = refOf(payload['ref']);
+        if (!ref) {
+          rejectCommand(command, 'command_invalid', 'invalid plan ref');
+          return;
+        }
+        const confirmed = await service.confirmPlan(
+          collaborationId,
+          ref,
+          principal
+            ? {
+                subjectKind: 'user' as const,
+                subjectId: principal.user.id,
+                source: 'ws-session'
+              }
+            : null
+        );
+        if (confirmed.outcome !== 'confirmed') {
+          rejectCommand(
+            command,
+            ['plan-not-found', 'plan-run-missing'].includes(confirmed.reason)
+              ? 'plan_not_found'
+              : 'confirmation_invalid',
+            `plan.confirm rejected: ${confirmed.reason}`
+          );
+          return;
+        }
+        kick();
+        ack(
+          command,
+          {
+            accepted: true,
+            created: confirmed.created,
+            ref: {
+              planId: confirmed.plan.planId,
+              planRevision: confirmed.plan.planRevision,
+              digest: confirmed.plan.digest
+            },
+            collaborationId,
+            runId: confirmed.run.id,
+            mainThreadId: `${collaborationId}:main`,
+            state: confirmed.run.status
+          },
+          confirmed.run.id
+        );
+        return;
+      }
+
+      if (type === 'context.compact') {
+        if (!collaborationId) {
+          rejectCommand(command, 'command_invalid', 'collaboration scope required');
+          return;
+        }
+        const deniedCompact = await gateAction(collaborationId, 'run.command');
+        if (deniedCompact) {
+          rejectCommand(command, 'forbidden', deniedCompact);
+          return;
+        }
+        const compacted = await service.compactContext(collaborationId);
+        if (compacted.outcome !== 'compacted') {
+          rejectCommand(
+            command,
+            compacted.reason === 'collaboration-missing'
+              ? 'collaboration_not_found'
+              : 'context_unavailable',
+            compacted.reason
+          );
+          return;
+        }
+        ack(command, {
+          accepted: true,
+          collaborationId,
+          cycleId: compacted.cycleId,
+          created: compacted.created,
+          memoryStatus: compacted.memoryStatus
+        });
+        return;
+      }
+
       rejectCommand(command, 'command_unknown', `unknown command type ${type}`);
     }
 

@@ -13,6 +13,7 @@
     "dist"
   ],
   "dependencies": {
+    "@keeco/contracts": "0.1.0",
     "@keeco/agent-runtime": "0.1.0"
   }
 }

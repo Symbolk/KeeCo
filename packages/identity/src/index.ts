@@ -1,4 +1,19 @@
 export {
+  TeamSpaceService,
+  TeamSpaceError,
+  type TeamSpaceFailure,
+  type TeamSpaceView,
+  type TeamMemberView
+} from './team-spaces.js';
+export { TeamSpaceHost, createTeamSpacesPlugin } from './team-spaces-plugin.js';
+export {
+  AccountParticipationService,
+  ParticipationError,
+  type ParticipationFailure,
+  type AccountWorkContext,
+  type WorkContextState
+} from './account-participation.js';
+export {
   hashPassword,
   newSessionToken,
   passwordPolicyError,
@@ -11,12 +26,15 @@ export {
 } from './password.js';
 export {
   DuplicateEmailError,
+  NotPersonalSpaceError,
+  PersonalSpaceProvisionError,
   hashSessionToken,
   normalizeEmail,
   type CreatePersonalAccountInput,
   type CreateSessionInput,
   type CreateUserInput,
   type IdentityStore,
+  type PurgePersonalSpaceInput,
   type SessionRecord,
   type UserRecord,
   type UserStatus
@@ -75,12 +93,14 @@ export {
 export { PgExternalIdentityBindingRepository } from './channel-binding-pg.js';
 export { PgChannelEnterpriseTenantReader } from './channel-enterprise-pg.js';
 export {
+  ACCOUNT_ERRORS,
   IDENTITY_ERRORS,
   IdentityService,
   REGISTRATION_ERRORS,
   type ChangePasswordResult,
   type IdentityServiceOptions,
   type LoginResult,
+  type PurgeOwnAccountResult,
   type RegisterPersonalAccountResult
 } from './service.js';
 // P01b: role/permission directory, effective-permission authority, governance.
@@ -191,3 +211,26 @@ export {
   ServiceAccountServiceHost,
   createServiceAccountPlugin
 } from './service-accounts/plugin.js';
+
+export { PersonalSpaceBusyError } from './personal-space-purge.js';
+export type { PersonalSpaceDeletion } from './personal-space-purge.js';
+export { OrgSyncService, OrgSyncError } from './org-sync.js';
+export type { OrgSnapshot, OrgSyncInput } from './org-sync.js';
+export {
+  AccountIdentityService,
+  AccountIdentityError,
+  type AccountIdentityOptions,
+  type AccountPrincipal,
+  type AccountLogin
+} from './account-identity.js';
+export { AccountIdentityHost, createAccountIdentityPlugin } from './account-identity-plugin.js';
+export {
+  AccountClosureError,
+  type AccountClosureBlocker,
+  type AccountClosurePreview,
+  type AccountClosureReceipt
+} from './account-closure.js';
+export {
+  type AccountAuthentication,
+  type IdentityAuthentication
+} from './account-authentication.js';

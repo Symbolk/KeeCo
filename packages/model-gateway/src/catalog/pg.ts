@@ -351,6 +351,14 @@ export class PgModelCatalogStore implements ModelCatalogStore {
     return routeRow(result.rows[0]!);
   }
 
+  async getRoute(tenantId: string, id: string): Promise<RouteRecord | null> {
+    const result = await this.pool.query(
+      `SELECT ${ROUTE_COLUMNS} FROM model_routes WHERE tenant_id=$1 AND id=$2 AND NOT deleted`,
+      [tenantId, id]
+    );
+    return result.rows[0] ? routeRow(result.rows[0]) : null;
+  }
+
   async listRoutes(tenantId: string, modelCatalogId: string): Promise<RouteRecord[]> {
     const result = await this.pool.query(
       `SELECT ${ROUTE_COLUMNS} FROM model_routes

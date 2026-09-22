@@ -77,10 +77,18 @@
 - Channel：`GET /api/self/v1/collaboration-channel` 按子协议升级，服务端推送 `CollaborationEventView` 帧（服务端合成 `actor:{type:'service',id:'keeco'}` 与 `eventId`）；`afterSequence` 续传沿用 SSE 端点同源的"快照 head 订阅 → 回放 → 缓冲去重"次序，回放每页 100 条。
 - Runtime：`GET /api/self/v1/collaboration-runtime-channel` 全双工信封（version/kind/id/scope/correlationId），连接即发 `connection.ready`；`collaboration.subscribe/unsubscribe`、`connection.resume`（`replay.started` → 回放 → `replay.completed {lastSequence}` → ack `{accepted, results}`）、`run.start`/`message.send`、`run.cancel/pause/continue/interrupt/resume/retry`；命令 id 复用 → `command_id_conflict`，未知 → `command_unknown`；`run.start` 回执内嵌满足旧客户端 `runFromValue()` 必填字段的 run view（presentation/usage/allowedActions 投影），`message.send` 命中 waiting_input 时返回旧 `CollaborationInputReceipt` 形状；run 事件信封内嵌当前 run view。
 - 心跳 20s Ping；ack/error 与回放共用同一发送串行链（ack 不越过其确认的事件）；命令回执后 fire-and-forget 派发，慢模型不阻塞命令管道。
-- 识别但有意不实现的命令（`input.append/provide`、`approval.decide`、`plan.*`、`context.compact`）返回 `command_unsupported`，不静默吞掉。
+- P06（2026-09-22）已补齐全部识别命令，无 `command_unsupported` 残留：
+  - `input.provide` / `approval.decide`：等待记录持久化 `interactionId` 与 `expectedVersion`（= 提问时的 run version，任何状态变更都会使其失效），错误映射 `input_expected_run_mismatch` / `approval_decision_mismatch`；审批决定校验服务端签发的 decisionKey/decisionDigest（`approvalDecisionDigest`，绑定 run/interaction/version/动作），伪造摘要拒绝。run view 同步投影 `inputRequests` / `approvalRequest`（含 approve/reject 动作与摘要）。
+  - `input.append`：`steer` 只作用于持久 waiting_input 的 run（回执 `delivery:next_step, status:applied`，messageId 为真实落库消息），非等待目标拒绝 `input_not_steerable`（本模型不定义运行中插话）；`queue/auto` 有等待 run 则作答（`next_turn/applied`），无则按 message.send 同路径提升为新 run（`status:promoted`）。
+  - `plan.draft/get/confirm`：入口计划持久化于 `collaboration_entry_plans`（迁移 0068），requestKey 幂等（重放返回原 revision `created:false`）、`expected` 链式修订（supersedes，digest 覆盖 planId+revision+全内容且带 `sha256:` 前缀）；`plan.confirm` 经 confirmed_run_id CAS 恰好绑定一个 run（重确认返回原 run `created:false`），回执含 ref/collaborationId/runId/mainThreadId/state 且 ack 信封携带同 runId；参与者仅收录经发布 Agent 钉版（pin）证明的 capability，无法证明的记入 degradationReason，不虚构。
+  - `context.compact`：持久保存公共历史的确定性节选投影，`cmp_[0-9a-f]{32}` cycleId 绑定来源摘要；下一次新建模型调用读取已接纳历史范围的投影，已生成调用输入保持不变。`dropped` 只计实际被节选替换的对话/公开结果条目，原始记录不删除；投影与 `started` / `completed` 事件同事务提交。空、短或重复来源返回 `created:false`、`memoryStatus:unchanged`，不发虚假完成事件。真实压缩时 memory 从 pending 到 unavailable，表示未写入长期记忆。节选不是模型语义总结，也不压缩当前运行的私有工具 transcript；缺少上下文装配明确拒绝。详见[持久上下文验证](../verification/2026-09-22-collaboration-context-compaction.md)。
 
 已知差距（未验收）：
 
 - 认证已于 S2 补齐（2026-09-17）：identity 激活时升级仲裁器强制会话 Cookie，Origin 存在时须与 Host 同源（单端口部署即等价于旧白名单语义；无 Origin 的工具客户端仅凭 Cookie）；`tid` 参数当前未被读取，租户绑定按单租户构造成立。未实现的剩余部分是角色级 `RequireTenantScope` 语义与可配置 Origin 白名单（反代/跨域部署形态需要时再引入）。
 - 旧服务端的流式细节事件（`output.delta`、`activity.*`、`lifecycle.event`、`run.snapshot` 等）在新模型暂无对应业务事实，不合成假事件；旧客户端对未知事件类型接受并推进游标，行为兼容。
-- 旧 `run.start` 的执行参数（maxTokens/maxCostMicros/permissionMode/planRef 等）校验后忽略——执行预算沿用 KeeCo 自有 run 契约。
+- 旧 `run.start` 的执行参数（maxTokens/maxCostMicros/planRef 等）校验后忽略——执行预算沿用 KeeCo 自有 run 契约。
+
+## 原生工具审批接线（2026-09-22）
+
+旧 `run.start` / `message.send` / `input.append` 的 permissionMode 及已确认计划的模式现在持久化至运行输入，参与幂等摘要。原生 pending 工具调用投影为 `waiting_approval` 卡片，包含精确调用和参数预览。`approval.decide` 只允许原提交者决定该调用，保留原 Run 和 attempt；重复决定、不同分支、撤权、取消及重启恢复见 [验证记录](../verification/2026-09-22-collaboration-native-approvals.md)。未提供模式的历史入口保留既有行为，本批没有改写历史输入。

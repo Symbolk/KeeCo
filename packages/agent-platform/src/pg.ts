@@ -1,5 +1,11 @@
-import type { Pool, QueryResultRow } from 'pg';
+import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { AgentPlatformError } from './types.js';
+import {
+  nativeConstructionRecords,
+  replayNativeConstruction,
+  type NativeConstructionCommand,
+  type NativeConstructionResult
+} from './native-construction.js';
 import type {
   AgentDraftRecord,
   AgentRecord,
@@ -87,6 +93,17 @@ import type {
 } from './installation-configuration.js';
 import { createHash } from 'node:crypto';
 import type { AgentPlatformStore } from './store.js';
+import {
+  compileNativeBuild,
+  verifyNativeCandidate,
+  type NativeBuildCommand,
+  type NativeBuildResult
+} from './native-build.js';
+import {
+  existingAdmissionRevision,
+  prepareAdmissionCommit,
+  type AdmissionCommit
+} from './admission-commit.js';
 
 interface AgentRow extends QueryResultRow {
   id: string;
@@ -516,7 +533,14 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
   }
 
   async insertRevision(revision: AgentRevisionRecord): Promise<void> {
-    await this.pool.query(
+    await this.writeRevision(this.pool, revision);
+  }
+
+  private async writeRevision(
+    connection: Pool | PoolClient,
+    revision: AgentRevisionRecord
+  ): Promise<void> {
+    await connection.query(
       `INSERT INTO agent_revisions (id, tenant_id, agent_id, canonical_spec, behavior_digest,
          revision_digest, candidate_id, decision_id, created_by, created_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
@@ -558,8 +582,148 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
     return result.rows.map(toRevision);
   }
 
+  async commitNativeBuild(command: NativeBuildCommand): Promise<NativeBuildResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { candidate, artifact, replayed } = await this.writeNativeBuild(client, command);
+      await client.query('COMMIT');
+      return { candidate, artifact, replayed };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  private async writeNativeBuild(
+    client: PoolClient,
+    command: NativeBuildCommand
+  ): Promise<NativeBuildResult & { draft: AgentDraftRecord }> {
+    const drafts = await client.query<DraftRow>(
+      'SELECT * FROM agent_drafts WHERE tenant_id=$1 AND agent_id=$2 FOR UPDATE',
+      [command.tenantId, command.agentId]
+    );
+    const draft = drafts.rows[0];
+    if (!draft) throw new AgentPlatformError('agent_draft_not_found', 'draft not found');
+    const built = compileNativeBuild(toDraft(draft), command);
+    const { revision: artifact } = await this.writeArtifactRevision(client, built.artifact);
+    const existing = await client.query<CandidateRow>(
+      'SELECT * FROM agent_candidates WHERE tenant_id=$1 AND agent_id=$2 AND candidate_digest=$3',
+      [command.tenantId, command.agentId, built.candidate.candidateDigest]
+    );
+    const row = existing.rows[0];
+    const candidate = row ? toCandidate(row) : built.candidate;
+    verifyNativeCandidate(candidate, artifact);
+    if (!row) await this.writeCandidate(client, candidate);
+    await client.query(
+      `INSERT INTO agent_candidate_artifacts(tenant_id, candidate_id, agent_id, artifact_revision_id, artifact_revision_digest, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (tenant_id,candidate_id) DO NOTHING`,
+      [
+        command.tenantId,
+        candidate.id,
+        command.agentId,
+        artifact.id,
+        artifact.revisionDigest,
+        command.now
+      ]
+    );
+    const bindings = await client.query<{
+      artifact_revision_id: string;
+      artifact_revision_digest: string;
+    }>(
+      'SELECT artifact_revision_id,artifact_revision_digest FROM agent_candidate_artifacts WHERE tenant_id=$1 AND candidate_id=$2',
+      [command.tenantId, candidate.id]
+    );
+    if (
+      bindings.rows[0]?.artifact_revision_id !== artifact.id ||
+      bindings.rows[0]?.artifact_revision_digest !== artifact.revisionDigest
+    )
+      throw new AgentPlatformError(
+        'native_artifact_invalid',
+        'candidate artifact binding conflicts'
+      );
+    return { candidate, artifact, replayed: row !== undefined, draft: toDraft(draft) };
+  }
+
+  async commitNativeConstruction(
+    command: NativeConstructionCommand
+  ): Promise<NativeConstructionResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      // Scope the request key to the same uniqueness boundary as construction.
+      // Serialize before reading either replay or draft; rollback leaves no job.
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+        JSON.stringify(['native-construction', command.tenantId, command.idempotencyKey])
+      ]);
+      const prior = await client.query<ConstructionRunRow>(
+        'SELECT * FROM agent_construction_runs WHERE tenant_id=$1 AND idempotency_key=$2',
+        [command.tenantId, command.idempotencyKey]
+      );
+      if (prior.rows[0]) {
+        const result = replayNativeConstruction(toConstructionRun(prior.rows[0]), command);
+        await client.query('COMMIT');
+        return result;
+      }
+      const built = await this.writeNativeBuild(client, command);
+      const records = nativeConstructionRecords(built.draft, built, command);
+      const { snapshot } = await this.writeSourceSnapshot(client, records.snapshot);
+      const run = { ...records.run, sourceSnapshotId: snapshot.id };
+      await this.writeConstructionRun(client, run);
+      await this.writeConstructionInput(client, records.input);
+      await this.writeCandidateSourceBinding(client, {
+        tenantId: command.tenantId,
+        agentId: command.agentId,
+        runId: run.id,
+        candidateId: built.candidate.id,
+        sourceSnapshotId: snapshot.id,
+        createdAt: command.now
+      });
+      await this.writeConstructionArtifactBinding(client, {
+        tenantId: command.tenantId,
+        agentId: command.agentId,
+        runId: run.id,
+        buildRequestDigest: built.artifact.buildRequestDigest,
+        artifactRevisionId: built.artifact.id,
+        artifactRevisionDigest: built.artifact.revisionDigest,
+        createdAt: command.now
+      });
+      await this.writeConstructionStep(client, records.step);
+      await client.query('COMMIT');
+      return { run, replayed: false };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      // Other source kinds share the key's unique constraint. They may race
+      // without this native-only lock; never overwrite their durable run.
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        error.code === '23505' &&
+        'constraint' in error &&
+        error.constraint === 'agent_construction_runs_tenant_id_idempotency_key_key'
+      )
+        throw new AgentPlatformError(
+          'construction_idempotency_conflict',
+          'construction request conflicts with an existing record'
+        );
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async insertCandidate(candidate: AgentCandidateRecord): Promise<void> {
-    await this.pool.query(
+    await this.writeCandidate(this.pool, candidate);
+  }
+
+  private async writeCandidate(
+    connection: Pool | PoolClient,
+    candidate: AgentCandidateRecord
+  ): Promise<void> {
+    await connection.query(
       `INSERT INTO agent_candidates (id, tenant_id, agent_id, canonical_spec, behavior_digest,
          candidate_digest, compiler_version, required_suites, created_by, created_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
@@ -610,8 +774,63 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
     return result.rows.map(toCandidate);
   }
 
+  async commitAdmissionDecision(
+    input: AdmissionDecisionRecord,
+    revisionId: string
+  ): Promise<AdmissionCommit> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      // All online decision writers lock the immutable candidate before
+      // checking replay and ordering; the lock is shared across API instances.
+      const candidates = await client.query<CandidateRow>(
+        'SELECT * FROM agent_candidates WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
+        [input.tenantId, input.candidateId]
+      );
+      const candidate = candidates.rows[0];
+      if (!candidate)
+        throw new AgentPlatformError('agent_candidate_not_found', 'candidate not found');
+      const prior = await client.query<DecisionRow>(
+        'SELECT * FROM agent_admission_decisions WHERE tenant_id=$1 AND candidate_id=$2 ORDER BY created_at ASC',
+        [input.tenantId, input.candidateId]
+      );
+      const prepared = prepareAdmissionCommit(
+        toCandidate(candidate),
+        input,
+        prior.rows.map(toDecision),
+        revisionId
+      );
+      const { decision } = prepared;
+      if (prepared.insertDecision) await this.writeDecision(client, decision);
+      let revision = prepared.revision;
+      if (revision) {
+        const existing = await client.query<RevisionRow>(
+          'SELECT * FROM agent_revisions WHERE tenant_id=$1 AND decision_id=$2',
+          [input.tenantId, decision.id]
+        );
+        const row = existing.rows[0];
+        if (row) revision = existingAdmissionRevision(revision, toRevision(row));
+        else await this.writeRevision(client, revision);
+      }
+      await client.query('COMMIT');
+      return { decision, revision };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async insertDecision(decision: AdmissionDecisionRecord): Promise<void> {
-    await this.pool.query(
+    await this.writeDecision(this.pool, decision);
+  }
+
+  private async writeDecision(
+    connection: Pool | PoolClient,
+    decision: AdmissionDecisionRecord
+  ): Promise<void> {
+    await connection.query(
       `INSERT INTO agent_admission_decisions (id, tenant_id, agent_id, candidate_id,
          candidate_digest, evidence_set_digest, waiver_set_digest, policy_revision, outcome,
          reason_codes, decision_digest, attestation_key_id, attestation, supersedes_decision_id,
@@ -1611,7 +1830,14 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
   // P12c batch 6 (b-1): construction build plane.
 
   async insertConstructionRun(run: ConstructionRun): Promise<void> {
-    await this.pool.query(
+    return this.writeConstructionRun(this.pool, run);
+  }
+
+  private async writeConstructionRun(
+    connection: Pool | PoolClient,
+    run: ConstructionRun
+  ): Promise<void> {
+    await connection.query(
       `INSERT INTO agent_construction_runs (id, tenant_id, agent_id, status, candidate_id,
          attempt_count, next_attempt_at, fence_token, last_error_code, source_snapshot_id,
          idempotency_key, idempotency_fingerprint, version, created_by, updated_by,
@@ -1803,6 +2029,13 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
   }
 
   async insertConstructionInput(input: ConstructionInput): Promise<void> {
+    return this.writeConstructionInput(this.pool, input);
+  }
+
+  private async writeConstructionInput(
+    connection: Pool | PoolClient,
+    input: ConstructionInput
+  ): Promise<void> {
     const payload = marshalConstructionSource(input.source);
     const digest = `sha256:${createHash('sha256').update(payload, 'utf8').digest('hex')}`;
     if (digest !== input.sourceDigest) {
@@ -1811,7 +2044,7 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
         'construction input payload digest mismatch'
       );
     }
-    await this.pool.query(
+    await connection.query(
       `INSERT INTO agent_construction_inputs (id, tenant_id, run_id, agent_id,
          base_draft_version, source_kind, source_version, source_payload, source_digest,
          created_by, created_at)
@@ -1930,7 +2163,14 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
   }
 
   async appendConstructionStep(step: ConstructionStepEvidence): Promise<void> {
-    await this.pool.query(
+    return this.writeConstructionStep(this.pool, step);
+  }
+
+  private async writeConstructionStep(
+    connection: Pool | PoolClient,
+    step: ConstructionStepEvidence
+  ): Promise<void> {
+    await connection.query(
       `INSERT INTO agent_construction_step_evidence (id, tenant_id, run_id, stage, outcome,
          attempt, fence_token, input_digest, output_digest, reason_codes, occurred_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
@@ -1965,7 +2205,14 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
   async createOrGetSourceSnapshot(
     snapshot: SourceSnapshot
   ): Promise<{ snapshot: SourceSnapshot; created: boolean }> {
-    const inserted = await this.pool.query<SourceSnapshotRow>(
+    return this.writeSourceSnapshot(this.pool, snapshot);
+  }
+
+  private async writeSourceSnapshot(
+    connection: Pool | PoolClient,
+    snapshot: SourceSnapshot
+  ): Promise<{ snapshot: SourceSnapshot; created: boolean }> {
+    const inserted = await connection.query<SourceSnapshotRow>(
       `INSERT INTO agent_source_snapshots (id, tenant_id, agent_id, source_kind, source_version,
          provenance_digest, content_digest, diagnostic_codes, retrieved_at, created_by, created_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
@@ -1987,7 +2234,7 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
     );
     const insertedRow = inserted.rows[0];
     if (insertedRow) return { snapshot: toSourceSnapshot(insertedRow), created: true };
-    const existing = await this.pool.query<SourceSnapshotRow>(
+    const existing = await connection.query<SourceSnapshotRow>(
       `SELECT * FROM agent_source_snapshots
        WHERE tenant_id = $1 AND agent_id = $2 AND provenance_digest = $3 AND content_digest = $4`,
       [snapshot.tenantId, snapshot.agentId, snapshot.provenanceDigest, snapshot.contentDigest]
@@ -2000,7 +2247,14 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
   }
 
   async insertCandidateSourceBinding(binding: CandidateSourceBinding): Promise<void> {
-    await this.pool.query(
+    return this.writeCandidateSourceBinding(this.pool, binding);
+  }
+
+  private async writeCandidateSourceBinding(
+    connection: Pool | PoolClient,
+    binding: CandidateSourceBinding
+  ): Promise<void> {
+    await connection.query(
       `INSERT INTO agent_candidate_sources (tenant_id, run_id, agent_id, candidate_id,
          source_snapshot_id, created_at)
        VALUES ($1,$2,$3,$4,$5,$6)`,
@@ -2039,12 +2293,19 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
   async createOrGetArtifactRevision(
     revision: ArtifactRevision
   ): Promise<{ revision: ArtifactRevision; created: boolean }> {
-    const inserted = await this.pool.query<ArtifactRevisionRow>(
+    return this.writeArtifactRevision(this.pool, revision);
+  }
+
+  private async writeArtifactRevision(
+    connection: Pool | PoolClient,
+    revision: ArtifactRevision
+  ): Promise<{ revision: ArtifactRevision; created: boolean }> {
+    const inserted = await connection.query<ArtifactRevisionRow>(
       `INSERT INTO agent_artifact_revisions (id, tenant_id, agent_id, source_kind, source_revision,
          source_digest, build_request_digest, build_plan_digest, artifact_reference, artifact_digest,
          runtime_manifest, manifest_digest, evidence, inspection_checks, policy_revision,
-         environment_fingerprint, builder_identity, revision_digest, created_by, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+         environment_fingerprint, builder_identity, revision_digest, created_by, created_at, native_bundle)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
        ON CONFLICT (tenant_id, revision_digest) DO NOTHING
        RETURNING *`,
       [
@@ -2067,12 +2328,13 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
         revision.builderIdentity,
         revision.revisionDigest,
         revision.createdBy,
-        revision.createdAt
+        revision.createdAt,
+        revision.nativeBundle ?? null
       ]
     );
     const insertedRow = inserted.rows[0];
     if (insertedRow) return { revision: toArtifactRevision(insertedRow), created: true };
-    const existing = await this.pool.query<ArtifactRevisionRow>(
+    const existing = await connection.query<ArtifactRevisionRow>(
       'SELECT * FROM agent_artifact_revisions WHERE tenant_id = $1 AND revision_digest = $2',
       [revision.tenantId, revision.revisionDigest]
     );
@@ -2087,7 +2349,14 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
   }
 
   async insertConstructionArtifactBinding(binding: ConstructionArtifactBinding): Promise<void> {
-    await this.pool.query(
+    return this.writeConstructionArtifactBinding(this.pool, binding);
+  }
+
+  private async writeConstructionArtifactBinding(
+    connection: Pool | PoolClient,
+    binding: ConstructionArtifactBinding
+  ): Promise<void> {
+    await connection.query(
       `INSERT INTO agent_construction_artifacts (tenant_id, run_id, agent_id,
          build_request_digest, artifact_revision_id, artifact_revision_digest, created_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7)`,
@@ -2492,6 +2761,20 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
     );
     const row = result.rows[0];
     return row ? toValidationEvidence(row) : null;
+  }
+
+  async listEvidenceForEvaluation(
+    tenantId: string,
+    candidateId: string,
+    environmentFingerprint: string
+  ): Promise<ValidationEvidenceRecord[]> {
+    const result = await this.pool.query<EvidenceRow>(
+      `SELECT * FROM agent_evidence
+       WHERE tenant_id=$1 AND candidate_id=$2 AND environment_fingerprint=$3
+       ORDER BY suite, id LIMIT 65`,
+      [tenantId, candidateId, environmentFingerprint]
+    );
+    return result.rows.map(toValidationEvidence);
   }
 
   async listEvidence(
@@ -3189,7 +3472,8 @@ interface ArtifactRevisionRow extends QueryResultRow {
   id: string;
   tenant_id: string;
   agent_id: string;
-  source_kind: 'git' | 'oci';
+  source_kind: 'native' | 'git' | 'oci';
+  native_bundle: string | null;
   source_revision: string;
   source_digest: string;
   build_request_digest: string;
@@ -3213,6 +3497,9 @@ const toArtifactRevision = (row: ArtifactRevisionRow): ArtifactRevision => ({
   tenantId: row.tenant_id,
   agentId: row.agent_id,
   sourceKind: row.source_kind,
+  ...(row.native_bundle !== null && row.native_bundle !== undefined
+    ? { nativeBundle: row.native_bundle }
+    : {}),
   sourceRevision: row.source_revision,
   sourceDigest: row.source_digest,
   buildRequestDigest: row.build_request_digest,

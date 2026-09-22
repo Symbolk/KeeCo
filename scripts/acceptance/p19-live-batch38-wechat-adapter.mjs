@@ -156,8 +156,7 @@ try {
   const bindingQuery = `timestamp=1700000003&nonce=n0nce38b&signature=${wechatSignature(TOKEN, '1700000003', 'n0nce38b', bindingCipher)}`;
   const binding = await postEvents(bindingQuery, bindingEnvelope);
   check(
-    binding.status === 400 &&
-      binding.json?.['error']?.['code'] === 'channel_binding_rejected',
+    binding.status === 400 && binding.json?.['error']?.['code'] === 'channel_binding_rejected',
     `binding rejected: ${binding.status} ${JSON.stringify(binding.json).slice(0, 160)}`
   );
 

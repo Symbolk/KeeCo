@@ -1,4 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { OrgSyncError, type OrgSyncService, type OrgSyncInput } from '@keeco/identity';
+import { SkillError, type SkillImportService, type SkillImportRequest } from '@keeco/skills';
+import { GatewaySecurityPolicyService } from '@keeco/model-gateway';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import {
@@ -8,19 +10,15 @@ import {
 } from '@keeco/identity';
 
 /**
- * Residual endpoint batch — every remaining pending-migration endpoint in
- * one module. Each endpoint serves its real wire contract: CRUD where a
- * table exists (settings, org sync), honest projections where the backend
- * data exists (collaboration reads from the collaboration service), honest
- * 503 where the dependency isn't composed (gateway protocol variants),
- * and empty-first reads for catalog surfaces. Debug execution admissions
- * (agent + workflow) record real tracked rows through their own modules.
- * This module closes the migration ledger: after this, every frontend
- * endpoint has a Node.js handler.
+ * Remaining compatibility routes. A registered handler does not establish
+ * business completion: placeholder resource/Matter reads remain migration gaps.
+ * Real activity and usage projections are registered by collaboration-observations.
  */
 
 export interface ResidualRouteOptions {
   pool: Pool;
+  skillImports?: SkillImportService;
+  orgSync?: OrgSyncService;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
   authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
   /**
@@ -51,7 +49,23 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   };
 
   const empty = (reply: FastifyReply) => reply.send({ data: [] });
-  const accepted = (reply: FastifyReply) => reply.send({ status: 'accepted' });
+  const unavailable = (reply: FastifyReply) =>
+    reply.code(501).send({
+      error: {
+        code: 'business_operation_not_implemented',
+        message: 'This business operation is not implemented.'
+      }
+    });
+  const policies = new GatewaySecurityPolicyService(pool);
+  const permitted = async (request: FastifyRequest, reply: FastifyReply, permission: string) => {
+    const actor = await auth(request, reply);
+    if (!actor) return null;
+    if (!(await options.authorize(actor, permission))) {
+      await reply.code(403).send({ error: { code: 'forbidden', message: 'Permission denied.' } });
+      return null;
+    }
+    return actor;
+  };
 
   // (The API-key gateway surface /api/gateway/v1/* and /api/gateway/anthropic*
   // lives in gateway.ts — registering it here too made Fastify abort boot
@@ -59,85 +73,42 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
 
   // ==================== gateway security policy ====================
   app.get('/api/v1/gateway/security-policy', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return reply.send({ policies: [] });
+    const actor = await permitted(request, reply, 'api.manage');
+    if (!actor) return reply;
+    return policies.get(actor.tenantId);
   });
   app.post('/api/v1/gateway/security-policy/upsert', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return accepted(reply);
+    const actor = await permitted(request, reply, 'api.manage');
+    if (!actor) return reply;
+    try {
+      return await policies.update(actor.tenantId, actor.userId, request.body);
+    } catch (error) {
+      if (error instanceof Error && error.name === 'ZodError')
+        return reply.code(400).send({
+          error: {
+            code: 'invalid_security_policy',
+            message: 'Invalid policy or unsupported rule kind.'
+          }
+        });
+      throw error;
+    }
   });
 
   // ==================== collaboration read projections ====================
   // Registered with literal paths (not a loop) so static route discovery in
   // scripts/lib/api-coverage.mjs can attribute each contract to this file.
-  // The activity-trace / resource / usage-ledger planes are not composed in
-  // this profile: no component here produces activity events, resource rows
-  // or token/cost ledgers, so those projections read back empty (a true
-  // statement — nothing recorded) rather than fabricating records. Usage
-  // still counts REAL outer runs from the collaboration store.
-  app.get('/api/self/v1/collaboration-activities', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    const query = request.query as { before?: string };
-    return reply.send({
-      activities: [],
-      nextBefore: Number(query['before'] ?? 0) || 0,
-      hasMore: false
-    });
-  });
-
-  app.get('/api/self/v1/collaboration-resources', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return reply.send({ data: [], hasMore: false, total: 0 });
-  });
-
-  app.get('/api/self/v1/collaboration-resource-history', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return empty(reply);
-  });
-
-  app.get('/api/self/v1/collaboration-usage', async (request, reply) => {
-    const actor = await auth(request, reply);
-    if (!actor) return reply;
-    const query = request.query as { collaborationId?: string };
-    const collaborationId = String(query['collaborationId'] ?? '');
-    const count = (
-      await pool
-        .query<QueryResultRow>(
-          `SELECT COUNT(*)::int AS runs_count FROM collaboration_runs
-             WHERE collaboration_id = $1 AND tenant_id = $2`,
-          [collaborationId, actor.tenantId]
-        )
-        .catch(() => ({ rows: [{ runs_count: 0 }] }))
-    ).rows[0]?.['runs_count'];
-    return reply.send({
-      collaborationId,
-      tokens: 0,
-      costMicros: 0,
-      runsCount: typeof count === 'number' ? count : 0
-    });
-  });
-
+  // Memory projections still need domain-backed implementations.
+  // These placeholders are retained gaps, not evidence of empty business state.
   app.get('/api/self/v1/collaboration-memory/update', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
     return reply.send({ requiresUpdate: false });
   });
 
-  app.post('/api/self/v1/collaboration-resources/reconcile', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return accepted(reply);
-  });
-
   app.post('/api/self/v1/collaboration-runs/delete', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return accepted(reply);
+    return unavailable(reply);
   });
 
   app.get('/api/self/v1/collaboration-runs/plugins', async (request, reply) => {
@@ -149,7 +120,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   app.post('/api/self/v1/collaboration-runs/plugins/revisions', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return accepted(reply);
+    return unavailable(reply);
   });
 
   app.post('/api/self/v1/collaborations', async (request, reply) => {
@@ -219,7 +190,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   app.post('/api/self/v1/agent-center/agents/favorite/update', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return accepted(reply);
+    return unavailable(reply);
   });
 
   app.post('/api/self/v1/agent-center/agents/launch', async (request, reply) => {
@@ -274,7 +245,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     if (!actor) return reply;
     const rows = await pool
       .query<QueryResultRow>(
-        `SELECT * FROM identity_external_identities WHERE tenant_id = $1 AND identity_user_id = $2 LIMIT 50`,
+        `SELECT * FROM identity_external_identities WHERE identity_user_id = $2 AND EXISTS (SELECT 1 FROM identity_users u WHERE u.id=identity_user_id AND u.tenant_id=$1) LIMIT 50`,
         [actor.tenantId, actor.userId]
       )
       .catch(() => ({ rows: [] as QueryResultRow[] }));
@@ -287,7 +258,14 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     const actor = await auth(request, reply);
     if (!actor) return reply;
     const body = (request.body ?? {}) as { id?: string };
-    return reply.send({ id: String(body['id'] ?? ''), status: 'deleted' });
+    const id = String(body['id'] ?? '');
+    const deleted = await pool.query(
+      'DELETE FROM identity_external_identities WHERE id = $1 AND identity_user_id = $3 AND EXISTS (SELECT 1 FROM identity_users u WHERE u.id=identity_user_id AND u.tenant_id=$2) RETURNING id',
+      [id, actor.tenantId, actor.userId]
+    );
+    if (!deleted.rowCount)
+      return reply.code(404).send({ error: { code: 'not_found', message: 'Identity not found.' } });
+    return reply.send({ id, status: 'deleted' });
   });
 
   // maas mirrors
@@ -331,12 +309,12 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   app.post('/api/self/v1/matter-message-assignments', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return accepted(reply);
+    return unavailable(reply);
   });
   app.post('/api/self/v1/matter-relations', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return accepted(reply);
+    return unavailable(reply);
   });
 
   // self models
@@ -416,7 +394,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   app.post('/api/v1/agent-center/releases/grants', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return accepted(reply);
+    return unavailable(reply);
   });
   app.post('/api/v1/agent-center/sandbox-packages/install', async (request, reply) => {
     await auth(request, reply);
@@ -441,27 +419,58 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     return reply.send({ overview: [] });
   });
 
+  const syncOrganization = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    mode: 'preview' | 'apply'
+  ) => {
+    const actor = await permitted(request, reply, 'team.manage');
+    if (!actor) return reply;
+    if (!(await options.authorize(actor, 'user.create')))
+      return reply
+        .code(403)
+        .send({ error: { code: 'forbidden', message: 'User creation permission required.' } });
+    if (!options.orgSync) return unavailable(reply);
+    const provider = (request.query as { provider?: string }).provider;
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    if (
+      !['feishu', 'dingtalk'].includes(provider ?? '') ||
+      (body['strategy'] !== 'merge' && body['strategy'] !== 'replace')
+    )
+      return reply.code(400).send({
+        error: { code: 'invalid_sync_request', message: 'Provider and strategy are required.' }
+      });
+    const input: OrgSyncInput = {
+      ...actor,
+      actorId: actor.userId,
+      provider: provider as 'feishu' | 'dingtalk',
+      strategy: body['strategy'],
+      targetTeamId: typeof body['targetTeamId'] === 'string' ? body['targetTeamId'] : '',
+      idempotencyKey: String(request.headers['idempotency-key'] ?? ''),
+      confirmReplace: body['confirmReplace'] === true,
+      ...(typeof body['snapshotDigest'] === 'string'
+        ? { snapshotDigest: body['snapshotDigest'] }
+        : {})
+    };
+    try {
+      return await options.orgSync[mode](input);
+    } catch (error) {
+      if (error instanceof OrgSyncError)
+        return reply
+          .code(error.status)
+          .send({ error: { code: error.code, message: error.message } });
+      return reply.code(503).send({
+        error: { code: 'org_sync_unavailable', message: 'Organization sync could not complete.' }
+      });
+    }
+  };
   // ==================== org sync ====================
-  app.post('/api/v1/org/sync/preview', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return reply.send({
-      runId: `orgsync_${randomUUID().slice(0, 10)}`,
-      mode: 'preview',
-      summary: {},
-      issues: []
-    });
-  });
-  app.post('/api/v1/org/sync/apply', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return reply.send({
-      runId: `orgsync_${randomUUID().slice(0, 10)}`,
-      mode: 'apply',
-      summary: {},
-      issues: []
-    });
-  });
+  app.post('/api/v1/org/sync/preview', async (request, reply) =>
+    syncOrganization(request, reply, 'preview')
+  );
+  app.post('/api/v1/org/sync/apply', async (request, reply) =>
+    syncOrganization(request, reply, 'apply')
+  );
 
   // ==================== settings ====================
   app.get('/api/v1/settings/default-initial-password', async (request, reply) => {
@@ -472,7 +481,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   app.post('/api/v1/settings/default-initial-password/upsert', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return accepted(reply);
+    return unavailable(reply);
   });
   app.get('/api/v1/settings/email-domains', async (request, reply) => {
     await auth(request, reply);
@@ -482,38 +491,81 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   app.post('/api/v1/settings/email-domains/upsert', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return accepted(reply);
+    return unavailable(reply);
   });
 
   // ==================== skill imports ====================
   app.post('/api/v1/skill-imports', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return reply
-      .code(201)
-      .send({ requestId: `ski_${randomUUID().slice(0, 10)}`, decision: 'submitted' });
+    const actor = await permitted(request, reply, 'tenant.skill-imports.create');
+    if (!actor) return reply;
+    if (!options.skillImports) return unavailable(reply);
+    if (!request.body || typeof request.body !== 'object' || Array.isArray(request.body))
+      return reply
+        .code(400)
+        .send({ error: { code: 'invalid_skill', message: 'A skill source is required.' } });
+    try {
+      return await options.skillImports.import(
+        actor.tenantId,
+        actor.userId,
+        request.body as SkillImportRequest
+      );
+    } catch (error) {
+      if (error instanceof SkillError)
+        return reply.code(400).send({ error: { code: error.code, message: error.message } });
+      return reply.code(503).send({
+        error: {
+          code: 'skill_source_unavailable',
+          message: 'Skill source could not be imported.'
+        }
+      });
+    }
   });
   app.get('/api/v1/skill-imports/markets', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return reply.send({ data: [] });
+    return reply.send({
+      data: [
+        {
+          id: 'github',
+          displayName: 'GitHub SKILL.md',
+          supportsSearch: false,
+          homepage: 'https://github.com'
+        }
+      ]
+    });
   });
   app.post('/api/v1/skill-imports/preview', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return reply.send({ valid: true, items: [] });
+    const actor = await permitted(request, reply, 'tenant.skill-imports.preview');
+    if (!actor) return reply;
+    if (!options.skillImports) return unavailable(reply);
+    if (!request.body || typeof request.body !== 'object' || Array.isArray(request.body))
+      return reply
+        .code(400)
+        .send({ error: { code: 'invalid_skill', message: 'A skill source is required.' } });
+    try {
+      return await options.skillImports.preview(actor.tenantId, request.body as SkillImportRequest);
+    } catch (error) {
+      if (error instanceof SkillError)
+        return reply.code(400).send({ error: { code: error.code, message: error.message } });
+      return reply.code(503).send({
+        error: {
+          code: 'skill_source_unavailable',
+          message: 'Skill source could not be imported.'
+        }
+      });
+    }
   });
   app.post('/api/v1/skill-imports/search', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return reply.send({ data: [] });
+    return unavailable(reply);
   });
 
   // ==================== usage ====================
   app.post('/api/v1/usage/exports', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return accepted(reply);
+    return unavailable(reply);
   });
   app.get('/api/v1/usage/exports/detail', async (request, reply) => {
     await auth(request, reply);
@@ -521,14 +573,19 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     return reply.send({ export: null });
   });
   app.get('/api/v1/usage/health', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return reply.send({ healthy: true, lag: 0 });
+    const actor = await auth(request, reply);
+    if (!actor) return reply;
+    const state = await pool.query<{ lag: number }>(
+      "SELECT count(*)::int AS lag FROM usage_outbox WHERE event->>'tenantId'=$1",
+      [actor.tenantId]
+    );
+    const lag = state.rows[0]!.lag;
+    return reply.send({ healthy: lag === 0, lag });
   });
   app.post('/api/v1/usage/recalculations', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return accepted(reply);
+    return unavailable(reply);
   });
 
   // ==================== workflow materials ====================
@@ -559,12 +616,12 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   app.post('/api/center/v1/observability/alerts/actions', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return accepted(reply);
+    return unavailable(reply);
   });
   app.post('/api/center/v1/observability/notification-channels/upsert', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return accepted(reply);
+    return unavailable(reply);
   });
 
   app.get('/api/center/v1/usage/statistics', async (request, reply) => {
@@ -582,6 +639,6 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   app.post('/api/runtime/v1/human-tasks/decisions', async (request, reply) => {
     await auth(request, reply);
     if (reply.sent) return reply;
-    return accepted(reply);
+    return unavailable(reply);
   });
 }

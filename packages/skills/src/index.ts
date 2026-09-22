@@ -11,3 +11,6 @@ export type { SkillStore } from './store.js';
 export { SkillService } from './service.js';
 export { InMemorySkillStore } from './memory.js';
 export { PgSkillStore } from './pg.js';
+export { SkillImportService } from './import.js';
+export type { SkillImportRequest } from './import.js';
+export * from './publication.js';

@@ -255,6 +255,51 @@ export function isTenantRoleTemplate(value: string): boolean {
   return TENANT_ROLE_PERMISSION_TEMPLATES.includes(value);
 }
 
+// ---------------------------------------------------------------------------
+// D3 permission-domain presentation layering
+// (docs/plans/2026-09-20-identity-rbac-target-design.md §3/D3)
+// ---------------------------------------------------------------------------
+
+/**
+ * Presentation domains for the permission catalog. This is a CONSTANT mapping
+ * only — no migration, no judgment change: authorize() still reads the flat
+ * rows, and holders keep their effective codes. The layering exists so
+ * admin-facing surfaces can group codes by domain and hide the
+ * infrastructure tier from non-platform principals (D3: 呈现分层，不做缩权).
+ */
+export type PermissionDomain = 'collaboration' | 'administration' | 'resource' | 'infrastructure';
+
+/**
+ * Infrastructure tier (D3): sandbox.*, agent.runtime.*, platform.* — visible
+ * to platform principals only. These are the codes whose tenant-side admin
+ * surfaces have not landed; the judgment authority is unchanged.
+ */
+const INFRASTRUCTURE_PREFIXES = ['sandbox.', 'agent.runtime.', 'platform.'] as const;
+const RESOURCE_PREFIXES = ['plugin.', 'mcp.'] as const;
+
+/** Domain classification of a catalog code. Unknown codes classify as collaboration. */
+export function permissionDomain(code: string): PermissionDomain {
+  if (INFRASTRUCTURE_PREFIXES.some((prefix) => code.startsWith(prefix))) return 'infrastructure';
+  if (RESOURCE_PREFIXES.some((prefix) => code.startsWith(prefix))) return 'resource';
+  // tenant.skill.* / tenant.skill-imports.* are tenant productivity catalogs,
+  // NOT tenant administration — classify them before the tenant.manage family.
+  if (code.startsWith('tenant.skill')) return 'collaboration';
+  if (
+    code.startsWith('user.') ||
+    code === 'tenant.manage' ||
+    code.startsWith('license.') ||
+    code.startsWith('quota.') ||
+    code === 'audit.view'
+  )
+    return 'administration';
+  return 'collaboration';
+}
+
+/** D3 hiding rule: infra codes are presented to platform principals only. */
+export function isInfrastructurePermission(code: string): boolean {
+  return permissionDomain(code) === 'infrastructure';
+}
+
 /**
  * Port of legacy `domain.CanAssignRoles`: system administrators may assign
  * any built-in role; tenant administrators only tenant-scoped roles; all
@@ -359,6 +404,17 @@ export interface IdentityAuditWriter {
 export type TenantStatusView = 'active' | 'suspended' | null;
 
 /**
+ * Stable resource-scope kind. A team remains a team when enterprise
+ * governance is attached; it is not an upgrade of the person's own space.
+ * Personal spaces and teams use dedicated lifecycle operations, while
+ * organization member/group administration remains organization-only.
+ * Resource permission judgments still use the same directory pipeline.
+ */
+export type TenantKind = 'personal' | 'organization' | 'team';
+
+export const TENANT_KINDS: readonly TenantKind[] = ['personal', 'organization', 'team'];
+
+/**
  * The durable role/permission directory authority. The PostgreSQL
  * implementation is the production authority; the in-memory implementation
  * exists for behavior tests and the no-database profile, exactly like
@@ -382,6 +438,13 @@ export interface RoleDirectoryStore {
    */
   effectivePermissions(tenantId: string, userId: string, tx?: DirectoryTx): Promise<string[]>;
   getTenantStatus(tenantId: string): Promise<TenantStatusView>;
+  /**
+   * Tenant kind for GOVERNANCE-WRITE guards only (D7): personal spaces reject
+   * member/role administration because those concepts do not exist there —
+   * the authorize() decision pipeline itself never branches on kind. Null
+   * when no tenant row exists (same unknown-tenant semantics as status).
+   */
+  getTenantKind(tenantId: string, tx?: DirectoryTx): Promise<TenantKind | null>;
   /**
    * Row-lock a governance subject by user id for this transaction so the
    * subject-fact reads and the writes that follow are serialized against

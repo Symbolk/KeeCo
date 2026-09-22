@@ -172,8 +172,7 @@ try {
     })
   );
   check(
-    binding.status === 400 &&
-      binding.json?.['error']?.['code'] === 'channel_binding_rejected',
+    binding.status === 400 && binding.json?.['error']?.['code'] === 'channel_binding_rejected',
     `binding rejected: ${binding.status} ${JSON.stringify(binding.json).slice(0, 160)}`
   );
 
@@ -189,8 +188,7 @@ try {
   // Malformed JSON is an invalid event, not an admission.
   const malformed = await postEvents('{not json');
   check(
-    malformed.status === 400 &&
-      malformed.json?.['error']?.['code'] === 'invalid_channel_event',
+    malformed.status === 400 && malformed.json?.['error']?.['code'] === 'invalid_channel_event',
     `malformed: ${malformed.status} ${JSON.stringify(malformed.json).slice(0, 160)}`
   );
 } finally {

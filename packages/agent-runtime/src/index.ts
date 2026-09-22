@@ -1,4 +1,5 @@
 export * from './domain/state.js';
+export * from './domain/approval.js';
 export * from './domain/driver.js';
 export * from './domain/toolInput.js';
 export * from './store/port.js';
@@ -6,6 +7,7 @@ export * from './store/memory.js';
 export * from './store/pg.js';
 export * from './execution/model.js';
 export * from './execution/binding.js';
+export * from './execution/graph-binding.js';
 export * from './execution/authority.js';
 export * from './execution/resolver.js';
 export * from './execution/history.js';

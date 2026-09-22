@@ -1,0 +1,227 @@
+import type { Pool, PoolClient } from 'pg';
+import {
+  authenticationAudit,
+  readAuthenticatedAccount,
+  type IdentityAuthentication
+} from './account-authentication.js';
+
+export type WorkContextState = 'active' | 'invited' | 'suspended' | 'left';
+export interface AccountWorkContext {
+  /** Historical tenant user id, also the authorization and authorship subject. */
+  id: string;
+  tenantId: string;
+  name: string;
+  kind: 'personal' | 'organization' | 'team' | 'platform';
+  state: WorkContextState;
+  requiresEnterpriseAuthentication: boolean;
+}
+export type ParticipationFailure =
+  | 'context_unavailable'
+  | 'context_pending'
+  | 'enterprise_authentication_required'
+  | 'account_authentication_required'
+  | 'context_selection_required'
+  | 'personal_context_requires_deletion'
+  | 'last_administrator';
+export class ParticipationError extends Error {
+  constructor(readonly code: ParticipationFailure) {
+    super(code);
+    this.name = 'ParticipationError';
+  }
+}
+interface ContextRow {
+  user_id: string;
+  tenant_id: string;
+  account_id: string;
+  name: string;
+  kind: 'personal' | 'organization' | 'team' | 'platform';
+  membership_status: 'linked' | 'left';
+  user_status: string;
+  tenant_status: string;
+  sso_required: boolean;
+}
+function context(row: ContextRow): AccountWorkContext {
+  return {
+    id: row.user_id,
+    tenantId: row.tenant_id,
+    name: row.name,
+    kind: row.kind,
+    state:
+      row.membership_status === 'left'
+        ? 'left'
+        : row.tenant_status !== 'active'
+          ? 'suspended'
+          : row.user_status === 'invited'
+            ? 'invited'
+            : row.user_status === 'active'
+              ? 'active'
+              : 'suspended',
+    requiresEnterpriseAuthentication: row.sso_required
+  };
+}
+
+/** Persisted account participation; the existing directory remains the sole
+ * role authority. Callers supply a session-verified source user, never an email.
+ * State is rechecked on every operation rather than copied into session roles. */
+export class AccountParticipationService {
+  constructor(private readonly pool: Pool) {}
+
+  /** Ownership fact for a personal resource boundary, not a directory role.
+   * Provisioned personal spaces have one user. Ambiguous historical scopes
+   * must not infer an owner from email, roles or row order. */
+  async ownsPersonalSpace(actor: { tenantId: string; userId: string }): Promise<boolean> {
+    const result = await this.pool.query(
+      `SELECT 1 FROM identity_tenants t
+       JOIN identity_users u ON u.tenant_id=t.id AND u.id=$2 AND u.status='active'
+       JOIN identity_account_memberships m ON m.user_id=u.id AND m.tenant_id=t.id AND m.status='linked'
+       JOIN identity_accounts a ON a.id=m.account_id AND a.status='active'
+       WHERE t.id=$1 AND t.kind='personal' AND t.status='active'
+       AND NOT EXISTS (SELECT 1 FROM identity_users other WHERE other.tenant_id=t.id AND other.id<>u.id)`,
+      [actor.tenantId, actor.userId]
+    );
+    return result.rowCount === 1;
+  }
+
+  async list(
+    authenticatedUserId: IdentityAuthentication
+  ): Promise<{ accountId: string; contexts: AccountWorkContext[] }> {
+    const { accountId, independent } = await this.accountFor(authenticatedUserId);
+    const result = await this.pool.query<ContextRow>(
+      `${contextQuery} WHERE m.account_id=$1 AND ($2::boolean OR m.user_id=$3) ORDER BY m.linked_at, m.user_id`,
+      [accountId, independent, typeof authenticatedUserId === 'string' ? authenticatedUserId : null]
+    );
+    return { accountId, contexts: result.rows.map(context) };
+  }
+
+  async resolve(
+    authenticatedUserId: IdentityAuthentication,
+    contextId: string
+  ): Promise<{ accountId: string; userId: string; tenantId: string }> {
+    const { accountId, independent } = await this.accountFor(authenticatedUserId);
+    const result = await this.pool.query<ContextRow>(
+      `${contextQuery} WHERE m.account_id=$1 AND m.user_id=$2`,
+      [accountId, contextId]
+    );
+    const row = result.rows[0];
+    if (!row) throw new ParticipationError('context_unavailable');
+    if (!independent && row.user_id !== authenticatedUserId)
+      throw new ParticipationError('account_authentication_required');
+    const selected = context(row);
+    if (selected.state === 'invited') throw new ParticipationError('context_pending');
+    if (selected.state !== 'active') throw new ParticipationError('context_unavailable');
+    // Legacy sessions contain no verified SSO assurance. An account link or
+    // password login cannot satisfy the existing enterprise SSO requirement.
+    if (selected.requiresEnterpriseAuthentication)
+      throw new ParticipationError('enterprise_authentication_required');
+    return { accountId, userId: row.user_id, tenantId: row.tenant_id };
+  }
+
+  async leave(authenticatedUserId: IdentityAuthentication, contextId: string): Promise<void> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { accountId, independent } = await this.accountFor(authenticatedUserId, client, true);
+      if (!independent && contextId !== authenticatedUserId)
+        throw new ParticipationError('account_authentication_required');
+      const found = await client.query<ContextRow>(
+        `${contextQuery} WHERE m.account_id=$1 AND m.user_id=$2`,
+        [accountId, contextId]
+      );
+      let row = found.rows[0];
+      if (!row) throw new ParticipationError('context_unavailable');
+      if (row.kind !== 'organization' && row.kind !== 'team')
+        throw new ParticipationError('personal_context_requires_deletion');
+      // Match team governance's lock order: account, tenant, then member.
+      // Locking a member before the team would deadlock a concurrent removal.
+      await client.query('SELECT id FROM identity_tenants WHERE id=$1 FOR UPDATE', [row.tenant_id]);
+      row = (
+        await client.query<ContextRow>(
+          `${contextQuery} WHERE m.account_id=$1 AND m.user_id=$2 FOR UPDATE OF m`,
+          [accountId, contextId]
+        )
+      ).rows[0];
+      if (!row) throw new ParticipationError('context_unavailable');
+      if (row.membership_status === 'left') {
+        await client.query('COMMIT');
+        return;
+      }
+      const admins = await client.query<{ user_id: string }>(
+        `SELECT u.id AS user_id FROM identity_users u
+         JOIN identity_user_roles ur ON ur.user_id=u.id
+         JOIN identity_roles r ON r.id=ur.role_id AND r.code='tenant_admin' AND NOT r.deleted
+         JOIN identity_account_memberships m ON m.user_id=u.id AND m.status='linked'
+         JOIN identity_accounts a ON a.id=m.account_id AND a.status='active'
+         WHERE u.tenant_id=$1 AND u.status='active'`,
+        [row.tenant_id]
+      );
+      if (admins.rows.length === 1 && admins.rows[0]?.user_id === contextId)
+        throw new ParticipationError('last_administrator');
+      await client.query(
+        "UPDATE identity_account_memberships SET status='left', left_at=now() WHERE user_id=$1",
+        [contextId]
+      );
+      await client.query(
+        "UPDATE identity_users SET status='suspended', updated_at=now() WHERE id=$1",
+        [contextId]
+      );
+      await client.query(
+        'UPDATE identity_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL',
+        [contextId]
+      );
+      if (row.kind === 'team')
+        await client.query('UPDATE identity_team_spaces SET version=version+1 WHERE tenant_id=$1', [
+          row.tenant_id
+        ]);
+      const actor = authenticationAudit(authenticatedUserId);
+      await client.query(
+        `INSERT INTO identity_audit_log(tenant_id, actor_user_id, action, resource_type, resource_id, payload, created_at,actor_kind,actor_subject_id)
+         VALUES ($1,$2,'account.context.leave','identity_user',$3,$4,now(),$5,$6)`,
+        [
+          row.tenant_id,
+          actor.userId,
+          contextId,
+          JSON.stringify({ accountId }),
+          actor.kind,
+          actor.subjectId
+        ]
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  private async accountFor(
+    userId: IdentityAuthentication,
+    connection: Pool | PoolClient = this.pool,
+    lock = false
+  ): Promise<{ accountId: string; independent: boolean }> {
+    if (typeof userId !== 'string') {
+      const account = await readAuthenticatedAccount(connection, userId, lock);
+      if (!account) throw new ParticipationError('context_unavailable');
+      return { accountId: account.account_id, independent: true };
+    }
+    const result = await connection.query<{ account_id: string; independent: boolean }>(
+      `SELECT m.account_id, COALESCE(t.kind='personal',false) AS independent FROM identity_account_memberships m
+       JOIN identity_accounts a ON a.id=m.account_id AND a.status='active'
+       JOIN identity_users u ON u.id=m.user_id AND u.status='active'
+       LEFT JOIN identity_tenants t ON t.id=m.tenant_id
+       WHERE m.user_id=$1 AND m.status='linked'
+       AND (t.status='active' OR m.tenant_id='')${lock ? ' FOR UPDATE OF a' : ''}`,
+      [userId]
+    );
+    const row = result.rows[0];
+    if (!row) throw new ParticipationError('context_unavailable');
+    return { accountId: row.account_id, independent: row.independent };
+  }
+}
+const contextQuery = `SELECT m.user_id, m.account_id, m.tenant_id, m.status AS membership_status,
+  u.status AS user_status, COALESCE(t.name, 'Platform') AS name,
+  COALESCE(t.kind, 'platform') AS kind, COALESCE(t.status, CASE WHEN m.tenant_id='' THEN 'active' ELSE 'unknown' END) AS tenant_status,
+  COALESCE(t.sso_required, false) AS sso_required
+  FROM identity_account_memberships m
+  JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id
+  LEFT JOIN identity_tenants t ON t.id=m.tenant_id`;

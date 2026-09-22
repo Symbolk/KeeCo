@@ -12,6 +12,8 @@ import type {
   CancelResult,
   CreateCallInput,
   CreateCallResult,
+  CommitDriverInput,
+  CommitDriverResult,
   DispatchClaim,
   DriverPatch,
   EventsPage,
@@ -23,7 +25,13 @@ import type {
   SubmitOutcome,
   SubmitRunInput
 } from './port.js';
-import { assertTransition } from './port.js';
+import {
+  createCallApproval,
+  decideCallApproval,
+  type ApprovalDecisionInput,
+  type ApprovalDecisionResult
+} from '../domain/approval.js';
+import { assertTransition, driverCommitBudgetExceeded, driverCommitRefusal } from './port.js';
 
 interface OutboxRow {
   id: number;
@@ -107,10 +115,12 @@ export class InMemoryRunStore implements RunStore {
         authority: input.authority,
         status: 'pending',
         input: {
+          ...(input.context ? { context: clone(input.context) } : {}),
           prompt: input.prompt,
           tools: [...input.tools],
           principal: input.principal === null ? null : clone(input.principal),
-          history: input.history === null ? null : clone(input.history)
+          history: input.history === null ? null : clone(input.history),
+          ...(input.approvalMode ? { approvalMode: input.approvalMode } : {})
         },
         output: null,
         failure: null,
@@ -156,10 +166,16 @@ export class InMemoryRunStore implements RunStore {
 
   async listRuns(
     scope: RunScope,
-    options: { limit: number; afterCreatedAt?: Date; afterRunId?: string }
+    options: { limit: number; afterCreatedAt?: Date; afterRunId?: string; ownerId?: string }
   ): Promise<RunRecord[]> {
     const all = [...this.runs.values()]
       .filter((run) => run.tenantId === scope.tenantId && run.workspaceId === scope.workspaceId)
+      .filter(
+        (run) =>
+          !options.ownerId ||
+          (run.input.principal?.subject.kind === 'user' &&
+            run.input.principal.subject.id === options.ownerId)
+      )
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
     let rows = all;
     if (options.afterCreatedAt && options.afterRunId) {
@@ -199,6 +215,103 @@ export class InMemoryRunStore implements RunStore {
       run.updatedAt = now;
       if (patch.event) this.emit(runId, patch.event.type, patch.event.payload, now);
       return clone(run);
+    });
+  }
+
+  async commitDriver(command: CommitDriverInput): Promise<CommitDriverResult> {
+    const input = clone(command);
+    return this.transaction(() => {
+      const stored = this.runs.get(input.runId) ?? null;
+      const refusal = driverCommitRefusal(stored, input);
+      if (refusal) return { outcome: 'rejected', reason: refusal };
+      const run = clone(stored!);
+      const keys = new Set(input.calls.map((call) => call.idempotencyKey));
+      if (
+        input.calls.some((call) => this.calls.has(call.callId)) ||
+        [...this.calls.values()].some(
+          (call) => call.runId === run.id && keys.has(call.idempotencyKey)
+        )
+      )
+        return { outcome: 'rejected', reason: 'duplicate' };
+      if (driverCommitBudgetExceeded(run, input)) return { outcome: 'rejected', reason: 'budget' };
+      if (input.checkpoint && this.checkpoints.has(input.checkpoint.id))
+        throw new Error(`Checkpoint ${input.checkpoint.id} already exists`);
+      const { patch, now } = input;
+      if (patch.status) run.status = patch.status;
+      if (patch.driverState !== undefined) run.driverState = patch.driverState;
+      if (patch.output !== undefined) run.output = patch.output;
+      if (patch.failure !== undefined) run.failure = patch.failure;
+      if (patch.barrier) run.barrier = patch.barrier;
+      run.driverVersion += 1;
+      run.updatedAt = now;
+      run.usage.callsCreated += input.calls.length;
+      const calls: CallRecord[] = input.calls.map((intent) => {
+        const call: CallRecord = {
+          id: intent.callId,
+          runId: run.id,
+          taskId: this.taskIdForRun(run.id),
+          kind: intent.kind,
+          status: 'intended',
+          capabilityId: intent.capabilityId,
+          capabilityVersion: intent.capabilityVersion,
+          input: intent.input,
+          idempotencyKey: intent.idempotencyKey,
+          generation: run.leaseGeneration,
+          attemptCount: 0,
+          sideEffect: intent.sideEffect,
+          deadlineAt: intent.deadlineAt,
+          result: null,
+          error: null,
+          createdAt: now,
+          updatedAt: now
+        };
+        call.approval = createCallApproval(run, call);
+        return call;
+      });
+      const checkpoint: CheckpointRecord | null = input.checkpoint
+        ? {
+            id: input.checkpoint.id,
+            runId: run.id,
+            generation: run.leaseGeneration,
+            state: clone(run.driverState),
+            reason: input.checkpoint.reason,
+            createdAt: now
+          }
+        : null;
+      // All potentially throwing preparation finishes before changing any map.
+      const result: CommitDriverResult = {
+        outcome: 'committed',
+        run: clone(run),
+        calls: clone(calls),
+        checkpoint: clone(checkpoint)
+      };
+      this.runs.set(run.id, run);
+      if (checkpoint) this.checkpoints.set(checkpoint.id, checkpoint);
+      for (const call of calls) {
+        this.calls.set(call.id, call);
+        this.outbox.push({
+          id: this.nextOutboxId++,
+          runId: run.id,
+          callId: call.id,
+          generation: run.leaseGeneration,
+          claimed: false,
+          claimedBy: null,
+          claimedAt: null,
+          createdAt: now
+        });
+        if (call.approval)
+          this.emit(
+            run.id,
+            'call.approval_requested',
+            {
+              callId: call.id,
+              requestDigest: call.approval.requestDigest
+            },
+            now
+          );
+      }
+      if (patch.event) this.emit(run.id, patch.event.type, patch.event.payload, now);
+      return result;
     });
   }
 
@@ -266,7 +379,15 @@ export class InMemoryRunStore implements RunStore {
         createdAt: input.now,
         updatedAt: input.now
       };
+      call.approval = createCallApproval(run, call);
       this.calls.set(call.id, call);
+      if (call.approval)
+        this.emit(
+          run.id,
+          'call.approval_requested',
+          { callId: call.id, requestDigest: call.approval.requestDigest },
+          input.now
+        );
       run.usage.callsCreated += 1;
       run.updatedAt = input.now;
       this.outbox.push({
@@ -294,10 +415,30 @@ export class InMemoryRunStore implements RunStore {
       .map(clone);
   }
 
+  async decideApproval(input: ApprovalDecisionInput): Promise<ApprovalDecisionResult> {
+    return this.transaction(() => {
+      const run = this.runs.get(input.runId) ?? null;
+      const call = this.calls.get(input.callId) ?? null;
+      const result = decideCallApproval(run, call, input);
+      if (result.outcome === 'decided' && call) {
+        call.approval = clone(result.approval);
+        call.updatedAt = input.now;
+        this.emit(
+          input.runId,
+          'call.approval_decided',
+          { callId: call.id, ...result.approval },
+          input.now
+        );
+      }
+      return clone(result);
+    });
+  }
+
   async claimDispatch(input: {
     workerId: string;
     leaseTtlMs: number;
     now: Date;
+    skipUnserviceable?: boolean;
     selectTarget?: (info: { call: CallRecord; run: RunRecord }) => {
       id: string;
       kind: 'local-trusted' | 'sandbox' | 'remote-device';
@@ -306,8 +447,9 @@ export class InMemoryRunStore implements RunStore {
     return this.transaction(() => {
       // Voided entries (rewound/canceled branch) are consumed and skipped so
       // they never strand later dispatchable work behind them.
+      const skipped = new Set<number>();
       for (;;) {
-        const entry = this.outbox.find((row) => !row.claimed);
+        const entry = this.outbox.find((row) => !row.claimed && !skipped.has(row.id));
         if (!entry) return null;
         entry.claimed = true;
         entry.claimedBy = input.workerId;
@@ -322,12 +464,56 @@ export class InMemoryRunStore implements RunStore {
           call.generation !== run.leaseGeneration
         )
           continue;
+        if (
+          call.approval?.status === 'pending' ||
+          (call.approval &&
+            input.now.getTime() - run.createdAt.getTime() > run.budget.runDeadlineMs)
+        ) {
+          if (
+            input.now.getTime() - run.createdAt.getTime() > run.budget.runDeadlineMs &&
+            !this.hasInFlight(run.id)
+          ) {
+            for (const waiting of this.calls.values()) {
+              if (waiting.runId === run.id && waiting.status === 'intended') {
+                waiting.status = 'canceled';
+                waiting.updatedAt = input.now;
+              }
+            }
+            for (const waiting of this.outbox) {
+              if (waiting.runId === run.id && !waiting.claimed) {
+                waiting.claimed = true;
+                waiting.claimedBy = 'approval-deadline';
+                waiting.claimedAt = input.now;
+              }
+            }
+            run.status = 'failed';
+            run.failure = {
+              code: 'budget_exhausted',
+              message: 'Run deadline expired while awaiting tool approval'
+            };
+            run.updatedAt = input.now;
+            this.emit(run.id, 'run.failed', { code: 'budget_exhausted' }, input.now);
+            continue;
+          }
+          entry.claimed = false;
+          entry.claimedBy = null;
+          entry.claimedAt = null;
+          skipped.add(entry.id);
+          continue;
+        }
         // A PRESENT selector returning null means "no admissible target" —
         // that is 'unassigned' and the caller refuses with zero execution.
         // Only an ABSENT selector falls back to the local-trusted default.
         const selected = input.selectTarget
           ? input.selectTarget({ call: clone(call), run: clone(run) })
           : ({ id: 'local-trusted', kind: 'local-trusted' } as const);
+        if (!selected && input.skipUnserviceable) {
+          entry.claimed = false;
+          entry.claimedBy = null;
+          entry.claimedAt = null;
+          skipped.add(entry.id);
+          continue;
+        }
         const target = selected ?? null;
         const attempt: AttemptRecord = {
           id: `att_${entry.id}_${Math.random().toString(36).slice(2, 10)}`,
@@ -371,6 +557,29 @@ export class InMemoryRunStore implements RunStore {
           run: clone(run)
         } satisfies DispatchClaim;
       }
+    });
+  }
+
+  async renewDispatchLease(input: {
+    attemptId: string;
+    generation: number;
+    leaseTtlMs: number;
+    now: Date;
+  }): Promise<boolean> {
+    return this.transaction(() => {
+      const attempt = this.attempts.get(input.attemptId);
+      if (!attempt || attempt.status !== 'in-flight') return false;
+      const call = this.calls.get(attempt.callId);
+      const run = this.runs.get(attempt.runId);
+      if (!call || !run) return false;
+      if (call.status !== 'dispatched') return false;
+      if (run.status !== 'running' || run.barrier.active) return false;
+      if (attempt.generation !== input.generation || run.leaseGeneration !== input.generation)
+        return false;
+      // An expired lease belongs to recovery; renewal never revives it.
+      if (attempt.leaseExpiresAt.getTime() <= input.now.getTime()) return false;
+      attempt.leaseExpiresAt = new Date(input.now.getTime() + input.leaseTtlMs);
+      return true;
     });
   }
 
@@ -488,12 +697,15 @@ export class InMemoryRunStore implements RunStore {
     return false;
   }
 
-  async cancelRun(runId: string, now: Date): Promise<CancelResult> {
+  async cancelRun(runId: string, now: Date, expectedVersion?: number): Promise<CancelResult> {
     return this.transaction(() => {
       const run = this.runs.get(runId);
       if (!run) return { outcome: 'rejected', reason: 'run-missing' } satisfies CancelResult;
+      if (expectedVersion !== undefined && run.driverVersion !== expectedVersion)
+        return { outcome: 'rejected', reason: 'version-conflict' } satisfies CancelResult;
       if (['succeeded', 'failed', 'canceled'].includes(run.status))
         return { outcome: 'rejected', reason: 'terminal' } satisfies CancelResult;
+      run.driverVersion++;
       // Undispatched intents are dropped outright; dispatched calls stay open so
       // their receipts can record what the executor actually did before converging.
       for (const call of this.calls.values()) {
@@ -600,6 +812,26 @@ export class InMemoryRunStore implements RunStore {
             this.emit(run.id, 'run.canceled', { via: 'lease-expiry' }, input.now);
           }
           return { action: 'skipped', runId: run.id } as RecoveryAction;
+        }
+        // A durable rejection proves this attempt could not cross admission.
+        // A worker dying before writing its refusal is not an unknown effect.
+        if (call.approval?.status === 'rejected') {
+          call.status = run.status === 'canceling' ? 'canceled' : 'failed';
+          call.error = { code: 'tool_approval_rejected', message: 'Tool call was rejected' };
+          call.updatedAt = input.now;
+          this.emit(run.id, 'call.failed', { callId: call.id, code: call.error.code }, input.now);
+          if (run.status === 'canceling' && !this.hasInFlight(run.id)) {
+            run.status = 'canceled';
+            run.updatedAt = input.now;
+            this.emit(run.id, 'run.canceled', { via: 'rejected-approval-recovery' }, input.now);
+            return { action: 'run-canceled', runId: run.id } as RecoveryAction;
+          }
+          return {
+            action: 'call-failed',
+            runId: run.id,
+            callId: call.id,
+            code: call.error.code
+          } as RecoveryAction;
         }
         const deadlineExceeded =
           run.createdAt.getTime() + run.budget.runDeadlineMs <= input.now.getTime();

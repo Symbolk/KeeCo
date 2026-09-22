@@ -54,6 +54,9 @@ import type {
 import type { CandidateConfigurationResolutionRecord } from './candidate-configuration.js';
 import type { ValidationEvidenceRecord } from './validation-evidence.js';
 import type { InstallationDesiredConfigurationRecord } from './installation-configuration.js';
+import type { AdmissionCommit } from './admission-commit.js';
+import type { NativeBuildCommand, NativeBuildResult } from './native-build.js';
+import type { NativeConstructionCommand, NativeConstructionResult } from './native-construction.js';
 
 /**
  * Agent platform persistence port (P12a). Implementations must enforce the
@@ -93,6 +96,9 @@ export interface AgentPlatformStore {
   // P12b lifecycle: candidates and decisions are append-only; releases and
   // revocations are idempotent via uniqueness (insert returns null on replay).
   insertCandidate(candidate: AgentCandidateRecord): Promise<void>;
+  /** Atomically compare the draft version and persist native bytes, candidate and binding. */
+  commitNativeBuild(command: NativeBuildCommand): Promise<NativeBuildResult>;
+  commitNativeConstruction(command: NativeConstructionCommand): Promise<NativeConstructionResult>;
   getCandidate(tenantId: string, id: string): Promise<AgentCandidateRecord | null>;
   findCandidateByDigest(
     tenantId: string,
@@ -101,6 +107,14 @@ export interface AgentPlatformStore {
   ): Promise<AgentCandidateRecord | null>;
   listCandidates(tenantId: string, agentId: string): Promise<AgentCandidateRecord[]>;
 
+  /** Atomically commit/replay a decision and its exact approval revision.
+   * Serialize per candidate; repair historical missing revisions using the
+   * stored decision's provenance, never the retrying caller's metadata. */
+  commitAdmissionDecision(
+    decision: AdmissionDecisionRecord,
+    revisionId: string
+  ): Promise<AdmissionCommit>;
+  /** Low-level import/fixture operation. Online admission uses atomic commit. */
   insertDecision(decision: AdmissionDecisionRecord): Promise<void>;
   getDecision(tenantId: string, id: string): Promise<AdmissionDecisionRecord | null>;
   listDecisionsForCandidate(
@@ -415,6 +429,11 @@ export interface AgentPlatformStore {
     evidenceDigest: string
   ): Promise<ValidationEvidenceRecord | null>;
   /** Legacy ListEvidence: ordered by (created_at, id). */
+  listEvidenceForEvaluation(
+    tenantId: string,
+    candidateId: string,
+    environmentFingerprint: string
+  ): Promise<ValidationEvidenceRecord[]>;
   listEvidence(
     tenantId: string,
     agentId: string,

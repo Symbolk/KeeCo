@@ -108,6 +108,43 @@ const first = (entries: LedgerEntry[]): LedgerEntry => {
   return found;
 };
 
+describe('original helper shorthand request options', () => {
+  it('keeps reads and shorthand-body writes distinct, including raw bodies and quoted method keys', async () => {
+    const root = await ledgerFixture();
+    await writeFile(
+      join(root, 'src/client/shared/api/resources.ts'),
+      `
+      const body = { title: 'saved' };
+      const rawBody = new Uint8Array([1]);
+      apiQuery('/api/v1/resources');
+      apiRequest('/api/v1/resources', { body });
+      apiResponse('/api/v1/bytes', { rawBody });
+      apiRequest('/api/v1/explicit-read', { 'method': 'GET', body });
+      apiRequest('/api/v1/quoted-body', { 'body': body });
+    `
+    );
+    const frontend = await discoverFrontend(root);
+    const fresh = buildLedger({
+      frontend,
+      node: await discoverNodeRoutes(root),
+      evidenceIndex: new Map()
+    });
+    expect(fresh.entries.map((entry) => entry.key)).toEqual(
+      expect.arrayContaining([
+        'GET /api/v1/resources',
+        'POST /api/v1/resources',
+        'POST /api/v1/bytes',
+        'GET /api/v1/explicit-read',
+        'POST /api/v1/quoted-body'
+      ])
+    );
+    expect(fresh.entries.map((entry) => entry.key)).not.toContain('GET /api/v1/bytes');
+    expect(entryByKey(fresh.entries, 'POST /api/v1/bytes').needsReview).toContain(
+      'multipart-upload'
+    );
+  });
+});
+
 describe('api coverage ledger', () => {
   it('discovers frontend contracts, node routes and test-evidence locators', async () => {
     const s = await setup();
@@ -341,6 +378,11 @@ describe('api coverage ledger', () => {
     login.evidence = [
       {
         kind: 'acceptance',
+        businessEffect: {
+          kind: 'readback',
+          assertion: 'Fixture observes the persisted result',
+          statusCodes: [200]
+        },
         ref: 'apps/api/src/auth.ts',
         command: 'npx vitest run tests/login-acceptance.test.ts',
         result: {
@@ -358,6 +400,29 @@ describe('api coverage ledger', () => {
     const s = await setup();
     const { errors } = await validate(s, await acceptLogin(s));
     expect(errors).toEqual([]);
+  });
+
+  it('rejects error-only acceptance and reopens historical placeholder completion', async () => {
+    const s = await setup();
+    const ledger = await acceptLogin(s);
+    const entry = entryByKey(ledger.entries, 'POST /api/public/v1/login');
+    entry.evidence[0]!.businessEffect = {
+      kind: 'observable-effect',
+      assertion: 'Expected not implemented',
+      statusCodes: [501]
+    };
+    expect(
+      (await validate(s, ledger)).errors.some((error) =>
+        error.startsWith('acceptance-business-effect-missing:')
+      )
+    ).toBe(true);
+    const merged = mergeLedger({ fresh: s.fresh, previous: ledger });
+    const reopened = entryByKey(merged.entries, entry.key);
+    expect(reopened.status).toBe('partial');
+    expect(reopened.gaps).toContain('business-effect-acceptance-required');
+    expect(
+      reopened.evidence.some((evidence) => evidence.businessEffect?.statusCodes.includes(501))
+    ).toBe(true);
   });
 
   // [codex-repro-r2] replacing a route registration with a plain string const
@@ -418,6 +483,11 @@ describe('api coverage ledger', () => {
     login.evidence = [
       {
         kind: 'acceptance',
+        businessEffect: {
+          kind: 'readback',
+          assertion: 'Fixture observes the persisted result',
+          statusCodes: [200]
+        },
         ref: 'apps/api/src/auth.ts',
         command: 'npx vitest run tests/login.test.ts'
       }
@@ -497,6 +567,11 @@ describe('api coverage ledger', () => {
       evidence: [
         {
           kind: 'acceptance',
+          businessEffect: {
+            kind: 'readback',
+            assertion: 'Fixture observes the persisted result',
+            statusCodes: [200]
+          },
           ref: 'docs/verification/DOES-NOT-EXIST.md',
           command: 'never executed',
           // the repro passed a truthy string — not a structured success record
@@ -573,6 +648,11 @@ describe('api coverage ledger', () => {
         [
           {
             kind: 'acceptance',
+            businessEffect: {
+              kind: 'readback',
+              assertion: 'Fixture observes the persisted result',
+              statusCodes: [200]
+            },
             ref: 'deploy/edge.yaml',
             command: 'curl -fsS https://edge.example/robots.txt',
             result: { outcome: 'pass', exitCode: 0 },
@@ -590,6 +670,11 @@ describe('api coverage ledger', () => {
         [
           {
             kind: 'acceptance',
+            businessEffect: {
+              kind: 'readback',
+              assertion: 'Fixture observes the persisted result',
+              statusCodes: [200]
+            },
             ref: 'deploy/edge.yaml',
             command: 'curl -fsS https://edge.example/robots.txt',
             result: { outcome: 'pass', exitCode: 0 },
@@ -611,6 +696,11 @@ describe('api coverage ledger', () => {
         [
           {
             kind: 'acceptance',
+            businessEffect: {
+              kind: 'readback',
+              assertion: 'Fixture observes the persisted result',
+              statusCodes: [200]
+            },
             ref: 'deploy/edge.yaml',
             command: 'curl -fsS https://edge.example/robots.txt',
             result: { outcome: 'pass', exitCode: 0 },
@@ -638,6 +728,11 @@ describe('api coverage ledger', () => {
     login.evidence = [
       {
         kind: 'acceptance',
+        businessEffect: {
+          kind: 'readback',
+          assertion: 'Fixture observes the persisted result',
+          statusCodes: [200]
+        },
         ref: 'apps/api/src/auth.ts',
         command: 'npx vitest run tests/login.test.ts',
         result: { outcome: 'fail', exitCode: 1 },
@@ -710,6 +805,11 @@ describe('api coverage ledger', () => {
       evidence: [
         {
           kind: 'acceptance',
+          businessEffect: {
+            kind: 'readback',
+            assertion: 'Fixture observes the persisted result',
+            statusCodes: [200]
+          },
           ref: 'tests/auth.test.ts',
           command: 'npx vitest run tests/auth.test.ts',
           result: { outcome: 'pass', exitCode: 0 },
@@ -883,6 +983,11 @@ describe('api coverage ledger', () => {
       evidence: [
         {
           kind: 'acceptance',
+          businessEffect: {
+            kind: 'readback',
+            assertion: 'Fixture observes the persisted result',
+            statusCodes: [200]
+          },
           ref: 'apps/api/src/ws-channel.ts',
           command: 'npx vitest run tests/ws-channel.test.ts',
           result: { outcome: 'pass', exitCode: 0 },
@@ -989,6 +1094,11 @@ describe('api coverage ledger', () => {
       evidence: [
         {
           kind: 'acceptance',
+          businessEffect: {
+            kind: 'readback',
+            assertion: 'Fixture observes the persisted result',
+            statusCodes: [200]
+          },
           ref: 'tests/auth.test.ts',
           command: 'npx vitest run tests/auth.test.ts',
           result: { outcome: 'pass', exitCode: 0 },
@@ -1068,6 +1178,11 @@ describe('api coverage ledger', () => {
       evidence: [
         {
           kind: 'acceptance',
+          businessEffect: {
+            kind: 'readback',
+            assertion: 'Fixture observes the persisted result',
+            statusCodes: [200]
+          },
           ref: 'tests/auth.test.ts',
           command: 'npx vitest run tests/auth.test.ts',
           result: { outcome: 'pass', exitCode: 0 },

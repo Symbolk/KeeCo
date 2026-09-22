@@ -1,3 +1,4 @@
+import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -160,7 +161,7 @@ async function seeded(h: Harness, options: { artifact?: boolean; manifestDigest?
     requiredSuites: ['suite-smoke'],
     actor: 'author-1'
   });
-  const { revision } = await h.lifecycle.recordDecision({
+  const { revision } = await recordApprovalFixture(h.store, h.lifecycle, {
     tenantId: 't1',
     candidateId: candidate.id,
     outcome: 'approved',

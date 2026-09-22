@@ -1,15 +1,24 @@
 import { createHash } from 'node:crypto';
+import { toolUserArguments, requestedModelParameters } from '@keeco/agent-runtime';
+import type { CollaborationDefaultsStore } from './defaults.js';
+import type { CollaborationObservations, CollaborationRunObservation } from './observations.js';
+import type { CollaborationContextService } from './context.js';
+import type { CollaborationResourceProjection } from './resources.js';
 import type {
   AgentRunService,
   ExecutionBinding,
   ExecutionPrincipal,
   RunRecord,
-  RunStore
+  RunStore,
+  ModelSubmissionReference,
+  SubmissionRefusal
 } from '@keeco/agent-runtime';
 import type {
   BranchAgentBinding,
   CollaborationEventRow,
   CollaborationRecord,
+  EntryPlanRecord,
+  EntryPlanRef,
   MessageRecord,
   OuterBranch,
   OuterBranchStatus,
@@ -17,14 +26,18 @@ import type {
   OuterFailureCode,
   OuterRunPrincipal,
   OuterRunRecord,
+  OuterRunWaiting,
   OuterStatus,
   ParticipantRecord
 } from './domain.js';
 import {
   MAIN_THREAD_ID,
+  approvalDecisionDigest,
   checkAddParticipant,
   commandAllowed,
   canTransitionOuter,
+  entryPlanDigest,
+  entryPlanRequestDigest,
   innerIdempotencyKey,
   isRetryableFailure,
   isTerminalOuter,
@@ -36,6 +49,7 @@ import {
 } from './domain.js';
 import type {
   CollaborationStore,
+  CreateOuterRunInput,
   CollabScope,
   EventsPage,
   OuterPatch,
@@ -53,10 +67,14 @@ export interface ServiceObservation {
 }
 
 export interface CollaborationServiceOptions {
+  resourceProjection?: CollaborationResourceProjection;
+  observations?: CollaborationObservations;
+  defaults?: CollaborationDefaultsStore;
+  context?: CollaborationContextService;
   store: CollaborationStore;
   /** Inner execution authority (agent runtime service). */
   runs: AgentRunService;
-  /** Read access to the inner run ledger for reconciliation. */
+  /** Inner authority for reconciliation and durable call approval decisions. */
   runLedger: RunStore;
   scope: CollabScope;
   now?: () => Date;
@@ -103,10 +121,12 @@ export type SubmitRunOutcome =
   | { outcome: 'created'; run: OuterRunRecord }
   | { outcome: 'duplicate'; run: OuterRunRecord }
   | { outcome: 'conflict' }
+  | { outcome: 'rejected-model'; reason: SubmissionRefusal }
   | { outcome: 'rejected-agents' };
 
 export type CommandOutcome =
-  { outcome: 'accepted'; run: OuterRunRecord } | { outcome: 'rejected'; reason: string };
+  | { outcome: 'accepted'; run: OuterRunRecord; messageId?: string }
+  | { outcome: 'rejected'; reason: string };
 
 /** Legacy ChannelRunOutcome projection (P19 batch 45): durable state + answer. */
 export interface ChannelRunProjection {
@@ -173,7 +193,16 @@ export class CollaborationService {
   private readonly observe: (observation: ServiceObservation) => void;
   private readonly publishedAgents: PublishedAgentResolver;
 
+  private readonly context: CollaborationContextService | null;
+  private readonly defaults: CollaborationDefaultsStore | null;
+  private readonly observations: CollaborationObservations | null;
+  private readonly resourceProjection: CollaborationResourceProjection | null;
+
   constructor(options: CollaborationServiceOptions) {
+    this.resourceProjection = options.resourceProjection ?? null;
+    this.observations = options.observations ?? null;
+    this.defaults = options.defaults ?? null;
+    this.context = options.context ?? null;
     this.store = options.store;
     this.runs = options.runs;
     this.runLedger = options.runLedger;
@@ -187,20 +216,23 @@ export class CollaborationService {
     this.publishedAgents = options.publishedAgents ?? defaultPublishedAgents;
   }
 
-  async createCollaboration(input: {
-    kind: CollaborationRecord['kind'];
-    purpose: CollaborationRecord['purpose'];
-    title: string;
-    ownerId: string;
-  }): Promise<CollaborationRecord> {
+  async createCollaboration(
+    input: {
+      kind: CollaborationRecord['kind'];
+      purpose: CollaborationRecord['purpose'];
+      title: string;
+      ownerId: string;
+    },
+    scope: CollabScope = this.scope
+  ): Promise<CollaborationRecord> {
     const record = await this.store.createCollaboration({
       collaborationId: this.makeId('colb'),
       kind: input.kind,
       purpose: input.purpose,
       title: input.title,
       ownerId: input.ownerId,
-      tenantId: this.scope.tenantId,
-      workspaceId: this.scope.workspaceId,
+      tenantId: scope.tenantId,
+      workspaceId: scope.workspaceId,
       now: this.now()
     });
     this.observe({
@@ -224,19 +256,19 @@ export class CollaborationService {
    * fails closed (the channel session id embeds tenant+user in its hash, so
    * a mismatch means corruption, never reuse).
    */
-  async ensureCollaboration(input: {
-    collaborationId: string;
-    kind: CollaborationRecord['kind'];
-    purpose: CollaborationRecord['purpose'];
-    title: string;
-    ownerId: string;
-  }): Promise<{ record: CollaborationRecord; created: boolean }> {
+  async ensureCollaboration(
+    input: {
+      collaborationId: string;
+      kind: CollaborationRecord['kind'];
+      purpose: CollaborationRecord['purpose'];
+      title: string;
+      ownerId: string;
+    },
+    scope: CollabScope = this.scope
+  ): Promise<{ record: CollaborationRecord; created: boolean }> {
     const existing = await this.store.getCollaboration(input.collaborationId);
     if (existing) {
-      if (
-        existing.tenantId !== this.scope.tenantId ||
-        existing.workspaceId !== this.scope.workspaceId
-      )
+      if (existing.tenantId !== scope.tenantId || existing.workspaceId !== scope.workspaceId)
         throw new Error(`collaboration scope conflict: ${input.collaborationId}`);
       return { record: existing, created: false };
     }
@@ -246,8 +278,8 @@ export class CollaborationService {
       purpose: input.purpose,
       title: input.title,
       ownerId: input.ownerId,
-      tenantId: this.scope.tenantId,
-      workspaceId: this.scope.workspaceId,
+      tenantId: scope.tenantId,
+      workspaceId: scope.workspaceId,
       now: this.now()
     });
     this.observe({
@@ -427,12 +459,16 @@ export class CollaborationService {
     return this.store.getCollaboration(collaborationId);
   }
 
-  async listCollaborations(options: {
-    limit: number;
-    afterCreatedAt?: Date;
-    afterId?: string;
-  }): Promise<CollaborationRecord[]> {
-    return this.store.listCollaborations(this.scope, options);
+  async listCollaborations(
+    options: {
+      limit: number;
+      afterCreatedAt?: Date;
+      afterId?: string;
+      memberId?: string;
+    },
+    scope: CollabScope = this.scope
+  ): Promise<CollaborationRecord[]> {
+    return this.store.listCollaborations(scope, options);
   }
 
   async getOuterRun(runId: string): Promise<OuterRunRecord | null> {
@@ -440,34 +476,74 @@ export class CollaborationService {
   }
 
   async listOuterRuns(collaborationId: string | null, limit: number): Promise<OuterRunRecord[]> {
-    const runs = await this.store.listOuterRuns({ limit });
-    return collaborationId ? runs.filter((run) => run.collaborationId === collaborationId) : runs;
+    return this.store.listOuterRuns({
+      limit,
+      newestFirst: true,
+      ...(collaborationId ? { collaborationId } : {})
+    });
   }
 
   /**
    * Submit one user message execution: outer run received → planning → inner
    * agent run(s) queued → running. Idempotent by request key + semantic digest
-   * (collaboration, tenant/workspace, prompt, Agent set). `agents` (2–8 unique
+   * (collaboration, tenant/workspace, prompt, Agent set). `agents` (1–8 unique
    * ids) fans the run out to parallel branches bound through publishedAgents.
    */
   async submitRun(input: {
+    thinkingEffort?: 'low' | 'standard' | 'high' | undefined;
+    speedPreference?: 'fast' | 'balanced' | 'stable' | undefined;
+    modelPreference?: string | undefined;
+    modelParameters?: import('@keeco/agent-runtime').ModelParameterSelections | undefined;
+    modelParameterProfileRevision?: string | undefined;
+    /** Server-owned plan facts, never read from a transport body. */
+    model?: ModelSubmissionReference;
+    runtimeMode?: OuterRunRecord['runtimeMode'];
     collaborationId: string;
     requestKey: string;
     prompt: string;
     agents?: string[] | undefined;
+    /** Exact participant revisions from a server-owned entry plan. */
+    agentRevisions?: { agentId: string; revisionId: string; revisionDigest: string }[];
     /** Submitting principal (E01); persisted and inherited by every continuation. */
     principal?: OuterRunPrincipal | null;
+    approvalMode?: OuterRunRecord['approvalMode'];
+    contextPolicy?: 'smart' | 'isolated' | 'explicit' | undefined;
   }): Promise<SubmitRunOutcome> {
+    return this.submitRunInternal(input);
+  }
+
+  private async submitRunInternal(
+    input: Parameters<CollaborationService['submitRun']>[0],
+    plan?: EntryPlanRef
+  ): Promise<SubmitRunOutcome> {
     if (input.agents !== undefined) {
-      if (input.agents.length < 2 || input.agents.length > 8) return { outcome: 'rejected-agents' };
+      if (input.agents.length < 1 || input.agents.length > 8) return { outcome: 'rejected-agents' };
       if (new Set(input.agents).size !== input.agents.length) return { outcome: 'rejected-agents' };
     }
+    const collaboration = await this.store.getCollaboration(input.collaborationId);
+    if (!collaboration) return { outcome: 'conflict' };
+    const scope = { tenantId: collaboration.tenantId, workspaceId: collaboration.workspaceId };
+    let selected =
+      input.model ?? (input.modelPreference ? { identifier: input.modelPreference } : undefined);
+    if (input.modelPreference && input.model && input.modelPreference !== input.model.identifier)
+      return { outcome: 'rejected-model', reason: 'model_route_drift' };
     const digest = requestDigest({
-      tenantId: this.scope.tenantId,
-      workspaceId: this.scope.workspaceId,
+      tenantId: scope.tenantId,
+      workspaceId: scope.workspaceId,
       collaborationId: input.collaborationId,
       prompt: input.prompt,
+      ...(input.runtimeMode ? { runtimeMode: input.runtimeMode } : {}),
+      ...(input.thinkingEffort ? { thinkingEffort: input.thinkingEffort } : {}),
+      ...(input.speedPreference ? { speedPreference: input.speedPreference } : {}),
+      ...(selected ? { model: selected } : {}),
+      ...(input.modelParameters ? { modelParameters: input.modelParameters } : {}),
+      ...(input.modelParameterProfileRevision
+        ? { modelParameterProfileRevision: input.modelParameterProfileRevision }
+        : {}),
+      ...(input.approvalMode ? { approvalMode: input.approvalMode } : {}),
+      ...(input.contextPolicy ? { contextPolicy: input.contextPolicy } : {}),
       agents: input.agents ?? null,
+      ...(input.agentRevisions ? { agentRevisions: input.agentRevisions } : {}),
       principal: input.principal
         ? {
             kind: input.principal.subjectKind,
@@ -476,17 +552,97 @@ export class CollaborationService {
           }
         : null
     });
+    const existing = await this.store.getOuterRunByRequestKey(
+      scope,
+      input.collaborationId,
+      input.requestKey
+    );
+    if (existing) {
+      if (existing.requestDigest !== digest) return { outcome: 'conflict' };
+      if (plan) {
+        // Repair an old split receipt without resolving another publication.
+        const admitted = await this.store.admitEntryPlan({
+          ref: plan,
+          run: {
+            runId: existing.id,
+            collaborationId: input.collaborationId,
+            scope,
+            requestKey: input.requestKey,
+            requestDigest: digest,
+            maxAttempts: existing.maxAttempts,
+            prompt: input.prompt,
+            ...(input.runtimeMode ? { runtimeMode: input.runtimeMode } : {}),
+            principal: input.principal ?? null,
+            now: this.now()
+          }
+        });
+        if (admitted.outcome === 'rejected') return { outcome: 'conflict' };
+      }
+      return { outcome: 'duplicate', run: existing };
+    }
+    // Request identity is checked before consulting mutable settings. Plans already
+    // contain reviewed effective values and must never inherit current defaults.
+    if (
+      !plan &&
+      !input.model?.expected &&
+      input.principal?.subjectKind === 'user' &&
+      this.defaults
+    ) {
+      try {
+        const defaults = await this.defaults.read({
+          tenantId: scope.tenantId,
+          userId: input.principal.subjectId
+        });
+        if (defaults?.pluginIds.length)
+          return { outcome: 'rejected-model', reason: 'unknown_capability' };
+        if (defaults)
+          input = {
+            ...input,
+            ...(!input.modelPreference &&
+            !input.model &&
+            !input.agents?.length &&
+            defaults.modelPreference
+              ? { modelPreference: defaults.modelPreference }
+              : {}),
+            thinkingEffort: input.thinkingEffort ?? defaults.thinkingEffort,
+            speedPreference: input.speedPreference ?? defaults.speedPreference,
+            approvalMode: input.approvalMode ?? defaults.permissionMode
+          };
+      } catch {
+        return { outcome: 'rejected-model', reason: 'missing_service' };
+      }
+      selected =
+        input.model ?? (input.modelPreference ? { identifier: input.modelPreference } : undefined);
+    }
+    if (
+      input.agentRevisions &&
+      (input.agentRevisions.length !== input.agents?.length ||
+        input.agentRevisions.some((pin) => !input.agents?.includes(pin.agentId)) ||
+        new Set(input.agentRevisions.map((pin) => pin.agentId)).size !==
+          input.agentRevisions.length)
+    )
+      return { outcome: 'rejected-agents' };
     let branches: OuterBranch[] | null = null;
-    if (input.agents && input.agents.length >= 2) {
+    if (input.agents && input.agents.length >= 1) {
       branches = [];
       for (const agentId of input.agents) {
         const binding = await this.publishedAgents.resolve({
           agentId,
           collaborationId: input.collaborationId,
-          scope: this.scope,
+          scope,
           outerPrompt: input.prompt
         });
         if (!binding) return { outcome: 'rejected-agents' };
+        if (binding.agentId !== agentId) return { outcome: 'rejected-agents' };
+        const expected = input.agentRevisions?.find((pin) => pin.agentId === agentId);
+        if (
+          expected &&
+          (!binding.pin ||
+            binding.pin.revisionId !== expected.revisionId ||
+            `sha256:${binding.pin.revisionDigest.replace(/^sha256:/, '')}` !==
+              expected.revisionDigest)
+        )
+          return { outcome: 'rejected-agents' };
         branches.push({
           agentId: binding.agentId,
           innerRunId: null,
@@ -498,18 +654,78 @@ export class CollaborationService {
         });
       }
     }
-    const created = await this.store.createOuterRun({
+    let model: ModelSubmissionReference | undefined;
+    if (
+      selected ||
+      input.modelParameters ||
+      input.modelParameterProfileRevision ||
+      input.thinkingEffort ||
+      input.speedPreference
+    ) {
+      for (const branch of branches ?? [null]) {
+        const resolved = await this.runs.prepareModelSelection(
+          {
+            idempotencyKey: input.requestKey,
+            prompt: branch?.prompt ?? input.prompt,
+            ...(input.thinkingEffort ? { thinkingEffort: input.thinkingEffort } : {}),
+            ...(input.speedPreference ? { speedPreference: input.speedPreference } : {}),
+            ...(selected ? { modelPreference: selected.identifier } : {}),
+            ...(input.modelParameters ? { modelParameters: { ...input.modelParameters } } : {}),
+            ...(input.modelParameterProfileRevision
+              ? { modelParameterProfileRevision: input.modelParameterProfileRevision }
+              : {}),
+            tools: branch?.tools ?? []
+          },
+          {
+            principal: this.executionPrincipal({ ...scope, principal: input.principal ?? null }),
+            ...(selected ? { model: selected } : {}),
+            agent: branch?.binding
+              ? {
+                  agentId: branch.agentId,
+                  installationId: branch.binding.installationId,
+                  expected: branch.binding
+                }
+              : null
+          }
+        );
+        if (resolved.outcome === 'refused')
+          return { outcome: 'rejected-model', reason: resolved.reason };
+        if (
+          model &&
+          (model.expected?.modelCatalogId !== resolved.model.expected?.modelCatalogId ||
+            model.expected?.semanticDigest !== resolved.model.expected?.semanticDigest ||
+            model.expected?.parameterProfileDigest !==
+              resolved.model.expected?.parameterProfileDigest)
+        )
+          return { outcome: 'rejected-model', reason: 'model_route_drift' };
+        model = resolved.model;
+      }
+    }
+    const record: CreateOuterRunInput = {
+      ...(input.runtimeMode ? { runtimeMode: input.runtimeMode } : {}),
+      ...(model ? { model } : {}),
       runId: this.makeId('crun'),
       collaborationId: input.collaborationId,
-      scope: this.scope,
+      scope,
       requestKey: input.requestKey,
       requestDigest: digest,
       maxAttempts: 2,
       prompt: input.prompt,
       principal: input.principal ?? null,
+      captureContext: !!this.context,
+      ...(input.contextPolicy ? { contextPolicy: input.contextPolicy } : {}),
+      ...(input.approvalMode ? { approvalMode: input.approvalMode } : {}),
       branches,
       now: this.now()
-    });
+    };
+    const admission = plan ? await this.store.admitEntryPlan({ ref: plan, run: record }) : null;
+    if (admission?.outcome === 'rejected') return { outcome: 'conflict' };
+    const created = admission
+      ? {
+          outcome: admission.created ? ('created' as const) : ('duplicate' as const),
+          run: admission.run
+        }
+      : await this.store.createOuterRun(record);
     if (created.outcome !== 'created') return created;
     this.observe({
       layer: 'L1',
@@ -556,10 +772,13 @@ export class CollaborationService {
       {
         idempotencyKey: innerIdempotencyKey(current.collaborationId, current.requestKey, attempt),
         prompt: current.prompt,
+        ...(current.approvalMode ? { approvalMode: current.approvalMode } : {}),
         tools: []
       },
       {
         principal: this.executionPrincipal(current),
+        ...(current.model ? { model: current.model } : {}),
+        ...(current.context ? { context: current.context } : {}),
         existingBinding: inherited.single
       }
     );
@@ -612,7 +831,9 @@ export class CollaborationService {
   }
 
   /** Persisted outer principal → execution principal; unknown sources stay null (fail closed). */
-  private executionPrincipal(run: OuterRunRecord): ExecutionPrincipal | null {
+  private executionPrincipal(
+    run: Pick<OuterRunRecord, 'tenantId' | 'workspaceId' | 'principal'>
+  ): ExecutionPrincipal | null {
     const principal = run.principal;
     if (!principal) return null;
     if (
@@ -686,12 +907,19 @@ export class CollaborationService {
             index
           ),
           prompt: branch.prompt ?? current.prompt,
+          ...(current.approvalMode ? { approvalMode: current.approvalMode } : {}),
           tools: branch.tools ?? []
         },
         {
           principal: this.executionPrincipal(current),
+          ...(current.model ? { model: current.model } : {}),
+          ...(current.context ? { context: current.context } : {}),
           agent: branch.binding
-            ? { agentId: branch.agentId, installationId: branch.binding.installationId }
+            ? {
+                agentId: branch.agentId,
+                installationId: branch.binding.installationId,
+                expected: branch.binding
+              }
             : null,
           existingBinding: inherited.byAgent.get(branch.agentId) ?? null
         }
@@ -765,14 +993,109 @@ export class CollaborationService {
    * exclusively through its own outbox.
    */
   async reconcile(runId: string): Promise<OuterRunRecord | null> {
-    const run = await this.store.getOuterRun(runId);
+    const run = await this.converge(runId);
+    if (run && isTerminalOuter(run.status) && this.resourceProjection) {
+      try {
+        await this.resourceProjection.refresh(run.id);
+      } catch {
+        this.resourceProjectionFailed(run.id);
+      }
+    }
+    return run;
+  }
+
+  private resourceProjectionFailed(runId?: string): void {
+    try {
+      this.observe({
+        layer: 'L1',
+        level: 'warn',
+        component: 'collaboration',
+        name: 'resource.projection_failed',
+        message: 'Resource projection remains pending for repair',
+        ...(runId ? { runId } : {})
+      });
+    } catch {
+      /* Diagnostic observers cannot change execution convergence. */
+    }
+  }
+
+  private async converge(runId: string): Promise<OuterRunRecord | null> {
+    let run = await this.store.getOuterRun(runId);
+    if (run && this.observations) {
+      try {
+        await this.observations.refresh(run.id);
+      } catch {
+        try {
+          this.observe({
+            layer: 'L1',
+            level: 'warn',
+            component: 'collaboration',
+            name: 'activity.projection_failed',
+            message: 'Public activity projection is unavailable',
+            collaborationId: run.collaborationId,
+            runId: run.id
+          });
+        } catch {
+          // Diagnostics cannot prevent convergence of the native execution authority.
+        }
+      }
+    }
     if (!run || isTerminalOuter(run.status)) return run;
+    if (run.status === 'waiting_input' && run.waiting?.nativeCall) {
+      const native = run.waiting.nativeCall;
+      const inner = await this.runLedger.getRun(native.runId);
+      const call = (await this.runLedger.listCalls(native.runId)).find(
+        (item) => item.id === native.callId
+      );
+      const siblingFailed = (
+        await Promise.all(
+          (run.branches ?? [])
+            .filter((branch) => branch.innerRunId && branch.innerRunId !== native.runId)
+            .map((branch) => this.runLedger.getRun(branch.innerRunId!))
+        )
+      ).some((sibling) => sibling?.status === 'failed' || sibling?.status === 'canceled');
+      if (
+        !siblingFailed &&
+        inner?.status === 'running' &&
+        !inner.barrier.active &&
+        call?.generation === inner.leaseGeneration &&
+        call.status === 'intended' &&
+        call.approval?.status === 'pending' &&
+        call.approval.requestDigest === native.requestDigest
+      )
+        return run;
+      // A decision may have committed before the process died. The native
+      // ledger is authoritative; clear only the exact observed wait, no CAS rebase.
+      const updated = await this.store.updateOuterRun(
+        run.id,
+        run.version,
+        {
+          status: 'running',
+          waiting: null,
+          event: {
+            type: 'run.approval_resolved',
+            payload: {
+              runId: run.id,
+              interactionId: run.waiting.interactionId,
+              nativeCall: native,
+              decision: call?.approval?.status ?? 'stale'
+            }
+          }
+        },
+        this.now()
+      );
+      if (!updated) return this.store.getOuterRun(run.id);
+      run = updated;
+    }
     if (isWaitingStatus(run.status)) return run;
     if (run.status === 'received' || run.status === 'planning') {
       // Crash between createOuterRun and inner submission: restart the attempt.
       return this.startAttempt(run);
     }
-    if (run.branches) return this.reconcileBranches(run);
+    if (run.branches) {
+      const reconciled = await this.reconcileBranches(run);
+      return this.projectNativeApproval(reconciled);
+    }
     if (!run.innerRunId) return run;
     const inner = await this.runLedger.getRun(run.innerRunId);
     if (!inner) return run;
@@ -781,7 +1104,7 @@ export class CollaborationService {
       // inner authority onto it (idempotent if the cancel already landed).
       if (run.status === 'cancelling' || run.status === 'interrupted')
         await this.runs.cancel(inner.id);
-      return run;
+      return this.projectNativeApproval(run);
     }
     switch (inner.status) {
       case 'succeeded':
@@ -805,7 +1128,7 @@ export class CollaborationService {
           }
         });
       case 'canceled':
-        if (run.status === 'cancelling') {
+        if (run.status === 'cancelling' || run.status === 'running') {
           return this.cas(run, {
             status: 'cancelled',
             event: { type: 'run.cancelled', payload: { runId: run.id, via: 'convergence' } }
@@ -816,6 +1139,62 @@ export class CollaborationService {
       default:
         return run;
     }
+  }
+
+  /** Serializes pending native approvals onto the original one-interaction UI.
+   * Other branches keep their own pending intents and are never auto-approved. */
+  private async projectNativeApproval(run: OuterRunRecord): Promise<OuterRunRecord> {
+    if (run.status !== 'running') return run;
+    const ids = run.branches
+      ? run.branches.flatMap((branch) => (branch.innerRunId ? [branch.innerRunId] : []))
+      : run.innerRunId
+        ? [run.innerRunId]
+        : [];
+    for (const id of ids) {
+      const inner = await this.runLedger.getRun(id);
+      if (!inner || inner.status !== 'running' || inner.barrier.active) continue;
+      const call = (await this.runLedger.listCalls(id)).find(
+        (item) =>
+          item.generation === inner.leaseGeneration &&
+          item.status === 'intended' &&
+          item.approval?.status === 'pending'
+      );
+      if (!call?.approval) continue;
+      const preview = JSON.stringify(toolUserArguments(call.input));
+      const waiting: OuterRunWaiting = {
+        question: `批准工具调用 ${call.capabilityId}`,
+        askedAt: call.approval.requestedAt,
+        kind: 'approval',
+        interactionId: this.makeId('ap'),
+        expectedVersion: run.version + 1,
+        nativeCall: {
+          runId: id,
+          callId: call.id,
+          requestDigest: call.approval.requestDigest,
+          capabilityId: call.capabilityId,
+          preview: preview.slice(0, 4096),
+          previewTruncated: preview.length > 4096
+        }
+      };
+      return (
+        (await this.store.updateOuterRun(
+          run.id,
+          run.version,
+          {
+            status: 'waiting_input',
+            waiting,
+            event: {
+              type: 'run.waiting_approval',
+              payload: { runId: run.id, question: waiting.question, waiting }
+            }
+          },
+          this.now()
+        )) ??
+        (await this.store.getOuterRun(run.id)) ??
+        run
+      );
+    }
+    return run;
   }
 
   /**
@@ -848,6 +1227,13 @@ export class CollaborationService {
     let failedBranch: { branch: OuterBranch; inner: RunRecord } | null = null;
     for (const branch of branches) {
       const inner = branch.innerRunId ? innerById.get(branch.innerRunId) : undefined;
+      if (inner && (inner.status === 'failed' || inner.status === 'canceled')) {
+        failedBranch = { branch, inner };
+        break;
+      }
+    }
+    for (const branch of branches) {
+      const inner = branch.innerRunId ? innerById.get(branch.innerRunId) : undefined;
       if (!inner) continue;
       const observed = branchStatusOf(inner.status);
       const output =
@@ -871,6 +1257,7 @@ export class CollaborationService {
           }
         }
       });
+      if (current.status === 'waiting_input' && current.waiting?.nativeCall) return current;
       if (observed === 'failed' && !failedBranch)
         failedBranch = { branch: { ...branch, status: observed, output }, inner };
     }
@@ -894,16 +1281,30 @@ export class CollaborationService {
       }
       const join = joinBranchOutputs(current.branches ?? branches);
       const code = mapInnerFailure(failedBranch.inner.failure?.code ?? 'internal_error');
-      const outerStatus = join.kind === 'partial' ? 'partial' : 'failed';
+      const outerStatus =
+        join.kind === 'partial'
+          ? 'partial'
+          : failedBranch.inner.status === 'canceled'
+            ? 'cancelled'
+            : 'failed';
       return this.cas(current, {
         status: outerStatus,
-        failure: {
-          code,
-          message:
-            failedBranch.inner.failure?.message ?? `Branch ${failedBranch.branch.agentId} failed`
-        },
+        failure:
+          outerStatus === 'cancelled'
+            ? null
+            : {
+                code,
+                message:
+                  failedBranch.inner.failure?.message ??
+                  `Branch ${failedBranch.branch.agentId} failed`
+              },
         event: {
-          type: outerStatus === 'partial' ? 'run.partial' : 'run.failed',
+          type:
+            outerStatus === 'partial'
+              ? 'run.partial'
+              : outerStatus === 'cancelled'
+                ? 'run.cancelled'
+                : 'run.failed',
           payload: {
             runId: current.id,
             agentId: failedBranch.branch.agentId,
@@ -965,7 +1366,19 @@ export class CollaborationService {
       const after = await this.reconcile(run.id);
       if (after && after.status !== before) advanced += 1;
     }
+    if (this.resourceProjection) {
+      try {
+        await this.resourceProjection.drain(limit);
+      } catch {
+        this.resourceProjectionFailed();
+      }
+    }
     return advanced;
+  }
+
+  /** Authorized transports attach the same durable projection to REST and live snapshots. */
+  async runObservations(runId: string): Promise<CollaborationRunObservation | null> {
+    return this.observations?.runView(runId) ?? null;
   }
 
   /**
@@ -995,7 +1408,9 @@ export class CollaborationService {
       for (const branch of run.branches) {
         const output =
           branch.output ??
-          (branch.innerRunId ? ((await this.runLedger.getRun(branch.innerRunId))?.output ?? null) : null);
+          (branch.innerRunId
+            ? ((await this.runLedger.getRun(branch.innerRunId))?.output ?? null)
+            : null);
         if (output !== null && output.trim() !== '') parts.push(output.trim());
       }
       return parts.join('\n\n');
@@ -1119,7 +1534,14 @@ export class CollaborationService {
       return { outcome: 'rejected', reason: 'multi-branch-unsupported' };
     const updated = await this.cas(run, {
       status: 'waiting_input',
-      waiting: { question, askedAt: this.now().toISOString(), kind: 'input' },
+      waiting: {
+        question,
+        askedAt: this.now().toISOString(),
+        kind: 'input',
+        interactionId: this.makeId('ia'),
+        // The CAS bumps the version exactly once; bind the pending request to it.
+        expectedVersion: run.version + 1
+      },
       event: { type: 'run.waiting_input', payload: { runId: run.id, question } }
     });
     // The current attempt stops while waiting; a continuation attempt starts
@@ -1135,14 +1557,56 @@ export class CollaborationService {
   /** Resolves waiting_input: records the answer and starts a continuation attempt. */
   async submitInput(
     runId: string,
-    input: { authorId: string; answer: string }
+    input: {
+      authorId: string;
+      answer: string;
+      thinkingEffort?: 'low' | 'standard' | 'high';
+      speedPreference?: 'fast' | 'balanced' | 'stable';
+      modelPreference?: string;
+      modelParameters?: import('@keeco/agent-runtime').ModelParameterSelections;
+      modelParameterProfileRevision?: string;
+      /** P06: when given, must match the pending interaction exactly. */
+      interactionId?: string;
+      /** P06: when given, must equal the run version at answer time. */
+      expectedVersion?: number;
+    }
   ): Promise<CommandOutcome> {
     let run = await this.store.getOuterRun(runId);
     if (!run) return { outcome: 'rejected', reason: 'run-missing' };
     if (run.status !== 'waiting_input') return { outcome: 'rejected', reason: 'not-waiting-input' };
+    if (
+      input.modelPreference ||
+      input.modelParameters ||
+      input.modelParameterProfileRevision ||
+      input.thinkingEffort ||
+      input.speedPreference
+    ) {
+      let requested;
+      try {
+        requested = requestedModelParameters(input);
+      } catch {
+        return { outcome: 'rejected', reason: 'model-selection-mismatch' };
+      }
+      const inherited = await this.inheritedBindings(run);
+      const identifier = run.model?.identifier ?? inherited.single?.model?.identifier;
+      const parameters = run.model?.parameters ?? inherited.single?.model?.parameters;
+      const revision =
+        run.model?.parameterProfileRevision ?? inherited.single?.model?.parameterProfileRevision;
+      if (
+        (input.modelPreference && identifier !== input.modelPreference) ||
+        (input.modelParameterProfileRevision && input.modelParameterProfileRevision !== revision) ||
+        (requested && Object.entries(requested).some(([key, value]) => parameters?.[key] !== value))
+      )
+        return { outcome: 'rejected', reason: 'model-selection-mismatch' };
+    }
     if (run.waiting?.kind === 'approval')
       return { outcome: 'rejected', reason: 'waiting-approval' };
-    await this.store.postMessage({
+    if (
+      (input.interactionId !== undefined && input.interactionId !== run.waiting?.interactionId) ||
+      (input.expectedVersion !== undefined && input.expectedVersion !== run.version)
+    )
+      return { outcome: 'rejected', reason: 'input-mismatch' };
+    const message = await this.store.postMessage({
       messageId: this.makeId('msg'),
       collaborationId: run.collaborationId,
       threadId: MAIN_THREAD_ID,
@@ -1153,17 +1617,31 @@ export class CollaborationService {
       content: input.answer,
       now: this.now()
     });
+    if (message.outcome !== 'posted') return { outcome: 'rejected', reason: message.reason };
+    const previousPrompt = run.prompt;
     run = await this.cas(run, {
       status: 'received',
       continuationRunId: run.innerRunId,
       prompt: `${run.prompt}\n\n[User input]\n${input.answer}`,
+      ...(run.branches?.length === 1
+        ? {
+            branches: run.branches.map((branch) => ({
+              ...branch,
+              prompt: `${branch.prompt ?? previousPrompt}\n\n[User input]\n${input.answer}`
+            }))
+          }
+        : {}),
       waiting: null,
       event: {
         type: 'run.input_received',
         payload: { runId: run.id, continuationRunId: run.innerRunId }
       }
     });
-    return { outcome: 'accepted', run: await this.startAttempt(run) };
+    return {
+      outcome: 'accepted',
+      run: await this.startAttempt(run),
+      messageId: message.message.id
+    };
   }
 
   /**
@@ -1178,7 +1656,13 @@ export class CollaborationService {
       return { outcome: 'rejected', reason: 'multi-branch-unsupported' };
     const updated = await this.cas(run, {
       status: 'waiting_input',
-      waiting: { question, askedAt: this.now().toISOString(), kind: 'approval' },
+      waiting: {
+        question,
+        askedAt: this.now().toISOString(),
+        kind: 'approval',
+        interactionId: this.makeId('ap'),
+        expectedVersion: run.version + 1
+      },
       event: { type: 'run.waiting_approval', payload: { runId: run.id, question } }
     });
     if (updated.innerRunId) {
@@ -1190,12 +1674,89 @@ export class CollaborationService {
 
   async decideApproval(
     runId: string,
-    decision: { authorId: string; approved: boolean; note?: string }
+    decision: {
+      authorId: string;
+      approved: boolean;
+      note?: string;
+      /** P06: when given, must match the pending approval interaction exactly. */
+      interactionId?: string;
+      /** P06: when given, must equal the run version at decision time. */
+      expectedVersion?: number;
+      /** P06: server-issued action key/digest echoed by the client; verified when given. */
+      decisionKey?: string;
+      decisionDigest?: string;
+    }
   ): Promise<CommandOutcome> {
     let run = await this.store.getOuterRun(runId);
     if (!run) return { outcome: 'rejected', reason: 'run-missing' };
+    const interaction = decision.interactionId
+      ? await this.store.getApprovalInteraction(runId, decision.interactionId)
+      : null;
+    if (interaction?.nativeCall) {
+      const principal = this.executionPrincipal(run);
+      if (
+        !principal ||
+        principal.subject.kind !== 'user' ||
+        principal.subject.id !== decision.authorId
+      )
+        return { outcome: 'rejected', reason: 'approval-owner-required' };
+      const key = decision.approved ? 'approve' : 'reject';
+      if (
+        decision.expectedVersion !== interaction.expectedVersion ||
+        decision.decisionKey !== key ||
+        decision.decisionDigest !==
+          approvalDecisionDigest({
+            runId,
+            interactionId: decision.interactionId!,
+            expectedVersion: interaction.expectedVersion!,
+            decisionKey: key
+          })
+      )
+        return { outcome: 'rejected', reason: 'approval-mismatch' };
+      const native = interaction.nativeCall;
+      const call = (await this.runLedger.listCalls(native.runId)).find(
+        (item) => item.id === native.callId
+      );
+      const choice = decision.approved ? 'approved' : 'rejected';
+      if (
+        call?.approval?.status === 'pending' &&
+        (run.status !== 'waiting_input' ||
+          run.waiting?.interactionId !== interaction.interactionId ||
+          run.version !== decision.expectedVersion)
+      )
+        return { outcome: 'rejected', reason: 'approval-mismatch' };
+      const result = await this.runLedger.decideApproval({
+        runId: native.runId,
+        callId: native.callId,
+        requestDigest: native.requestDigest,
+        decision: choice,
+        principal,
+        now: this.now()
+      });
+      if (result.outcome === 'rejected')
+        return { outcome: 'rejected', reason: 'approval-mismatch' };
+      return { outcome: 'accepted', run: (await this.reconcile(runId)) ?? run };
+    }
+    if (run.waiting?.nativeCall) return { outcome: 'rejected', reason: 'approval-mismatch' };
     if (run.status !== 'waiting_input' || run.waiting?.kind !== 'approval')
       return { outcome: 'rejected', reason: 'not-waiting-approval' };
+    if (
+      (decision.interactionId !== undefined &&
+        decision.interactionId !== run.waiting.interactionId) ||
+      (decision.expectedVersion !== undefined && decision.expectedVersion !== run.version)
+    )
+      return { outcome: 'rejected', reason: 'approval-mismatch' };
+    if (decision.decisionKey !== undefined || decision.decisionDigest !== undefined) {
+      const key = decision.approved ? 'approve' : 'reject';
+      const expected = approvalDecisionDigest({
+        runId: run.id,
+        interactionId: run.waiting.interactionId ?? '',
+        expectedVersion: run.version,
+        decisionKey: key
+      });
+      if (decision.decisionKey !== key || decision.decisionDigest !== expected)
+        return { outcome: 'rejected', reason: 'approval-mismatch' };
+    }
     if (!decision.approved) {
       return {
         outcome: 'accepted',
@@ -1219,6 +1780,482 @@ export class CollaborationService {
       }
     });
     return { outcome: 'accepted', run: await this.startAttempt(run) };
+  }
+
+  // -------------------------------------------------------------------------
+  // Entry plans (P06: plan.draft / plan.get / plan.confirm)
+  // -------------------------------------------------------------------------
+
+  /**
+   * Drafts one immutable entry plan revision (P06). Replayed requestKeys
+   * return the original revision (created=false); an `expected` ref chains a
+   * new revision onto the stored latest — a stale or foreign ref mismatches.
+   * Participants are resolved through the published-agent authority: agent ids
+   * whose installation pin cannot be proven are omitted and recorded in
+   * degradationReason instead of being invented.
+   */
+  async draftPlan(input: {
+    principal?: OuterRunPrincipal | null;
+    collaborationId: string;
+    requestKey: string;
+    goal: string;
+    expected?: EntryPlanRef;
+    contextPolicy?: 'smart' | 'isolated' | 'explicit';
+    agentIds?: string[];
+    plugins?: {
+      collaborationPluginIds: string[];
+      agentOverrides: { agentId: string; addPluginIds: string[]; excludePluginIds: string[] }[];
+    };
+    permissionMode?: 'always_ask' | 'on_demand' | 'full_access';
+    modelPreference?: string;
+    runtimeMode?: OuterRunRecord['runtimeMode'];
+    modelParameters?: import('@keeco/agent-runtime').ModelParameterSelections;
+    modelParameterProfileRevision?: string;
+    thinkingEffort?: 'low' | 'standard' | 'high';
+    speedPreference?: 'fast' | 'balanced' | 'stable';
+    knowledgeGrants?: Record<string, unknown>[];
+    attachmentIds?: string[];
+  }): Promise<
+    | { outcome: 'drafted'; plan: EntryPlanRecord; created: boolean }
+    | { outcome: 'rejected'; reason: string }
+  > {
+    const collaboration = await this.store.getCollaboration(input.collaborationId);
+    if (!collaboration) return { outcome: 'rejected', reason: 'collaboration-missing' };
+    if (!input.goal.trim()) return { outcome: 'rejected', reason: 'goal-empty' };
+    if (
+      input.agentIds &&
+      (input.agentIds.length > 8 ||
+        input.agentIds.some((id) => !id.trim()) ||
+        new Set(input.agentIds).size !== input.agentIds.length)
+    )
+      return { outcome: 'rejected', reason: 'plan-agents-invalid' };
+    const digest = entryPlanRequestDigest({
+      ...(input.principal
+        ? { draftPrincipal: { kind: input.principal.subjectKind, id: input.principal.subjectId } }
+        : {}),
+      ...(input.permissionMode ? { permissionInput: input.permissionMode } : {}),
+      ...(input.plugins ? { pluginInputs: input.plugins } : {}),
+      collaborationId: input.collaborationId,
+      goal: input.goal,
+      expected: input.expected ?? null,
+      contextPolicy: input.contextPolicy ?? 'smart',
+      agentIds: input.agentIds ?? [],
+      plugins: input.plugins ?? { collaborationPluginIds: [], agentOverrides: [] },
+      permissionMode: input.permissionMode ?? 'on_demand',
+      modelPreference: input.modelPreference ?? '',
+      runtimeMode: input.runtimeMode ?? null,
+      ...(input.modelParameters
+        ? {
+            modelParameters: Object.fromEntries(
+              Object.entries(input.modelParameters).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+            )
+          }
+        : {}),
+      ...(input.modelParameterProfileRevision
+        ? { modelParameterProfileRevision: input.modelParameterProfileRevision }
+        : {}),
+      thinkingEffort: input.thinkingEffort ?? 'standard',
+      speedPreference: input.speedPreference ?? 'balanced',
+      ...(input.thinkingEffort || input.speedPreference
+        ? {
+            preferenceInputs: {
+              thinkingEffort: input.thinkingEffort ?? null,
+              speedPreference: input.speedPreference ?? null
+            }
+          }
+        : {}),
+      knowledgeGrants: input.knowledgeGrants ?? [],
+      attachmentIds: input.attachmentIds ?? []
+    });
+    const replay = await this.store.getEntryPlanByRequestKey(
+      input.collaborationId,
+      input.requestKey
+    );
+    if (replay) {
+      if (
+        replay.requestDigest !== digest ||
+        entryPlanDigest(replay.planId, replay.planRevision, replay.content) !== replay.digest
+      )
+        return { outcome: 'rejected', reason: 'plan-request-conflict' };
+      return { outcome: 'drafted', plan: replay, created: false };
+    }
+
+    if (input.principal?.subjectKind === 'user' && this.defaults) {
+      try {
+        const defaults = await this.defaults.read({
+          tenantId: collaboration.tenantId,
+          userId: input.principal.subjectId
+        });
+        if (defaults)
+          input = {
+            ...input,
+            ...(!input.modelPreference && !input.agentIds?.length && defaults.modelPreference
+              ? { modelPreference: defaults.modelPreference }
+              : {}),
+            thinkingEffort: input.thinkingEffort ?? defaults.thinkingEffort,
+            speedPreference: input.speedPreference ?? defaults.speedPreference,
+            permissionMode: input.permissionMode ?? defaults.permissionMode,
+            plugins: input.plugins ?? {
+              collaborationPluginIds: [...defaults.pluginIds],
+              agentOverrides: []
+            }
+          };
+      } catch {
+        return { outcome: 'rejected', reason: 'plan-defaults-unavailable' };
+      }
+    }
+
+    let planId = this.makeId('plan');
+    let planRevision = 1;
+    let supersedes: EntryPlanRef | null = null;
+    if (input.expected) {
+      const latest = await this.store.getEntryPlan(input.collaborationId, input.expected.planId);
+      if (
+        !latest ||
+        latest.planRevision !== input.expected.planRevision ||
+        latest.digest !== input.expected.digest
+      )
+        return { outcome: 'rejected', reason: 'plan-mismatch' };
+      planId = input.expected.planId;
+      planRevision = input.expected.planRevision + 1;
+      supersedes = { ...input.expected };
+    }
+
+    const executionAgents: import('@keeco/agent-runtime').AgentSubmissionReference[] = [];
+    const participants: Array<{
+      capability: { id: string; revision: string; digest: string };
+      role: string;
+      rationale: string;
+    }> = [];
+    let degradationReason = '';
+    const unresolved: string[] = [];
+    for (const agentId of input.agentIds ?? []) {
+      const binding = await this.publishedAgents.resolve({
+        agentId,
+        collaborationId: input.collaborationId,
+        scope: { tenantId: collaboration.tenantId, workspaceId: collaboration.workspaceId },
+        outerPrompt: input.goal
+      });
+      const pin = binding?.pin;
+      // Pins in the wild carry the authority-digest form ('sha256:<hex>');
+      // normalize before minting the capability digest — never double-prefix.
+      const hex = pin?.revisionDigest.startsWith('sha256:')
+        ? pin.revisionDigest.slice('sha256:'.length)
+        : (pin?.revisionDigest ?? '');
+      if (!binding || !pin || !/^[0-9a-f]{64}$/.test(hex)) {
+        unresolved.push(agentId);
+        continue;
+      }
+      executionAgents.push({ agentId, installationId: pin.installationId, expected: pin });
+      participants.push({
+        capability: {
+          id: agentId,
+          revision: pin.revisionId,
+          digest: `sha256:${hex}`
+        },
+        role: 'contributor',
+        rationale: ''
+      });
+    }
+    if (unresolved.length) degradationReason = `agent-pin-unresolved: ${unresolved.join(',')}`;
+
+    let model: ModelSubmissionReference | undefined;
+    if (
+      input.modelPreference ||
+      input.modelParameters ||
+      input.modelParameterProfileRevision ||
+      input.thinkingEffort ||
+      input.speedPreference
+    ) {
+      for (const execution of executionAgents.length ? executionAgents : [null]) {
+        const resolved = await this.runs.prepareModelSelection(
+          {
+            idempotencyKey: input.requestKey,
+            prompt: input.goal,
+            ...(input.thinkingEffort ? { thinkingEffort: input.thinkingEffort } : {}),
+            ...(input.speedPreference ? { speedPreference: input.speedPreference } : {}),
+            ...(input.modelPreference ? { modelPreference: input.modelPreference } : {}),
+            ...(input.modelParameters ? { modelParameters: { ...input.modelParameters } } : {}),
+            ...(input.modelParameterProfileRevision
+              ? { modelParameterProfileRevision: input.modelParameterProfileRevision }
+              : {})
+          },
+          {
+            ...(execution ? { agent: execution } : {}),
+            principal: this.executionPrincipal({
+              ...collaboration,
+              principal: input.principal ?? null
+            })
+          }
+        );
+        if (resolved.outcome === 'refused')
+          return { outcome: 'rejected', reason: `plan-model:${resolved.reason}` };
+        if (
+          model &&
+          (model.expected?.modelCatalogId !== resolved.model.expected?.modelCatalogId ||
+            model.expected?.semanticDigest !== resolved.model.expected?.semanticDigest ||
+            model.expected?.parameterProfileDigest !==
+              resolved.model.expected?.parameterProfileDigest)
+        )
+          return { outcome: 'rejected', reason: 'plan-model:model_route_drift' };
+        model = resolved.model;
+      }
+    }
+
+    const permissionMode = input.permissionMode ?? 'on_demand';
+    const content: Record<string, unknown> = {
+      ...(model ? { modelSelection: model } : {}),
+      goal: input.goal,
+      collaborationId: input.collaborationId,
+      contextPolicy: input.contextPolicy ?? 'smart',
+      participants,
+      plugins: input.plugins ?? { collaborationPluginIds: [], agentOverrides: [] },
+      pluginCapabilities: [],
+      knowledgeGrants: input.knowledgeGrants ?? [],
+      runtimeMode: input.runtimeMode ?? null,
+      permissionMode,
+      attachmentIds: input.attachmentIds ?? [],
+      rationale: [],
+      degradationReason,
+      artifacts: [],
+      preferences: {
+        permissionMode,
+        modelPreference: input.modelPreference ?? '',
+        ...(input.modelParameters ? { modelParameters: input.modelParameters } : {}),
+        ...(input.modelParameterProfileRevision
+          ? { modelParameterProfileRevision: input.modelParameterProfileRevision }
+          : {}),
+        thinkingEffort: input.thinkingEffort ?? 'standard',
+        speedPreference: input.speedPreference ?? 'balanced'
+      },
+      compilationModelId: ''
+    };
+    const record: EntryPlanRecord = {
+      planId,
+      planRevision,
+      digest: entryPlanDigest(planId, planRevision, content),
+      collaborationId: input.collaborationId,
+      tenantId: collaboration.tenantId,
+      workspaceId: collaboration.workspaceId,
+      requestKey: input.requestKey,
+      requestDigest: digest,
+      supersedes,
+      content,
+      createdAt: this.now(),
+      confirmedRunId: null,
+      confirmedAt: null
+    };
+    const stored = await this.store.createEntryPlan(record);
+    if (!stored) return { outcome: 'rejected', reason: 'plan-mismatch' };
+    return { outcome: 'drafted', plan: stored.record, created: stored.created };
+  }
+
+  /** Reads one exact plan revision; a digest mismatch is a conflict, not a read. */
+  async getPlan(
+    collaborationId: string,
+    ref: EntryPlanRef
+  ): Promise<
+    { outcome: 'found'; plan: EntryPlanRecord } | { outcome: 'rejected'; reason: string }
+  > {
+    const plan = await this.store.getEntryPlan(collaborationId, ref.planId, ref.planRevision);
+    if (!plan) return { outcome: 'rejected', reason: 'plan-not-found' };
+    if (
+      plan.digest !== ref.digest ||
+      entryPlanDigest(plan.planId, plan.planRevision, plan.content) !== plan.digest
+    )
+      return { outcome: 'rejected', reason: 'plan-mismatch' };
+    return { outcome: 'found', plan };
+  }
+
+  /**
+   * Confirms a plan revision into exactly one outer run (P06). The store CAS
+   * on confirmedRunId makes retries idempotent: a replayed confirm returns
+   * the original run with created=false. The run inherits the plan's goal and
+   * resolved participant agents, and the caller's principal (E01).
+   */
+  async confirmPlan(
+    collaborationId: string,
+    ref: EntryPlanRef,
+    principal?: OuterRunPrincipal | null
+  ): Promise<
+    | { outcome: 'confirmed'; plan: EntryPlanRecord; run: OuterRunRecord; created: boolean }
+    | { outcome: 'rejected'; reason: string }
+  > {
+    const found = await this.getPlan(collaborationId, ref);
+    if (found.outcome !== 'found') return found;
+    const plan = found.plan;
+    if (plan.confirmedRunId) {
+      const run = await this.store.getOuterRun(plan.confirmedRunId);
+      if (!run) return { outcome: 'rejected', reason: 'plan-run-missing' };
+      if (
+        run.collaborationId !== plan.collaborationId ||
+        run.tenantId !== plan.tenantId ||
+        run.workspaceId !== plan.workspaceId ||
+        run.requestKey !== `plan-confirm:${plan.planId}:r${plan.planRevision}` ||
+        (run.principal?.subjectKind ?? null) !== (principal?.subjectKind ?? null) ||
+        (run.principal?.subjectId ?? null) !== (principal?.subjectId ?? null)
+      )
+        return { outcome: 'rejected', reason: 'plan-owner-mismatch' };
+      return { outcome: 'confirmed', plan, run, created: false };
+    }
+    const content = plan.content as {
+      goal?: unknown;
+      permissionMode?: OuterRunRecord['approvalMode'];
+      contextPolicy?: 'smart' | 'isolated' | 'explicit';
+      runtimeMode?: unknown;
+      participants?: Array<{ capability?: { id?: unknown; revision?: unknown; digest?: unknown } }>;
+    };
+    if (plan.content['degradationReason'])
+      return { outcome: 'rejected', reason: 'plan-agents-unresolved' };
+    const runtimeMode = content.runtimeMode;
+    if (
+      runtimeMode !== undefined &&
+      runtimeMode !== null &&
+      (typeof runtimeMode !== 'object' ||
+        Array.isArray(runtimeMode) ||
+        typeof (runtimeMode as Record<string, unknown>)['key'] !== 'string' ||
+        typeof (runtimeMode as Record<string, unknown>)['packageKey'] !== 'string' ||
+        typeof (runtimeMode as Record<string, unknown>)['revision'] !== 'string' ||
+        !/^sha256:[0-9a-f]{64}$/.test(String((runtimeMode as Record<string, unknown>)['revision'])))
+    )
+      return { outcome: 'rejected', reason: 'plan-runtime-mode-invalid' };
+    const goal = typeof content.goal === 'string' ? content.goal : '';
+    const plugins = plan.content['plugins'] as
+      { collaborationPluginIds?: unknown[]; agentOverrides?: unknown[] } | undefined;
+    const preferences = plan.content['preferences'] as
+      | {
+          modelPreference?: string;
+          modelParameters?: import('@keeco/agent-runtime').ModelParameterSelections;
+          modelParameterProfileRevision?: string;
+          thinkingEffort?: string;
+          speedPreference?: string;
+        }
+      | undefined;
+    const unavailable = [
+      [
+        'plugins',
+        (plugins?.collaborationPluginIds?.length ?? 0) + (plugins?.agentOverrides?.length ?? 0) > 0
+      ],
+      [
+        'attachments',
+        Array.isArray(plan.content['attachmentIds']) && plan.content['attachmentIds'].length > 0
+      ],
+      [
+        'knowledge',
+        Array.isArray(plan.content['knowledgeGrants']) && plan.content['knowledgeGrants'].length > 0
+      ]
+    ].find(([, requested]) => requested);
+    if (unavailable)
+      return { outcome: 'rejected', reason: `plan-selection-unavailable:${unavailable[0]}` };
+    const model = plan.content['modelSelection'] as ModelSubmissionReference | undefined;
+    if (
+      (preferences?.thinkingEffort &&
+        preferences.thinkingEffort !== 'standard' &&
+        (!model?.expected || model.thinkingEffort !== preferences.thinkingEffort)) ||
+      (preferences?.speedPreference &&
+        preferences.speedPreference !== 'balanced' &&
+        (!model?.expected || model.speedPreference !== preferences.speedPreference))
+    )
+      return { outcome: 'rejected', reason: 'plan-preferences-unpinned' };
+    if (
+      (preferences?.modelParameters || preferences?.modelParameterProfileRevision) &&
+      (!model?.expected ||
+        (preferences.modelParameterProfileRevision &&
+          preferences.modelParameterProfileRevision !== model.parameterProfileRevision) ||
+        (preferences.modelParameters &&
+          Object.entries(preferences.modelParameters).some(
+            ([key, value]) => model.parameters?.[key] !== value
+          )))
+    )
+      return { outcome: 'rejected', reason: 'plan-model-unpinned' };
+    if (
+      preferences?.modelPreference &&
+      (!model?.expected || model.identifier !== preferences.modelPreference)
+    )
+      return { outcome: 'rejected', reason: 'plan-model-unpinned' };
+    const agentRevisions: { agentId: string; revisionId: string; revisionDigest: string }[] = [];
+    for (const participant of content.participants ?? []) {
+      const cap = participant.capability;
+      if (
+        !cap ||
+        typeof cap.id !== 'string' ||
+        !cap.id ||
+        typeof cap.revision !== 'string' ||
+        !cap.revision ||
+        typeof cap.digest !== 'string' ||
+        !/^sha256:[0-9a-f]{64}$/.test(cap.digest)
+      )
+        return { outcome: 'rejected', reason: 'plan-agents-invalid' };
+      agentRevisions.push({
+        agentId: cap.id,
+        revisionId: cap.revision,
+        revisionDigest: cap.digest
+      });
+    }
+    const agents = agentRevisions.map((pin) => pin.agentId);
+    const submitted = await this.submitRunInternal(
+      {
+        collaborationId,
+        requestKey: `plan-confirm:${plan.planId}:r${plan.planRevision}`,
+        prompt: goal,
+        ...(model ? { model } : {}),
+        ...(runtimeMode ? { runtimeMode: runtimeMode as OuterRunRecord['runtimeMode'] } : {}),
+        approvalMode: content.permissionMode ?? 'on_demand',
+        contextPolicy: content.contextPolicy ?? 'smart',
+        ...(agents.length >= 1 ? { agents, agentRevisions } : {}),
+        ...(principal ? { principal } : {})
+      },
+      ref
+    );
+    if (submitted.outcome === 'rejected-agents')
+      return { outcome: 'rejected', reason: 'plan-agents-invalid' };
+    if (submitted.outcome === 'rejected-model')
+      return { outcome: 'rejected', reason: `plan-model:${submitted.reason}` };
+    if (submitted.outcome === 'conflict')
+      return { outcome: 'rejected', reason: 'plan-run-conflict' };
+    const bound = await this.store.getEntryPlan(collaborationId, plan.planId, plan.planRevision);
+    if (!bound || bound.confirmedRunId !== submitted.run.id)
+      return { outcome: 'rejected', reason: 'plan-mismatch' };
+    return {
+      outcome: 'confirmed',
+      plan: bound,
+      run: submitted.run,
+      created: submitted.outcome === 'created'
+    };
+  }
+
+  /** Stores a derived context view; immutable model call intents and source
+   * records remain unchanged. Subsequent model intents read this projection. */
+  async compactContext(collaborationId: string): Promise<
+    | {
+        outcome: 'compacted';
+        cycleId: string;
+        created: boolean;
+        memoryStatus: 'unavailable' | 'unchanged';
+        dropped: { conversationTurns: number; observations: number };
+      }
+    | { outcome: 'rejected'; reason: string }
+  > {
+    if (!this.context) return { outcome: 'rejected', reason: 'context-unavailable' };
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const result = await this.context.compact(collaborationId, this.now());
+        if (!result) return { outcome: 'rejected', reason: 'collaboration-missing' };
+        const changed =
+          result.created &&
+          result.projection.dropped.conversationTurns + result.projection.dropped.observations > 0;
+        return {
+          outcome: 'compacted',
+          cycleId: result.projection.id,
+          created: changed,
+          memoryStatus: changed ? 'unavailable' : 'unchanged',
+          dropped: changed ? result.projection.dropped : { conversationTurns: 0, observations: 0 }
+        };
+      } catch (error) {
+        if (!(error instanceof Error) || error.message !== 'context_source_changed') throw error;
+      }
+    }
+    return { outcome: 'rejected', reason: 'context-source-busy' };
   }
 
   /**
@@ -1291,6 +2328,11 @@ export class CollaborationService {
     let current = run;
     let nextPatch = patch;
     for (let attempt = 0; attempt < 8; attempt++) {
+      // Native interactions bind this exact outer version. Defer branch
+      // bookkeeping until the approval is resolved rather than rebasing it.
+      if (nextPatch.branches && current.status === 'waiting_input' && current.waiting?.nativeCall)
+        return current;
+
       if (isTerminalOuter(current.status) && !nextPatch.status) return current;
       try {
         const updated = await this.store.updateOuterRun(

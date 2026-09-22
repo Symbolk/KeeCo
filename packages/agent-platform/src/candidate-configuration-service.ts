@@ -1,6 +1,7 @@
 import { AgentPlatformError } from './types.js';
 import type { AgentPlatformStore } from './store.js';
 import type { AgentCandidateRecord } from './lifecycle.js';
+import { verifyNativeCandidate } from './native-build.js';
 import {
   newCandidateConfigurationId,
   newCandidateConfigurationResolution,
@@ -25,12 +26,12 @@ import { assertProviderGate, type PluginResolutionRecord } from './plugin-resolu
  * - candidate/artifact absence answers the platform 404 codes
  *   agent_candidate_not_found / artifact_revision_not_found instead of the
  *   legacy agent_lifecycle_not_found;
- * - the model/dependency resolver ports (`ModelRevisionResolver` for model
- *   dependencies — the P03 catalog bridge candidate; `DependencyRevisionResolver`
- *   for skill/agent dependencies) have no adapters in this profile, so
- *   resolution fails bounded with 503
- *   candidate_configuration_resolvers_unavailable exactly like the legacy
- * nil-port branch. GET /detail reads the durable row without the ports.
+ * - model/dependency resolver ports are required only for dependency kinds
+ *   actually declared by this candidate. The API supplies a durable model
+ *   revision adapter and an exact Skill publication adapter; Agent dependencies
+ *   remain unavailable until their execution semantics are implemented
+ *   with candidate_configuration_resolvers_unavailable. GET /detail reads
+ *   the immutable closure without resolving live dependencies again.
  */
 export interface CandidateConfigurationActor {
   readonly tenantId: string;
@@ -161,14 +162,6 @@ export class CandidateConfigurationService {
         'candidate_configuration_target_invalid',
         'Agent and candidate are required.'
       );
-    // Legacy candidateConfigurationAvailable: the resolver ports gate the
-    // resolve path regardless of whether the spec uses those kinds.
-    if (this.models === null || this.dependencies === null)
-      throw new AgentPlatformError(
-        'candidate_configuration_resolvers_unavailable',
-        'Candidate configuration dependency resolvers are unavailable.'
-      );
-
     const result = await this.resolveClosure(actor, agentId, candidateId);
     const { resolution: stored } =
       await this.store.createOrGetCandidateConfigurationResolution(result);
@@ -215,6 +208,7 @@ export class CandidateConfigurationService {
         'Candidate artifact revision was not found.'
       );
 
+    if (artifact.sourceKind === 'native') verifyNativeCandidate(candidate, artifact);
     const pluginPins = await this.resolveConfigurationPlugins(actor, candidate);
     const pins: CandidateConfigurationDependency[] = [];
     const models: CandidateConfigurationModel[] = [];
@@ -222,7 +216,12 @@ export class CandidateConfigurationService {
     for (const dependency of spec.dependencyRequirements) {
       switch (dependency.kind) {
         case 'model': {
-          const resolution = await this.models!.resolveModelRevision(actor, dependency);
+          if (!this.models)
+            throw new AgentPlatformError(
+              'candidate_configuration_resolvers_unavailable',
+              'Model revision resolver unavailable.'
+            );
+          const resolution = await this.models.resolveModelRevision(actor, dependency);
           if (
             resolution.dependencyId !== dependency.id ||
             resolution.revisionDigest !== dependency.revisionDigest
@@ -257,7 +256,12 @@ export class CandidateConfigurationService {
         }
         case 'skill':
         case 'agent': {
-          const pin = await this.dependencies!.resolveDependencyRevision(actor, dependency);
+          if (!this.dependencies)
+            throw new AgentPlatformError(
+              'candidate_configuration_resolvers_unavailable',
+              'Skill/agent dependency revision resolver unavailable.'
+            );
+          const pin = await this.dependencies.resolveDependencyRevision(actor, dependency);
           if (
             pin.id !== dependency.id ||
             pin.kind !== dependency.kind ||

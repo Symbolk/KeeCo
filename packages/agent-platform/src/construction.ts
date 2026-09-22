@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { AgentPlatformError } from './types.js';
+import { nativeArtifactByteLimit } from './native-artifact-format.js';
 import {
   CANONICAL_COMPILER_VERSION,
   DIGEST_PATTERN,
@@ -1008,7 +1009,8 @@ export interface ArtifactRevision {
   readonly id: string;
   readonly tenantId: string;
   readonly agentId: string;
-  readonly sourceKind: 'git' | 'oci';
+  readonly sourceKind: 'native' | 'git' | 'oci';
+  readonly nativeBundle?: string;
   readonly sourceRevision: string;
   readonly sourceDigest: string;
   readonly buildRequestDigest: string;
@@ -1069,15 +1071,32 @@ export function validateArtifactRevision(revision: ArtifactRevision): void {
   ) {
     invalid('artifact revision identity fields are required');
   }
-  if (revision.sourceKind !== 'git' && revision.sourceKind !== 'oci') {
+  if (
+    revision.sourceKind !== 'native' &&
+    revision.sourceKind !== 'git' &&
+    revision.sourceKind !== 'oci'
+  ) {
     invalid('artifact source kind');
   }
   if (revision.sourceKind === 'git' && !GIT_COMMIT_PATTERN.test(revision.sourceRevision)) {
     invalid('artifact git source revision');
   }
-  if (revision.sourceKind === 'oci' && !isValidDigest(revision.sourceRevision)) {
+  if (
+    (revision.sourceKind === 'oci' || revision.sourceKind === 'native') &&
+    !isValidDigest(revision.sourceRevision)
+  ) {
     invalid('artifact OCI source revision');
   }
+  if (revision.sourceKind === 'native') {
+    if (
+      !revision.nativeBundle ||
+      Buffer.byteLength(revision.nativeBundle, 'utf8') >
+        nativeArtifactByteLimit(revision.builderIdentity) ||
+      sha256(revision.nativeBundle) !== revision.artifactDigest
+    )
+      invalid('native artifact bytes');
+  } else if (revision.nativeBundle !== undefined)
+    invalid('external artifact contains native bytes');
   if (
     !isValidDigest(revision.sourceDigest) ||
     !isValidDigest(revision.buildRequestDigest) ||

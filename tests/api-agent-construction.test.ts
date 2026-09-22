@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -10,7 +11,7 @@ import { buildApp } from '../apps/api/src/app.js';
 
 /**
  * P12c batch 6 b-1 wiring: the construction-runs REST surface over HTTP —
- * legacy paths, 202 start with idempotent replay, admin-gated writes,
+ * legacy paths, 202 start with idempotent replay, author-scoped native writes,
  * detail assembly (source + resolution items + inspection) and the bounded
  * 503 on the output stream until batch b-2 ships a reader. Domain semantics
  * live in tests/agent-platform-construction.test.ts; this file proves wiring.
@@ -60,23 +61,19 @@ describePg('agent construction wiring (PostgreSQL)', () => {
   }> {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-      await setup.query(
-        `TRUNCATE agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions, plugin_resolutions, plugin_provider_revisions, plugin_definitions,
-       agent_candidate_artifacts, agent_construction_artifacts,
-         agent_artifact_revisions, agent_candidate_sources,
-         agent_construction_step_evidence, agent_construction_resolution_items,
-         agent_construction_outputs, agent_construction_inputs,
-         agent_construction_runs, agent_source_snapshots,
-         agent_installations, agent_release_revocations, agent_releases,
-         agent_admission_decisions, agent_candidates, agent_revisions,
-         agent_editor_documents, agent_drafts, agent_runtime_package_drafts, agents`
-      );
-    } finally {
-      await setup.end();
-    }
+    const database = {
+      ...fileConfig.database,
+      schema: 'construction_api_' + randomBytes(8).toString('hex')
+    };
+    const setup = createPool(database, () => {});
+    cleanup.push(async () => {
+      try {
+        await setup.query('DROP SCHEMA "' + database.schema + '" CASCADE');
+      } finally {
+        await setup.end();
+      }
+    });
+    await migrate(setup, resolve('migrations'), database.schema);
     const identityStore = new InMemoryIdentityStore();
     const identity = new IdentityService({
       store: identityStore,
@@ -98,10 +95,10 @@ describePg('agent construction wiring (PostgreSQL)', () => {
     });
     // Round 23: mirror the injected subjects into the PG directory the
     // authorization plane inside buildApp reads.
-    await mirrorDirectorySubjects(fileConfig.database, identityStore, 'local');
+    await mirrorDirectorySubjects(database, identityStore, 'local');
     const config = configSchema.parse({
       logging: { level: 'silent' },
-      database: fileConfig.database
+      database
     });
     const built = await buildApp(config, { identity });
     cleanup.push(() => built.app.close());
@@ -192,28 +189,11 @@ describePg('agent construction wiring (PostgreSQL)', () => {
     };
     expect(assembled.id).toBe(run.id);
     expect(assembled.source?.kind).toBe('native');
-    // The in-process coordinator runs the native chain asynchronously; poll the
-    // detail read until the run settles out of the transient pipeline states.
-    const detailUrl = `/api/v1/agents/construction-runs/detail?agentId=${encodeURIComponent(agentId)}&runId=${run.id}`;
-    let settled = assembled.status;
-    const deadline = Date.now() + 10_000;
-    while (
-      ![
-        'candidate_ready',
-        'succeeded',
-        'needs_resolution',
-        'blocked',
-        'cancelled',
-        'failed_permanent'
-      ].includes(settled) &&
-      Date.now() < deadline
-    ) {
-      await new Promise((resolveWait) => setTimeout(resolveWait, 50));
-      const poll = await server.inject({ url: detailUrl, headers: { cookie: admin } });
-      settled = (poll.json() as { status: string }).status;
-    }
-    // The in-process coordinator runs the native chain to its settled state.
-    expect(['succeeded', 'candidate_ready']).toContain(settled);
+    expect(assembled.status).toBe('succeeded');
+    expect(detail.json().artifactInspection).toMatchObject({
+      builderIdentity: 'keeco-native-declaration/v1'
+    });
+    expect(detail.json().artifactInspection.checks.length).toBeGreaterThan(0);
 
     const output = await server.inject({
       url: `/api/v1/agents/construction-runs/output?agentId=${encodeURIComponent(agentId)}&runId=${run.id}&after=0`,
@@ -277,10 +257,24 @@ describePg('agent construction wiring (PostgreSQL)', () => {
     );
   });
 
-  it('gates construction writes to tenant admins', async () => {
-    const { server, cookie } = await appWithConstruction();
+  it('allows ordinary authors and refuses another member’s agent', async () => {
+    const { server, cookie, adminCookie } = await appWithConstruction();
     const member = await cookie();
-    const agentId = await createAgent(server, member);
+    const ownAgent = await createAgent(server, member);
+    const payload = {
+      expectedDraftVersion: 1,
+      idempotencyKey: 'own-build',
+      source: { kind: 'native', version: 'native/v1', native: {} }
+    };
+    const own = await server.inject({
+      method: 'POST',
+      url: `/api/v1/agents/construction-runs?agentId=${ownAgent}`,
+      headers: { cookie: member },
+      payload
+    });
+    expect(own.statusCode, own.body).toBe(202);
+    expect(own.json().status).toBe('succeeded');
+    const agentId = await createAgent(server, await adminCookie());
     const denied = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/construction-runs?agentId=${encodeURIComponent(agentId)}`,
@@ -293,7 +287,7 @@ describePg('agent construction wiring (PostgreSQL)', () => {
     });
     expect(denied.statusCode).toBe(403);
     expect((denied.json() as { error: { code: string } }).error.code).toBe(
-      'construction_unauthorized'
+      'native_build_forbidden'
     );
   });
 

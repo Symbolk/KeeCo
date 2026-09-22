@@ -30,6 +30,7 @@ export interface AgentDebugRouteOptions {
 }
 
 const ERROR_STATUS: Record<string, number> = {
+  agent_graph_unsupported: 422,
   agent_not_found: 404,
   agent_draft_not_found: 404,
   agent_snapshot_not_found: 404,

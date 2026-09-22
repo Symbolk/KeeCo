@@ -2,23 +2,25 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   AgentPlatformError,
   type CandidateEvidenceService,
+  type AgentAdmissionService,
   type ValidationEvidenceRecord
 } from '@keeco/agent-platform';
 import type { AgentPlatformActor } from './agent-platform.js';
+import { requireServerValidationRequest } from './agent-lifecycle.js';
 
 /**
  * Candidate validation evidence REST surface (P12c batch 6 b-4d). The legacy
  * frontend contract: `listEvidence` issues
  * `GET /api/v1/agents/candidates/evidence?agentId=&candidateId=` and expects a
  * bare `ValidationEvidence[]` (legacy handler ListEvidence, workspace.access
- * folds into the session guard). Recording landed in P19 batch 26 as operator
- * attestation (`POST …/candidates/validations`), mirroring the workflow-side
- * recordValidation semantics; CI producer evidence stays service-internal
- * (RecordEvidence with an explicit producer identity).
+ * folds into the session guard). POST executes the server admission suites.
+ * Historical operator evidence remains readable but is never consumed as an
+ * authority to approve. Producer recording ports remain internal.
  */
 
 export interface AgentCandidateEvidenceRouteOptions {
   evidence: CandidateEvidenceService;
+  admission?: AgentAdmissionService | null;
   resolveActor: (request: FastifyRequest) => AgentPlatformActor | Promise<AgentPlatformActor>;
 }
 
@@ -29,7 +31,9 @@ const ERROR_STATUS: Record<string, number> = {
   agent_candidate_not_found: 404,
   evidence_producer_identity_required: 403,
   evidence_producer_suite_forbidden: 403,
-  evidence_binding_conflict: 409
+  evidence_binding_conflict: 409,
+  agent_admission_forbidden: 403,
+  agent_validation_unavailable: 503
 };
 
 function sendError(error: unknown, request: FastifyRequest, reply: FastifyReply): boolean {
@@ -86,43 +90,25 @@ export function registerAgentCandidateEvidenceRoutes(
   });
 
   /**
-   * Legacy RecordValidation (`POST …/candidates/validations?agentId=&candidateId=`,
-   * P19 batch 26): without a body suite the platform really executes the
-   * structural canonical suite; operator-attested suites are recorded
-   * verbatim. Responds with the full evidence list for the candidate.
+   * Original StartValidation contract: an empty request triggers the server
+   * checks and returns this evaluation's evidence array.
    */
   app.post('/api/v1/agents/candidates/validations', async (request, reply) => {
     const who = await resolveActor(request);
     const query = request.query as Record<string, string | undefined>;
-    const body = (request.body ?? {}) as {
-      suite?: string;
-      result?: 'passed' | 'failed' | 'inconclusive';
-      reasonCodes?: string[];
-      findings?: {
-        code: string;
-        path?: string;
-        expected?: string;
-        actual?: string;
-        message?: string;
-      }[];
-    };
     try {
       const agentId = query['agentId']?.trim();
       const candidateId = query['candidateId']?.trim();
       if (!agentId) throw new AgentPlatformError('agent_invalid', 'agentId query is required');
       if (!candidateId)
         throw new AgentPlatformError('agent_invalid', 'candidateId query is required');
-      const recorded = await evidence.recordOperatorAttestation(
-        { tenantId: who.tenantId, userId: who.userId },
-        {
-          agentId,
-          candidateId,
-          ...(body.suite !== undefined ? { suite: body.suite } : {}),
-          ...(body.result !== undefined ? { result: body.result } : {}),
-          ...(body.reasonCodes !== undefined ? { reasonCodes: body.reasonCodes } : {}),
-          ...(body.findings !== undefined ? { findings: body.findings } : {})
-        }
-      );
+      requireServerValidationRequest(request.body);
+      if (!options.admission)
+        throw new AgentPlatformError(
+          'agent_validation_unavailable',
+          'server validation unavailable'
+        );
+      const recorded = await options.admission.validate(who, { agentId, candidateId });
       return recorded.map(toEvidenceView);
     } catch (error) {
       if (sendError(error, request, reply)) return reply;

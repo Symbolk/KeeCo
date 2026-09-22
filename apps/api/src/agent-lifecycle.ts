@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   AgentPlatformError,
+  type AgentAdmissionService,
   type AdmissionDecisionRecord,
   type AgentCandidateRecord,
   type AgentInstallationRecord,
@@ -11,21 +12,30 @@ import {
 } from '@keeco/agent-platform';
 import type { AgentPlatformActor } from './agent-platform.js';
 
+/** Existing frontend sends {}. There is deliberately no operator-result
+ * fallback when the server evaluator is absent. */
+export function requireServerValidationRequest(body: unknown): void {
+  if (body === undefined || body === null) return;
+  if (typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 0)
+    throw new AgentPlatformError(
+      'agent_invalid',
+      'validation and admission accept only an empty request body'
+    );
+}
+
 /**
  * Admission / release REST surface (P12b batch 2). Paths follow the legacy
  * frontend contract (`/api/v1/agents/candidates/*`, `releases`,
  * `releases/revocations`); installations use the legacy
- * `/api/v1/agent-installations` family. Two documented deviations:
- * - candidate minting is `POST /api/v1/agents/candidates?agentId=` (legacy
- *   mints candidates through the construction build plane, which is P12c);
- * - admission decisions carry operator-supplied evidence/waiver digests and
- *   attestation material in the body (legacy computes evidence by running
- *   validation suites; suite execution is P21/P12c, so the platform records
- *   attested evidence instead of fabricating it).
+ * `/api/v1/agent-installations` family. Admission uses actual server checks;
+ * requests cannot specify results, evidence or attestation. Native candidates
+ * use the native build plane; the older metadata-only candidate endpoint does
+ * not establish an artifact or a right to publication.
  */
 
 export interface AgentLifecycleRouteOptions {
   lifecycle: AgentLifecycleService;
+  admission?: AgentAdmissionService | null;
   resolveActor: (request: FastifyRequest) => AgentPlatformActor | Promise<AgentPlatformActor>;
 }
 
@@ -41,8 +51,16 @@ const ERROR_STATUS: Record<string, number> = {
   agent_version_conflict: 409,
   agent_spec_not_valid: 422,
   agent_approval_required: 422,
+  agent_approval_unverified: 422,
   agent_approval_revoked: 422,
-  agent_release_revoked: 422
+  agent_release_revoked: 422,
+  agent_admission_forbidden: 403,
+  agent_validation_unavailable: 503,
+  agent_validation_expired: 409,
+  candidate_configuration_binding_conflict: 409,
+  deployment_dependency_unresolved: 422,
+  native_artifact_invalid: 422,
+  native_execution_unsupported: 422
 };
 
 function fail(
@@ -187,31 +205,16 @@ export function registerAgentLifecycleRoutes(
 
   app.post('/api/v1/agents/candidates/admission-decisions', async (request, reply) => {
     const who = await resolveActor(request);
-    const body = (request.body ?? {}) as {
-      outcome?: 'approved' | 'denied' | 'revoked';
-      evidenceSetDigest?: string;
-      waiverSetDigest?: string;
-      policyRevision?: string;
-      reasonCodes?: string[];
-      attestationKeyId?: string;
-      attestation?: string;
-      supersedesDecisionId?: string;
-    };
     try {
-      const { decision, revision } = await lifecycle.recordDecision({
-        tenantId: who.tenantId,
-        candidateId: queryOf(request, 'candidateId'),
-        outcome: body.outcome ?? 'denied',
-        evidenceSetDigest: body.evidenceSetDigest ?? '',
-        waiverSetDigest: body.waiverSetDigest ?? '',
-        policyRevision: body.policyRevision ?? '',
-        ...(body.reasonCodes !== undefined ? { reasonCodes: body.reasonCodes } : {}),
-        attestationKeyId: body.attestationKeyId ?? '',
-        attestation: body.attestation ?? '',
-        ...(body.supersedesDecisionId !== undefined
-          ? { supersedesDecisionId: body.supersedesDecisionId }
-          : {}),
-        actor: who.userId
+      requireServerValidationRequest(request.body);
+      if (!options.admission)
+        throw new AgentPlatformError(
+          'agent_validation_unavailable',
+          'server admission unavailable'
+        );
+      const { decision, revision } = await options.admission.requestAdmission(who, {
+        agentId: queryOf(request, 'agentId'),
+        candidateId: queryOf(request, 'candidateId')
       });
       return reply.code(201).send({
         decision: toDecisionView(decision),
@@ -226,6 +229,27 @@ export function registerAgentLifecycleRoutes(
             }
           : {})
       });
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.post('/api/v1/agents/candidates/admission-decisions/revocations', async (request, reply) => {
+    const who = await resolveActor(request);
+    try {
+      requireServerValidationRequest(request.body);
+      if (!options.admission)
+        throw new AgentPlatformError(
+          'agent_validation_unavailable',
+          'server admission unavailable'
+        );
+      const { decision } = await options.admission.revoke(who, {
+        agentId: queryOf(request, 'agentId'),
+        candidateId: queryOf(request, 'candidateId'),
+        decisionId: queryOf(request, 'decisionId')
+      });
+      return reply.code(201).send({ decision: toDecisionView(decision) });
     } catch (error) {
       if (sendError(error, request, reply)) return reply;
       throw error;

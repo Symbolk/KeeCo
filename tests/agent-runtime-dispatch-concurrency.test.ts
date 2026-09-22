@@ -1,0 +1,389 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { Pool } from 'pg';
+import { loadConfig } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
+import {
+  AgentRunService,
+  InMemoryRunStore,
+  LocalTrustedTarget,
+  PgRunStore,
+  builtinTestCapabilities,
+  type ModelClient,
+  type RunStore,
+  type ServiceObservation
+} from '@keeco/agent-runtime';
+
+/**
+ * O05 bounded dispatch concurrency + lease renewal. Covers:
+ *  - two claimed attempts genuinely overlap under capacity > 1, and the
+ *    capacity bound is never exceeded;
+ *  - the default service stays sequential (pre-O05 semantics preserved);
+ *  - the heartbeat renews the ledger lease so a long call is never falsely
+ *    recovered mid-flight, and stops renewing past the command deadline;
+ *  - a refused renewal (run canceled out from under the attempt) aborts the
+ *    orphaned executor;
+ *  - the store-level renewal fence, identical for memory and PostgreSQL.
+ */
+
+interface StoreHandle {
+  store: RunStore;
+  pool?: Pool;
+}
+
+const runOf = (submitted: Awaited<ReturnType<AgentRunService['submit']>>) => {
+  if (submitted.outcome === 'refused')
+    throw new Error(`submission refused: ${submitted.reason} (${submitted.message})`);
+  return submitted.run;
+};
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+async function waitFor(condition: () => boolean, timeoutMs = 5_000): Promise<void> {
+  const start = Date.now();
+  for (;;) {
+    if (condition()) return;
+    if (Date.now() - start > timeoutMs) throw new Error('waitFor timed out');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+/** A model whose calls block until the test releases them, recording overlap. */
+class BlockingModel implements ModelClient {
+  readonly id = 'blocking';
+  started = 0;
+  current = 0;
+  max = 0;
+  aborted = 0;
+  private gates: Array<() => void> = [];
+  private waiters: Array<() => void> = [];
+
+  async generate(request: { signal?: AbortSignal }): Promise<{
+    content: string | null;
+    toolCalls: [];
+  }> {
+    this.started += 1;
+    this.current += 1;
+    this.max = Math.max(this.max, this.current);
+    const gate = deferred();
+    this.gates.push(gate.resolve);
+    for (const wake of this.waiters.splice(0)) wake();
+    try {
+      await Promise.race([
+        gate.promise,
+        new Promise<'aborted'>((resolve) => {
+          if (request.signal?.aborted) return resolve('aborted');
+          request.signal?.addEventListener('abort', () => resolve('aborted'), { once: true });
+        })
+      ]);
+      if (request.signal?.aborted) {
+        this.aborted += 1;
+        throw new Error('aborted');
+      }
+      return { content: 'released', toolCalls: [] };
+    } finally {
+      this.current -= 1;
+    }
+  }
+
+  /** Waits until at least n calls are concurrently or cumulatively started. */
+  async waitStarted(n: number): Promise<void> {
+    if (this.started >= n) return;
+    await new Promise<void>((resolve) => this.waiters.push(resolve));
+    await waitFor(() => this.started >= n);
+  }
+
+  releaseAll(): void {
+    for (const release of this.gates.splice(0)) release();
+  }
+}
+
+function makeService(
+  handle: StoreHandle,
+  model: ModelClient,
+  options: {
+    leaseTtlMs?: number;
+    maxConcurrentAttempts?: number;
+    leaseRenewIntervalMs?: number;
+  } = {}
+) {
+  const observations: ServiceObservation[] = [];
+  const service = new AgentRunService({
+    store: handle.store,
+    targets: [new LocalTrustedTarget(model, builtinTestCapabilities())],
+    authority: 'local-test',
+    scope: { tenantId: 'tenant-a', workspaceId: 'ws-1' },
+    workerId: 'w1',
+    leaseTtlMs: options.leaseTtlMs ?? 60_000,
+    ...(options.maxConcurrentAttempts !== undefined
+      ? { maxConcurrentAttempts: options.maxConcurrentAttempts }
+      : {}),
+    ...(options.leaseRenewIntervalMs !== undefined
+      ? { leaseRenewIntervalMs: options.leaseRenewIntervalMs }
+      : {}),
+    onObservation: (observation) => observations.push(observation)
+  });
+  return { service, observations };
+}
+
+describe('O05 bounded dispatch concurrency', () => {
+  it('executes two claimed attempts concurrently under capacity 2', async () => {
+    const handle: StoreHandle = { store: new InMemoryRunStore() };
+    const model = new BlockingModel();
+    const { service } = makeService(handle, model, { maxConcurrentAttempts: 2 });
+    const first = runOf(await service.submit({ idempotencyKey: 'c-1', prompt: 'one', tools: [] }));
+    const second = runOf(await service.submit({ idempotencyKey: 'c-2', prompt: 'two', tools: [] }));
+    const dispatching = service.dispatchAll();
+    // BOTH model calls are on the wire before either is released: real overlap.
+    await model.waitStarted(2);
+    expect(model.current).toBe(2);
+    model.releaseAll();
+    expect(await dispatching).toBe(2);
+    expect(model.max).toBe(2);
+    expect((await handle.store.getRun(first.id))?.status).toBe('succeeded');
+    expect((await handle.store.getRun(second.id))?.status).toBe('succeeded');
+  });
+
+  it('never exceeds the configured capacity across three runs', async () => {
+    const handle: StoreHandle = { store: new InMemoryRunStore() };
+    const model = new BlockingModel();
+    const { service } = makeService(handle, model, { maxConcurrentAttempts: 2 });
+    for (const key of ['cap-1', 'cap-2', 'cap-3'])
+      runOf(await service.submit({ idempotencyKey: key, prompt: key, tools: [] }));
+    const dispatching = service.dispatchAll();
+    await model.waitStarted(2);
+    // Capacity full: the third run's call is not claimed for execution yet.
+    expect(model.started).toBe(2);
+    model.releaseAll();
+    await model.waitStarted(3);
+    model.releaseAll();
+    expect(await dispatching).toBe(3);
+    expect(model.max).toBe(2);
+  });
+
+  it('stays sequential by default (pre-O05 dispatch semantics preserved)', async () => {
+    const handle: StoreHandle = { store: new InMemoryRunStore() };
+    const model = new BlockingModel();
+    const { service } = makeService(handle, model);
+    for (const key of ['seq-1', 'seq-2'])
+      runOf(await service.submit({ idempotencyKey: key, prompt: key, tools: [] }));
+    const dispatching = service.dispatchAll();
+    await model.waitStarted(1);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    // The second attempt is not started while the first is in flight.
+    expect(model.started).toBe(1);
+    model.releaseAll();
+    await model.waitStarted(2);
+    model.releaseAll();
+    expect(await dispatching).toBe(2);
+    expect(model.max).toBe(1);
+  });
+});
+
+describe('O05 dispatch lease renewal', () => {
+  it('renews the lease of a long call so recovery never steals it mid-flight', async () => {
+    const handle: StoreHandle = { store: new InMemoryRunStore() };
+    const model = new BlockingModel();
+    const { service } = makeService(handle, model, {
+      leaseTtlMs: 300,
+      leaseRenewIntervalMs: 40
+    });
+    const run = runOf(await service.submit({ idempotencyKey: 'renew-1', prompt: 'p', tools: [] }));
+    const dispatching = service.dispatchAll();
+    await model.waitStarted(1);
+    // Wait past the ORIGINAL lease expiry (300ms); the heartbeat must have
+    // renewed by then, so the recovery scan finds nothing to take over.
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    const recovery = await handle.store.recoverExpired({ now: new Date(), limit: 10 });
+    expect(recovery).toEqual([]);
+    expect((await handle.store.getRun(run.id))?.status).toBe('running');
+    model.releaseAll();
+    expect(await dispatching).toBe(1);
+    const settled = await handle.store.getRun(run.id);
+    expect(settled?.status).toBe('succeeded');
+    // Exactly one attempt: no recovery re-dispatch ever happened.
+    expect(settled?.usage.attemptsCreated).toBe(1);
+  });
+
+  it('aborts the orphaned executor when renewal is refused (run canceled underneath)', async () => {
+    const handle: StoreHandle = { store: new InMemoryRunStore() };
+    const model = new BlockingModel();
+    const { service, observations } = makeService(handle, model, {
+      leaseTtlMs: 5_000,
+      leaseRenewIntervalMs: 30
+    });
+    const run = runOf(await service.submit({ idempotencyKey: 'lost-1', prompt: 'p', tools: [] }));
+    const dispatching = service.dispatchAll();
+    await model.waitStarted(1);
+    // Cancel through the STORE, bypassing the service's in-process controller
+    // abort: the only remaining stop signal is the renewal heartbeat.
+    await handle.store.cancelRun(run.id, new Date());
+    await dispatching;
+    expect(model.aborted).toBe(1);
+    expect(observations.some((o) => o.name === 'attempt.lease_lost')).toBe(true);
+  });
+});
+
+/** Store-level renewal fence, identical for both backends. */
+function renewalContract(
+  name: string,
+  make: () => Promise<StoreHandle>,
+  cleanup?: () => Promise<void>
+) {
+  describe(`${name} renewal contract`, () => {
+    beforeEach(async () => {
+      await cleanup?.();
+    });
+
+    async function claimOne(store: RunStore, now: Date) {
+      const submitted = await store.submitRun({
+        tenantId: 'tenant-a',
+        workspaceId: 'ws-1',
+        runId: 'run_renewal',
+        taskId: 'task_renewal',
+        authority: 'local-test',
+        idempotencyKey: 'renewal-contract',
+        idempotencyDigest: 'digest',
+        prompt: 'p',
+        tools: [],
+        budget: { maxCalls: 4, maxAttemptsPerCall: 2, runDeadlineMs: 60_000 },
+        binding: null,
+        principal: null,
+        history: null,
+        now
+      });
+      if (submitted.outcome !== 'created') throw new Error('run not created');
+      // The driver normally intends the call; at store level createCall is the
+      // intent+outbox write, and the run must be running for a claim to stick.
+      const run = submitted.run;
+      const advanced = await store.advanceDriver(
+        run.id,
+        run.driverVersion,
+        { status: 'running' },
+        now
+      );
+      if (!advanced) throw new Error('run did not advance to running');
+      const call = await store.createCall({
+        callId: 'call_renewal',
+        runId: run.id,
+        kind: 'model',
+        capabilityId: 'model.generate',
+        capabilityVersion: 'v1',
+        input: {},
+        idempotencyKey: 'renewal-call',
+        sideEffect: 'none',
+        deadlineAt: null,
+        now
+      });
+      if (call.outcome !== 'created') throw new Error('call not created');
+      const claim = await store.claimDispatch({ workerId: 'w1', leaseTtlMs: 1_000, now });
+      if (!claim) throw new Error('nothing claimed');
+      return claim;
+    }
+
+    it('renews an in-flight attempt and fences every non-owner case', async () => {
+      const handle = await make();
+      const base = new Date('2026-09-22T00:00:00Z');
+      const claim = await claimOne(handle.store, base);
+      const renewAt = new Date(base.getTime() + 100);
+      // Happy path: lease extends from the renewal instant.
+      await expect(
+        handle.store.renewDispatchLease({
+          attemptId: claim.attempt.id,
+          generation: claim.attempt.generation,
+          leaseTtlMs: 1_000,
+          now: renewAt
+        })
+      ).resolves.toBe(true);
+      // Stale generation is not the owner.
+      await expect(
+        handle.store.renewDispatchLease({
+          attemptId: claim.attempt.id,
+          generation: claim.attempt.generation + 1,
+          leaseTtlMs: 1_000,
+          now: renewAt
+        })
+      ).resolves.toBe(false);
+      // An already-expired lease belongs to recovery, never to renewal.
+      await expect(
+        handle.store.renewDispatchLease({
+          attemptId: claim.attempt.id,
+          generation: claim.attempt.generation,
+          leaseTtlMs: 1_000,
+          now: new Date(base.getTime() + 10_000)
+        })
+      ).resolves.toBe(false);
+      // A canceled run's attempt cannot be renewed.
+      await handle.store.cancelRun(claim.run.id, renewAt);
+      await expect(
+        handle.store.renewDispatchLease({
+          attemptId: claim.attempt.id,
+          generation: claim.attempt.generation,
+          leaseTtlMs: 1_000,
+          now: renewAt
+        })
+      ).resolves.toBe(false);
+      await handle.pool?.end();
+    });
+
+    it('refuses renewal once the attempt has settled', async () => {
+      const handle = await make();
+      const base = new Date('2026-09-22T01:00:00Z');
+      const claim = await claimOne(handle.store, base);
+      await handle.store.applyReceipt({
+        attemptId: claim.attempt.id,
+        receipt: {
+          attemptId: claim.attempt.id,
+          leaseGeneration: claim.attempt.generation,
+          outcome: 'succeeded',
+          output: { content: 'done', toolCalls: [] }
+        },
+        now: new Date(base.getTime() + 50)
+      });
+      await expect(
+        handle.store.renewDispatchLease({
+          attemptId: claim.attempt.id,
+          generation: claim.attempt.generation,
+          leaseTtlMs: 1_000,
+          now: new Date(base.getTime() + 60)
+        })
+      ).resolves.toBe(false);
+      await handle.pool?.end();
+    });
+  });
+}
+
+renewalContract('in-memory', async () => ({ store: new InMemoryRunStore() }));
+
+const databaseConfig = resolve('.local/test-database.yaml');
+if (existsSync(databaseConfig)) {
+  renewalContract(
+    'PostgreSQL',
+    async () => {
+      const config = await loadConfig(databaseConfig);
+      if (!config.database) throw new Error('Integration database is not configured');
+      const pool = createPool(config.database, () => {});
+      await migrate(pool, resolve('migrations'));
+      return { store: new PgRunStore(pool), pool };
+    },
+    async () => {
+      const config = await loadConfig(databaseConfig);
+      if (!config.database) return;
+      const pool = createPool(config.database, () => {});
+      try {
+        await pool.query(
+          'TRUNCATE agent_executions, agent_execution_plugin_pins, agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, agent_import_records'
+        );
+      } finally {
+        await pool.end();
+      }
+    }
+  );
+}

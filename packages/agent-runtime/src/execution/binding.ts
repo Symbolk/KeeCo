@@ -1,6 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { assertBoundGraph, modelForBoundCall, type BoundGraph } from './graph-binding.js';
 import type { RunBudget } from '@keeco/contracts';
-import { resourceIdsSchema, runBudgetSchema } from '@keeco/contracts';
+import {
+  resourceIdsSchema,
+  runBudgetSchema,
+  modelParameterSelectionsSchema
+} from '@keeco/contracts';
 
 /**
  * E01 execution binding domain: the server-derived principal and the immutable
@@ -21,6 +26,8 @@ import { resourceIdsSchema, runBudgetSchema } from '@keeco/contracts';
 
 export const BINDING_SCHEMA_VERSION = 'execution-binding/v1';
 export const BINDING_COMPILER_VERSION = 'execution-binding-compiler/v1';
+export const GRAPH_BINDING_SCHEMA_VERSION = 'execution-binding/v2';
+export const GRAPH_BINDING_COMPILER_VERSION = 'execution-binding-compiler/v2';
 
 /**
  * E01 round-9 (C3 / P01c §4) plus ACP stdio (P25c) plus messaging channels
@@ -45,7 +52,8 @@ export type PrincipalSource =
   | 'channel'
   | 'http-api-key'
   | 'acp-host-grant'
-  | 'acp-stdio';
+  | 'acp-stdio'
+  | 'automation';
 
 /** The machine channels: a principal from one of these always carries machine facts. */
 export type MachinePrincipalSource = 'http-api-key' | 'acp-host-grant';
@@ -57,7 +65,8 @@ export const PRINCIPAL_SOURCES: readonly PrincipalSource[] = [
   'channel',
   'http-api-key',
   'acp-host-grant',
-  'acp-stdio'
+  'acp-stdio',
+  'automation'
 ];
 
 const MACHINE_PRINCIPAL_SOURCES: readonly MachinePrincipalSource[] = [
@@ -336,6 +345,9 @@ export interface BoundAgent {
  * key must not look like semantic drift.
  */
 export interface BoundModel {
+  readonly parameterProfileDigest?: string;
+  readonly parameterProfileRevision?: string;
+  readonly parameters?: import('./providers/parameters.js').ModelParameterSelections;
   /** Catalog identifier as submitted/resolved (modelId or legacy alias). */
   readonly identifier: string;
   readonly modelCatalogId: string;
@@ -410,12 +422,14 @@ export interface TargetRequirements {
 }
 
 export interface ExecutionBinding {
-  readonly schemaVersion: typeof BINDING_SCHEMA_VERSION;
+  readonly schemaVersion: typeof BINDING_SCHEMA_VERSION | typeof GRAPH_BINDING_SCHEMA_VERSION;
   readonly bindingId: string;
   readonly createdAt: string;
   readonly principal: ExecutionPrincipal;
   readonly agent: BoundAgent | null;
   readonly model: BoundModel | null;
+  /** Added only for graph executions; omission preserves historical digests. */
+  readonly graph?: BoundGraph;
   readonly tools: readonly BoundTool[];
   readonly skills: readonly BoundSkill[];
   readonly budget: RunBudget;
@@ -442,6 +456,8 @@ export type SubmissionRefusal =
   | 'agent_pin_drift'
   | 'model_unavailable'
   | 'model_not_authorized'
+  | 'model_parameters_invalid'
+  | 'model_parameter_profile_drift'
   | 'model_route_drift'
   | 'plugin_operation_revoked'
   | 'skill_revoked'
@@ -604,17 +620,31 @@ export function buildExecutionBinding(
     for (const field of ['revisionDigest', 'candidateDigest', 'behaviorDigest'] as const)
       assertDigest(agent[field], `agent.${field}`);
   }
-  if (source.model !== null) {
-    const model = source.model;
+  const checkModel = (model: BoundModel) => {
     // model-gateway modelId/legacyModelIds rule: opaque 1..256 (path/variant
     // aliases like 'org/model.v1:variant' are legal values).
     assertOpaqueString(model.identifier, 'model.identifier', 1, 256);
     for (const field of ['modelCatalogId', 'routeId', 'providerId'] as const)
       assertRowId(model[field], `model.${field}`);
     assertDigest(model.semanticDigest, 'model.semanticDigest');
+    if (model.parameterProfileDigest !== undefined)
+      assertDigest(model.parameterProfileDigest, 'model.parameterProfileDigest');
+    if (model.parameterProfileRevision !== undefined)
+      assertOpaqueString(model.parameterProfileRevision, 'model.parameterProfileRevision', 1, 128);
+    if (model.parameters !== undefined) {
+      modelParameterSelectionsSchema.parse(model.parameters);
+      if (!model.parameterProfileDigest || !model.parameterProfileRevision)
+        throw new Error('execution binding: model parameters require a profile pin');
+    }
     const recomputed = modelSemanticDigest(model);
     if (recomputed !== model.semanticDigest)
       throw new Error('execution binding: model.semanticDigest does not cover the model facts');
+  };
+  if (source.model !== null) checkModel(source.model);
+  if (source.graph !== undefined) {
+    if (source.agent === null || source.model !== null)
+      throw new Error('execution binding: graph requires an agent and no implicit primary model');
+    assertBoundGraph(source.graph, checkModel);
   }
   const seen = new Set<string>();
   for (const tool of source.tools) {
@@ -653,24 +683,35 @@ export function buildExecutionBinding(
   }
   const budget = runBudgetSchema.parse(source.budget);
   const base: Omit<ExecutionBinding, 'closureDigest'> = {
-    schemaVersion: BINDING_SCHEMA_VERSION,
+    schemaVersion: source.graph ? GRAPH_BINDING_SCHEMA_VERSION : BINDING_SCHEMA_VERSION,
     bindingId: source.bindingId ?? newBindingId(),
     createdAt: source.createdAt ?? new Date().toISOString(),
     principal,
     agent: source.agent,
     model: source.model,
+    ...(source.graph !== undefined ? { graph: source.graph } : {}),
     tools: source.tools,
     skills: source.skills,
     budget,
     targetRequirements: source.targetRequirements,
-    compilerVersion: BINDING_COMPILER_VERSION
+    compilerVersion: source.graph ? GRAPH_BINDING_COMPILER_VERSION : BINDING_COMPILER_VERSION
   };
   return { ...base, closureDigest: bindingClosureDigest(base) };
 }
 
 /** Re-computes the closure digest of a persisted binding to detect drift. */
 export function isBindingIntact(binding: ExecutionBinding): boolean {
-  if (binding.schemaVersion !== BINDING_SCHEMA_VERSION) return false;
+  if (binding.schemaVersion === BINDING_SCHEMA_VERSION) {
+    if (Object.hasOwn(binding, 'graph')) return false;
+  } else if (binding.schemaVersion === GRAPH_BINDING_SCHEMA_VERSION) {
+    if (
+      !binding.graph ||
+      binding.model !== null ||
+      binding.agent === null ||
+      binding.compilerVersion !== GRAPH_BINDING_COMPILER_VERSION
+    )
+      return false;
+  } else return false;
   const { closureDigest, ...rest } = binding;
   return closureDigest === bindingClosureDigest(rest);
 }
@@ -699,6 +740,8 @@ export interface InvocationContext {
     readonly source: PrincipalSource;
   };
   readonly modelIdentifier: string | null;
+  /** Exact catalog identity from the durable binding, including on recovery. */
+  readonly modelCatalogId: string | null;
   /**
    * Sealed model semantics (E01 round-4): the binding's model semanticDigest,
    * so the model client can verify — at its OWN resolution, the last one
@@ -706,6 +749,8 @@ export interface InvocationContext {
    * the window between dispatch revalidation and the final call.
    */
   readonly modelSemanticDigest: string | null;
+  readonly modelParameterProfileDigest?: string;
+  readonly modelParameters?: import('./providers/parameters.js').ModelParameterSelections;
   readonly agentReleaseId: string | null;
   /**
    * The sealed tool fact for the CLAIMED capability (E01 round-6): derived
@@ -731,12 +776,18 @@ export interface InvocationContext {
 export function invocationOf(
   claim: {
     run: { binding: ExecutionBinding | null; id: string; tenantId: string; workspaceId: string };
-    call: { id: string };
+    call: {
+      id: string;
+      input?: Record<string, unknown>;
+      idempotencyKey?: string;
+      generation?: number;
+    };
     command: { capabilityId: string };
   },
   attempt: { id: string; generation: number }
 ): InvocationContext {
   const binding = claim.run.binding;
+  const model = modelForBoundCall(binding, claim.call, claim.command.capabilityId, claim.run.id);
   const sealedTool = binding?.tools.find((tool) => tool.capability === claim.command.capabilityId);
   return {
     runId: claim.run.id,
@@ -751,8 +802,13 @@ export function invocationOf(
       subjectKind: binding?.principal.subject.kind ?? 'service',
       source: binding?.principal.source ?? 'trusted-local'
     },
-    modelIdentifier: binding?.model?.identifier ?? null,
-    modelSemanticDigest: binding?.model?.semanticDigest ?? null,
+    modelIdentifier: model?.identifier ?? null,
+    modelCatalogId: model?.modelCatalogId ?? null,
+    modelSemanticDigest: model?.semanticDigest ?? null,
+    ...(model?.parameterProfileDigest
+      ? { modelParameterProfileDigest: model.parameterProfileDigest }
+      : {}),
+    ...(model?.parameters ? { modelParameters: model.parameters } : {}),
     agentReleaseId: binding?.agent?.releaseId ?? null,
     tool: sealedTool
       ? {

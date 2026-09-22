@@ -1,5 +1,19 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { ZodError } from 'zod';
 import { AgentPlatformError, type EditorDocument } from './types.js';
+
+/** Keep invalid user definitions a domain validation failure at every authoring entry. */
+export function parseAuthoringSpec<T>(value: unknown, parse: (input: unknown) => T): T {
+  try {
+    return parse(value);
+  } catch (error) {
+    if (!(error instanceof ZodError)) throw error;
+    throw new AgentPlatformError(
+      'agent_spec_not_valid',
+      'draft specification does not match a supported schema'
+    );
+  }
+}
 
 /**
  * Pure authoring entity semantics (P12a), ported from the legacy Go

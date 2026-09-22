@@ -1,5 +1,7 @@
 export * from './types.js';
+export type { NativeConstructionCommand, NativeConstructionResult } from './native-construction.js';
 export * from './spec.js';
+export * from './graph-definition/index.js';
 export {
   assertEditorDocument,
   assertVersion,
@@ -151,6 +153,9 @@ export type {
   ModelRevisionResolver
 } from './candidate-configuration-service.js';
 export * from './installation-configuration.js';
+export * from './native-build.js';
+export * from './admission-service.js';
+export * from './admission-proof.js';
 export { InstallationConfigurationService } from './installation-configuration-service.js';
 export type {
   InstallationConfigurationActor,

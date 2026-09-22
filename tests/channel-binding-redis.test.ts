@@ -48,20 +48,46 @@ async function startRedis(): Promise<{ connection: RedisConnection; port: number
   const port = await freePort();
   const child: ChildProcess = spawn(
     'redis-server',
-    ['--port', String(port), '--requirepass', REDIS_PASSWORD, '--save', '', '--appendonly', 'no'],
+    [
+      '--port',
+      String(port),
+      '--bind',
+      '127.0.0.1',
+      '--requirepass',
+      REDIS_PASSWORD,
+      '--save',
+      '',
+      '--appendonly',
+      'no'
+    ],
     { stdio: 'ignore' }
   );
   cleanup.push(async () => {
-    child.kill('SIGKILL');
-    await new Promise((resolveWait) => child.once('exit', resolveWait));
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    await new Promise((resolveWait) => {
+      child.once('exit', resolveWait);
+      child.kill('SIGKILL');
+    });
   });
-  const connection = await connectRedis({
-    address: `127.0.0.1:${port}`,
-    password: REDIS_PASSWORD,
-    connectTimeoutMs: 5000
-  });
-  cleanup.push(() => connection.close());
-  return { connection, port };
+  // Production connections deliberately fail on the first error. Wait for
+  // this test-owned child to finish booting before exercising that contract.
+  const deadline = Date.now() + 5000;
+  for (;;) {
+    if (child.exitCode !== null || child.signalCode !== null)
+      throw new Error('redis-server exited before becoming ready');
+    try {
+      const connection = await connectRedis({
+        address: `127.0.0.1:${port}`,
+        password: REDIS_PASSWORD,
+        connectTimeoutMs: 500
+      });
+      cleanup.push(() => connection.close());
+      return { connection, port };
+    } catch (error) {
+      if (Date.now() >= deadline) throw error;
+      await new Promise((resolveWait) => setTimeout(resolveWait, 25));
+    }
+  }
 }
 
 describeRedis('Redis channel binding code store — legacy fidelity', () => {

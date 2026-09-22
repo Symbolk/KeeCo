@@ -10,6 +10,14 @@ export { InMemoryMemoryStoreRepository, newMemoryStoreId } from './memory.js';
 export { PgMemoryStoreRepository } from './pg.js';
 export { MemoryService } from './service.js';
 export {
+  KEECO_MEM_PLUGIN_NAME,
+  MemoryServiceHost,
+  createMemoryPlugin,
+  memoryConfigSchema,
+  type MemoryConfig,
+  type MemoryPluginDeps
+} from './plugin.js';
+export {
   CORE_MEMORY_ENTITY_TYPES,
   CORE_MEMORY_MAX_TEXT_RUNES,
   CORE_MEMORY_REFERENCE_AGENT,

@@ -3,7 +3,8 @@ import type {
   ExecutionReceipt,
   RunBudget,
   RunStatus,
-  SideEffect
+  SideEffect,
+  ToolApprovalMode
 } from '@keeco/contracts';
 import type {
   AttemptRecord,
@@ -16,7 +17,9 @@ import type {
 } from '../domain/state.js';
 import { canTransitionRun } from '../domain/state.js';
 import type { ExecutionBinding, ExecutionPrincipal } from '../execution/binding.js';
+import type { ApprovalDecisionInput, ApprovalDecisionResult } from '../domain/approval.js';
 import type { AcceptedRunHistory } from '../execution/history.js';
+import type { RunContextReference } from '../context.js';
 
 /**
  * Persistence port for the authoritative run ledger. Every mutating operation
@@ -32,6 +35,8 @@ export interface RunScope {
 }
 
 export interface SubmitRunInput extends RunScope {
+  context?: RunContextReference;
+  approvalMode?: ToolApprovalMode;
   runId: string;
   taskId: string;
   authority: string;
@@ -90,6 +95,36 @@ export interface DriverPatch {
   event?: { type: string; payload: Record<string, unknown> };
 }
 
+/** One driver decision: state, checkpoint, calls, approvals and outbox commit together. */
+export interface CommitDriverInput {
+  runId: string;
+  expectedVersion: number;
+  expectedGeneration: number;
+  patch: DriverPatch;
+  calls: readonly Omit<CreateCallInput, 'runId' | 'now'>[];
+  /** Captures the resulting driver state in the same transaction. */
+  checkpoint?: { id: string; reason: string };
+  now: Date;
+}
+export type CommitDriverResult =
+  | {
+      outcome: 'committed';
+      run: RunRecord;
+      calls: CallRecord[];
+      checkpoint: CheckpointRecord | null;
+    }
+  | {
+      outcome: 'rejected';
+      reason:
+        | 'run-missing'
+        | 'run-not-active'
+        | 'barrier-active'
+        | 'version-conflict'
+        | 'generation-conflict'
+        | 'budget'
+        | 'duplicate';
+    };
+
 export interface DispatchClaim {
   command: ExecutionCommand;
   attempt: AttemptRecord;
@@ -116,7 +151,7 @@ export type ApplyReceiptResult =
 export type CancelResult =
   | { outcome: 'canceled'; run: RunRecord }
   | { outcome: 'canceling'; run: RunRecord }
-  | { outcome: 'rejected'; reason: 'run-missing' | 'terminal' };
+  | { outcome: 'rejected'; reason: 'run-missing' | 'terminal' | 'version-conflict' };
 
 export type RewindResult =
   | { outcome: 'rewound'; run: RunRecord; checkpoint: CheckpointRecord }
@@ -152,6 +187,8 @@ export interface EventsPage {
 }
 
 export interface RunStore {
+  commitDriver(input: CommitDriverInput): Promise<CommitDriverResult>;
+  decideApproval(input: ApprovalDecisionInput): Promise<ApprovalDecisionResult>;
   submitRun(input: SubmitRunInput): Promise<SubmitOutcome>;
 
   getRun(runId: string): Promise<RunRecord | null>;
@@ -165,7 +202,7 @@ export interface RunStore {
 
   listRuns(
     scope: RunScope,
-    options: { limit: number; afterCreatedAt?: Date; afterRunId?: string }
+    options: { limit: number; afterCreatedAt?: Date; afterRunId?: string; ownerId?: string }
   ): Promise<RunRecord[]>;
 
   getTask(taskId: string): Promise<TaskRecord | null>;
@@ -212,11 +249,28 @@ export interface RunStore {
     workerId: string;
     leaseTtlMs: number;
     now: Date;
+    skipUnserviceable?: boolean;
     selectTarget?: (info: { call: CallRecord; run: RunRecord }) => {
       id: string;
       kind: 'local-trusted' | 'sandbox' | 'remote-device';
     } | null;
   }): Promise<DispatchClaim | null>;
+
+  /**
+   * O05 lease renewal: extends an in-flight attempt's lease while its worker
+   * is genuinely still executing, so a long model/tool call is never falsely
+   * recovered mid-flight. Renewal is generation-fenced and refuses to revive
+   * an already-expired lease (recovery owns expired attempts) or an attempt
+   * whose run/call left the dispatch path (cancel, rewind, recovery). `false`
+   * tells the executor it no longer owns the attempt and must stop — the
+   * receipt it eventually produces will be archived by the F2 rule.
+   */
+  renewDispatchLease(input: {
+    attemptId: string;
+    generation: number;
+    leaseTtlMs: number;
+    now: Date;
+  }): Promise<boolean>;
 
   /**
    * F2 rule: a receipt settles its attempt, but only the current lease
@@ -230,7 +284,7 @@ export interface RunStore {
     now: Date;
   }): Promise<ApplyReceiptResult>;
 
-  cancelRun(runId: string, now: Date): Promise<CancelResult>;
+  cancelRun(runId: string, now: Date, expectedVersion?: number): Promise<CancelResult>;
 
   /**
    * F3 rule: run-level rewind barrier. Bumps the lease generation, voids
@@ -261,4 +315,34 @@ export interface RunStore {
 /** Shared validation used by both store implementations. */
 export function assertTransition(from: RunStatus, to: RunStatus): void {
   if (!canTransitionRun(from, to)) throw new Error(`Illegal run transition ${from} -> ${to}`);
+}
+
+/** Identical admission for both stores, evaluated while holding the run write lock. */
+export function driverCommitRefusal(
+  run: RunRecord | null,
+  input: CommitDriverInput
+): Extract<CommitDriverResult, { outcome: 'rejected' }>['reason'] | null {
+  if (!run) return 'run-missing';
+  if (run.driverVersion !== input.expectedVersion) return 'version-conflict';
+  if (run.leaseGeneration !== input.expectedGeneration) return 'generation-conflict';
+  if (run.status !== 'pending' && run.status !== 'running') return 'run-not-active';
+  if (run.barrier.active || input.patch.barrier?.active) return 'barrier-active';
+  const status = input.patch.status ?? run.status;
+  if (status !== run.status) assertTransition(run.status, status);
+  if (input.calls.length && status !== 'running') return 'run-not-active';
+  if (
+    new Set(input.calls.map((call) => call.callId)).size !== input.calls.length ||
+    new Set(input.calls.map((call) => call.idempotencyKey)).size !== input.calls.length
+  )
+    return 'duplicate';
+  return null;
+}
+
+/** Check only after duplicate lookup: replaying an existing intent consumes no budget. */
+export function driverCommitBudgetExceeded(run: RunRecord, input: CommitDriverInput): boolean {
+  return (
+    input.calls.length > 0 &&
+    (run.usage.callsCreated + input.calls.length > run.budget.maxCalls ||
+      input.now.getTime() - run.createdAt.getTime() > run.budget.runDeadlineMs)
+  );
 }

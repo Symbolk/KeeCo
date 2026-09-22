@@ -21,6 +21,12 @@ export type {
   RouteStatus
 } from './catalog/types.js';
 export { CatalogError } from './catalog/types.js';
+export {
+  ModelPublicationRevisionService,
+  PgModelPublicationRevisionStore,
+  type ModelPublicationRevision,
+  type ModelPublicationRevisionStore
+} from './catalog/revisions.js';
 export type {
   ListPage,
   ModelCatalogStore,
@@ -79,7 +85,8 @@ export {
   TenantScopeModelAccessPolicy,
   createBoundModelClient,
   createDatabaseModelClient,
-  resolveAuthorizedModel
+  resolveAuthorizedModel,
+  resolveAuthorizedModelById
 } from './resolver.js';
 export { createMeteredModelClient } from './metering.js';
 export type { MeteredModelContext, MeteredModelOptions } from './metering.js';
@@ -180,3 +187,9 @@ export type {
   ModelPrincipal
 } from './resolver.js';
 export * from './schemas.js';
+export {
+  GatewaySecurityPolicyService,
+  gatewaySecurityPolicySchema,
+  securityPolicyRefusal
+} from './security-policy.js';
+export type { GatewaySecurityPolicy } from './security-policy.js';

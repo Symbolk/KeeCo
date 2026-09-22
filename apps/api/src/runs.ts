@@ -1,7 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import type { MonitorService } from '@keeco/monitor';
 import type { RunEventsPage, RunEvent, RunPublic } from '@keeco/contracts';
-import { runEventsPageSchema, runPublicSchema, runSubmitSchema } from '@keeco/contracts';
+import {
+  runEventsPageSchema,
+  runPublicSchema,
+  runSubmitSchema,
+  toolApprovalDecisionSchema
+} from '@keeco/contracts';
 import type {
   AgentRunService,
   EventsPage,
@@ -12,7 +17,7 @@ import type {
   RunStore,
   SubmissionRefusal
 } from '@keeco/agent-runtime';
-import { isDriverState } from '@keeco/agent-runtime';
+import { isDriverState, toolUserArguments, approvalDigest } from '@keeco/agent-runtime';
 
 export interface RunRoutesOptions {
   service: AgentRunService;
@@ -47,9 +52,12 @@ function refusalStatus(reason: SubmissionRefusal): number {
     case 'history_unavailable':
       return 503;
     case 'unknown_capability':
+    case 'model_parameters_invalid':
     case 'graph_semantics_unsupported':
     case 'history_invalid':
       return 400;
+    case 'model_parameter_profile_drift':
+      return 409;
     default:
       return 403;
   }
@@ -98,6 +106,22 @@ function toEventPage(page: EventsPage): RunEventsPage {
  */
 export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOptions): void {
   const { service, store, scope, monitor, kickExecution, principalOf } = options;
+
+  const scopeOf = (request: import('fastify').FastifyRequest): RunScope => {
+    const principal = principalOf?.(request);
+    return principal ? { tenantId: principal.tenantId, workspaceId: principal.workspaceId } : scope;
+  };
+  const visible = (request: import('fastify').FastifyRequest, run: RunRecord): boolean => {
+    const current = scopeOf(request);
+    const principal = principalOf?.(request);
+    return (
+      run.tenantId === current.tenantId &&
+      run.workspaceId === current.workspaceId &&
+      (!principal ||
+        (run.input.principal?.subject.kind === principal.subject.kind &&
+          run.input.principal.subject.id === principal.subject.id))
+    );
+  };
 
   app.post('/api/v1/runs', async (request, reply) => {
     const parsed = runSubmitSchema.safeParse(request.body);
@@ -154,7 +178,8 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
         ? new Date(query['afterCreatedAt'])
         : undefined;
     const afterRunId = query['afterRunId'];
-    const runs = await store.listRuns(scope, {
+    const runs = await store.listRuns(scopeOf(request), {
+      ...(principalOf?.(request) ? { ownerId: principalOf(request)!.subject.id } : {}),
       limit,
       ...(afterCreatedAt && afterRunId ? { afterCreatedAt, afterRunId } : {})
     });
@@ -164,7 +189,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
   app.get('/api/v1/runs/:runId', async (request, reply) => {
     const { runId } = request.params as { runId: string };
     const run = await store.getRun(runId);
-    if (!run || run.tenantId !== scope.tenantId || run.workspaceId !== scope.workspaceId) {
+    if (!run || !visible(request, run)) {
       return reply.code(404).send({
         error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
       });
@@ -179,7 +204,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     const after = Number.isInteger(afterRaw) && afterRaw >= 0 ? afterRaw : 0;
     const limit = Math.min(Math.max(Number(query['limit'] ?? 100) || 100, 1), 500);
     const run = await store.getRun(runId);
-    if (!run || run.tenantId !== scope.tenantId || run.workspaceId !== scope.workspaceId) {
+    if (!run || !visible(request, run)) {
       return reply.code(404).send({
         error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
       });
@@ -192,7 +217,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
   app.get('/api/v1/runs/:runId/checkpoints', async (request, reply) => {
     const { runId } = request.params as { runId: string };
     const run = await store.getRun(runId);
-    if (!run || run.tenantId !== scope.tenantId || run.workspaceId !== scope.workspaceId) {
+    if (!run || !visible(request, run)) {
       return reply.code(404).send({
         error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
       });
@@ -211,6 +236,72 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     };
   });
 
+  app.get('/api/v1/runs/:runId/approvals', async (request, reply) => {
+    const { runId } = request.params as { runId: string };
+    const run = await store.getRun(runId);
+    const principal = principalOf?.(request);
+    if (!run || !principal || principal.subject.kind !== 'user' || !visible(request, run)) {
+      return reply.code(404).send({
+        error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
+      });
+    }
+    const calls = await store.listCalls(runId);
+    return {
+      approvals: calls
+        .filter((call) => call.approval)
+        .map((call) => ({
+          callId: call.id,
+          generation: call.generation,
+          capabilityId: call.capabilityId,
+          capabilityVersion: call.capabilityVersion,
+          arguments: toolUserArguments(call.input),
+          sideEffect: call.sideEffect,
+          ...call.approval,
+          actionable:
+            call.approval?.status === 'pending' &&
+            call.status === 'intended' &&
+            run.status === 'running' &&
+            !run.barrier.active &&
+            call.generation === run.leaseGeneration &&
+            Date.now() - run.createdAt.getTime() <= run.budget.runDeadlineMs &&
+            call.approval.requestDigest === approvalDigest(run, call)
+        }))
+    };
+  });
+
+  app.post('/api/v1/runs/:runId/approvals/:callId', async (request, reply) => {
+    const { runId, callId } = request.params as { runId: string; callId: string };
+    const run = await store.getRun(runId);
+    const principal = principalOf?.(request);
+    if (!run || !principal || principal.subject.kind !== 'user' || !visible(request, run)) {
+      return reply.code(404).send({
+        error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
+      });
+    }
+    const parsed = toolApprovalDecisionSchema.safeParse(request.body);
+    if (!parsed.success)
+      return reply.code(400).send({
+        error: {
+          code: 'INVALID_APPROVAL',
+          message: 'A decision and exact request digest are required',
+          requestId: request.id
+        }
+      });
+    const result = await store.decideApproval({
+      ...parsed.data,
+      runId,
+      callId,
+      principal,
+      now: new Date()
+    });
+    if (result.outcome === 'rejected')
+      return reply.code(result.reason === 'not-found' ? 404 : 409).send({
+        error: { code: 'APPROVAL_REFUSED', message: result.reason, requestId: request.id }
+      });
+    kickExecution();
+    return result;
+  });
+
   app.post('/api/v1/runs/:runId/cancel', async (request, reply) => {
     const { runId } = request.params as { runId: string };
     // Resource scope (same rule as the read routes): the tenant/workspace of
@@ -218,7 +309,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     // service call — a foreign run is indistinguishable from a missing one
     // and cancel must leave zero ledger side effects.
     const run = await store.getRun(runId);
-    if (!run || run.tenantId !== scope.tenantId || run.workspaceId !== scope.workspaceId) {
+    if (!run || !visible(request, run)) {
       return reply.code(404).send({
         error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
       });
@@ -253,7 +344,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     // must 404 without recording a rewind request or touching the ledger
     // (no generation bump, no barrier, no checkpoint side effects).
     const scoped = await store.getRun(runId);
-    if (!scoped || scoped.tenantId !== scope.tenantId || scoped.workspaceId !== scope.workspaceId) {
+    if (!scoped || !visible(request, scoped)) {
       return reply.code(404).send({
         error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
       });

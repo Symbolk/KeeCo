@@ -175,7 +175,7 @@ export function installedAgentCardSource(deps: {
           published.push({
             agentKey: installation.agentId,
             name: spec.metadata.name || installation.agentId,
-            description: spec.metadata.description,
+            description: spec.metadata.description ?? '',
             // The immutable revision identity is the honest card version.
             version: resolved.revision.revisionDigest,
             skills: spec.dependencyRequirements

@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { AgentPlatformError } from './types.js';
+import { isGraphAgentSpec } from './graph-definition/index.js';
 import { DIGEST_PATTERN } from './spec.js';
 import type { AgentSpec } from './spec.js';
 
@@ -96,6 +97,11 @@ export function agentDebugTriggersOf(spec: AgentSpec): AgentDebugTrigger[] {
 
 /** Execution mode projection: the spec's declared deployment target. */
 export function agentDebugExecutionModeOf(spec: AgentSpec): AgentDebugExecutionMode {
+  if (isGraphAgentSpec(spec))
+    throw new AgentPlatformError(
+      'agent_graph_unsupported',
+      'graph debug execution is not implemented'
+    );
   return spec.executionRequirements.deploymentTarget;
 }
 

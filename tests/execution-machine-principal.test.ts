@@ -292,8 +292,13 @@ describe('C3 binding seal: machine provenance consistency', () => {
       'channel',
       'http-api-key',
       'acp-host-grant',
-      'acp-stdio'
+      'acp-stdio',
+      'automation'
     ]);
+    expect(
+      buildExecutionBinding(bindingInputFor({ ...USER_PRINCIPAL, source: 'automation' })).principal
+        .source
+    ).toBe('automation');
   });
 });
 

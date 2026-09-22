@@ -1,3 +1,4 @@
+import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
@@ -166,7 +167,7 @@ async function makeStack(over: Partial<ConversionServiceDeps> = {}): Promise<Sta
     requiredSuites: ['suite-smoke'],
     actor: 'author-1'
   });
-  const { revision } = await lifecycle.recordDecision({
+  const { revision } = await recordApprovalFixture(agentPlatform, lifecycle, {
     tenantId: TENANT,
     candidateId: candidate.id,
     outcome: 'approved',
@@ -567,12 +568,33 @@ describe('E2E: sources, native skill build and experience', () => {
     expect(completed.status).toBe('completed');
     const skill = await stack.skills.getSkill(TENANT, { key: conversionSkillKey(job.id) });
     expect(skill.name).toBe('沉淀报销审批技能');
-    const draft = await stack.skills.getDraft(TENANT, skill.id);
+    const draft = await stack.skills.getDraft(TENANT, skill.id, stack.users.user);
     expect(draft).not.toBeNull();
     expect(draft!.sourceRef).toBe(`conversion:${job.id}`);
     expect(draft!.content).toContain('沉淀报销审批技能');
     expect(completed.writeReceipt.idempotencyKey).toBe(conversionSkillKey(job.id));
     expect(completed.writeReceipt.definitionDigest).toBe(draft!.contentDigest);
+    // A second author's material must never replace the task owner's binding.
+    const writer = createCatalogProductWriter({
+      agentPlatform: new InMemoryAgentPlatformStore(),
+      skills: stack.skills
+    });
+    await stack.skills.putDraft({
+      ...draft!,
+      ownerUserId: stack.users.admin,
+      content: '# foreign draft'
+    });
+    expect((await writer.lookupBound(TENANT, stack.users.user, completed))?.definitionDigest).toBe(
+      draft!.contentDigest
+    );
+    await expect(writer.lookupBound(TENANT, stack.users.admin, completed)).rejects.toMatchObject({
+      code: 'conversion_product_unavailable'
+    });
+    await expect(
+      writer.lookupBound('foreign-tenant', stack.users.user, completed)
+    ).rejects.toMatchObject({ code: 'conversion_product_unavailable' });
+    await stack.skills.discardDraft(TENANT, skill.id, stack.users.user);
+    expect(await writer.lookupBound(TENANT, stack.users.user, completed)).toBeNull();
   });
 
   it('resolves a real matter experience snapshot and completes an experience job', async () => {

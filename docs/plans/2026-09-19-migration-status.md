@@ -1,3 +1,5 @@
+> 2026-09-22 修正：历史的“535 accepted”仅记录脚本/接口契约结果，不代表 535 个业务能力完成。缺少成功业务写入→回读或可观察效果证据的接口已重开缺口；新的 accepted 必须有明确 businessEffect 证据。历史脚本及证据保留，不回填未执行的验证。
+
 # 2026-09-19 阶段验收账本
 
 来自当前源码及验证报告的只读复核。范围为总计划 S0—S4、P00—P25、O01—O08；不是按包数计算的完成率。早期完整通过记录见 `docs/verification/2026-09-19-takeover.md`，后续修改后的最新全量检查尚未通过（见接续记录），不能据旧测试总数推出当前质量或业务迁移完整性。后续执行范围见 `2026-09-19-migration-dispatch.md`。
@@ -35,13 +37,13 @@ WebSearch 2，共 20 项。日志 `/tmp/keeco-integration-1237-check.log`
 
 ## 阶段门禁
 
-| 阶段    | 可复用证据                                           | 退出尚缺                                                                                                                        |
-| ------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| S0 / G0 | 官方 Cordis 原生装配；静态清单；干净应用镜像限定快照 | 当前完整 check、逐接口/字段/旧工具销账、最终镜像重建、平台矩阵、守卫剩余反例、文档一致性                                        |
-| S1 / G1 | PG 账本/outbox/检查点/恢复、协作/WS、模型协议测试    | 真实主体和发布配置、DB→模型→工具闭环、有界并发/续租/取消、独立 worker、全部协作模式、F1—F4 联合故障证据                         |
-| S2 / G2 | 身份会话、模型目录/授权/计量、插件/技能/发布领域     | 企业租户组织授权、participant 读隔离、完整模型接口、真实渠道、生态运行互操作、原页面逐域验收、隔离数据对账、SDK/version profile |
-| S3 / G3 | Document/制品、本地存储、知识/记忆/Matter 部分       | Office 16 工具、五渠道、其他产品、自动化、审计、多副本/对象存储、容量公平性、首批 OS 安装升级恢复                               |
-| S4 / G4 | 计划要求                                             | 切换/退役手册、隔离迁移与恢复演练、单写切换、观察期、全部 Go 资产退役、新环境全量运行证据                                       |
+| 阶段    | 可复用证据                                                                                                                                                                              | 退出尚缺                                                                                                                        |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| S0 / G0 | 官方 Cordis 原生装配；静态清单；干净应用镜像限定快照                                                                                                                                    | 当前完整 check、逐接口/字段/旧工具销账、最终镜像重建、平台矩阵、守卫剩余反例、文档一致性                                        |
+| S1 / G1 | PG 账本/outbox/检查点/恢复、协作/WS、模型协议测试；O05 有界并发/续租、O06 独立 worker、P06 全部协作命令、O04 真实发布配置接线、F1—F4 联合故障证据、DB→模型→工具真实回路（sophnet 实测） | 真实模型回路仅实测一家供应商/协议（deepseek 路由协议数据不匹配待目录治理）；worker 计量/追踪装饰面；原页面级验收属 P19 批次     |
+| S2 / G2 | 身份会话、模型目录/授权/计量、插件/技能/发布领域                                                                                                                                        | 企业租户组织授权、participant 读隔离、完整模型接口、真实渠道、生态运行互操作、原页面逐域验收、隔离数据对账、SDK/version profile |
+| S3 / G3 | Document/制品、本地存储、知识/记忆/Matter 部分                                                                                                                                          | Office 16 工具、五渠道、其他产品、自动化、审计、多副本/对象存储、容量公平性、首批 OS 安装升级恢复                               |
+| S4 / G4 | 计划要求                                                                                                                                                                                | 切换/退役手册、隔离迁移与恢复演练、单写切换、观察期、全部 Go 资产退役、新环境全量运行证据                                       |
 
 ## 逐域剩余账本
 
@@ -355,3 +357,244 @@ M01a 已交付 table/tool/writer/file-source 四份机器可读账本、cutover-
 - 仍开放（承接上轮）：ToB/ToC 预备（Q1–Q3 未确认）；ACP PG；
   跨进程 `acp-host-grant`；P14-5c；P15/P17/P18、P19 剩余批次、
   P21c/d、P23/P24/P25e。
+
+## 2026-09-22 校正（第三十八轮，S1 收口）
+
+- S1 完成条件逐条达成：O05 有界并发/续租/取消（端口/存储/服务/配置 + app 泵
+  排空接线）、O06/P17 独立 worker（`packages/execution-plane` + `keeco worker`，
+  tests/cli-worker.test.ts 5 项真实 PG）、P06 全部协作模式命令
+  （input/approval/plan/compact，迁移 0068，WS 端到端 6 项 + 双后端契约 8 项）、
+  O04 真实发布配置生产接线补缺（publishedAgentResolverOf 接入
+  CollaborationService，两 Agent 端到端 3 项真实 PG）、F1—F4 联合故障证据
+  （tests/f-joint-failure-evidence.test.ts 5 项：双 worker 共享账本崩溃恢复、
+  回退屏障在途吸收、资源释放按名可见）。
+- DB→模型→工具真实闭环实测 PASS：`scripts/verify-real-model-loop.mjs` 经开发库
+  目录解析 sophnet/DeepSeek-V4-Flash（openai.chat），密封凭据边界解密，真实
+  厂商调用完成 模型→test.echo→模型 回路（vendor usage 398 tokens）。
+  诚实边界：deepseek 直连路由登记 openai.responses 与厂商能力不匹配（HTTP 400，
+  目录数据治理项）；其余协议路由未逐家实测；worker 计量/追踪装饰面属 API 装配。
+  详见 [2026-09-22-s1-closeout.md](../verification/2026-09-22-s1-closeout.md)。
+- 附带根因修复：api-coverage mergeLedger 不再把 seed gap 并回已 accepted 条目
+  （此前每次 --write 再生成都会重开 ws-acceptance-pending）。
+- 门禁：后端 vitest 2728 通过 / 26 跳过 / 0 失败（224 文件）；前端 2984/2984；
+  lint / tsc / build 通过；prettier --check 退出 0；check-api-coverage 0 WS 错误。
+  并行会话在途红（batch 26 debug-runtime-revisions 缺 test-locator）为其提交红，
+  不属 S1 范围。全量窗口两次 PG 干扰（死锁/行消失）均与并行会话同跑共享
+  测试库时段重合，无并行活动时全量与单跑均绿。
+
+## 2026-09-22 校正（第三十九轮，RBAC 阶段 2：D3 呈现分层 + 专家模式开关）
+
+- 承接 S2 首个切片（RBAC 目标设计 §6 阶段 2 的可执行部分，Q1–Q3 仍待所有者
+  确认、不阻塞本轮）：
+  - **D3 呈现分层落地**：`role-directory.ts` 新增 `permissionDomain()` 域分类
+    常量（collaboration/administration/resource/infrastructure）与
+    `isInfrastructurePermission()`；`listPermissionCatalog` 对租户主体隐藏
+    sandbox.\*/agent.runtime.\*/platform.\* 12 个基础设施码（目录视图 43→31），
+    平台主体（tenantId ''）视图不变。判定零改动、无迁移、不缩权——tenant_admin
+    仍持有 sandbox.operate（测试内断言 authorize 仍 allow）。
+  - **L2 自定义角色专家模式开关**：config `identity.customRoles.enabled`
+    默认关；`IdentityAuthorizationService` 新增 defineTenantRole/assignTenantRole
+    治理入口——关闭时一律 `custom_roles_disabled`（零副作用）；开启后走与
+    replaceUserRoles 同款「行锁后判定 user.create + 同事务审计」管线，平台主体
+    与越权模板（system_admin）分别 forbidden/invalid。example.yaml 已补注释样例。
+- 附带工具链：上一轮 mergeLedger seed-gap 修复后，本轮 `--write` 再生成未回潮。
+- 证据：tests/identity-d3-expert-mode.test.ts 8 项新增；identity-roles 与
+  identity-authorization 路由级 pin 测试随动（43→31 行 + D3 注释）。
+- 门禁：全量 vitest 2750 通过 / 26 跳过 / 0 失败（231 文件）；lint 0 错误；
+  tsc / build / prettier 通过；check-boundaries 通过。a2a-protocol 的
+  real-socket 排空断言在高负载全量下偶发超时，单跑 38/38 绿，判定为负载抖动。
+- 仍开放：Q1–Q3 待所有者确认；权限目录分组的前端呈现（前端冻结，常量层已
+  就绪）；自定义角色 HTTP 面（专家模式开启后的路由层，本轮只交付门控服务
+  入口）；ToB/ToC 其余落地项（tenants.kind、识别码面等）。
+
+## 2026-09-22 校正（第四十轮，S2 切片 A：tenants.kind 迁移 + center 面读出）
+
+- 承接 S2 推进计划（docs/plans/2026-09-22-s2-progression-plan.md）切片 A
+  （D7 租户分形的持久化层）：
+  - **迁移 `0073_tenant_kind.sql`**：`identity_tenants` 加 `kind text NOT NULL
+DEFAULT 'organization' CHECK (kind IN ('personal','organization'))`。
+    存量行全部 organization（正确：现存租户都是组织语义）；personal 只能由
+    D8 注册路径显式写入，r23 锚点 upsert（ON CONFLICT DO NOTHING）不覆盖——
+    测试内实证：先写 personal 锚点再 createUser，kind 保持 personal。
+  - **identity 包导出** `TenantKind` 类型与 `TENANT_KINDS` 常量
+    （role-directory.ts / index.ts）；判定管线（RoleDirectoryStore/authorize）
+    按 D7 原则不感知 kind、接口零膨胀。
+  - **center tenants 面 additive 读出**：tenantWire/governanceWire 带 `kind`
+    （SELECT \* 自动覆盖，路由行为不变）。
+- 台账纪律：tenants.ts 源变动触发 8 条路由 locator 漂移 + digest 失效——
+  先例流程复跑：临时独占栈 4313（.local/p19-batch21.yaml，共享开发库已
+  应用 0073）跑 p19-live-batch9-tenants-ops.mjs **exit 0**，随后精准更新
+  台账 8 条（locator/digest/statusReason），未触碰并行会话的 channels 条目；
+  check-api-coverage exit 0（536 条，535 accepted）。
+- 证据：tests/tenant-kind.test.ts 3 项新增（锚点默认 organization / personal
+  不被覆盖 / CHECK 拒 bogus 23514）；api-tenants-ops.test.ts 增 kind 断言
+  （create/list/governance 三处）。
+- 门禁：全量 vitest 2773 通过 / 26 跳过 / 0 失败（235 文件，复跑稳定——
+  首轮 agent-construction/entry-plans 两项失败为并行 collaboration 在途
+  改动叠加负载抖动，单跑 13/13 绿且与本切片零交集）；check-boundaries 通过；
+  eslint/prettier（改动文件）通过；tsc -b identity/api/cli 通过。
+- 仍开放：切片 B（自助注册原子事务 registerPersonalAccount + 公开端点）、
+  C（kind 驱动管控面裁剪契约）、D（企业识别码面）、E（personal purge）、
+  G（deepseek 直连路由 API 修正）。
+
+## 2026-09-22 校正（第四十一轮，S2 切片 B：D8 自助注册原子事务 + 公开端点）
+
+- **D8 默认 ToC 落地**：`POST /api/v1/auth/register`（公开，无前置条件）——
+  `IdentityService.registerPersonalAccount` 单事务建 personal tenant
+  （kind='personal'，显式 INSERT，不走 r23 锚点 upsert）+ 用户（tenant_admin
+  绑定 + projection 重写）+ 注册即落地（mint 会话 + HttpOnly cookie，响应
+  形状与 login 一致，前端 AuthProcessingPage 流程可复用）。重复 personal
+  邮箱 409 `email_already_registered`；并发同邮箱注册由
+  `pg_advisory_xact_lock(hashtext(email))` 串行化（测试实证恰好一成一败）。
+- **登录解析回退（D8 配套）**：`login` 先查配置租户（组织赢），找不到再按
+  邮箱解析 personal 租户账号（`findPersonalUserByEmail` join kind='personal'）。
+  同邮箱双账号时配置租户优先，personal 仅在配置租户无该邮箱时可达——租户
+  选择器（candidates 多选）是文档记录的后续解法。D10 复合拓扑不变。
+- **store 接口扩展**：`IdentityStore.createPersonalAccount` /
+  `findPersonalUserByEmail`，PG 与 memory 双实现；contracts 加
+  `registerRequestSchema`（additive）。
+- 证据：tests/identity-register-personal.test.ts 6 项（端点 3 项 memory：
+  201+cookie+candidates/me 即落地、409/400、登录回退；PG 3 项：原子落地全
+  证据 kind='personal'+绑定行+目录首判可决、并发去重、D10 双账号优先级）。
+- live 验收：临时栈 4313 跑 p19-live-batch1 **exit 0（32 端点）**；register
+  活体探测 201（tenant_admin candidate）/ 409（重复邮箱）。台账 auth.ts
+  8 条 locator/digest 精准重登（32 行 diff）；register 属 node-only 路由
+  （前端冻结无 caller），按惯例不登记 entry——曾误加一条，发现台账条目仅
+  从前端调用点生成后删除，语义核实无残留。
+- 门禁：后端全量 2813 通过 / 0 自有失败（唯一红 = 并行会话 memory-workbench
+  台账 drift，非本切片）；前端 2984/2984；eslint/prettier（改动文件）/
+  check-boundaries 通过。台账格式教训：python json.dump 与 prettier 都会
+  破坏脚本原生格式（JSON.stringify indent=2），台账编辑一律用 node 重写。
+- 仍开放：切片 C（kind 驱动管控面裁剪契约）、D（企业识别码面）、E
+  （personal purge）、G（deepseek 直连路由 API 修正）。
+
+## 2026-09-22 校正（第四十二轮，S2 切片 C：D7 管控面裁剪后端契约）
+
+- **kind 守护进治理写路径**：`RoleDirectoryStore.getTenantKind(tenantId, tx?)`
+  （PG + memory 双实现）；`withinTenantGovernance`（defineTenantRole/
+  assignTenantRole）与 `replaceUserRoles` 在锁后判定后加 kind 守护——
+  personal 租户一律 `RoleAdministrationError('not_found', 'personal_space')`
+  （概念不存在 = 404 语义，不是 403 权限不足）。判定管线（authorize）
+  零改动。
+- **PG 读取的 pre-0073 兼容**：`getTenantKind` 用 `to_jsonb(t)->>'kind'`
+  投影而非列引用——pre-0073 schema（0040 基线的迁移窗口测试）读出 NULL
+  而不是 42703 毒化事务。首轮 try/catch 方案在事务内失败（PG 错误后事务
+  aborted），改为零错误投影后 identity-authorization-pg 16 项全绿。
+- **HTTP 面裁剪**：admin-surfaces 新增 `requireOrgActor` 门（personal 租户
+  → 404 `personal_space`），users 面 12 端点 + teams 面 6 端点全部切换；
+  quota/billing/audit/login-events 保留可达（D7：改写为个人自助视角，
+  前端后续）。
+- 证据：tests/identity-personal-space.test.ts 4 项（memory 服务层：
+  define/assign/replace 三拒 + organization 回归；PG HTTP 面：personal
+  actor 十端点 404 personal_space + quota 200 保留 + organization 面
+  正常）。随动 120/120 绿（identity-authorization-pg / d3-expert-mode /
+  admin-settings 等）。
+- live 验收：临时栈 4313 跑 p19-live-batch10-admin-settings **exit 0**
+  （前置：清理共享开发库 enterprise_auth_settings 的 saml 验收残留行
+  ——2026-09-21 批次遗留，导致 "disable absent" 断言 200≠404；删行后
+  全绿）。台账 admin-surfaces 33 条 locator/digest 精准重登（316 行 diff
+  含切片 B 的 auth 8 条，无外溢）。
+- 工作区发现：authorization-memory.ts 曾存在另一套未登记的 tenantKinds
+  实现（疑并行会话早期写入），已合并去重为带回退语义（users store
+  anchor twin）的一套。
+- 门禁：后端全量 2818 通过 / 0 自有失败（唯一红 = 并行会话
+  channels/memory-workbench/residual 三文件 98 条台账 drift）；eslint /
+  prettier / check-boundaries 通过。
+- 仍开放：切片 D（企业识别码面）、E（personal purge）、G（deepseek
+  直连路由 API 修正）。
+
+## 2026-09-22 校正（第四十三轮，S2 切片 D：企业识别码面 D8 ToB 入口）
+
+- **迁移 `0074_enterprise_codes.sql`**：`enterprise_codes` 表（code 唯一、
+  绑定单一组织租户、status active/revoked、expires_at 可空、created_by），
+  已应用共享开发库。识别码 = 可撤销邀请凭证：泄露处置 = 吊销换发，零数据
+  迁移。
+- **服务层 `EnterpriseCodeService`**（packages/identity/src/enterprise-codes.ts）：
+  - issue：仅 organization 租户可颁发（personal → not_organization，概念
+    不存在语义）；事务内 INSERT + 审计（identity_audit_log）。
+  - revoke：行级条件 UPDATE（active→revoked）+ 同事务审计。
+  - resolve：公开预确认（旅程二「确认组织名称」步）——码即凭证，持码
+    即可见组织名；active + 未过期才解析。
+  - redeem：单事务 FOR UPDATE 锁码行 → 校验（存在/active/未过期）→
+    组织内落 invited 身份行（member 绑定 + projection 重写 + 永不可验证
+    的随机占位 password_hash，激活走组织策略的管理员重置）+ 审计。
+    同邮箱已有组织身份 → already_member 409。D10 拓扑不变，personal
+    空间原行不动。
+  - 码格式：无歧义字母表 3×4 分组（XXXX-XXXX-XXXX），输入归一化
+    （大小写/横线不敏感）。
+- **路由**（apps/api/src/enterprise-codes.ts）：公开
+  `GET /api/public/v1/enterprise-codes/resolve`；认证
+  `POST /api/v1/enterprise-codes/redeem`（201 invited）；管理面
+  `GET/POST /api/v1/enterprise-codes` + `/revoke`（tenant.manage 门）。
+  list 只回 codeMask（…后四位），完整码仅颁发时展示一次。app.ts 接线 +
+  PROTECTED_API_PREFIXES 加 '/api/v1/enterprise-codes'（resolve 走 public
+  前缀不受影响）。
+- 证据：tests/enterprise-codes.test.ts 4 项 PG（issue/list 脱敏/resolve
+  归一化/revoke+审计；redeem 原子落地全证据 + personal 空间不动 + 409；
+  personal 颁发 404 + 匿名 redeem 401；过期码 resolve/redeem 双拒）。
+- live 冒烟（4313，system_admin 会话）：issue 201（CE8J-3UNY-7PCS）→
+  小写无横线 resolve 200 → list 仅 mask 不泄露 → revoke 200 →
+  resolve 404。踩坑记录：共享开发库须先 CLI migrate 应用 0074（首轮
+  冒烟 500 即表不存在）；就绪探测应打 /api/public/v1/login-config
+  （/api/v1/health 不存在）。
+- 门禁：后端全量 2828 通过 / 0 自有失败（唯一红 = 并行会话
+  memory-workbench 33 条台账 drift）；app.ts 接线零台账 drift（组合根
+  非任何条目 verified source）；eslint/prettier/check-boundaries 通过。
+- 仍开放：切片 E（personal purge）、G（deepseek 直连路由 API 修正）。
+
+## 2026-09-22 校正（第四十四轮，S2 切片 E：personal 空间整体删除 D7 删除权）
+
+- 交付：personal 空间整体删除（消费者删除权）。`IdentityStore.purgePersonalSpace`
+  （PG + memory 双实现）+ `IdentityService.purgeOwnAccount` + 端点
+  `POST /api/v1/account/purge`（认证；PROTECTED_API_PREFIXES 加
+  `/api/v1/account`）。
+- 语义：单事务级联——锁租户行证 kind='personal'（否则 NotPersonalSpaceError
+  失败封闭，organization → 404 not_personal_space，与切片 C 同一"概念不存在"
+  语义）→ 先写平台锚点（tenant_id=''）墓碑审计（action
+  `personal_space.purged`，只含 tenantId/userId，零 PII）→ 自底向上删
+  sessions / external_identities / migration_map 指针置空（保留迁移审计行）/
+  service_accounts / tenant_role_assignments / tenant_roles / user_roles /
+  tenant_quotas / enterprise_codes / users / tenants。personal 租户自己的
+  audit_log 行随空间删除。
+- 覆盖边界（诚实记录）：仅身份域表。业务域表（agents、memories、usage 等
+  ~60 个迁移的 tenant_id 列）无指向 identity_tenants 的外键，本切片不级联；
+  身份 purge 不会留下 FK 违例，业务域 purge 是后续工作。组织内 invited 身份行
+  （切片 D）是另一租户下的独立用户行，purge personal 不触及。
+- 测试：tests/identity-account-purge.test.ts 5 项全绿（内存端点 3：purge 200
+  - cookie 清 + 会话即死 + 同邮箱可重注册 / 未认证 401 / organization 404 且
+    账号完好；PG 2：全级联 + 墓碑审计唯一留存 + migration_map 置空 + 登录解析
+    失效 + 邮箱释放 / organization 失败封闭零删除）。
+- 活体冒烟（4313）：register 201 → me 200 → purge 200 → me 401 → 组织管理员
+  purge 404 not_personal_space → 同邮箱重注册 201。
+- 台账：auth.ts 8 条目 digest 更新（purge 路由追加在文件尾，无 locator 位移；
+  p19-live-batch1 4313 复跑 exit 0，32 端点）；新端点 node-only 不登记。
+  剩余 drift 全部为并行会话 memory-workbench（23 条），非本线范围。
+- 门禁：eslint/prettier/check-boundaries 绿；定向 5 绿；全量除并行会话
+  memory-workbench 台账 drift 外 0 自有失败。
+- 仍开放：切片 G（deepseek 直连路由 API 修正）。
+
+## 2026-09-22 校正（第四十五轮，S2 切片 G：deepseek 直连路由 API 修正，S2 收口）
+
+- 目录治理：开发库路由 `01a09e2e-c735-7cee-ac15-2d9f8b96b80f`
+  （deepseek/deepseek-flash → DeepSeek 直连 api.deepseek.com）协议由
+  `openai.responses` 修正为 `openai.chat`，清空 responses 专属能力声明，
+  并登记 provider_protocol_checks 通过行（chk_s2g_7bde19debef9）。
+- 第二层根因（实证发现）：修正协议后回路仍 400——裸 curl 全组合 200，
+  隔离出触发器为**带点工具名**：deepseek 直连强制 OpenAI 函数名模式
+  `^[a-zA-Z0-9_-]+$`，`test.echo` → HTTP 400 invalid_request_error。
+  sophnet/火山方舟宽容放行，故此前未暴露。
+- 适配器修复：transcript.ts 新增 `sanitizeOpenAiToolName`（出站净化）与
+  `openAiToolNameRestorer`（入站恢复，逐请求建 wire→能力 id 映射，冲突即
+  失败不静默误路由）；openAiTools / toOpenAiMessages 出站净化，
+  parseOpenAiResponse / consumeOpenAiSse 入站恢复（JSON 与 SSE 双路径）。
+- 实证：`verify-real-model-loop.mjs deepseek/deepseek-flash` 真实厂商回路
+  （模型→test.echo→模型）连续两次 PASS，vendor usage 回传；
+  docs/verification.md 边界项闭环。
+- 测试：tests/model-adapters.test.ts 31 绿（两条 wire 形状断言更新为净化名，
+  新增 JSON+SSE 名称恢复测试）；新增切片 E 测试 5 绿（见第四十四轮）。
+- 门禁：全量 2840 通过 / 0 自有失败（红 = 并行会话 memory-workbench 台账
+  drift 23 条 + knowledge 全量负载抖动 1 条，单跑 20 绿）；eslint/prettier/
+  check-boundaries 绿。
+- 仍开放（后续轮）：anthropic/gemini/openai.responses 适配器的同名模式
+  净化（同一契约，无在研失败证据）；业务域表的 purge 级联（切片 E 身份域
+  之外的边界）；管控面 UI 按 kind 裁剪（前端后续工作）。

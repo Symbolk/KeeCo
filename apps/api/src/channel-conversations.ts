@@ -124,7 +124,7 @@ export class ChannelConversationStarter implements ConversationStarter {
       // Same requestKey with a different payload: legacy command conflict.
       throw new ChannelError('channel_invalid', 'messaging: conversation command conflict');
     }
-    if (submitted.outcome === 'rejected-agents') {
+    if (submitted.outcome === 'rejected-agents' || submitted.outcome === 'rejected-model') {
       throw new ChannelError('channel_unavailable', 'messaging: conversation run was refused');
     }
     return {

@@ -12,6 +12,7 @@ import {
   type RoleScope,
   type TenantRoleAssignmentInput,
   type TenantRoleDefinitionInput,
+  type TenantKind,
   type TenantStatusView
 } from './role-directory.js';
 
@@ -145,6 +146,10 @@ const LOCK_GOVERNANCE_SUBJECT_SQL = `
   FROM identity_users u
   WHERE u.id = $1
   FOR UPDATE`;
+
+const LOCK_GOVERNANCE_TENANT_SQL = `
+  SELECT t.id FROM identity_tenants t JOIN identity_users u ON u.tenant_id=t.id
+  WHERE u.id=$1 FOR UPDATE OF t`;
 
 const DELETE_USER_ROLES_SQL = `
   DELETE FROM identity_user_roles ur
@@ -283,7 +288,23 @@ export class PgRoleDirectoryStore implements RoleDirectoryStore {
     return row ? row.status : null;
   }
 
+  async getTenantKind(tenantId: string, tx?: DirectoryTx): Promise<TenantKind | null> {
+    // to_jsonb projection instead of a direct column reference: on pre-0073
+    // schemas (no kind column — the fractal did not exist yet) the ->> lookup
+    // answers NULL instead of raising 42703, which would poison the enclosing
+    // governance transaction. NULL reads as unknown; the guard only tightens
+    // on an explicit 'personal'.
+    const result = await this.executor(tx).query<{ kind: TenantKind | null }>(
+      `SELECT to_jsonb(t) ->> 'kind' AS kind FROM identity_tenants t WHERE id = $1`,
+      [tenantId]
+    );
+    const row = result.rows[0];
+    return (row?.kind as TenantKind | undefined) ?? null;
+  }
+
   async lockGovernanceSubject(userId: string, tx: DirectoryTx): Promise<boolean> {
+    // Match membership/closure ordering before locking an actor or target.
+    await this.mutationExecutor(tx).query(LOCK_GOVERNANCE_TENANT_SQL, [userId]);
     const result = await this.mutationExecutor(tx).query(LOCK_GOVERNANCE_SUBJECT_SQL, [userId]);
     return (result.rowCount ?? 0) > 0;
   }
@@ -296,6 +317,7 @@ export class PgRoleDirectoryStore implements RoleDirectoryStore {
   }): Promise<void> {
     const { tenantId, userId, roleIds, tx } = input;
     const executor = this.mutationExecutor(tx);
+    await executor.query(LOCK_GOVERNANCE_TENANT_SQL, [userId]);
     // Serialize concurrent replacements of this user: the row lock holds to
     // the transaction's end, so delete+insert is one visible unit and two
     // racing replacements can never leave the union of both sets. Tenant

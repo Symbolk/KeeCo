@@ -11,6 +11,10 @@ runtime:
   authority: keeco-local
   workerId: gateway-local
   leaseTtlMs: 120000
+  # Bounded dispatch concurrency (O05): attempts this process executes at once.
+  maxConcurrentAttempts: 4
+  # Lease renewal cadence for in-flight attempts; null = leaseTtlMs/3 (floor 500ms).
+  leaseRenewIntervalMs: null
   # Local-trusted tenant/workspace scope until real authentication arrives (S2).
   tenantId: local
   workspaceId: default
@@ -33,6 +37,8 @@ database: null
 #   rememberMeTtlMs: 2592000000   # 30d
 #   maxLoginAttempts: 5
 #   lockoutMs: 900000             # 15min
+#   customRoles:
+#     enabled: false              # L2 tenant custom roles are expert mode; keep off
 # Provider-credential sealing for the database model catalog. With a database
 # configured, the catalog (providers/models/routes/grants in PostgreSQL) is the
 # model authority and this master key seals provider credentials at rest

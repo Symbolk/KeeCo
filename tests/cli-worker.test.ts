@@ -1,0 +1,237 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { loadConfig, type AppConfig } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
+import { PgRunStore, type ModelClient } from '@keeco/agent-runtime';
+import { composeExecutionWorker } from '@keeco/execution-plane';
+
+/**
+ * O06/P17 independent execution worker: the same domain service, store
+ * contract and dispatch semantics as the API's in-process pump, composed as
+ * a standalone process profile. These tests run against the shared
+ * integration PostgreSQL (.local/test-database.yaml) — the worker has no
+ * non-database profile by design.
+ */
+
+const databaseConfig = resolve('.local/test-database.yaml');
+const hasDatabase = existsSync(databaseConfig);
+
+class BlockingModel implements ModelClient {
+  readonly id = 'worker-blocking';
+  started = 0;
+  current = 0;
+  max = 0;
+  private gates: Array<() => void> = [];
+
+  async generate(): Promise<{ content: string | null; toolCalls: [] }> {
+    this.started += 1;
+    this.current += 1;
+    this.max = Math.max(this.max, this.current);
+    try {
+      await new Promise<void>((resolve) => this.gates.push(resolve));
+      return { content: 'worker released', toolCalls: [] };
+    } finally {
+      this.current -= 1;
+    }
+  }
+
+  releaseAll(): void {
+    for (const release of this.gates.splice(0)) release();
+  }
+}
+
+async function waitFor(condition: () => boolean | Promise<boolean>, timeoutMs = 10_000) {
+  const start = Date.now();
+  for (;;) {
+    if (await condition()) return;
+    if (Date.now() - start > timeoutMs) throw new Error('waitFor timed out');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+async function makeConfig(): Promise<AppConfig> {
+  const config = await loadConfig(databaseConfig);
+  if (!config.database) throw new Error('Integration database is not configured');
+  return config;
+}
+
+async function cleanLedger() {
+  const config = await makeConfig();
+  const pool = createPool(config.database!, () => {});
+  try {
+    await migrate(pool, resolve('migrations'));
+    await pool.query(
+      'TRUNCATE agent_executions, agent_execution_plugin_pins, agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, agent_import_records'
+    );
+  } finally {
+    await pool.end();
+  }
+}
+
+async function submitRun(config: AppConfig, idempotencyKey: string, prompt: string) {
+  // Direct ledger submission (trusted-local profile: no binding): the run a
+  // Gateway process accepted and this worker must pick up purely from PG.
+  const pool = createPool(config.database!, () => {});
+  try {
+    const store = new PgRunStore(pool);
+    const submitted = await store.submitRun({
+      tenantId: config.runtime.tenantId,
+      workspaceId: config.runtime.workspaceId,
+      runId: `run_${idempotencyKey}`,
+      taskId: `task_${idempotencyKey}`,
+      authority: config.runtime.authority,
+      idempotencyKey,
+      idempotencyDigest: `digest-${idempotencyKey}`,
+      prompt,
+      tools: [],
+      budget: { maxCalls: 4, maxAttemptsPerCall: 2, runDeadlineMs: 300_000 },
+      binding: null,
+      principal: null,
+      history: null,
+      now: new Date()
+    });
+    if (submitted.outcome !== 'created') throw new Error('run not created');
+    // The driver intends the first model call at advance time; at store level
+    // we write the same intent+outbox pair the service would.
+    const run = submitted.run;
+    const advanced = await store.advanceDriver(
+      run.id,
+      run.driverVersion,
+      {
+        status: 'running',
+        driverState: {
+          transcript: [{ role: 'user', content: prompt }],
+          iteration: 0,
+          pendingTools: []
+        }
+      },
+      new Date()
+    );
+    if (!advanced) throw new Error('run did not advance');
+    const call = await store.createCall({
+      callId: `call_${idempotencyKey}`,
+      runId: run.id,
+      kind: 'model',
+      capabilityId: 'model.generate',
+      capabilityVersion: 'v1',
+      input: { transcript: [{ role: 'user', content: prompt }], tools: [] },
+      idempotencyKey: `${idempotencyKey}:model:1`,
+      sideEffect: 'none',
+      deadlineAt: null,
+      now: new Date()
+    });
+    if (call.outcome !== 'created') throw new Error('model call not created');
+    return run.id;
+  } finally {
+    await pool.end();
+  }
+}
+
+describe.skipIf(!hasDatabase)('O06 execution worker (PostgreSQL)', () => {
+  beforeEach(async () => {
+    await cleanLedger();
+  });
+
+  it('refuses composition without a database (a worker without the ledger is not a worker)', async () => {
+    const config = await makeConfig();
+    await expect(
+      composeExecutionWorker({ config: { ...config, database: null }, trustedLocal: true })
+    ).rejects.toThrow(/requires database/);
+  });
+
+  it('executes a ledger-submitted run end-to-end through one drain pass', async () => {
+    const config = await makeConfig();
+    const model = new BlockingModel();
+    const worker = await composeExecutionWorker({
+      config,
+      trustedLocal: true,
+      modelClient: model
+    });
+    try {
+      const runId = await submitRun(config, 'worker-e2e', 'hello worker');
+      const pass = worker.runOnce();
+      await waitFor(() => model.started === 1);
+      model.releaseAll();
+      expect(await pass).toBe(1);
+      const pool = createPool(config.database!, () => {});
+      try {
+        const store = new PgRunStore(pool);
+        const run = await store.getRun(runId);
+        expect(run?.status).toBe('running'); // receipt settled; driver advance is the service's next step
+        const calls = await store.listCalls(runId);
+        expect(calls.find((c) => c.id === 'call_worker-e2e')?.status).toBe('succeeded');
+      } finally {
+        await pool.end();
+      }
+    } finally {
+      await worker.close();
+    }
+  });
+
+  it('runs the same bounded-concurrency contract as the API pump', async () => {
+    const config = await makeConfig();
+    expect(config.runtime.maxConcurrentAttempts).toBeGreaterThanOrEqual(2);
+    const model = new BlockingModel();
+    const worker = await composeExecutionWorker({
+      config,
+      trustedLocal: true,
+      modelClient: model
+    });
+    try {
+      await submitRun(config, 'worker-cap-1', 'one');
+      await submitRun(config, 'worker-cap-2', 'two');
+      const pass = worker.runOnce();
+      await waitFor(() => model.started === 2);
+      // Real overlap inside the worker: both model calls on the wire at once.
+      expect(model.current).toBe(2);
+      model.releaseAll();
+      expect(await pass).toBe(2);
+      expect(model.max).toBe(2);
+    } finally {
+      await worker.close();
+    }
+  });
+
+  it('drains in-flight work on close and claims nothing new afterwards', async () => {
+    const config = await makeConfig();
+    const model = new BlockingModel();
+    const worker = await composeExecutionWorker({
+      config,
+      trustedLocal: true,
+      modelClient: model
+    });
+    await submitRun(config, 'worker-drain', 'slow');
+    worker.start();
+    await waitFor(() => model.started === 1);
+    // Close while the attempt is blocked: it must wait, not abandon the work.
+    const closing = worker.close();
+    let closedEarly = true;
+    void closing.then(() => {
+      closedEarly = false;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(closedEarly).toBe(true); // close() is still waiting for the in-flight pass
+    model.releaseAll();
+    await closing;
+    expect(worker.running).toBe(false);
+    const pool = createPool(config.database!, () => {});
+    try {
+      const store = new PgRunStore(pool);
+      const calls = await store.listCalls('run_worker-drain');
+      expect(calls.find((c) => c.id === 'call_worker-drain')?.status).toBe('succeeded');
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it('composes the authenticated profile against the real schema (authority fail-closed wiring)', async () => {
+    const config = await makeConfig();
+    // No secrets block in the test config → the model authority is null and
+    // every authenticated submission refuses; composition itself must still
+    // assemble every read adapter against the real migrated schema.
+    const worker = await composeExecutionWorker({ config });
+    expect(worker.service.scope.tenantId).toBe(config.runtime.tenantId);
+    await worker.close();
+  });
+});

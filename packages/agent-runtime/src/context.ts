@@ -1,4 +1,20 @@
 import type { DriverTranscriptEntry } from './domain/driver.js';
+import type { ExecutionPrincipal } from './execution/binding.js';
+
+/** Server-issued public context identity; never accepted from RunSubmit wire. */
+export interface RunContextReference {
+  kind: 'collaboration';
+  id: string;
+  digest: string;
+}
+
+export interface RunContextReader {
+  load(input: {
+    reference: RunContextReference;
+    principal: ExecutionPrincipal | null;
+    scope: { tenantId: string; workspaceId: string };
+  }): Promise<{ transcript: DriverTranscriptEntry[]; projectionId: string | null }>;
+}
 
 /** A verified skill instruction pinned by the run's execution binding. */
 export interface AgentSkillInstruction {

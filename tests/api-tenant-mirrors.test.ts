@@ -12,7 +12,7 @@ import { registerResidualRoutes } from '../apps/api/src/residual.js';
  * Tenant-surface mirrors (ops/observability/sandboxes) plus the center
  * observability trio against real PostgreSQL: mirror reads answer honest
  * tenant-scope pages (service-monitor probes the real database), actions
- * answer accepted receipts, and the sandbox pair answers the documented
+ * explicitly refuse unimplemented operations, and the sandbox pair answers the documented
  * 404/503 while no fleet adapter is composed. Live-stack verification of
  * the same contract lives in scripts/acceptance/p19-live-batch19-mirrors.mjs.
  */
@@ -75,8 +75,8 @@ describePg('tenant mirrors + observability surfaces (PostgreSQL)', () => {
       '/api/v1/ops/runtime-events/actions'
     ]) {
       const response = await app.inject({ method: 'POST', url: path, payload: { action: 'it' } });
-      expect(response.statusCode).toBe(200);
-      expect(response.json().status).toBe('accepted');
+      expect(response.statusCode).toBe(501);
+      expect(response.json().error.code).toBe('business_operation_not_implemented');
     }
 
     for (const path of ['/api/v1/observability/summary', '/api/center/v1/observability/summary']) {
@@ -91,8 +91,8 @@ describePg('tenant mirrors + observability surfaces (PostgreSQL)', () => {
       '/api/center/v1/observability/notification-channels/upsert'
     ]) {
       const response = await app.inject({ method: 'POST', url: path, payload: { id: 'it' } });
-      expect(response.statusCode).toBe(200);
-      expect(response.json().status).toBe('accepted');
+      expect(response.statusCode).toBe(501);
+      expect(response.json().error.code).toBe('business_operation_not_implemented');
     }
 
     const sandboxes = await app.inject({ url: '/api/v1/sandboxes' });

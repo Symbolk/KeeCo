@@ -1,17 +1,18 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
-import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
+import { IdentityService, PgIdentityStore, LoginThrottle } from '@keeco/identity';
 import { buildApp } from '../apps/api/src/app.js';
 
 /**
  * P19 batch 30 contract: all 44 residual.ts endpoints that were still
  * implemented-unverified after batch 29. Every one serves its real wire
  * contract: empty-true projections where the backing plane is not composed
- * (a true statement — nothing recorded), accepted echoes for fire-and-forget
- * commands, and explicit 503 envelopes where a required adapter is missing.
+ * without interpreting empty results as migrated business functionality;
+ * unimplemented commands explicitly fail and protected writes require permission.
  * No response fabricates records.
  */
 
@@ -47,14 +48,20 @@ const contracts: ContractCase[] = [
   {
     method: 'POST',
     url: '/api/self/v1/collaboration-resources/reconcile',
-    status: 200,
-    body: { status: 'accepted' }
+    status: 400,
+    body: {
+      error: {
+        code: 'resource_invalid',
+        message: expect.any(String),
+        requestId: expect.any(String)
+      }
+    }
   },
   {
     method: 'POST',
     url: '/api/self/v1/collaboration-runs/delete',
-    status: 200,
-    body: { status: 'accepted' }
+    status: 501,
+    body: { error: { code: 'business_operation_not_implemented', message: expect.any(String) } }
   },
   {
     method: 'GET',
@@ -65,8 +72,8 @@ const contracts: ContractCase[] = [
   {
     method: 'POST',
     url: '/api/self/v1/collaboration-runs/plugins/revisions',
-    status: 200,
-    body: { status: 'accepted' }
+    status: 501,
+    body: { error: { code: 'business_operation_not_implemented', message: expect.any(String) } }
   },
   {
     method: 'POST',
@@ -95,8 +102,8 @@ const contracts: ContractCase[] = [
   {
     method: 'POST',
     url: '/api/self/v1/external-identities/delete',
-    status: 200,
-    body: { id: 'ext_contract_1', status: 'deleted' },
+    status: 404,
+    body: { error: { code: 'not_found', message: expect.any(String) } },
     payload: { id: 'ext_contract_1' }
   },
   {
@@ -111,14 +118,14 @@ const contracts: ContractCase[] = [
   {
     method: 'POST',
     url: '/api/self/v1/matter-message-assignments',
-    status: 200,
-    body: { status: 'accepted' }
+    status: 501,
+    body: { error: { code: 'business_operation_not_implemented', message: expect.any(String) } }
   },
   {
     method: 'POST',
     url: '/api/self/v1/matter-relations',
-    status: 200,
-    body: { status: 'accepted' }
+    status: 501,
+    body: { error: { code: 'business_operation_not_implemented', message: expect.any(String) } }
   },
   // models mirrors
   {
@@ -150,12 +157,17 @@ const contracts: ContractCase[] = [
     body: { error: { code: 'channel_binding_unavailable', message: expect.any(String) } }
   },
   // gateway security policy
-  { method: 'GET', url: '/api/v1/gateway/security-policy', status: 200, body: { policies: [] } },
+  {
+    method: 'GET',
+    url: '/api/v1/gateway/security-policy',
+    status: 403,
+    body: { error: { code: 'forbidden', message: expect.any(String) } }
+  },
   {
     method: 'POST',
     url: '/api/v1/gateway/security-policy/upsert',
-    status: 200,
-    body: { status: 'accepted' }
+    status: 403,
+    body: { error: { code: 'forbidden', message: expect.any(String) } }
   },
   // identity governance
   {
@@ -169,14 +181,14 @@ const contracts: ContractCase[] = [
   {
     method: 'POST',
     url: '/api/v1/org/sync/preview',
-    status: 200,
-    body: { runId: expect.stringMatching(/^orgsync_/), mode: 'preview', summary: {}, issues: [] }
+    status: 403,
+    body: { error: { code: 'forbidden', message: expect.any(String) } }
   },
   {
     method: 'POST',
     url: '/api/v1/org/sync/apply',
-    status: 200,
-    body: { runId: expect.stringMatching(/^orgsync_/), mode: 'apply', summary: {}, issues: [] }
+    status: 403,
+    body: { error: { code: 'forbidden', message: expect.any(String) } }
   },
   // settings
   {
@@ -188,40 +200,64 @@ const contracts: ContractCase[] = [
   {
     method: 'POST',
     url: '/api/v1/settings/default-initial-password/upsert',
-    status: 200,
-    body: { status: 'accepted' }
+    status: 501,
+    body: { error: { code: 'business_operation_not_implemented', message: expect.any(String) } }
   },
   { method: 'GET', url: '/api/v1/settings/email-domains', status: 200, body: { domains: [] } },
   {
     method: 'POST',
     url: '/api/v1/settings/email-domains/upsert',
-    status: 200,
-    body: { status: 'accepted' }
+    status: 501,
+    body: { error: { code: 'business_operation_not_implemented', message: expect.any(String) } }
   },
   // skill imports
   {
     method: 'POST',
     url: '/api/v1/skill-imports',
-    status: 201,
-    body: { requestId: expect.stringMatching(/^ski_/), decision: 'submitted' }
+    status: 403,
+    body: { error: { code: 'forbidden', message: expect.any(String) } }
   },
-  { method: 'GET', url: '/api/v1/skill-imports/markets', status: 200, body: { data: [] } },
+  {
+    method: 'GET',
+    url: '/api/v1/skill-imports/markets',
+    status: 200,
+    body: {
+      data: [
+        {
+          id: 'github',
+          displayName: 'GitHub SKILL.md',
+          supportsSearch: false,
+          homepage: 'https://github.com'
+        }
+      ]
+    }
+  },
   {
     method: 'POST',
     url: '/api/v1/skill-imports/preview',
-    status: 200,
-    body: { valid: true, items: [] }
+    status: 403,
+    body: { error: { code: 'forbidden', message: expect.any(String) } }
   },
-  { method: 'POST', url: '/api/v1/skill-imports/search', status: 200, body: { data: [] } },
+  {
+    method: 'POST',
+    url: '/api/v1/skill-imports/search',
+    status: 501,
+    body: { error: { code: 'business_operation_not_implemented', message: expect.any(String) } }
+  },
   // usage
-  { method: 'POST', url: '/api/v1/usage/exports', status: 200, body: { status: 'accepted' } },
+  {
+    method: 'POST',
+    url: '/api/v1/usage/exports',
+    status: 501,
+    body: { error: { code: 'business_operation_not_implemented', message: expect.any(String) } }
+  },
   { method: 'GET', url: '/api/v1/usage/exports/detail', status: 200, body: { export: null } },
   { method: 'GET', url: '/api/v1/usage/health', status: 200, body: { healthy: true, lag: 0 } },
   {
     method: 'POST',
     url: '/api/v1/usage/recalculations',
-    status: 200,
-    body: { status: 'accepted' }
+    status: 501,
+    body: { error: { code: 'business_operation_not_implemented', message: expect.any(String) } }
   },
   // workflow materials
   {
@@ -248,8 +284,8 @@ const contracts: ContractCase[] = [
   {
     method: 'POST',
     url: '/api/runtime/v1/human-tasks/decisions',
-    status: 200,
-    body: { status: 'accepted' }
+    status: 501,
+    body: { error: { code: 'business_operation_not_implemented', message: expect.any(String) } }
   }
 ];
 
@@ -263,15 +299,18 @@ describePg('batch 30 residual honest-boundary contracts (PostgreSQL + identity)'
     } finally {
       await setup.end();
     }
+    const identityPool = createPool(fileConfig.database, () => {});
+    cleanup.push(() => identityPool.end());
+    const email = `member-${randomUUID()}@example.test`;
     const identity = new IdentityService({
-      store: new InMemoryIdentityStore(),
+      store: new PgIdentityStore(identityPool),
       tenantId: 'local',
       sessionTtlMs: 8 * 3_600_000,
       rememberMeTtlMs: 30 * 86_400_000,
       throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
     });
     await identity.createUser({
-      email: 'member@example.com',
+      email,
       displayName: 'Member',
       password: 'member-password-1'
     });
@@ -282,7 +321,7 @@ describePg('batch 30 residual honest-boundary contracts (PostgreSQL + identity)'
     const built = await buildApp(config, { identity });
     cleanup.push(() => built.app.close());
     const login = await identity.login({
-      email: 'member@example.com',
+      email,
       password: 'member-password-1',
       ip: null,
       userAgent: null,

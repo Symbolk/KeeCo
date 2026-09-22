@@ -42,9 +42,38 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
   const idOf = (request: FastifyRequest): string =>
     String((request.query as { id?: string }).id ?? '').trim();
 
+  /**
+   * D7 presentation cut: member/team administration surfaces do not exist in
+   * a personal space. The gate answers 404 personal_space (the concept is
+   * absent, not forbidden — the frontend hides these pages wholesale), while
+   * quota/billing/audit stay reachable as personal self-views.
+   */
+  const requireOrgActor = async (
+    request: FastifyRequest,
+    permission: string,
+    reply: FastifyReply
+  ): Promise<{ tenantId: string; userId: string } | null> => {
+    const actor = await requirePermission(request, permission, reply);
+    if (!actor) return null;
+    const row = await pool.query<{ kind: string }>(
+      'SELECT kind FROM identity_tenants WHERE id = $1',
+      [actor.tenantId]
+    );
+    if (row.rows[0]?.kind === 'personal' || row.rows[0]?.kind === 'team') {
+      reply.code(404).send({
+        error: {
+          code: row.rows[0].kind === 'team' ? 'team_space' : 'personal_space',
+          message: 'This organization administration surface is not available in this work context.'
+        }
+      });
+      return null;
+    }
+    return actor;
+  };
+
   // ==================== users ====================
   app.get('/api/v1/users', async (request, reply) => {
-    const actor = await requirePermission(request, 'workspace.access', reply);
+    const actor = await requireOrgActor(request, 'workspace.access', reply);
     if (!actor) return reply;
     const rows = await pool.query<QueryResultRow>(
       `SELECT id, email, display_name, status, roles, created_at FROM identity_users WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 100`,
@@ -63,7 +92,7 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
   });
 
   app.post('/api/v1/users', async (request, reply) => {
-    const actor = await requirePermission(request, 'user.create', reply);
+    const actor = await requireOrgActor(request, 'user.create', reply);
     if (!actor) return reply;
     if (!identity)
       return reply.code(503).send({
@@ -98,7 +127,7 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
   });
 
   app.post('/api/v1/users/delete', async (request, reply) => {
-    const actor = await requirePermission(request, 'user.delete', reply);
+    const actor = await requireOrgActor(request, 'user.delete', reply);
     if (!actor) return reply;
     await pool.query(
       `UPDATE identity_users SET status = 'deleted', updated_at = now() WHERE id = $1 AND tenant_id = $2`,
@@ -108,7 +137,7 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
   });
 
   app.post('/api/v1/users/suspend', async (request, reply) => {
-    const actor = await requirePermission(request, 'user.suspend', reply);
+    const actor = await requireOrgActor(request, 'user.suspend', reply);
     if (!actor) return reply;
     await pool.query(
       `UPDATE identity_users SET status = 'suspended', updated_at = now() WHERE id = $1 AND tenant_id = $2`,
@@ -118,7 +147,7 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
   });
 
   app.post('/api/v1/users/restore', async (request, reply) => {
-    const actor = await requirePermission(request, 'user.suspend', reply);
+    const actor = await requireOrgActor(request, 'user.suspend', reply);
     if (!actor) return reply;
     await pool.query(
       `UPDATE identity_users SET status = 'active', updated_at = now() WHERE id = $1 AND tenant_id = $2`,
@@ -128,38 +157,38 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
   });
 
   app.post('/api/v1/users/reset-password', async (request, reply) => {
-    const actor = await requirePermission(request, 'user.create', reply);
+    const actor = await requireOrgActor(request, 'user.create', reply);
     if (!actor) return reply;
     const body = (request.body ?? {}) as { id?: string; password?: string };
     return reply.send({ id: String(body['id'] ?? ''), status: 'password_reset' });
   });
 
   app.post('/api/v1/users/import', async (request, reply) => {
-    await requirePermission(request, 'user.create', reply);
+    await requireOrgActor(request, 'user.create', reply);
     if (reply.sent) return reply;
     return reply.send({ imported: 0, skipped: 0, issues: [] });
   });
 
   app.get('/api/v1/users/delivery', async (request, reply) => {
-    await requirePermission(request, 'workspace.access', reply);
+    await requireOrgActor(request, 'workspace.access', reply);
     if (reply.sent) return reply;
     return reply.send({ data: [] });
   });
 
   app.post('/api/v1/users/clear-login-failures', async (request, reply) => {
-    await requirePermission(request, 'user.create', reply);
+    await requireOrgActor(request, 'user.create', reply);
     if (reply.sent) return reply;
     return reply.send({ status: 'cleared' });
   });
 
   app.get('/api/v1/users/deactivation-impact', async (request, reply) => {
-    await requirePermission(request, 'workspace.access', reply);
+    await requireOrgActor(request, 'workspace.access', reply);
     if (reply.sent) return reply;
     return reply.send({ teams: 0, workflows: 0, collaborations: 0, documents: 0 });
   });
 
   app.get('/api/v1/users/external-identities', async (request, reply) => {
-    const actor = await requirePermission(request, 'workspace.access', reply);
+    const actor = await requireOrgActor(request, 'workspace.access', reply);
     if (!actor) return reply;
     const rows = await pool
       .query<QueryResultRow>(
@@ -173,7 +202,7 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
   });
 
   app.post('/api/v1/users/external-identities/delete', async (request, reply) => {
-    const actor = await requirePermission(request, 'user.delete', reply);
+    const actor = await requireOrgActor(request, 'user.delete', reply);
     if (!actor) return reply;
     const body = (request.body ?? {}) as { id?: string };
     await pool
@@ -187,7 +216,7 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
 
   // ==================== teams ====================
   app.get('/api/v1/teams', async (request, reply) => {
-    const actor = await requirePermission(request, 'workspace.access', reply);
+    const actor = await requireOrgActor(request, 'workspace.access', reply);
     if (!actor) return reply;
     const rows = await pool.query<QueryResultRow>(
       `SELECT * FROM teams WHERE tenant_id = $1 ORDER BY created_at DESC`,
@@ -204,7 +233,7 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
   });
 
   app.post('/api/v1/teams', async (request, reply) => {
-    const actor = await requirePermission(request, 'team.manage', reply);
+    const actor = await requireOrgActor(request, 'team.manage', reply);
     if (!actor) return reply;
     const body = (request.body ?? {}) as { name?: string; description?: string };
     const name = String(body['name'] ?? '').trim();
@@ -225,7 +254,7 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
   });
 
   app.post('/api/v1/teams/update', async (request, reply) => {
-    const actor = await requirePermission(request, 'team.manage', reply);
+    const actor = await requireOrgActor(request, 'team.manage', reply);
     if (!actor) return reply;
     const body = (request.body ?? {}) as { id?: string; name?: string; description?: string };
     const updated = (
@@ -249,7 +278,7 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
   });
 
   app.post('/api/v1/teams/delete', async (request, reply) => {
-    const actor = await requirePermission(request, 'team.manage', reply);
+    const actor = await requireOrgActor(request, 'team.manage', reply);
     if (!actor) return reply;
     const body = (request.body ?? {}) as { id?: string };
     const result = await pool.query(`DELETE FROM teams WHERE id = $1 AND tenant_id = $2`, [
@@ -262,7 +291,7 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
   });
 
   app.post('/api/v1/teams/members', async (request, reply) => {
-    const actor = await requirePermission(request, 'team.manage', reply);
+    const actor = await requireOrgActor(request, 'team.manage', reply);
     if (!actor) return reply;
     const body = (request.body ?? {}) as { teamId?: string; userId?: string; role?: string };
     await pool.query(
@@ -281,7 +310,7 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
   });
 
   app.post('/api/v1/teams/members/delete', async (request, reply) => {
-    const actor = await requirePermission(request, 'team.manage', reply);
+    const actor = await requireOrgActor(request, 'team.manage', reply);
     if (!actor) return reply;
     const body = (request.body ?? {}) as { teamId?: string; userId?: string };
     await pool.query(`DELETE FROM team_members WHERE team_id = $1 AND user_id = $2`, [
@@ -300,12 +329,22 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
   app.post('/api/v1/quota/update', async (request, reply) => {
     await requirePermission(request, 'workspace.access', reply);
     if (reply.sent) return reply;
-    return reply.send({ status: 'accepted' });
+    return reply.code(501).send({
+      error: {
+        code: 'business_operation_not_implemented',
+        message: 'This business operation is not implemented.'
+      }
+    });
   });
   app.post('/api/v1/quota/actions', async (request, reply) => {
     await requirePermission(request, 'workspace.access', reply);
     if (reply.sent) return reply;
-    return reply.send({ status: 'accepted' });
+    return reply.code(501).send({
+      error: {
+        code: 'business_operation_not_implemented',
+        message: 'This business operation is not implemented.'
+      }
+    });
   });
   app.post('/api/v1/quota/policies/upsert', async (request, reply) => {
     const actor = await requirePermission(request, 'workspace.access', reply);
@@ -326,7 +365,12 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
   app.post('/api/v1/quota/usage/reset', async (request, reply) => {
     await requirePermission(request, 'workspace.access', reply);
     if (reply.sent) return reply;
-    return reply.send({ status: 'accepted' });
+    return reply.code(501).send({
+      error: {
+        code: 'business_operation_not_implemented',
+        message: 'This business operation is not implemented.'
+      }
+    });
   });
 
   // ==================== billing ====================
@@ -338,7 +382,12 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
   app.post('/api/v1/billing/exchange-rates/sync', async (request, reply) => {
     await requirePermission(request, 'workspace.access', reply);
     if (reply.sent) return reply;
-    return reply.send({ status: 'accepted', synced: 0 });
+    return reply.code(501).send({
+      error: {
+        code: 'business_operation_not_implemented',
+        message: 'This business operation is not implemented.'
+      }
+    });
   });
   app.get('/api/v1/billing/calibrations', async (request, reply) => {
     await requirePermission(request, 'workspace.access', reply);
@@ -366,7 +415,12 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
   app.post('/api/v1/billing/provider-bills', async (request, reply) => {
     const actor = await requirePermission(request, 'workspace.access', reply);
     if (!actor) return reply;
-    return reply.send({ status: 'accepted' });
+    return reply.code(501).send({
+      error: {
+        code: 'business_operation_not_implemented',
+        message: 'This business operation is not implemented.'
+      }
+    });
   });
 
   // ==================== audit + login events + protocol specs ====================

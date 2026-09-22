@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { configSchema, loadConfig, type DatabaseConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
@@ -33,17 +33,33 @@ const databaseConfigPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfigPath) ? describe : describe.skip;
 
 let pgDatabase: DatabaseConfig | null = null;
+let isolatedDatabase: DatabaseConfig | null = null;
+afterAll(async () => {
+  if (!isolatedDatabase) return;
+  const cleanupPool = createPool(isolatedDatabase, () => {});
+  try {
+    // Generated locally below; never a user-supplied schema identifier.
+    await cleanupPool.query(`DROP SCHEMA IF EXISTS "${isolatedDatabase.schema}" CASCADE`);
+  } finally {
+    await cleanupPool.end();
+  }
+});
 async function pgDatabaseOnce(): Promise<DatabaseConfig> {
   if (pgDatabase) return pgDatabase;
   const fileConfig = await loadConfig(databaseConfigPath);
   if (!fileConfig.database) throw new Error('Integration database is not configured');
-  const setup = createPool(fileConfig.database, () => {});
+  // Independent check processes must not share tenant/role authorization state.
+  isolatedDatabase = {
+    ...fileConfig.database,
+    schema: `mcp_admin_${randomBytes(6).toString('hex')}`
+  };
+  const setup = createPool(isolatedDatabase, () => {});
   try {
-    await migrate(setup, resolve('migrations'), fileConfig.database.schema);
+    await migrate(setup, resolve('migrations'), isolatedDatabase.schema);
   } finally {
     await setup.end();
   }
-  pgDatabase = fileConfig.database;
+  pgDatabase = isolatedDatabase;
   return pgDatabase;
 }
 

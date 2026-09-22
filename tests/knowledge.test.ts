@@ -19,8 +19,8 @@ import {
  * scopes, the document ingestion state machine (tombstones, COALESCE progress
  * updates, bounded pending sweep), lazy engine binding, and the retrieval
  * path that never fabricates recall. Runs identically against the in-memory
- * and PostgreSQL adapters; each run uses fresh tenant ids so shared test
- * databases never collide.
+ * and PostgreSQL adapters. PostgreSQL repository contracts use isolated
+ * schemas because the pending sweep claims a bounded cross-tenant batch.
  */
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -231,9 +231,9 @@ function contractSuite(
         uploaderUserId: 'u-1',
         data: Buffer.from('abc')
       });
-      // uploading without an engine id is not pending. (The pending sweep is
-      // cross-tenant, so assertions filter to this run's tenant: a shared
-      // test database may hold expired claims from earlier runs.)
+      // Uploading without an engine id is not pending. The sweep itself
+      // remains cross-tenant; PostgreSQL runs in an isolated schema so old
+      // pending documents cannot fill its bounded batch or steal the claim.
       const pendingFor = async (): Promise<string[]> =>
         (await repository.listPendingDocuments(50))
           .filter((item) => item.document.tenantId === tenant)
@@ -267,9 +267,16 @@ describePg('knowledge repository (PostgreSQL)', () => {
   async function makePg(): Promise<{ repository: KnowledgeRepository }> {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+    const schema = `knowledge_contract_${randomBytes(8).toString('hex')}`;
+    const pool = createPool({ ...fileConfig.database, schema }, () => {});
+    cleanup.push(async () => {
+      try {
+        await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      } finally {
+        await pool.end();
+      }
+    });
+    await migrate(pool, resolve('migrations'), schema);
     return { repository: new PgKnowledgeRepository(pool) };
   }
 

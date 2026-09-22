@@ -1,3 +1,4 @@
+import { HistoricalIdentityStore } from './helpers/historical-identity-store.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -11,7 +12,6 @@ import {
   AuthorizationUnavailableError,
   IdentityAuthorizationService,
   PgIdentityAuditWriter,
-  PgIdentityStore,
   PgIdentityTransactor,
   PgRoleDirectoryStore,
   PgServiceAccountStore,
@@ -48,7 +48,7 @@ const ADMIN: AuthorizationActor = { tenantId: TENANT, userId: 'res-admin' };
 
 interface World {
   pool: Pool;
-  users: PgIdentityStore;
+  users: HistoricalIdentityStore;
   directory: PgRoleDirectoryStore;
   judge: IdentityAuthorizationService;
   accounts: ServiceAccountService;
@@ -81,7 +81,7 @@ describePg('round 22 resource-authorization PostgreSQL rehearsal', () => {
       ] as const) {
         await pool.query(`INSERT INTO identity_tenants (id, name) VALUES ('${id}', '${label}')`);
       }
-      const users = new PgIdentityStore(pool);
+      const users = new HistoricalIdentityStore(pool);
       const mkUser = (id: string, tenantId: string, roles: readonly string[]) =>
         users.createUser({
           id,

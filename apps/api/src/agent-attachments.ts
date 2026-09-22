@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest, RouteHandlerMethod } from 'fastify';
 import {
   DocumentError,
+  MAX_DOCUMENT_BYTES,
   validId,
   type DocumentActor,
   type DocumentAttachment,
@@ -22,7 +23,8 @@ export interface AgentAttachmentRouteOptions {
 
 const ERROR_STATUS: Record<string, number> = {
   document_invalid: 400,
-  document_not_found: 404
+  document_not_found: 404,
+  document_idempotency_conflict: 409
 };
 
 const TEXT_MEDIA_PREFIXES = ['text/'];
@@ -122,8 +124,7 @@ export function registerAgentAttachmentRoutes(
     }
   };
 
-  // POST /api/self/v1/agent-attachments — multipart upload
-  app.post('/api/self/v1/agent-attachments', async (request, reply) => {
+  const upload: RouteHandlerMethod = async (request, reply) => {
     const actor = actorOf(request);
     if (actor === null) return fail(reply, request, 401, 'unauthorized', 'unauthorized');
     if (attachments === null) {
@@ -152,14 +153,27 @@ export function registerAgentAttachmentRoutes(
     if (!(file instanceof File)) {
       return fail(reply, request, 400, 'invalid_request', 'A file field is required.');
     }
-    if (file.size === 0) {
-      return fail(reply, request, 400, 'invalid_request', 'The file is empty.');
+    if (file.size === 0 || file.size > MAX_DOCUMENT_BYTES) {
+      return fail(
+        reply,
+        request,
+        400,
+        'invalid_request',
+        'The file is empty or exceeds the attachment size limit.'
+      );
     }
     const content = Buffer.from(await file.arrayBuffer());
     const id = `atch_${createHash('sha256')
-      .update(`${actor.userId}:${file.name}:${content.length}`)
-      .digest('hex')
-      .slice(0, 20)}`;
+      .update(
+        JSON.stringify([
+          actor.tenantId,
+          actor.userId,
+          file.name,
+          file.type || 'application/octet-stream',
+          createHash('sha256').update(content).digest('hex')
+        ])
+      )
+      .digest('hex')}`;
     const published = await attachments.publish(actor, {
       id,
       name: file.name,
@@ -170,10 +184,9 @@ export function registerAgentAttachmentRoutes(
     // (like the Document port's other writers) — the response view digests
     // the uploaded buffer, not the empty echo.
     return reply.code(201).send(attachmentView({ ...published, content }));
-  });
+  };
 
-  // GET /api/self/v1/agent-attachments/detail?attachmentId=
-  app.get('/api/self/v1/agent-attachments/detail', async (request, reply) => {
+  const detail: RouteHandlerMethod = async (request, reply) => {
     const actor = actorOf(request);
     if (actor === null) return fail(reply, request, 401, 'unauthorized', 'unauthorized');
     const attachmentId = String((request.query as { attachmentId?: unknown }).attachmentId ?? '');
@@ -194,10 +207,9 @@ export function registerAgentAttachmentRoutes(
       return fail(reply, request, 404, 'document_not_found', 'Attachment not found.');
     }
     return reply.header('cache-control', 'no-store').send(attachmentView(attachment));
-  });
+  };
 
-  // GET /api/self/v1/agent-attachments/text?attachmentId=&offset=&limit=
-  app.get('/api/self/v1/agent-attachments/text', async (request, reply) => {
+  const textContent: RouteHandlerMethod = async (request, reply) => {
     const actor = actorOf(request);
     if (actor === null) return fail(reply, request, 401, 'unauthorized', 'unauthorized');
     const query = request.query as Record<string, string | undefined>;
@@ -224,10 +236,9 @@ export function registerAgentAttachmentRoutes(
       Math.max(1, Number.parseInt(query['limit'] ?? '20000', 10) || 20_000)
     );
     return reply.header('cache-control', 'no-store').send(textWindow(attachment, offset, limit));
-  });
+  };
 
-  // POST /api/self/v1/agent-attachments/parse/retry?attachmentId=
-  app.post('/api/self/v1/agent-attachments/parse/retry', async (request, reply) => {
+  const retryParse: RouteHandlerMethod = async (request, reply) => {
     const actor = actorOf(request);
     if (actor === null) return fail(reply, request, 401, 'unauthorized', 'unauthorized');
     const attachmentId = String((request.query as { attachmentId?: unknown }).attachmentId ?? '');
@@ -241,10 +252,9 @@ export function registerAgentAttachmentRoutes(
     // Retry is idempotent for text types (extraction is deterministic);
     // binary formats honestly stay pending until P14 adapters land.
     return reply.send(attachmentView(attachment));
-  });
+  };
 
-  // GET /api/self/v1/agent-attachments/download?attachmentId= (existing)
-  app.get('/api/self/v1/agent-attachments/download', async (request, reply) => {
+  const download: RouteHandlerMethod = async (request, reply) => {
     const actor = actorOf(request);
     if (actor === null) {
       return fail(reply, request, 401, 'unauthorized', 'unauthorized');
@@ -275,5 +285,17 @@ export function registerAgentAttachmentRoutes(
       }
       return fail(reply, request, 500, 'internal_error', 'Attachment download failed.');
     }
-  });
+  };
+
+  const uploadOptions = { bodyLimit: MAX_DOCUMENT_BYTES + 65536 };
+  app.post('/api/v1/agent-attachments', uploadOptions, upload);
+  app.post('/api/self/v1/agent-attachments', uploadOptions, upload);
+  app.get('/api/v1/agent-attachments/detail', detail);
+  app.get('/api/self/v1/agent-attachments/detail', detail);
+  app.get('/api/v1/agent-attachments/text', textContent);
+  app.get('/api/self/v1/agent-attachments/text', textContent);
+  app.post('/api/v1/agent-attachments/parse/retry', retryParse);
+  app.post('/api/self/v1/agent-attachments/parse/retry', retryParse);
+  app.get('/api/v1/agent-attachments/download', download);
+  app.get('/api/self/v1/agent-attachments/download', download);
 }

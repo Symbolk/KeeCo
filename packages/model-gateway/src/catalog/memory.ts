@@ -262,6 +262,11 @@ export class InMemoryModelCatalogStore implements ModelCatalogStore {
     return clone(record);
   }
 
+  async getRoute(tenantId: string, id: string): Promise<RouteRecord | null> {
+    const row = this.routes.get(id);
+    return row?.tenantId === tenantId ? clone(row) : null;
+  }
+
   async listRoutes(tenantId: string, modelCatalogId: string): Promise<RouteRecord[]> {
     return [...this.routes.values()]
       .filter((row) => row.tenantId === tenantId && row.modelCatalogId === modelCatalogId)

@@ -1,7 +1,15 @@
-import { modelSemanticDigest, type ModelClient } from '@keeco/agent-runtime';
+import {
+  modelSemanticDigest,
+  parameterProfileOf,
+  parameterProfileDigest,
+  resolveModelParameters,
+  type ModelClient,
+  type ModelGenerateRequest
+} from '@keeco/agent-runtime';
 import {
   createBoundModelClient,
   resolveAuthorizedModel,
+  resolveAuthorizedModelById,
   type AuthorizedModelBinding,
   type ModelAccessPolicy,
   type ModelPrincipal
@@ -18,7 +26,7 @@ import type { ProviderCredentialResolver } from './credentials.js';
  * Per generate():
  * - the principal is the RUN principal from the trusted invocation context,
  *   never the worker identity;
- * - ONE resolveAuthorizedModel covers authorization, quota, adapter and
+ * - ONE exact catalog resolution covers authorization, quota, adapter and
  *   metering — the bound client never re-resolves;
  * - the sealed model semantics are verified HERE, at the final resolution
  *   before the wire: any route/provider/grant change between dispatch
@@ -42,7 +50,8 @@ export interface DispatchModelClientDeps {
   readonly wrap?: (
     client: ModelClient,
     binding: AuthorizedModelBinding,
-    principal: ModelPrincipal
+    principal: ModelPrincipal,
+    request: ModelGenerateRequest
   ) => ModelClient;
 }
 
@@ -54,13 +63,34 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
       const principal: ModelPrincipal = invocation
         ? { tenantId: invocation.principal.tenantId, userId: invocation.principal.subjectId }
         : deps.fallbackPrincipal;
+      if (
+        invocation &&
+        (!invocation.modelIdentifier ||
+          !invocation.modelCatalogId ||
+          !invocation.modelSemanticDigest)
+      ) {
+        throw new Error(
+          'model_route_drift: dispatched invocation requires sealed model identity and digest; call refused'
+        );
+      }
       const identifier =
         invocation?.modelIdentifier ?? (await deps.resolveDefaultIdentifier(deps.store, principal));
-      const binding = await resolveAuthorizedModel(deps.store, deps.policy, principal, identifier);
-      if (invocation?.modelIdentifier != null) {
-        if (invocation.modelSemanticDigest == null)
+      const binding = invocation
+        ? await resolveAuthorizedModelById(
+            deps.store,
+            deps.policy,
+            principal,
+            invocation.modelCatalogId!
+          )
+        : await resolveAuthorizedModel(deps.store, deps.policy, principal, identifier);
+      if (invocation) {
+        if (
+          parameterProfileDigest(
+            parameterProfileOf(binding.route.protocol, binding.model.protocolCapabilities)
+          ) !== invocation.modelParameterProfileDigest
+        )
           throw new Error(
-            'model_route_drift: dispatched invocation carries no sealed model digest; call refused'
+            'model_parameter_profile_drift: catalog profile differs from the sealed binding'
           );
         const fresh = modelSemanticDigest({
           identifier,
@@ -76,6 +106,10 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
             `model_route_drift: model ${identifier} resolved to different route/provider semantics than the sealed binding; call refused with zero requests`
           );
       }
+      resolveModelParameters(
+        parameterProfileOf(binding.route.protocol, binding.model.protocolCapabilities),
+        invocation?.modelParameters
+      );
       await deps.onQuota?.(binding);
       const inner = createBoundModelClient({
         binding,
@@ -86,7 +120,7 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
         currentProvider: (providerId: string) =>
           deps.store.getProvider(principal.tenantId, providerId)
       });
-      const client = deps.wrap ? deps.wrap(inner, binding, principal) : inner;
+      const client = deps.wrap ? deps.wrap(inner, binding, principal, request) : inner;
       return client.generate(request);
     }
   };

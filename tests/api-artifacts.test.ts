@@ -1,3 +1,4 @@
+import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -54,8 +55,9 @@ describePg('artifact wiring (PostgreSQL + filesystem blobs)', () => {
     }
     const blobDir = mkdtempSync(join(tmpdir(), 'lkd-artifacts-'));
     cleanup.push(async () => rmSync(blobDir, { recursive: true, force: true }));
+    const participationStore = new InMemoryIdentityStore();
     const identity = new IdentityService({
-      store: new InMemoryIdentityStore(),
+      store: participationStore,
       tenantId: 'local',
       sessionTtlMs: 8 * 3_600_000,
       rememberMeTtlMs: 30 * 86_400_000,
@@ -71,6 +73,7 @@ describePg('artifact wiring (PostgreSQL + filesystem blobs)', () => {
       database: fileConfig.database,
       artifacts: { directory: blobDir }
     });
+    await mirrorDirectorySubjects(fileConfig.database, participationStore, 'local');
     const built = await buildApp(config, { identity });
     cleanup.push(() => built.app.close());
     const cookie = async (): Promise<string> => {

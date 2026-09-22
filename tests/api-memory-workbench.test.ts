@@ -1,3 +1,4 @@
+import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -285,8 +286,9 @@ describePg('memory workbench wiring (PostgreSQL + session identity)', () => {
       await setup.end();
     }
     const runId = randomBytes(4).toString('hex');
+    const participationStore = new InMemoryIdentityStore();
     const identity = new IdentityService({
-      store: new InMemoryIdentityStore(),
+      store: participationStore,
       tenantId: 'local',
       sessionTtlMs: 8 * 3_600_000,
       rememberMeTtlMs: 30 * 86_400_000,
@@ -301,6 +303,7 @@ describePg('memory workbench wiring (PostgreSQL + session identity)', () => {
       logging: { level: 'silent' },
       database: fileConfig.database
     });
+    await mirrorDirectorySubjects(fileConfig.database, participationStore, 'local');
     const built = await buildApp(config, { identity });
     cleanup.push(() => built.app.close());
     expect(

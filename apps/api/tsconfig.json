@@ -71,6 +71,9 @@
       "path": "../../packages/agent-runtime"
     },
     {
+      "path": "../../packages/execution-plane"
+    },
+    {
       "path": "../../packages/imports"
     },
     {
@@ -105,6 +108,12 @@
     },
     {
       "path": "../../packages/websearch"
+    },
+    {
+      "path": "../../packages/conversion"
+    },
+    {
+      "path": "../../packages/automation"
     }
   ]
 }

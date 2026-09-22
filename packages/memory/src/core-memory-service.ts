@@ -6,6 +6,7 @@
  * compaction digest chain) is deferred to the Matter batches where its only
  * caller lives; the collaboration store port already ships here.
  */
+import { CallGate } from './admission.js';
 import {
   CORE_MEMORY_MAX_TEXT_RUNES,
   CORE_MEMORY_REFERENCE_USER_PRIVATE,
@@ -220,6 +221,10 @@ function selfCoreMemoryDocumentView(document: CoreMemoryDocument): CoreMemoryDoc
   };
 }
 
+function coreMemoryShutDown(): MemoryError {
+  return new MemoryError('core_memory_unavailable', 'Core memory service has been shut down.');
+}
+
 /** Legacy service.CoreMemoryService port. */
 export class CoreMemoryService {
   private readonly collaborations: CoreMemoryCollaborationAccess;
@@ -228,6 +233,7 @@ export class CoreMemoryService {
   private readonly agents: CoreMemoryAgentStore;
   private readonly guide: CoreMemoryGuide;
   private readonly now: () => Date;
+  private readonly gate = new CallGate();
 
   constructor(options: CoreMemoryServiceOptions) {
     if (
@@ -247,8 +253,29 @@ export class CoreMemoryService {
     this.now = options.now ?? (() => new Date());
   }
 
+  /** Stop accepting work. Calls already admitted still converge; drain() waits for them. */
+  close(): void {
+    this.gate.close();
+  }
+
+  drain(): Promise<void> {
+    return this.gate.drain();
+  }
+
+  get closed(): boolean {
+    return this.gate.closed;
+  }
+
+  private admit<T>(work: () => Promise<T>): Promise<T> {
+    return this.gate.run(coreMemoryShutDown, work);
+  }
+
   /** Legacy CoreMemoryService.SelfMemory. */
-  async selfMemory(actor: CoreMemoryActor): Promise<SelfCoreMemorySnapshot> {
+  selfMemory(actor: CoreMemoryActor): Promise<SelfCoreMemorySnapshot> {
+    return this.admit(async () => this.readSelfMemory(actor));
+  }
+
+  private async readSelfMemory(actor: CoreMemoryActor): Promise<SelfCoreMemorySnapshot> {
     const tenantId = actor.tenantId.trim();
     const userId = actor.userId.trim();
     if (tenantId === '' || userId === '') {
@@ -283,7 +310,11 @@ export class CoreMemoryService {
   }
 
   /** Legacy CoreMemoryService.UpdateSelfMemory. */
-  async updateSelfMemory(input: UpdateSelfCoreMemoryInput): Promise<CoreMemoryDocumentView> {
+  updateSelfMemory(input: UpdateSelfCoreMemoryInput): Promise<CoreMemoryDocumentView> {
+    return this.admit(async () => this.writeSelfMemory(input));
+  }
+
+  private async writeSelfMemory(input: UpdateSelfCoreMemoryInput): Promise<CoreMemoryDocumentView> {
     const update: CoreMemoryUpdateRequest = {
       tenantId: input.actor.tenantId.trim(),
       entityType: 'user',
@@ -308,7 +339,15 @@ export class CoreMemoryService {
   }
 
   /** Legacy CoreMemoryService.Snapshot (collaboration-scoped). */
-  async snapshot(
+  snapshot(
+    actor: CoreMemoryActor,
+    collaborationId: string,
+    requestedAgentIds: readonly string[] = []
+  ): Promise<CollaborationCoreMemorySnapshot> {
+    return this.admit(async () => this.readSnapshot(actor, collaborationId, requestedAgentIds));
+  }
+
+  private async readSnapshot(
     actor: CoreMemoryActor,
     collaborationId: string,
     requestedAgentIds: readonly string[] = []
@@ -413,16 +452,22 @@ export class CoreMemoryService {
   }
 
   /** Legacy CoreMemoryService.Update. */
-  async update(input: UpdateCoreMemoryInput): Promise<CoreMemoryDocumentView> {
-    const { current, request } = await this.coreMemoryForWrite(input);
-    return this.updateCoreMemory(request, current);
+  update(input: UpdateCoreMemoryInput): Promise<CoreMemoryDocumentView> {
+    return this.admit(async () => {
+      const { current, request } = await this.coreMemoryForWrite(input);
+      return this.updateCoreMemory(request, current);
+    });
   }
 
   /**
    * Legacy CoreMemoryService.Write: initializes one empty section; unlike
    * Update, the creation-shaped operation cannot replace an existing value.
    */
-  async write(input: UpdateCoreMemoryInput): Promise<CoreMemoryDocumentView> {
+  write(input: UpdateCoreMemoryInput): Promise<CoreMemoryDocumentView> {
+    return this.admit(async () => this.writeSection(input));
+  }
+
+  private async writeSection(input: UpdateCoreMemoryInput): Promise<CoreMemoryDocumentView> {
     if (input.text.trim() === '') {
       throw new MemoryError('core_memory_write_empty', 'Core memory write content is required.');
     }
@@ -460,7 +505,7 @@ export class CoreMemoryService {
     ) {
       throw new MemoryError('core_memory_update_invalid', 'Core memory update is invalid.');
     }
-    const snapshot = await this.snapshot(input.actor, request.collaborationId);
+    const snapshot = await this.readSnapshot(input.actor, request.collaborationId);
     const current = findCoreMemoryDocument(
       snapshot.documents,
       request.entityType,
@@ -514,12 +559,20 @@ export class CoreMemoryService {
   }
 
   /** Legacy CoreMemoryService.RecallCoreMemory. */
-  async recallCoreMemory(
+  recallCoreMemory(
     actor: CoreMemoryActor,
     collaborationId: string,
     requestedAgentIds: readonly string[] = []
   ): Promise<string> {
-    const snapshot = await this.snapshot(actor, collaborationId, requestedAgentIds);
+    return this.admit(async () => this.composeRecall(actor, collaborationId, requestedAgentIds));
+  }
+
+  private async composeRecall(
+    actor: CoreMemoryActor,
+    collaborationId: string,
+    requestedAgentIds: readonly string[] = []
+  ): Promise<string> {
+    const snapshot = await this.readSnapshot(actor, collaborationId, requestedAgentIds);
     const sections: string[] = [];
     let referencePaths: string[] = [];
     for (const item of snapshot.documents) {

@@ -1,3 +1,5 @@
+import { securityPolicyRefusal, type GatewaySecurityPolicyService } from '@keeco/model-gateway';
+import { TLSSocket } from 'node:tls';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { GatewayKeyService } from '@keeco/model-gateway';
 
@@ -17,6 +19,7 @@ import type { GatewayKeyService } from '@keeco/model-gateway';
 
 export interface GatewayRouteOptions {
   keys: GatewayKeyService | null;
+  securityPolicies?: GatewaySecurityPolicyService;
   /** Same ad-hoc inference port the self gateway uses (see self-gateway.ts). */
   modelCall:
     | ((input: {
@@ -121,12 +124,28 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
         error: { code: 'invalid_request', message: 'messages must be a non-empty array.' }
       });
     }
+    const policy = await options.securityPolicies?.get(actor.tenantId);
+    if (policy) {
+      const refusal = securityPolicyRefusal(policy, {
+        body: request.body,
+        mtls: request.raw.socket instanceof TLSSocket && request.raw.socket.authorized
+      });
+      if (refusal)
+        return reply.code(403).send({
+          error: { code: refusal, message: 'Gateway security policy denied the request.' }
+        });
+    }
     // Same mapping as the self gateway: OpenAI wire shape → runtime
     // transcript → dispatch → OpenAI completion envelope. Non-streaming.
     const transcript = messages.map((msg) => ({
       role: msg.role === 'assistant' ? 'assistant' : msg.role === 'system' ? 'system' : 'user',
       content: [{ type: 'text', text: String(msg.content ?? '') }]
     }));
+    if (policy?.systemPrompt)
+      transcript.unshift({
+        role: 'system',
+        content: [{ type: 'text', text: policy.systemPrompt }]
+      });
     try {
       const response = await modelCall({
         tenantId: actor.tenantId,
@@ -134,6 +153,20 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
         modelIdentifier: model,
         generate: { transcript, tools: [], stream: false }
       });
+      if (
+        policy &&
+        securityPolicyRefusal(policy, {
+          body: request.body,
+          mtls: false,
+          output: response.content ?? ''
+        })
+      )
+        return reply.code(403).send({
+          error: {
+            code: 'security_rule_denied',
+            message: 'Gateway security policy denied the response.'
+          }
+        });
       return reply.send({
         id: `chatcmpl_${Date.now().toString(36)}`,
         object: 'chat.completion',

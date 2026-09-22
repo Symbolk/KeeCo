@@ -23,6 +23,11 @@ const DRAFT_SOURCE_REF_PATTERN = /^(experience|conversion):/;
 const MAX_DRAFT_SOURCE_REF = 160;
 const MAX_DRAFT_CONTENT_BYTES = 64 * 1024;
 
+function requireDraftOwner(ownerUserId: string): void {
+  if (typeof ownerUserId !== 'string' || ownerUserId.trim() === '')
+    throw new SkillError('invalid_draft', 'draft author is required');
+}
+
 export class SkillService {
   constructor(
     private readonly store: SkillStore,
@@ -129,6 +134,7 @@ export class SkillService {
     sourceDigest: string;
     content: string;
   }): Promise<SkillDraftRecord> {
+    requireDraftOwner(input.ownerUserId);
     await this.mustSkill(input.tenantId, input.skillId);
     const sourceRef = input.sourceRef.trim();
     const sourceDigest = input.sourceDigest.trim();
@@ -162,12 +168,18 @@ export class SkillService {
     return record;
   }
 
-  getDraft(tenantId: string, skillId: string): Promise<SkillDraftRecord | null> {
-    return this.store.getDraft(tenantId, skillId);
+  getDraft(
+    tenantId: string,
+    skillId: string,
+    ownerUserId: string
+  ): Promise<SkillDraftRecord | null> {
+    requireDraftOwner(ownerUserId);
+    return this.store.getDraft(tenantId, skillId, ownerUserId);
   }
 
-  discardDraft(tenantId: string, skillId: string): Promise<boolean> {
-    return this.store.deleteDraft(tenantId, skillId);
+  discardDraft(tenantId: string, skillId: string, ownerUserId: string): Promise<boolean> {
+    requireDraftOwner(ownerUserId);
+    return this.store.deleteDraft(tenantId, skillId, ownerUserId);
   }
 
   /** Asset metadata registration; bytes are the caller's/P13's responsibility. */

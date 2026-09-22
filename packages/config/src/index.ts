@@ -57,6 +57,17 @@ export const configSchema = z.strictObject({
       authority: z.string().min(1).max(200).default('keeco-local'),
       workerId: z.string().min(1).max(200).default('gateway-local'),
       leaseTtlMs: z.number().int().min(1_000).max(3_600_000).default(120_000),
+      /**
+       * O05 bounded dispatch concurrency: how many claimed attempts one
+       * process executes at once. The lease is the cross-process fence; this
+       * is the per-process capacity knob.
+       */
+      maxConcurrentAttempts: z.number().int().min(1).max(256).default(4),
+      /**
+       * O05 lease renewal cadence for in-flight attempts; null derives
+       * leaseTtlMs/3 (floor 500ms) so two renewals always land before expiry.
+       */
+      leaseRenewIntervalMs: z.number().int().min(100).max(600_000).nullable().default(null),
       /** Local-trusted scope until real authentication arrives with S2. */
       tenantId: z.string().min(1).max(128).default('local'),
       workspaceId: z.string().min(1).max(128).default('default')
@@ -440,7 +451,15 @@ export const configSchema = z.strictObject({
        *  pre-migration peppered-SHA256 hashes (docs/migration/data-mapping.md).
        *  Set only for the transition window; accounts upgrade to PBKDF2 on
        *  first successful login. Never logged. */
-      legacyPasswordPepper: z.string().min(1).optional()
+      legacyPasswordPepper: z.string().min(1).optional(),
+      /** L2 tenant custom roles (legacy 0279 template system) — expert mode,
+       *  DEFAULT OFF (RBAC target design §3/阶段 2). When disabled, tenant
+       *  custom-role define/assign refuse with custom_roles_disabled. */
+      customRoles: z
+        .strictObject({
+          enabled: z.boolean().default(false)
+        })
+        .prefault({})
     })
     .prefault({}),
   /** Provider-credential sealing for the database model catalog (P03).

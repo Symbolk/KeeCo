@@ -6,5 +6,12 @@
     "outDir": "dist"
   },
   "include": ["src/**/*.ts"],
-  "references": [{ "path": "../model-gateway" }]
+  "references": [
+    {
+      "path": "../model-gateway"
+    },
+    {
+      "path": "../storage"
+    }
+  ]
 }

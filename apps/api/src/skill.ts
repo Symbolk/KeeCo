@@ -8,18 +8,21 @@ import {
   type SkillRevocationRecord,
   type SkillService
 } from '@keeco/skills';
+import type { SkillPublicationService } from '@keeco/skills';
 
 /**
  * Skill REST surface — the unified /api/v1 API convention: one path per
  * capability, data scope from the authenticated actor (never a self/center
- * path prefix). Reads need workspace.access; writes need
- * workspace.content.manage; the private draft is any authenticated user's
+ * path prefix). The authorization policy permits personal ownership or the
+ * directory's workspace.access / workspace.content.manage permissions.
+ * The private draft is any authenticated user's
  * own (owner-scoped inside the service). Legacy /api/self/v1/skill paths
  * are thin aliases onto these same handlers.
  */
 
 export interface SkillRouteOptions {
   service: SkillService | null;
+  publications?: SkillPublicationService | null;
   authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
 }
@@ -31,6 +34,7 @@ const ERROR_STATUS: Record<string, number> = {
   invalid_asset: 400,
   skill_not_found: 404,
   skill_bytes_missing: 422,
+  skill_revoked: 409,
   revision_not_found: 404,
   skill_conflict: 409,
   skill_unavailable: 503
@@ -310,7 +314,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
       const skillId = ((request.query as { skillId?: string }).skillId ?? '').trim();
       if (skillId === '') return fail(reply, 'invalid_draft', 'Skill id is required.', 400);
-      const draft = await requireService().getDraft(actor.tenantId, skillId);
+      const draft = await requireService().getDraft(actor.tenantId, skillId, actor.userId);
       if (!draft) return fail(reply, 'skill_not_found', 'Draft not found.', 404);
       return reply.send(draftWire(draft));
     } catch (error) {
@@ -342,6 +346,20 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
     }
   };
 
+  const onDraftDelete = async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const actor = await requireActor(request, '');
+      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      const skillId = ((request.query as { skillId?: string }).skillId ?? '').trim();
+      if (skillId === '') return fail(reply, 'invalid_draft', 'Skill id is required.', 400);
+      if (!(await requireService().discardDraft(actor.tenantId, skillId, actor.userId)))
+        return fail(reply, 'skill_not_found', 'Draft not found.', 404);
+      return reply.code(204).send();
+    } catch (error) {
+      return sendError(error, reply);
+    }
+  };
+
   // ---- unified /api/v1 surface ----
   app.get('/api/v1/skill', onList);
   app.get('/api/v1/skill/detail', onDetail);
@@ -350,10 +368,43 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
   app.post('/api/v1/skill/revisions', onRevisionCreate);
   app.get('/api/v1/skill/revisions/detail', onRevisionDetail);
   app.post('/api/v1/skill/revisions/revocations', onRevisionRevoke);
+  app.post(
+    '/api/v1/skill/revisions/:id/publication-revisions',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id'],
+          properties: { id: { type: 'string', minLength: 1 } }
+        },
+        body: { type: 'object', additionalProperties: false, properties: {} }
+      }
+    },
+    async (request, reply) => {
+      try {
+        const actor = resolveActor(request);
+        if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+        if (!(await authorize(actor, READ)))
+          return fail(reply, 'skill_forbidden', 'Workspace access is required.', 403);
+        if (!options.publications)
+          return fail(reply, 'skill_unavailable', 'Skill publication service is unavailable.', 503);
+        const id = (request.params as { id: string }).id;
+        const revision = await options.publications.capture(actor.tenantId, id);
+        return reply.code(201).send({
+          skillId: revision.skillId,
+          revisionId: revision.revisionId,
+          revisionDigest: revision.revisionDigest
+        });
+      } catch (error) {
+        return sendError(error, reply);
+      }
+    }
+  );
   app.post('/api/v1/skill/assets', onAssetUpload);
   app.get('/api/v1/skill/assets/detail', onAssetDetail);
   app.get('/api/v1/skill/draft', onDraftGet);
   app.post('/api/v1/skill/draft', onDraftPut);
+  app.delete('/api/v1/skill/draft', onDraftDelete);
 
   // ---- legacy self-surface aliases (pure path mapping, same handlers) ----
   app.get('/api/self/v1/skill', onList);

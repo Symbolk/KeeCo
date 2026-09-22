@@ -1,4 +1,6 @@
-import type { RunBudget, RunStatus, SideEffect } from '@keeco/contracts';
+import type { CallApproval } from './approval.js';
+import type { RunContextReference } from '../context.js';
+import type { RunBudget, RunStatus, SideEffect, ToolApprovalMode } from '@keeco/contracts';
 import type { ExecutionBinding } from '../execution/binding.js';
 import type { AcceptedRunHistory } from '../execution/history.js';
 import type { ExecutionPrincipal } from '../execution/binding.js';
@@ -33,6 +35,8 @@ export interface RunRecord {
   authority: string;
   status: RunStatus;
   input: {
+    context?: RunContextReference;
+    approvalMode?: ToolApprovalMode;
     prompt: string;
     tools: string[];
     /**
@@ -78,6 +82,7 @@ export type CallStatus =
   'intended' | 'dispatched' | 'succeeded' | 'failed' | 'canceled' | 'unknown';
 
 export interface CallRecord {
+  approval?: CallApproval | null;
   id: string;
   runId: string;
   taskId: string;
@@ -164,7 +169,22 @@ export function checkCallBudget(run: RunRecord, now: Date): BudgetCheck {
 }
 
 export function checkAttemptBudget(run: RunRecord, call: CallRecord, now: Date): BudgetCheck {
-  if (call.attemptCount >= run.budget.maxAttemptsPerCall) return { ok: false, reason: 'attempts' };
+  const graph = call.input.graphRequest;
+  const nodeLimit =
+    graph &&
+    typeof graph === 'object' &&
+    !Array.isArray(graph) &&
+    (graph as Record<string, unknown>).version === 'keeco-graph-driver/v1'
+      ? (graph as Record<string, unknown>).maxAttempts
+      : undefined;
+  const maximum =
+    typeof nodeLimit === 'number' &&
+    Number.isInteger(nodeLimit) &&
+    nodeLimit >= 1 &&
+    nodeLimit <= 100
+      ? Math.min(nodeLimit, run.budget.maxAttemptsPerCall)
+      : run.budget.maxAttemptsPerCall;
+  if (call.attemptCount >= maximum) return { ok: false, reason: 'attempts' };
   if (now.getTime() - run.createdAt.getTime() > run.budget.runDeadlineMs)
     return { ok: false, reason: 'deadline' };
   return { ok: true };

@@ -1,3 +1,4 @@
+import type { ModelParameterProfile } from '@keeco/agent-runtime';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -197,13 +198,15 @@ describe('openai chat adapter', () => {
       tools: [{ id: 'test.echo', description: 'Echo text', inputSchema: { type: 'object' } }]
     });
     const body = mock.requests[0]!.body!;
+    // Slice G: capability ids are dotted; the OpenAI-compatible wire enforces
+    // ^[a-zA-Z0-9_-]+$, so names cross the boundary sanitized (test_echo).
     expect(body['messages']).toEqual([
       { role: 'user', content: 'use the tool' },
       {
         role: 'assistant',
         content: null,
         tool_calls: [
-          { id: 'tc_1', type: 'function', function: { name: 'test.echo', arguments: '{}' } }
+          { id: 'tc_1', type: 'function', function: { name: 'test_echo', arguments: '{}' } }
         ]
       },
       { role: 'tool', tool_call_id: 'tc_1', content: 'keeco' }
@@ -212,7 +215,7 @@ describe('openai chat adapter', () => {
       {
         type: 'function',
         function: {
-          name: 'test.echo',
+          name: 'test_echo',
           description: 'Echo text',
           parameters: { type: 'object' }
         }
@@ -239,15 +242,79 @@ describe('openai chat adapter', () => {
         {
           id: 'tc_1',
           type: 'function',
-          function: { name: 'test.echo', arguments: '{"text":"verbatim"}' }
+          function: { name: 'test_echo', arguments: '{"text":"verbatim"}' }
         },
         {
           id: 'tc_2',
           type: 'function',
-          function: { name: 'test.fail', arguments: '{"reason":"nope"}' }
+          function: { name: 'test_fail', arguments: '{"reason":"nope"}' }
         }
       ]
     });
+  });
+
+  it('restores sanitized wire tool names to capability ids (JSON and SSE)', async () => {
+    const jsonMock = await mockServer((_request, response) =>
+      respondJson(response, {
+        choices: [
+          {
+            finish_reason: 'tool_calls',
+            message: {
+              content: null,
+              tool_calls: [
+                {
+                  id: 'call_9',
+                  type: 'function',
+                  function: { name: 'test_echo', arguments: '{"text":"x"}' }
+                }
+              ]
+            }
+          }
+        ]
+      })
+    );
+    const adapter = new OpenAIChatModelAdapter({
+      baseUrl: jsonMock.baseUrl,
+      model: 'm',
+      apiKey: 'k'
+    });
+    const tools = [{ id: 'test.echo', description: 'Echo text' }];
+    const result = await adapter.generate({
+      transcript: [{ role: 'user', content: 'hi' }],
+      tools
+    });
+    // The wire carried the sanitized name…
+    const sentTools = jsonMock.requests[0]!.body!['tools'] as {
+      function: { name: string };
+    }[];
+    expect(sentTools[0]!.function.name).toBe('test_echo');
+    // …and the parsed turn carries the capability id again.
+    expect(result.toolCalls).toEqual([
+      { id: 'call_9', name: 'test.echo', arguments: '{"text":"x"}' }
+    ]);
+
+    const sseMock = await mockServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.write(
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_9","function":{"name":"test_echo","arguments":"{\\"text\\":\\"x\\"}"}}]}}]}\n\n' +
+          'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n\n' +
+          'data: [DONE]\n\n'
+      );
+      response.end();
+    });
+    const sseAdapter = new OpenAIChatModelAdapter({
+      baseUrl: sseMock.baseUrl,
+      model: 'm',
+      apiKey: 'k'
+    });
+    const sseResult = await sseAdapter.generate({
+      transcript: [{ role: 'user', content: 'hi' }],
+      tools,
+      stream: true
+    });
+    expect(sseResult.toolCalls).toEqual([
+      { id: 'call_9', name: 'test.echo', arguments: '{"text":"x"}' }
+    ]);
   });
 });
 
@@ -1078,4 +1145,73 @@ describe('truncation and refusal per protocol', () => {
       }
     );
   });
+});
+
+describe('parameter profiles at the serialized provider boundary', () => {
+  it.each([
+    ['openai.chat', 'reasoning_effort'],
+    ['openai.responses', 'reasoning.effort'],
+    ['anthropic.messages', 'output_config.effort'],
+    ['gemini.generate_content', 'generationConfig.thinkingConfig.thinkingLevel'],
+    ['ark.chat', 'thinking.type']
+  ])(
+    'sends body, header and query settings for %s while preserving authentication',
+    async (protocol, path) => {
+      const mock = await mockServer((_request, response) =>
+        respondJson(response, {
+          choices: [{ message: { role: 'assistant', content: 'done' }, finish_reason: 'stop' }],
+          status: 'completed',
+          output: [{ type: 'message', content: [{ type: 'output_text', text: 'done' }] }],
+          content: [{ type: 'text', text: 'done' }],
+          stop_reason: 'end_turn',
+          candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'done' }] } }]
+        })
+      );
+      const profile: ModelParameterProfile = {
+        revision: 'wire-1',
+        controls: [
+          {
+            id: 'reasoning.effort',
+            label: 'Reasoning',
+            widget: 'select',
+            default: 'high',
+            options: [{ value: 'high', label: 'High' }],
+            bindings: [
+              { target: 'body', path: path! },
+              { target: 'header', path: 'X-Model-Tier' },
+              { target: 'query', path: 'service_tier' }
+            ]
+          }
+        ]
+      };
+      const client = createProviderModelClient({
+        protocol: protocol!,
+        baseUrl: mock.baseUrl,
+        model: 'sealed-model',
+        apiKey: 'fixture-key',
+        parameters: { protocol: protocol!, profile, selections: {} }
+      });
+      await client.generate({
+        transcript: [{ role: 'user', content: 'preserve this prompt' }],
+        tools: []
+      });
+      expect(mock.requests).toHaveLength(1);
+      const request = mock.requests[0]!;
+      let value: unknown = request.body;
+      for (const part of path!.split('.')) value = (value as Record<string, unknown>)[part];
+      expect(value).toBe('high');
+      expect(request.headers['x-model-tier']).toBe('high');
+      expect(request.url).toContain('service_tier=high');
+      const auth =
+        protocol === 'anthropic.messages'
+          ? 'x-api-key'
+          : protocol === 'gemini.generate_content'
+            ? 'x-goog-api-key'
+            : 'authorization';
+      expect(request.headers[auth]).toBe(
+        auth === 'authorization' ? 'Bearer fixture-key' : 'fixture-key'
+      );
+      expect(JSON.stringify(request.body)).toContain('preserve this prompt');
+    }
+  );
 });

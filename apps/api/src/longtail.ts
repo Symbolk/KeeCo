@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 
@@ -34,17 +33,23 @@ export function registerLongtailRoutes(app: FastifyInstance, options: LongtailRo
     return actor;
   };
 
+  const unavailable = (reply: FastifyReply) =>
+    reply.code(501).send({
+      error: {
+        code: 'business_operation_not_implemented',
+        message: 'This business operation is not implemented.'
+      }
+    });
+
   // ==================== matter goal bindings ====================
   app.get('/api/self/v1/matter-goal-bindings', async (request, reply) => {
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
     const matterId = String((request.query as { matterId?: string }).matterId ?? '').trim();
-    const rows = await pool
-      .query<QueryResultRow>(
-        `SELECT * FROM matter_goal_bindings WHERE tenant_id = $1 AND ($2 = '' OR matter_id = $2) ORDER BY created_at DESC LIMIT 50`,
-        [actor.tenantId, matterId]
-      )
-      .catch(() => ({ rows: [] as QueryResultRow[] }));
+    const rows = await pool.query<QueryResultRow>(
+      `SELECT * FROM matter_goal_bindings WHERE tenant_id = $1 AND ($2 = '' OR matter_id = $2) ORDER BY created_at DESC LIMIT 50`,
+      [actor.tenantId, matterId]
+    );
     return reply.send({
       data: rows.rows.map((r) => ({
         bindingId: r['id'],
@@ -57,22 +62,7 @@ export function registerLongtailRoutes(app: FastifyInstance, options: LongtailRo
   app.post('/api/self/v1/matter-goal-bindings', async (request, reply) => {
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
-    const body = (request.body ?? {}) as { matterId?: string; goalId?: string };
-    const matterId = String(body['matterId'] ?? '').trim();
-    if (matterId === '') {
-      return reply
-        .code(400)
-        .send({ error: { code: 'invalid_request', message: 'matterId is required.' } });
-    }
-    const id = `mgb_${randomUUID().slice(0, 12)}`;
-    await pool
-      .query(
-        `INSERT INTO matter_goal_bindings (id, tenant_id, matter_id, created_by) VALUES ($1, $2, $3, $4)
-       ON CONFLICT (id) DO NOTHING`,
-        [id, actor.tenantId, matterId, actor.userId]
-      )
-      .catch(() => undefined);
-    return reply.code(201).send({ bindingId: id, matterId, goalId: String(body['goalId'] ?? '') });
+    return unavailable(reply);
   });
 
   app.post('/api/self/v1/matter-goal-bindings/remove', async (request, reply) => {
@@ -80,21 +70,17 @@ export function registerLongtailRoutes(app: FastifyInstance, options: LongtailRo
     if (!actor) return reply;
     const body = (request.body ?? {}) as { matterId?: string; bindingId?: string };
     const bindingId = String(body['bindingId'] ?? '').trim();
-    await pool
-      .query(`DELETE FROM matter_goal_bindings WHERE id = $1 AND tenant_id = $2`, [
-        bindingId,
-        actor.tenantId
-      ])
-      .catch(() => undefined);
+    await pool.query(`DELETE FROM matter_goal_bindings WHERE id = $1 AND tenant_id = $2`, [
+      bindingId,
+      actor.tenantId
+    ]);
     return reply.send({ bindingId, status: 'removed' });
   });
 
   app.post('/api/self/v1/matter-goal-bindings/revise', async (request, reply) => {
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
-    const body = (request.body ?? {}) as { bindingId?: string; goalId?: string };
-    const bindingId = String(body['bindingId'] ?? '').trim();
-    return reply.send({ bindingId, goalId: String(body['goalId'] ?? ''), revision: 1 });
+    return unavailable(reply);
   });
 
   // ==================== matter reentry ====================
@@ -110,7 +96,7 @@ export function registerLongtailRoutes(app: FastifyInstance, options: LongtailRo
   });
 
   app.get('/api/self/v1/matter-reentry/viewed', async (request, reply) => {
-    const actor = requireActor(request, reply);
+    const actor = await requireActor(request, reply);
     if (!actor) return reply;
     return reply.send({ seenEventSequences: {} });
   });
@@ -118,7 +104,7 @@ export function registerLongtailRoutes(app: FastifyInstance, options: LongtailRo
   app.post('/api/self/v1/matter-reentry/viewed', async (request, reply) => {
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
-    return reply.send({ accepted: true });
+    return unavailable(reply);
   });
 
   // ==================== agent-center grants ====================
@@ -167,9 +153,7 @@ export function registerLongtailRoutes(app: FastifyInstance, options: LongtailRo
   app.post('/api/v1/agent-center/grants/upgrade', async (request, reply) => {
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
-    const body = (request.body ?? {}) as Record<string, unknown>;
-    const id = String(body['id'] ?? body['grantKey'] ?? '').trim();
-    return reply.send({ id, status: 'upgrade_scheduled' });
+    return unavailable(reply);
   });
 
   // ==================== protocol route graph ====================
@@ -199,7 +183,7 @@ export function registerLongtailRoutes(app: FastifyInstance, options: LongtailRo
   app.post('/api/v1/models/protocol-route-graph/verify', async (request, reply) => {
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
-    return reply.send({ valid: true, warnings: [] });
+    return unavailable(reply);
   });
 
   // ==================== org import ====================
@@ -214,26 +198,12 @@ export function registerLongtailRoutes(app: FastifyInstance, options: LongtailRo
   app.post('/api/v1/org/import/preview', async (request, reply) => {
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
-    const id = `orgimp_${randomUUID().slice(0, 12)}`;
-    await pool
-      .query(
-        `INSERT INTO org_import_runs (id, tenant_id, mode, status, created_by) VALUES ($1, $2, 'preview', 'completed', $3)`,
-        [id, actor.tenantId, actor.userId]
-      )
-      .catch(() => undefined);
-    return reply.send({ runId: id, mode: 'preview', summary: {}, issues: [] });
+    return unavailable(reply);
   });
 
   app.post('/api/v1/org/import/apply', async (request, reply) => {
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
-    const id = `orgimp_${randomUUID().slice(0, 12)}`;
-    await pool
-      .query(
-        `INSERT INTO org_import_runs (id, tenant_id, mode, status, created_by) VALUES ($1, $2, 'apply', 'completed', $3)`,
-        [id, actor.tenantId, actor.userId]
-      )
-      .catch(() => undefined);
-    return reply.send({ runId: id, mode: 'apply', summary: {}, issues: [] });
+    return unavailable(reply);
   });
 }

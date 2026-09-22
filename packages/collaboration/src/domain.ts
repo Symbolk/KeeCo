@@ -1,4 +1,9 @@
 import { createHash } from 'node:crypto';
+import {
+  modelSelectionValue,
+  type ModelSubmissionReference,
+  type RunContextReference
+} from '@keeco/agent-runtime';
 
 /**
  * Pure collaboration domain: outer run state machine, command preconditions,
@@ -252,11 +257,20 @@ export function joinBranchOutputs(branches: OuterBranch[]): BranchJoin {
 }
 
 export interface RequestDigestInput {
+  runtimeMode?: OuterRuntimeModeBinding;
+  thinkingEffort?: 'low' | 'standard' | 'high';
+  speedPreference?: 'fast' | 'balanced' | 'stable';
+  modelParameters?: import('@keeco/agent-runtime').ModelParameterSelections;
+  modelParameterProfileRevision?: string;
+  model?: ModelSubmissionReference;
   tenantId: string;
   workspaceId: string;
   collaborationId: string;
   prompt: string;
+  approvalMode?: 'always_ask' | 'on_demand' | 'full_access';
+  contextPolicy?: 'smart' | 'isolated' | 'explicit';
   agents?: string[] | null;
+  agentRevisions?: { agentId: string; revisionId: string; revisionDigest: string }[];
   /** Submitting principal (E01): same requestKey from another principal is a conflict. */
   principal?: { kind: 'user' | 'service'; id: string; source: string } | null;
 }
@@ -280,8 +294,35 @@ export function requestDigest(input: RequestDigestInput): string {
         workspaceId: input.workspaceId,
         collaborationId: input.collaborationId,
         prompt: input.prompt,
+        ...(input.runtimeMode ? { runtimeMode: input.runtimeMode } : {}),
+        ...(input.thinkingEffort ? { thinkingEffort: input.thinkingEffort } : {}),
+        ...(input.speedPreference ? { speedPreference: input.speedPreference } : {}),
+        ...(input.modelParameters
+          ? {
+              modelParameters: Object.fromEntries(
+                Object.entries(input.modelParameters).sort(([a], [b]) =>
+                  a < b ? -1 : a > b ? 1 : 0
+                )
+              )
+            }
+          : {}),
+        ...(input.modelParameterProfileRevision
+          ? { modelParameterProfileRevision: input.modelParameterProfileRevision }
+          : {}),
+        ...(input.model ? { model: modelSelectionValue(input.model) } : {}),
         agents: canonicalizeAgents(input.agents),
-        principal: input.principal ?? null
+        ...(input.agentRevisions
+          ? {
+              agentRevisions: [...input.agentRevisions].sort((a, b) =>
+                a.agentId < b.agentId ? -1 : a.agentId > b.agentId ? 1 : 0
+              )
+            }
+          : {}),
+        principal: input.principal ?? null,
+        ...(input.contextPolicy && input.contextPolicy !== 'smart'
+          ? { contextPolicy: input.contextPolicy }
+          : {}),
+        ...(input.approvalMode ? { approvalMode: input.approvalMode } : {})
       })
     )
     .digest('hex');
@@ -301,7 +342,37 @@ export function innerIdempotencyKey(
   return branchIndex === undefined ? base : `${base}:b${branchIndex}`;
 }
 
+/**
+ * Durable wait descriptor (P06). interactionId/expectedVersion bind a pending
+ * input or approval request to one exact run generation so a late or stale
+ * answer can never resolve a newer wait: expectedVersion is the outer run
+ * version at ask time and every state change bumps it.
+ */
+export interface OuterRunWaiting {
+  question: string;
+  askedAt: string;
+  kind?: 'input' | 'approval';
+  /** Durable identity of the pending interaction, issued at ask time. */
+  interactionId?: string;
+  /** Outer run version when the wait was raised; answers must match it. */
+  expectedVersion?: number;
+  /** Exact native intent; approval never restarts or substitutes this call. */
+  nativeCall?: {
+    runId: string;
+    callId: string;
+    requestDigest: string;
+    capabilityId: string;
+    preview: string;
+    previewTruncated: boolean;
+  };
+}
+
 export interface OuterRunRecord {
+  /** Exact server-resolved orchestration semantics selected at admission. */
+  runtimeMode?: OuterRuntimeModeBinding;
+  /** Authorized choice sealed before admission; absent on historical/default runs. */
+  model?: ModelSubmissionReference;
+  context?: RunContextReference;
   id: string;
   collaborationId: string;
   tenantId: string;
@@ -314,6 +385,8 @@ export interface OuterRunRecord {
    * recovery never needs a Cookie or a process Map to know who ran this.
    */
   principal: OuterRunPrincipal | null;
+  /** Undefined preserves the policy of historical submissions. */
+  approvalMode?: 'always_ask' | 'on_demand' | 'full_access';
   status: OuterStatus;
   attemptCount: number;
   maxAttempts: number;
@@ -325,10 +398,16 @@ export interface OuterRunRecord {
   branches: OuterBranch[] | null;
   failure: { code: OuterFailureCode; message: string } | null;
   /** Present while waiting_input or waiting_approval. */
-  waiting: { question: string; askedAt: string; kind?: 'input' | 'approval' } | null;
+  waiting: OuterRunWaiting | null;
   version: number;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface OuterRuntimeModeBinding {
+  key: string;
+  packageKey: string;
+  revision: string;
 }
 
 /** Lean persisted principal on the outer run (E01). */
@@ -471,4 +550,109 @@ export const MESSAGE_MAX_RUNES = 65_536;
 
 export function validMessageContent(content: string): boolean {
   return content.length > 0 && content.length <= MESSAGE_MAX_RUNES;
+}
+
+// ---------------------------------------------------------------------------
+// Entry plans (P06: plan.draft / plan.get / plan.confirm)
+// ---------------------------------------------------------------------------
+
+/** Versioned plan identity the legacy client echoes back verbatim. */
+export interface EntryPlanRef {
+  planId: string;
+  planRevision: number;
+  digest: string;
+}
+
+/**
+ * Durable entry plan: one revision of a drafted execution plan. Revisions are
+ * immutable; a re-draft with an `expected` ref creates the next revision whose
+ * supersedes points at it. Confirmation binds exactly one outer run — the CAS
+ * on confirmedRunId makes plan.confirm idempotent across retries.
+ */
+export interface EntryPlanRecord {
+  planId: string;
+  planRevision: number;
+  digest: string;
+  collaborationId: string;
+  tenantId: string;
+  workspaceId: string;
+  /** Idempotency key from plan.draft; unique per collaboration. */
+  requestKey: string;
+  /** Original normalized request; absent on historical rows, never guessed. */
+  requestDigest?: string;
+  supersedes: EntryPlanRef | null;
+  /** Closed content envelope mirrored to the legacy EntryPlan wire shape. */
+  content: Record<string, unknown>;
+  createdAt: Date;
+  confirmedRunId: string | null;
+  confirmedAt: Date | null;
+}
+
+/** Canonical JSON with sorted keys so the digest is implementation-stable. */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+/**
+ * Entry plan digest: covers the plan identity, revision and full content, so
+ * two revisions of one plan never share a digest (the legacy client requires
+ * supersedes.digest !== ref.digest) and a tampered ref never confirms.
+ */
+export function entryPlanDigest(
+  planId: string,
+  planRevision: number,
+  content: Record<string, unknown>
+): string {
+  return `sha256:${createHash('sha256')
+    .update(canonicalJson({ planId, planRevision, content }))
+    .digest('hex')}`;
+}
+
+export function entryPlanRequestDigest(input: Record<string, unknown>): string {
+  return `sha256:${createHash('sha256')
+    .update(canonicalJson({ kind: 'entry-plan-request/v1', input }))
+    .digest('hex')}`;
+}
+
+/** Both stores enforce this under the same serialization as confirmation. */
+export function canAppendEntryPlan(plan: EntryPlanRecord, head: EntryPlanRecord | null): boolean {
+  if (entryPlanDigest(plan.planId, plan.planRevision, plan.content) !== plan.digest) return false;
+  if (!plan.supersedes) return head === null && plan.planRevision === 1;
+  return (
+    !!head &&
+    head.collaborationId === plan.collaborationId &&
+    head.tenantId === plan.tenantId &&
+    head.workspaceId === plan.workspaceId &&
+    head.planId === plan.supersedes.planId &&
+    entryPlanDigest(head.planId, head.planRevision, head.content) === head.digest &&
+    head.digest === plan.supersedes.digest &&
+    head.planRevision === plan.supersedes.planRevision &&
+    plan.planRevision === head.planRevision + 1
+  );
+}
+
+/**
+ * Approval decision digest (P06): the server issues per-action digests in the
+ * run view's approve/reject actions and verifies the echo on approval.decide,
+ * so a decision is provably bound to one interaction at one run version.
+ */
+export function approvalDecisionDigest(input: {
+  runId: string;
+  interactionId: string;
+  expectedVersion: number;
+  decisionKey: 'approve' | 'reject';
+}): string {
+  return createHash('sha256')
+    .update(
+      `keeco-approval:${input.runId}:${input.interactionId}:${input.expectedVersion}:${input.decisionKey}`
+    )
+    .digest('hex');
 }

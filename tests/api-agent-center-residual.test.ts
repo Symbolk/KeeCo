@@ -10,8 +10,8 @@ import { registerLongtailRoutes } from '../apps/api/src/longtail.js';
 
 /**
  * Agent-center residual + long-tail surface against real PostgreSQL: the
- * catalog reads answer honest pages, the write receipts answer accepted,
- * grants/update 404s an unknown grant, grants/upgrade schedules, and
+ * catalog reads answer pages, unimplemented commands explicitly fail,
+ * grants/update 404s an unknown grant, grants/upgrade refuses, and
  * launch + sandbox-package install answer the documented bounded 503.
  * Live-stack verification of the same contract lives in
  * scripts/acceptance/p19-live-batch17-agent-center.mjs.
@@ -58,16 +58,16 @@ describePg('agent-center residual + long-tail surface (PostgreSQL)', () => {
       url: '/api/self/v1/agent-center/agents/favorite/update',
       payload: { agentId: 'it-agent', favorite: true }
     });
-    expect(favorite.statusCode).toBe(200);
-    expect(favorite.json()).toEqual({ status: 'accepted' });
+    expect(favorite.statusCode).toBe(501);
+    expect(favorite.json().error.code).toBe('business_operation_not_implemented');
 
     const releaseGrant = await app.inject({
       method: 'POST',
       url: '/api/v1/agent-center/releases/grants',
       payload: { releaseId: 'it-release' }
     });
-    expect(releaseGrant.statusCode).toBe(200);
-    expect(releaseGrant.json()).toEqual({ status: 'accepted' });
+    expect(releaseGrant.statusCode).toBe(501);
+    expect(releaseGrant.json().error.code).toBe('business_operation_not_implemented');
 
     const grantUpdate = await app.inject({
       method: 'POST',
@@ -80,8 +80,8 @@ describePg('agent-center residual + long-tail surface (PostgreSQL)', () => {
       url: '/api/v1/agent-center/grants/upgrade',
       payload: { id: 'grant_absent_it' }
     });
-    expect(grantUpgrade.statusCode).toBe(200);
-    expect(grantUpgrade.json().status).toBe('upgrade_scheduled');
+    expect(grantUpgrade.statusCode).toBe(501);
+    expect(grantUpgrade.json().error.code).toBe('business_operation_not_implemented');
 
     const launch = await app.inject({
       method: 'POST',

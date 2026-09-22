@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
@@ -97,7 +98,7 @@ function serviceContract(
   cleanup?: () => Promise<void>
 ) {
   describe(`${name} service contract`, () => {
-    beforeEach(async () => {
+    afterEach(async () => {
       await cleanup?.();
     });
 
@@ -958,25 +959,25 @@ serviceContract('in-memory', async () => ({ store: new InMemoryRunStore() }));
 
 const databaseConfig = resolve('.local/test-database.yaml');
 if (existsSync(databaseConfig)) {
+  let pool: Pool | null = null;
+  let schema = '';
   serviceContract(
     'PostgreSQL',
     async () => {
       const config = await loadConfig(databaseConfig);
       if (!config.database) throw new Error('Integration database is not configured');
-      const pool = createPool(config.database, () => {});
-      await migrate(pool, resolve('migrations'));
+      schema = `runtime_service_${randomBytes(8).toString('hex')}`;
+      pool = createPool({ ...config.database, schema }, () => {});
+      await migrate(pool, resolve('migrations'), schema);
       return { store: new PgRunStore(pool), pool };
     },
     async () => {
-      const config = await loadConfig(databaseConfig);
-      if (!config.database) return;
-      const pool = createPool(config.database, () => {});
+      if (!pool) return;
       try {
-        await pool.query(
-          'TRUNCATE agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, agent_import_records'
-        );
+        await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
       } finally {
         await pool.end();
+        pool = null;
       }
     }
   );

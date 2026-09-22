@@ -3,7 +3,9 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import {
   AgentAuthoringService,
   AgentDebugService,
-  AgentLifecycleService,
+  AgentAdmissionService,
+  CandidateConfigurationService,
+  NativeAgentBuildService,
   CandidateEvidenceService,
   InMemoryAgentPlatformStore,
   type AgentRecord
@@ -15,7 +17,7 @@ import { registerAgentCandidateEvidenceRoutes } from '../apps/api/src/agent-cand
  * Agent debug surface (P19 batch 26): debug snapshot mint + replay, debug
  * runtime revision compile (digests, execution mode + memory projections,
  * TTL), execution admission as a real tracked row (runtime authority
- * 'debug'), and operator-attested candidate validations. Assertions mirror
+ * 'debug'), and server-executed candidate validations. Assertions mirror
  * the frontend contract (src/client/shared/api/agentLifecycle.ts).
  */
 
@@ -67,7 +69,12 @@ async function harness(options: { spec?: unknown } = {}) {
     resolveActor: () => actor
   });
   const evidence = new CandidateEvidenceService(store);
-  registerAgentCandidateEvidenceRoutes(server, { evidence, resolveActor: () => actor });
+  const admission = new AgentAdmissionService(
+    store,
+    new CandidateConfigurationService(store),
+    async (who) => who.userId === actor.userId
+  );
+  registerAgentCandidateEvidenceRoutes(server, { evidence, admission, resolveActor: () => actor });
   cleanup.push(() => server.close());
   return { server, store, debug, evidence, agent: agent as AgentRecord, captured };
 }
@@ -254,18 +261,24 @@ describe('agent debug surface', () => {
 
 describe('agent candidate validations', () => {
   async function seededCandidate(h: Awaited<ReturnType<typeof harness>>) {
-    const lifecycle = new AgentLifecycleService(h.store);
-    const { candidate } = await lifecycle.createCandidate({
-      tenantId: 't1',
-      agentId: h.agent.id,
-      requiredSuites: ['suite-smoke'],
-      actor: 'author-1'
-    });
+    const { candidate } = await new NativeAgentBuildService(h.store, async () => true).build(
+      { tenantId: 't1', userId: 'user-1' },
+      { agentId: h.agent.id, expectedDraftVersion: 1 }
+    );
     return candidate;
   }
 
-  it('runs the structural suite by default and returns the full evidence list', async () => {
-    const h = await harness();
+  it('runs all server platform suites with the original empty-body request', async () => {
+    const h = await harness({
+      spec: {
+        ...SPEC,
+        executionRequirements: {
+          deploymentTarget: 'platform',
+          sandboxProvider: '',
+          networkPolicy: 'isolated'
+        }
+      }
+    });
     const candidate = await seededCandidate(h);
     const response = await h.server.inject({
       method: 'POST',
@@ -278,36 +291,45 @@ describe('agent candidate validations', () => {
       result: string;
       evidenceDigest: string;
     }>;
-    expect(list).toHaveLength(1);
-    expect(list[0]!.suite).toBe('spec-canonical');
-    expect(list[0]!.result).toBe('passed');
+    expect(list).toHaveLength(5);
+    expect(list[0]!.suite).toBe('workflow-static');
+    expect(list.every((row) => row.result === 'passed')).toBe(true);
     expect(list[0]!.evidenceDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
   });
 
-  it('records operator-attested evidence verbatim and replays by digest', async () => {
-    const h = await harness();
+  it('rejects client-provided reports instead of promoting them to validation', async () => {
+    const h = await harness({
+      spec: {
+        ...SPEC,
+        executionRequirements: {
+          deploymentTarget: 'platform',
+          sandboxProvider: '',
+          networkPolicy: 'isolated'
+        }
+      }
+    });
     const candidate = await seededCandidate(h);
     const url = `/api/v1/agents/candidates/validations?agentId=${h.agent.id}&candidateId=${candidate.id}`;
-    const body = {
-      suite: 'suite-smoke',
-      result: 'failed',
-      reasonCodes: ['smoke.timeout'],
-      findings: [{ code: 'smoke.timeout', path: '/probe', expected: 'ok', actual: 'timeout' }]
-    };
-    const first = await h.server.inject({ method: 'POST', url, payload: body });
-    expect(first.statusCode).toBe(200);
-    const list = first.json() as Array<{ suite: string; result: string; reasonCodes: string[] }>;
-    expect(list).toHaveLength(1);
-    expect(list[0]!.suite).toBe('suite-smoke');
-    expect(list[0]!.result).toBe('failed');
-    expect(list[0]!.reasonCodes).toEqual(['smoke.timeout']);
-
-    const replay = await h.server.inject({ method: 'POST', url, payload: body });
-    expect((replay.json() as unknown[]).length).toBe(1);
+    for (const payload of [{ suite: 'policy', result: 'passed' }, { outcome: 'approved' }, []]) {
+      const response = await h.server.inject({ method: 'POST', url, payload });
+      expect(response.statusCode).toBe(400);
+    }
+    expect(
+      await h.evidence.listEvidence({ tenantId: 't1', userId: 'user-1' }, h.agent.id, candidate.id)
+    ).toEqual([]);
   });
 
   it('rejects unknown candidates and suite without result', async () => {
-    const h = await harness();
+    const h = await harness({
+      spec: {
+        ...SPEC,
+        executionRequirements: {
+          deploymentTarget: 'platform',
+          sandboxProvider: '',
+          networkPolicy: 'isolated'
+        }
+      }
+    });
     const missing = await h.server.inject({
       method: 'POST',
       url: `/api/v1/agents/candidates/validations?agentId=${h.agent.id}&candidateId=cnd_missing`,

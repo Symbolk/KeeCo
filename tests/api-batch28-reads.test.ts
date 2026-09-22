@@ -1,3 +1,4 @@
+import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -12,8 +13,8 @@ import { buildApp } from '../apps/api/src/app.js';
  * history / usage), matter impact + message assignments, the matter update
  * GET boundary, the self-gateway gemini generateContent template, and the
  * sandbox service workspace launch target. Planes that are not composed
- * answer honest empty-true projections or explicit 4xx/503 boundaries; usage
- * counts REAL outer runs. No response fabricates records.
+ * include unresolved placeholder reads. Activity and usage reads deny nonexistent
+ * collaborations; their real business evidence lives in observation integration tests.
  */
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -34,8 +35,9 @@ describePg('batch 28 read projections and honest boundaries (PostgreSQL + identi
     } finally {
       await setup.end();
     }
+    const participationStore = new InMemoryIdentityStore();
     const identity = new IdentityService({
-      store: new InMemoryIdentityStore(),
+      store: participationStore,
       tenantId: 'local',
       sessionTtlMs: 8 * 3_600_000,
       rememberMeTtlMs: 30 * 86_400_000,
@@ -50,6 +52,7 @@ describePg('batch 28 read projections and honest boundaries (PostgreSQL + identi
       logging: { level: 'silent' },
       database: fileConfig.database
     });
+    await mirrorDirectorySubjects(fileConfig.database, participationStore, 'local');
     const built = await buildApp(config, { identity });
     cleanup.push(() => built.app.close());
     const login = await identity.login({
@@ -69,37 +72,32 @@ describePg('batch 28 read projections and honest boundaries (PostgreSQL + identi
       url: `/api/self/v1/collaboration-activities?collaborationId=${collaborationId}&runId=run_1&limit=50`,
       headers: authed
     });
-    expect(activities.statusCode).toBe(200);
-    expect(activities.json()).toEqual({ activities: [], nextBefore: 0, hasMore: false });
+    expect(activities.statusCode).toBe(403);
+    expect(activities.json().error.code).toBe('collaboration_access_denied');
 
     const resources = await built.app.inject({
       method: 'GET',
       url: `/api/self/v1/collaboration-resources?collaborationId=${collaborationId}&kind=artifact&offset=0&limit=100`,
       headers: authed
     });
-    expect(resources.statusCode).toBe(200);
-    expect(resources.json()).toEqual({ data: [], hasMore: false, total: 0 });
+    expect(resources.statusCode).toBe(403);
+    expect(resources.json().error.code).toBe('collaboration_access_denied');
 
     const history = await built.app.inject({
       method: 'GET',
       url: `/api/self/v1/collaboration-resource-history?collaborationId=${collaborationId}&resourceId=res_1`,
       headers: authed
     });
-    expect(history.statusCode).toBe(200);
-    expect(history.json()).toEqual({ data: [] });
+    expect(history.statusCode).toBe(403);
+    expect(history.json().error.code).toBe('collaboration_access_denied');
 
     const usage = await built.app.inject({
       method: 'GET',
       url: `/api/self/v1/collaboration-usage?collaborationId=${collaborationId}`,
       headers: authed
     });
-    expect(usage.statusCode).toBe(200);
-    expect(usage.json()).toEqual({
-      collaborationId,
-      tokens: 0,
-      costMicros: 0,
-      runsCount: expect.any(Number)
-    });
+    expect(usage.statusCode).toBe(403);
+    expect(usage.json().error.code).toBe('collaboration_access_denied');
 
     const impact = await built.app.inject({
       method: 'GET',

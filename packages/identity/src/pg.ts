@@ -1,10 +1,17 @@
-import type { Pool, QueryResultRow } from 'pg';
+import { purgePersonalBusinessData, type PersonalSpaceDeletion } from './personal-space-purge.js';
+import type { Pool, PoolClient, QueryResultRow } from 'pg';
+import { readAuthenticatedAccount } from './account-authentication.js';
 import {
   DuplicateEmailError,
+  NotPersonalSpaceError,
+  AccountClosurePendingError,
+  PersonalSpaceProvisionError,
   normalizeEmail,
+  type CreatePersonalAccountInput,
   type CreateSessionInput,
   type CreateUserInput,
   type IdentityStore,
+  type PurgePersonalSpaceInput,
   type SessionRecord,
   type UserRecord,
   type UserStatus
@@ -296,6 +303,188 @@ export class PgIdentityStore implements IdentityStore {
     return result.rows[0] ? toUser(result.rows[0]) : null;
   }
 
+  /**
+   * D8 self-service registration. One transaction: advisory-lock the email
+   * (serializes concurrent registrations of the same address), prove the
+   * email owns no personal account yet, then insert the personal tenant
+   * anchor (kind='personal' — never the provisioning upsert, which must not
+   * decide kinds), the user row, the tenant_admin binding, and rewrite the
+   * roles projection from the binding rows. Any failure rolls the whole
+   * registration back: no half-provisioned personal spaces.
+   */
+  async createPersonalAccount(input: CreatePersonalAccountInput): Promise<UserRecord> {
+    const email = normalizeEmail(input.email);
+    const codes = canonicalizeCreateRoles(['tenant_admin']);
+    const now = new Date().toISOString();
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      let accountId: string | undefined;
+      if (input.accountAuthentication) {
+        if (input.participation) throw new PersonalSpaceProvisionError('source_identity_changed');
+        const account = await readAuthenticatedAccount(client, input.accountAuthentication, true);
+        if (!account || account.email !== email)
+          throw new PersonalSpaceProvisionError('source_identity_changed');
+        accountId = account.account_id;
+        const existing = await client.query(
+          `SELECT 1 FROM identity_account_memberships m JOIN identity_tenants t ON t.id=m.tenant_id AND t.kind='personal' WHERE m.account_id=$1`,
+          [accountId]
+        );
+        if (existing.rowCount) throw new PersonalSpaceProvisionError('personal_space_exists');
+      }
+      if (input.participation) {
+        const source = await client.query<{ account_id: string; tenant_id: string }>(
+          `SELECT m.account_id,m.tenant_id FROM identity_account_memberships m
+           JOIN identity_accounts a ON a.id=m.account_id AND a.status='active'
+           JOIN identity_users u ON u.id=m.user_id AND u.status='active'
+           JOIN identity_tenants t ON t.id=u.tenant_id AND t.kind='organization' AND t.status='active' AND NOT t.sso_required
+           WHERE m.user_id=$1 AND m.status='linked' AND u.password_hash=$2
+           FOR UPDATE OF a`,
+          [input.participation.sourceUserId, input.participation.verifiedPasswordHash]
+        );
+        accountId = source.rows[0]?.account_id;
+        if (!accountId) throw new PersonalSpaceProvisionError('source_identity_changed');
+        // Match organization governance's tenant-before-user lock order.
+        const tenant = await client.query(
+          `SELECT 1 FROM identity_tenants WHERE id=$1 AND kind='organization'
+           AND status='active' AND NOT sso_required FOR SHARE`,
+          [source.rows[0]!.tenant_id]
+        );
+        if (!tenant.rowCount) throw new PersonalSpaceProvisionError('source_identity_changed');
+        // Lock and reread the source after acquiring the account lock. A password
+        // reset, disable or unlink racing enrollment must invalidate the proof.
+        const proof = await client.query(
+          `SELECT 1 FROM identity_users u
+           JOIN identity_account_memberships m ON m.user_id=u.id AND m.status='linked'
+           JOIN identity_tenants t ON t.id=u.tenant_id AND t.kind='organization' AND t.status='active' AND NOT t.sso_required
+           WHERE u.id=$1 AND u.password_hash=$2 AND u.status='active' AND m.account_id=$3
+           FOR SHARE OF u,m`,
+          [input.participation.sourceUserId, input.participation.verifiedPasswordHash, accountId]
+        );
+        if (!proof.rowCount) throw new PersonalSpaceProvisionError('source_identity_changed');
+        const personal = await client.query(
+          `SELECT 1 FROM identity_accounts WHERE id=$1 AND personal_enrolled_at IS NOT NULL`,
+          [accountId]
+        );
+        if (personal.rowCount) throw new PersonalSpaceProvisionError('personal_space_exists');
+      }
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
+        `personal-register:${email}`
+      ]);
+      const reserved = await client.query(
+        'SELECT 1 FROM identity_account_credentials WHERE email=$1 AND account_id IS DISTINCT FROM $2',
+        [email, accountId ?? null]
+      );
+      if (reserved.rowCount) throw new DuplicateEmailError();
+      const existing = await client.query(
+        `SELECT u.id FROM identity_users u
+         JOIN identity_tenants t ON t.id = u.tenant_id
+         WHERE u.email = $1 AND t.kind = 'personal'
+         LIMIT 1`,
+        [email]
+      );
+      if (existing.rows.length > 0) throw new DuplicateEmailError();
+      await client.query(
+        `INSERT INTO identity_tenants (id, name, kind) VALUES ($1, $2, 'personal')`,
+        [input.tenantId, input.tenantName]
+      );
+      if (accountId) {
+        await client.query(
+          'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES ($1,$2,$3)',
+          [input.userId, accountId, input.tenantId]
+        );
+        await client.query(
+          `INSERT INTO identity_audit_log(tenant_id,actor_user_id,action,resource_type,resource_id,payload,created_at,actor_kind,actor_subject_id)
+           VALUES ($1,$2,'account.personal_space.create','account',$3,$4,now(),$5,$6)`,
+          [
+            input.tenantId,
+            input.participation?.sourceUserId ?? null,
+            accountId,
+            JSON.stringify({ contextId: input.userId }),
+            input.accountAuthentication ? 'account' : 'user',
+            input.accountAuthentication ? accountId : input.participation!.sourceUserId
+          ]
+        );
+      }
+      await client.query(
+        `INSERT INTO identity_users
+           (id, tenant_id, email, display_name, status, roles, password_hash,
+            password_change_required, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, 'active', '[]'::jsonb, $5, false, $6, $6)`,
+        [input.userId, input.tenantId, email, input.displayName, input.passwordHash, now]
+      );
+      const bound = await client.query(
+        `INSERT INTO identity_user_roles (user_id, role_id)
+         SELECT $1, r.id FROM identity_roles r
+         WHERE r.code = ANY($2) AND NOT r.deleted
+         ON CONFLICT DO NOTHING`,
+        [input.userId, [...codes]]
+      );
+      if (bound.rowCount !== codes.length) {
+        throw new Error('role catalog changed under personal-account registration');
+      }
+      await client.query(
+        `UPDATE identity_users u
+         SET roles = COALESCE((
+               SELECT jsonb_agg(r.code ORDER BY r.code)
+               FROM identity_user_roles ur
+               JOIN identity_roles r ON r.id = ur.role_id
+               WHERE ur.user_id = u.id
+             ), '[]'::jsonb)
+         WHERE u.id = $1`,
+        [input.userId]
+      );
+      const result = await client.query<UserRow>('SELECT * FROM identity_users WHERE id = $1', [
+        input.userId
+      ]);
+      await client.query('COMMIT');
+      return toUser(result.rows[0]!);
+    } catch (error) {
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        // Connection is being discarded; the original failure is the answer.
+      }
+      if (isPgErrorCode(error, '23505')) throw new DuplicateEmailError();
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async findPersonalUserByEmail(email: string): Promise<UserRecord | null> {
+    const result = await this.pool.query<UserRow>(
+      `SELECT u.* FROM identity_users u
+       JOIN identity_tenants t ON t.id = u.tenant_id
+       WHERE u.email = $1 AND t.kind = 'personal'
+       ORDER BY u.created_at ASC
+       LIMIT 1`,
+      [normalizeEmail(email)]
+    );
+    return result.rows[0] ? toUser(result.rows[0]) : null;
+  }
+
+  async isLoginSubjectActive(id: string): Promise<boolean> {
+    const result = await this.pool.query(
+      `SELECT 1 FROM identity_account_memberships m
+      JOIN identity_accounts a ON a.id=m.account_id AND a.status='active'
+      LEFT JOIN identity_tenants t ON t.id=m.tenant_id
+      WHERE m.user_id=$1 AND m.status='linked' AND (t.kind IS DISTINCT FROM 'personal' OR a.authentication_mode='legacy')`,
+      [id]
+    );
+    return result.rowCount === 1;
+  }
+
+  async isAccountSubjectActive(id: string): Promise<boolean> {
+    const result = await this.pool.query(
+      `SELECT 1 FROM identity_account_memberships m
+       JOIN identity_accounts a ON a.id=m.account_id AND a.status='active'
+       WHERE m.user_id=$1 AND m.status='linked'`,
+      [id]
+    );
+    return result.rows.length === 1;
+  }
+
   async getUser(id: string): Promise<UserRecord | null> {
     const result = await this.pool.query<UserRow>('SELECT * FROM identity_users WHERE id = $1', [
       id
@@ -377,4 +566,101 @@ export class PgIdentityStore implements IdentityStore {
       [userId, exceptSessionId, revokedAt]
     );
   }
+
+  /**
+   * Delete personal business and identity records in one transaction. The
+   * shared body also participates in whole-account closure, retaining durable
+   * byte-cleanup receipts and the platform audit outside the deleted space.
+   */
+  async purgePersonalSpace(input: PurgePersonalSpaceInput): Promise<PersonalSpaceDeletion> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const deletion = await purgePersonalSpaceInTransaction(client, input);
+      await client.query('COMMIT');
+      return deletion;
+    } catch (error) {
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        // Connection is being discarded; the original failure is the answer.
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+}
+
+/** Caller owns the transaction; reusable by atomic whole-account closure. */
+export async function purgePersonalSpaceInTransaction(
+  client: PoolClient,
+  input: PurgePersonalSpaceInput
+): Promise<PersonalSpaceDeletion> {
+  const account = await client.query<{ id: string }>(
+    `SELECT a.id FROM identity_accounts a JOIN identity_account_memberships m ON m.account_id=a.id WHERE m.user_id=$1 FOR UPDATE OF a`,
+    [input.userId]
+  );
+  const tenant = await client.query<{ kind: string }>(
+    `SELECT kind FROM identity_tenants WHERE id = $1 FOR UPDATE`,
+    [input.tenantId]
+  );
+  if (tenant.rows[0]?.kind !== 'personal') throw new NotPersonalSpaceError(input.tenantId);
+  const user = await client.query(
+    `SELECT id FROM identity_users WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+    [input.userId, input.tenantId]
+  );
+  if (user.rows.length === 0) throw new Error('User not found in the personal space');
+  const stranded = await client.query(
+    `SELECT 1 FROM identity_account_memberships m
+    JOIN identity_accounts a ON a.id=m.account_id AND a.authentication_mode='legacy'
+    WHERE m.user_id=$1 AND EXISTS (SELECT 1 FROM identity_account_memberships other WHERE other.account_id=a.id AND other.user_id<>m.user_id)`,
+    [input.userId]
+  );
+  if (stranded.rowCount) throw new AccountClosurePendingError();
+  const occupants = await client.query('SELECT id FROM identity_users WHERE tenant_id=$1', [
+    input.tenantId
+  ]);
+  if (occupants.rows.length !== 1) throw new Error('Personal space ownership is inconsistent');
+  const accountId = account.rows[0]?.id ?? null;
+  const deletion = await purgePersonalBusinessData(client, input.tenantId, accountId);
+  // The platform-anchor audit and cleanup receipt survive the personal
+  // identity rows. This entry carries IDs and time, not email/display name.
+  await client.query(
+    `INSERT INTO identity_audit_log
+       (tenant_id, actor_user_id, action, resource_type, resource_id, payload, created_at)
+     VALUES ('', $1, 'personal_space.purged', 'tenant', $2, $3, $4)`,
+    [
+      input.userId,
+      input.tenantId,
+      JSON.stringify({ tenantId: input.tenantId, userId: input.userId, accountId }),
+      input.purgedAt
+    ]
+  );
+  await client.query(`DELETE FROM identity_audit_log WHERE tenant_id = $1`, [input.tenantId]);
+  await client.query(`DELETE FROM identity_sessions WHERE user_id = $1`, [input.userId]);
+  await client.query(`DELETE FROM identity_external_identities WHERE identity_user_id = $1`, [
+    input.userId
+  ]);
+  // The migration map is the re-runnable legacy-import audit trail: keep
+  // the row, detach the pointer (the column is nullable by design).
+  await client.query(
+    `UPDATE identity_migration_map SET identity_user_id = NULL WHERE identity_user_id = $1`,
+    [input.userId]
+  );
+  await client.query(`DELETE FROM identity_service_accounts WHERE tenant_id = $1`, [
+    input.tenantId
+  ]);
+  await client.query(`DELETE FROM identity_tenant_role_assignments WHERE tenant_id = $1`, [
+    input.tenantId
+  ]);
+  await client.query(`DELETE FROM identity_tenant_roles WHERE tenant_id = $1`, [input.tenantId]);
+  await client.query(`DELETE FROM identity_user_roles WHERE user_id = $1`, [input.userId]);
+  await client.query(`DELETE FROM tenant_quotas WHERE tenant_id = $1`, [input.tenantId]);
+  await client.query(`DELETE FROM enterprise_codes WHERE tenant_id = $1`, [input.tenantId]);
+  await client.query(`DELETE FROM identity_users WHERE id = $1`, [input.userId]);
+  await client.query(`DELETE FROM identity_tenants WHERE id = $1 AND kind = 'personal'`, [
+    input.tenantId
+  ]);
+  return deletion;
 }

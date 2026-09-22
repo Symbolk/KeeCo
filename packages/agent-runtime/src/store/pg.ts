@@ -14,6 +14,8 @@ import type {
   CancelResult,
   CreateCallInput,
   CreateCallResult,
+  CommitDriverInput,
+  CommitDriverResult,
   DispatchClaim,
   DriverPatch,
   EventsPage,
@@ -25,7 +27,13 @@ import type {
   SubmitOutcome,
   SubmitRunInput
 } from './port.js';
-import { assertTransition } from './port.js';
+import {
+  createCallApproval,
+  decideCallApproval,
+  type ApprovalDecisionInput,
+  type ApprovalDecisionResult
+} from '../domain/approval.js';
+import { assertTransition, driverCommitBudgetExceeded, driverCommitRefusal } from './port.js';
 
 interface RunRow extends QueryResultRow {
   id: string;
@@ -50,6 +58,7 @@ interface RunRow extends QueryResultRow {
 }
 
 interface CallRow extends QueryResultRow {
+  approval: CallRecord['approval'];
   id: string;
   run_id: string;
   task_id: string;
@@ -125,6 +134,7 @@ const toRun = (row: RunRow): RunRecord => ({
 });
 
 const toCall = (row: CallRow): CallRecord => ({
+  approval: row.approval ?? null,
   id: row.id,
   runId: row.run_id,
   taskId: row.task_id,
@@ -260,7 +270,9 @@ export class PgRunStore implements RunStore {
             prompt: input.prompt,
             tools: input.tools,
             principal: input.principal,
-            history: input.history
+            history: input.history,
+            ...(input.context ? { context: input.context } : {}),
+            ...(input.approvalMode ? { approvalMode: input.approvalMode } : {})
           }),
           JSON.stringify(input.budget),
           JSON.stringify({ callsCreated: 0, attemptsCreated: 0 }),
@@ -306,13 +318,17 @@ export class PgRunStore implements RunStore {
 
   async listRuns(
     scope: RunScope,
-    options: { limit: number; afterCreatedAt?: Date; afterRunId?: string }
+    options: { limit: number; afterCreatedAt?: Date; afterRunId?: string; ownerId?: string }
   ): Promise<RunRecord[]> {
     const values: unknown[] = [scope.tenantId, scope.workspaceId, options.limit];
     let clause = '';
     if (options.afterCreatedAt && options.afterRunId) {
       values.push(options.afterCreatedAt, options.afterRunId);
       clause = 'AND (created_at, id) > ($4::timestamptz, $5)';
+    }
+    if (options.ownerId) {
+      values.push(options.ownerId);
+      clause += ` AND input->'principal'->'subject'->>'kind' = 'user' AND input->'principal'->'subject'->>'id' = ${values.length}`;
     }
     const result = await this.pool.query<RunRow>(
       `SELECT * FROM agent_runs WHERE tenant_id = $1 AND workspace_id = $2 ${clause}
@@ -380,6 +396,73 @@ export class PgRunStore implements RunStore {
     });
   }
 
+  async commitDriver(command: CommitDriverInput): Promise<CommitDriverResult> {
+    const input = structuredClone(command);
+    return this.transaction(async (client) => {
+      const row = await this.loadRunForUpdate(client, input.runId);
+      const run = row ? toRun(row) : null;
+      const refusal = driverCommitRefusal(run, input);
+      if (refusal) return { outcome: 'rejected', reason: refusal };
+      const current = run!;
+      if (input.calls.length) {
+        const duplicates = await client.query(
+          `SELECT 1 FROM agent_calls WHERE id = ANY($1::text[]) OR
+           (run_id = $2 AND idempotency_key = ANY($3::text[])) LIMIT 1`,
+          [
+            input.calls.map((call) => call.callId),
+            input.runId,
+            input.calls.map((call) => call.idempotencyKey)
+          ]
+        );
+        if (duplicates.rows.length) return { outcome: 'rejected', reason: 'duplicate' };
+      }
+      if (driverCommitBudgetExceeded(current, input))
+        return { outcome: 'rejected', reason: 'budget' };
+      const { patch, now } = input;
+      const nextState = patch.driverState !== undefined ? patch.driverState : current.driverState;
+      const calls: CallRecord[] = [];
+      for (const intent of input.calls)
+        calls.push(await this.insertCall(client, current, { ...intent, runId: current.id, now }));
+      let checkpoint: CheckpointRecord | null = null;
+      if (input.checkpoint) {
+        const inserted = await client.query<CheckpointRow>(
+          `INSERT INTO agent_checkpoints (id, run_id, generation, state, reason, created_at)
+           VALUES ($1, $2, $3, $4::jsonb, $5, $6) RETURNING *`,
+          [
+            input.checkpoint.id,
+            current.id,
+            current.leaseGeneration,
+            JSON.stringify(nextState),
+            input.checkpoint.reason,
+            now
+          ]
+        );
+        checkpoint = toCheckpoint(inserted.rows[0]!);
+      }
+      const updated = await client.query<RunRow>(
+        `UPDATE agent_runs SET status = $2, driver_state = $3::jsonb, output = $4,
+         failure = $5::jsonb, barrier = $6::jsonb, usage = $7::jsonb,
+         driver_version = driver_version + 1, updated_at = $8 WHERE id = $1 RETURNING *`,
+        [
+          current.id,
+          patch.status ?? current.status,
+          JSON.stringify(nextState),
+          patch.output !== undefined ? patch.output : current.output,
+          JSON.stringify(patch.failure !== undefined ? patch.failure : current.failure),
+          JSON.stringify(patch.barrier ?? current.barrier),
+          JSON.stringify({
+            ...current.usage,
+            callsCreated: current.usage.callsCreated + calls.length
+          }),
+          now
+        ]
+      );
+      if (patch.event)
+        await this.emit(client, current.id, patch.event.type, patch.event.payload, now);
+      return { outcome: 'committed', run: toRun(updated.rows[0]!), calls, checkpoint };
+    });
+  }
+
   async saveCheckpoint(input: {
     id: string;
     runId: string;
@@ -419,6 +502,60 @@ export class PgRunStore implements RunStore {
     return result.rows.map(toCheckpoint);
   }
 
+  /** Caller holds the run lock and owns the enclosing transaction. */
+  private async insertCall(
+    client: PoolClient,
+    run: RunRecord,
+    input: CreateCallInput
+  ): Promise<CallRecord> {
+    const task = await client.query<{ id: string }>(
+      'SELECT id FROM agent_tasks WHERE run_id = $1 ORDER BY created_at LIMIT 1',
+      [input.runId]
+    );
+    if (!task.rows[0]) throw new Error(`Run ${input.runId} has no task`);
+    const call = await client.query<CallRow>(
+      `INSERT INTO agent_calls (id, run_id, task_id, kind, status, capability_id, capability_version,
+           input, idempotency_key, generation, attempt_count, side_effect, deadline_at, result, error,
+           created_at, updated_at)
+         VALUES ($1, $2, $3, $4, 'intended', $5, $6, $7::jsonb, $8, $9, 0, $10, $11, NULL, NULL, $12, $12)
+         RETURNING *`,
+      [
+        input.callId,
+        input.runId,
+        task.rows[0].id,
+        input.kind,
+        input.capabilityId,
+        input.capabilityVersion,
+        JSON.stringify(input.input),
+        input.idempotencyKey,
+        run.leaseGeneration,
+        input.sideEffect,
+        input.deadlineAt,
+        input.now
+      ]
+    );
+    const record = toCall(call.rows[0]!);
+    record.approval = createCallApproval(run, record);
+    if (record.approval) {
+      await client.query('UPDATE agent_calls SET approval = $2::jsonb WHERE id = $1', [
+        record.id,
+        JSON.stringify(record.approval)
+      ]);
+      await this.emit(
+        client,
+        run.id,
+        'call.approval_requested',
+        { callId: record.id, requestDigest: record.approval.requestDigest },
+        input.now
+      );
+    }
+    await client.query(
+      'INSERT INTO agent_outbox (run_id, call_id, generation, created_at) VALUES ($1, $2, $3, $4)',
+      [input.runId, input.callId, run.leaseGeneration, input.now]
+    );
+    return record;
+  }
+
   async createCall(input: CreateCallInput): Promise<CreateCallResult> {
     return this.transaction(async (client) => {
       const run = await this.loadRunForUpdate(client, input.runId);
@@ -436,43 +573,14 @@ export class PgRunStore implements RunStore {
         return { outcome: 'rejected', reason: 'duplicate' } satisfies CreateCallResult;
       if (!checkCallBudget(runRecord, input.now).ok)
         return { outcome: 'rejected', reason: 'budget' } satisfies CreateCallResult;
-      const task = await client.query<{ id: string }>(
-        'SELECT id FROM agent_tasks WHERE run_id = $1 ORDER BY created_at LIMIT 1',
-        [input.runId]
-      );
-      if (!task.rows[0]) throw new Error(`Run ${input.runId} has no task`);
-      const call = await client.query<CallRow>(
-        `INSERT INTO agent_calls (id, run_id, task_id, kind, status, capability_id, capability_version,
-           input, idempotency_key, generation, attempt_count, side_effect, deadline_at, result, error,
-           created_at, updated_at)
-         VALUES ($1, $2, $3, $4, 'intended', $5, $6, $7::jsonb, $8, $9, 0, $10, $11, NULL, NULL, $12, $12)
-         RETURNING *`,
-        [
-          input.callId,
-          input.runId,
-          task.rows[0].id,
-          input.kind,
-          input.capabilityId,
-          input.capabilityVersion,
-          JSON.stringify(input.input),
-          input.idempotencyKey,
-          num(run.lease_generation),
-          input.sideEffect,
-          input.deadlineAt,
-          input.now
-        ]
-      );
-      await client.query(
-        'INSERT INTO agent_outbox (run_id, call_id, generation, created_at) VALUES ($1, $2, $3, $4)',
-        [input.runId, input.callId, num(run.lease_generation), input.now]
-      );
+      const record = await this.insertCall(client, runRecord, input);
       const usage = { ...run.usage, callsCreated: run.usage.callsCreated + 1 };
       await client.query('UPDATE agent_runs SET usage = $2::jsonb, updated_at = $3 WHERE id = $1', [
         input.runId,
         JSON.stringify(usage),
         input.now
       ]);
-      return { outcome: 'created', call: toCall(call.rows[0]!) } satisfies CreateCallResult;
+      return { outcome: 'created', call: record } satisfies CreateCallResult;
     });
   }
 
@@ -490,10 +598,42 @@ export class PgRunStore implements RunStore {
     return result.rows.map(toCall);
   }
 
+  async decideApproval(input: ApprovalDecisionInput): Promise<ApprovalDecisionResult> {
+    return this.transaction(async (client) => {
+      const row = await this.loadRunForUpdate(client, input.runId);
+      const callRow = (
+        await client.query<CallRow>('SELECT * FROM agent_calls WHERE id = $1 AND run_id = $2', [
+          input.callId,
+          input.runId
+        ])
+      ).rows[0];
+      const result = decideCallApproval(
+        row ? toRun(row) : null,
+        callRow ? toCall(callRow) : null,
+        input
+      );
+      if (result.outcome === 'decided') {
+        await client.query(
+          'UPDATE agent_calls SET approval = $2::jsonb, updated_at = $3 WHERE id = $1',
+          [input.callId, JSON.stringify(result.approval), input.now]
+        );
+        await this.emit(
+          client,
+          input.runId,
+          'call.approval_decided',
+          { callId: input.callId, ...result.approval },
+          input.now
+        );
+      }
+      return result;
+    });
+  }
+
   async claimDispatch(input: {
     workerId: string;
     leaseTtlMs: number;
     now: Date;
+    skipUnserviceable?: boolean;
     selectTarget?: (info: { call: CallRecord; run: RunRecord }) => {
       id: string;
       kind: 'local-trusted' | 'sandbox' | 'remote-device';
@@ -502,16 +642,25 @@ export class PgRunStore implements RunStore {
     return this.transaction(async (client) => {
       // Voided entries (rewound/canceled branch) are consumed and skipped so
       // they never strand later dispatchable work behind them.
+      const skipped: string[] = [];
       for (;;) {
         const claimed = await client.query<{ id: string; call_id: string; run_id: string }>(
-          'SELECT id, call_id, run_id FROM agent_outbox WHERE claimed = false ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED'
+          `SELECT o.id, o.call_id, o.run_id FROM agent_outbox o
+           JOIN agent_runs r ON r.id = o.run_id
+           WHERE o.claimed = false AND NOT (o.id::text = ANY($1::text[]))
+           ORDER BY o.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`,
+          [skipped]
         );
         const entry = claimed.rows[0];
         if (!entry) return null;
-        await client.query(
-          'UPDATE agent_outbox SET claimed = true, claimed_by = $2, claimed_at = $3 WHERE id = $1',
+        // Lock the run before its children, matching cancel/rewind/approval.
+        // Recheck the outbox after acquiring that lock: the candidate query's
+        // snapshot may predate another dispatcher's commit.
+        const owned = await client.query(
+          'UPDATE agent_outbox SET claimed = true, claimed_by = $2, claimed_at = $3 WHERE id = $1 AND claimed = false RETURNING id',
           [entry.id, input.workerId, input.now]
         );
+        if (!owned.rows.length) continue;
         const callRow = (
           await client.query<CallRow>('SELECT * FROM agent_calls WHERE id = $1 FOR UPDATE', [
             entry.call_id
@@ -526,12 +675,67 @@ export class PgRunStore implements RunStore {
           num(callRow.generation) !== num(runRow.lease_generation)
         )
           continue;
+        if (
+          callRow.approval?.status === 'pending' ||
+          (callRow.approval &&
+            input.now.getTime() - runRow.created_at.getTime() > runRow.budget.runDeadlineMs)
+        ) {
+          if (input.now.getTime() - runRow.created_at.getTime() > runRow.budget.runDeadlineMs) {
+            const active = await client.query(
+              "SELECT 1 FROM agent_attempts WHERE run_id = $1 AND status = 'in-flight' LIMIT 1",
+              [entry.run_id]
+            );
+            if (!active.rows.length) {
+              await client.query(
+                "UPDATE agent_calls SET status = 'canceled', updated_at = $2 WHERE run_id = $1 AND status = 'intended'",
+                [entry.run_id, input.now]
+              );
+              await client.query(
+                "UPDATE agent_outbox SET claimed = true, claimed_by = 'approval-deadline', claimed_at = $2 WHERE run_id = $1 AND claimed = false",
+                [entry.run_id, input.now]
+              );
+              await client.query(
+                "UPDATE agent_runs SET status = 'failed', failure = $2::jsonb, updated_at = $3 WHERE id = $1",
+                [
+                  entry.run_id,
+                  JSON.stringify({
+                    code: 'budget_exhausted',
+                    message: 'Run deadline expired while awaiting tool approval'
+                  }),
+                  input.now
+                ]
+              );
+              await this.emit(
+                client,
+                entry.run_id,
+                'run.failed',
+                { code: 'budget_exhausted' },
+                input.now
+              );
+              continue;
+            }
+          }
+          await client.query(
+            'UPDATE agent_outbox SET claimed = false, claimed_by = NULL, claimed_at = NULL WHERE id = $1',
+            [entry.id]
+          );
+          skipped.push(String(entry.id));
+          continue;
+        }
         // A PRESENT selector returning null means "no admissible target" —
         // that is 'unassigned' and the caller refuses with zero execution.
         // Only an ABSENT selector falls back to the local-trusted default.
         const selected = input.selectTarget
           ? input.selectTarget({ call: toCall(callRow), run: toRun(runRow) })
           : ({ id: 'local-trusted', kind: 'local-trusted' } as const);
+        if (!selected && input.skipUnserviceable) {
+          await client.query(
+            'UPDATE agent_outbox SET claimed = false, claimed_by = NULL, claimed_at = NULL WHERE id = $1',
+            [entry.id]
+          );
+          skipped.push(String(entry.id));
+          continue;
+        }
         const target = selected ?? null;
         const attemptId = `att_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`;
         const leaseExpiresAt = new Date(input.now.getTime() + input.leaseTtlMs);
@@ -586,6 +790,29 @@ export class PgRunStore implements RunStore {
         return { command, attempt: toAttempt(attempt), call, run } satisfies DispatchClaim;
       }
     });
+  }
+
+  async renewDispatchLease(input: {
+    attemptId: string;
+    generation: number;
+    leaseTtlMs: number;
+    now: Date;
+  }): Promise<boolean> {
+    const leaseExpiresAt = new Date(input.now.getTime() + input.leaseTtlMs);
+    // Generation-fenced renewal (O05): the attempt must still be in-flight on
+    // the same generation, its call still dispatched, its run still running,
+    // and the old lease not yet expired (an expired lease belongs to the
+    // recovery scan — renewal never revives it).
+    const result = await this.pool.query(
+      `UPDATE agent_attempts a SET lease_expires_at = $3
+       FROM agent_calls c, agent_runs r
+       WHERE a.id = $1 AND a.status = 'in-flight' AND a.generation = $2
+         AND a.lease_expires_at > $4
+         AND c.id = a.call_id AND c.status = 'dispatched'
+         AND r.id = a.run_id AND r.status = 'running' AND r.lease_generation = $2`,
+      [input.attemptId, input.generation, leaseExpiresAt, input.now]
+    );
+    return (result.rowCount ?? 0) === 1;
   }
 
   async applyReceipt(input: {
@@ -736,10 +963,12 @@ export class PgRunStore implements RunStore {
     });
   }
 
-  async cancelRun(runId: string, now: Date): Promise<CancelResult> {
+  async cancelRun(runId: string, now: Date, expectedVersion?: number): Promise<CancelResult> {
     return this.transaction(async (client) => {
       const runRow = await this.loadRunForUpdate(client, runId);
       if (!runRow) return { outcome: 'rejected', reason: 'run-missing' } satisfies CancelResult;
+      if (expectedVersion !== undefined && num(runRow.driver_version) !== expectedVersion)
+        return { outcome: 'rejected', reason: 'version-conflict' } satisfies CancelResult;
       if (isTerminalRun(runRow.status))
         return { outcome: 'rejected', reason: 'terminal' } satisfies CancelResult;
       // Undispatched intents are dropped outright; dispatched calls stay open so
@@ -763,7 +992,7 @@ export class PgRunStore implements RunStore {
       if (target === 'canceled') assertTransition('canceling', 'canceled');
       const runUpdated = (
         await client.query<RunRow>(
-          'UPDATE agent_runs SET status = $2, updated_at = $3 WHERE id = $1 RETURNING *',
+          'UPDATE agent_runs SET status = $2, driver_version = driver_version + 1, updated_at = $3 WHERE id = $1 RETURNING *',
           [runId, target, now]
         )
       ).rows[0]!;
@@ -891,6 +1120,52 @@ export class PgRunStore implements RunStore {
             );
           }
           return { action: 'skipped', runId: attemptRow.run_id };
+        }
+        // A durable rejection proves this attempt could not cross admission.
+        if (callRow.approval?.status === 'rejected') {
+          const error = { code: 'tool_approval_rejected', message: 'Tool call was rejected' };
+          await client.query(
+            'UPDATE agent_calls SET status = $4, error = $2::jsonb, updated_at = $3 WHERE id = $1',
+            [
+              callRow.id,
+              JSON.stringify(error),
+              input.now,
+              runRow.status === 'canceling' ? 'canceled' : 'failed'
+            ]
+          );
+          await this.emit(
+            client,
+            attemptRow.run_id,
+            'call.failed',
+            { callId: callRow.id, code: error.code },
+            input.now
+          );
+          if (runRow.status === 'canceling') {
+            const active = await client.query(
+              "SELECT 1 FROM agent_attempts WHERE run_id = $1 AND status = 'in-flight' LIMIT 1",
+              [attemptRow.run_id]
+            );
+            if (!active.rows.length) {
+              await client.query(
+                "UPDATE agent_runs SET status = 'canceled', updated_at = $2 WHERE id = $1",
+                [attemptRow.run_id, input.now]
+              );
+              await this.emit(
+                client,
+                attemptRow.run_id,
+                'run.canceled',
+                { via: 'rejected-approval-recovery' },
+                input.now
+              );
+              return { action: 'run-canceled', runId: attemptRow.run_id };
+            }
+          }
+          return {
+            action: 'call-failed',
+            runId: attemptRow.run_id,
+            callId: callRow.id,
+            code: error.code
+          };
         }
         const deadlineExceeded =
           runRecord.createdAt.getTime() + runRecord.budget.runDeadlineMs <= input.now.getTime();

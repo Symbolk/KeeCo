@@ -26,7 +26,13 @@
       "path": "../../packages/agent-runtime"
     },
     {
+      "path": "../../packages/execution-plane"
+    },
+    {
       "path": "../../packages/protocol-acp"
+    },
+    {
+      "path": "../../packages/automation"
     }
   ]
 }

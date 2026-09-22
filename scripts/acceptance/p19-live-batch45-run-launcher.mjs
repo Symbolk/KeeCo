@@ -154,10 +154,9 @@ try {
     // boundary (echo adapter → succeeded; an unreachable configured provider
     // → failed — either terminal state exercises the same reply path).
     const terminal = await poll(async () => {
-      const result = await pool.query(
-        `SELECT status FROM collaboration_runs WHERE id = $1`,
-        [runId]
-      );
+      const result = await pool.query(`SELECT status FROM collaboration_runs WHERE id = $1`, [
+        runId
+      ]);
       const status = result.rows[0]?.['status'];
       return ['succeeded', 'partial', 'failed', 'cancelled'].includes(status) ? status : null;
     }, 90_000);
@@ -174,7 +173,9 @@ try {
       return result.rows.length > 0 ? result.rows : null;
     }, 30_000);
     check(
-      reply !== null && reply.length === 1 && ['final_reply', 'failure_notice'].includes(reply[0]['kind']),
+      reply !== null &&
+        reply.length === 1 &&
+        ['final_reply', 'failure_notice'].includes(reply[0]['kind']),
       `one outbox reply for run ${runId}: ${JSON.stringify(reply)}`
     );
     console.log(`  outbox reply: kind=${reply?.[0]?.['kind']} state=${reply?.[0]?.['state']}`);
@@ -216,11 +217,21 @@ try {
   }
 } finally {
   if (runId !== '') {
-    await pool.query(`DELETE FROM channel_outbound_messages WHERE run_id = $1`, [runId]).catch(() => {});
-    await pool.query(`DELETE FROM channel_run_completion_routes WHERE run_id = $1`, [runId]).catch(() => {});
-    await pool.query(`DELETE FROM collaboration_events WHERE collaboration_id = $1`, [sessionId]).catch(() => {});
-    await pool.query(`DELETE FROM collaboration_messages WHERE collaboration_id = $1`, [sessionId]).catch(() => {});
-    await pool.query(`DELETE FROM collaboration_participants WHERE collaboration_id = $1`, [sessionId]).catch(() => {});
+    await pool
+      .query(`DELETE FROM channel_outbound_messages WHERE run_id = $1`, [runId])
+      .catch(() => {});
+    await pool
+      .query(`DELETE FROM channel_run_completion_routes WHERE run_id = $1`, [runId])
+      .catch(() => {});
+    await pool
+      .query(`DELETE FROM collaboration_events WHERE collaboration_id = $1`, [sessionId])
+      .catch(() => {});
+    await pool
+      .query(`DELETE FROM collaboration_messages WHERE collaboration_id = $1`, [sessionId])
+      .catch(() => {});
+    await pool
+      .query(`DELETE FROM collaboration_participants WHERE collaboration_id = $1`, [sessionId])
+      .catch(() => {});
     await pool.query(`DELETE FROM collaboration_runs WHERE id = $1`, [runId]).catch(() => {});
     await pool.query(`DELETE FROM collaborations WHERE id = $1`, [sessionId]).catch(() => {});
   }

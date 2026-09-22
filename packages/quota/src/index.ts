@@ -138,3 +138,5 @@ export class QuotaGuard {
     return decision;
   }
 }
+
+export { createPgRateWindows } from './pg.js';

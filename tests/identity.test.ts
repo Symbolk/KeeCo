@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
@@ -23,6 +23,7 @@ const BASE_MS = Date.parse('2026-09-17T00:00:00Z');
 interface StackHandle {
   store: IdentityStore;
   pool?: Pool;
+  cleanup?: () => Promise<void>;
 }
 
 function makeService(handle: StackHandle, clockMs: { value: number }, maxAttempts = 3) {
@@ -54,7 +55,8 @@ function identityContract(
       service = makeService(handle, clockMs);
     });
     afterEach(async () => {
-      await handle.pool?.end();
+      if (handle.cleanup) await handle.cleanup();
+      else await handle.pool?.end();
     });
 
     it('creates users, finds them case-insensitively and rejects duplicates', async () => {
@@ -327,29 +329,24 @@ identityContract('in-memory', () => ({ store: new InMemoryIdentityStore() }));
 
 const databaseConfig = resolve('.local/test-database.yaml');
 if (existsSync(databaseConfig)) {
-  identityContract(
-    'PostgreSQL',
-    async () => {
-      const config = await loadConfig(databaseConfig);
-      if (!config.database) throw new Error('Integration database is not configured');
-      const pool = createPool(config.database, () => {});
-      await migrate(pool, resolve('migrations'));
-      return { store: new PgIdentityStore(pool), pool };
-    },
-    async () => {
-      const config = await loadConfig(databaseConfig);
-      if (!config.database) return;
-      const pool = createPool(config.database, () => {});
+  identityContract('PostgreSQL', async () => {
+    const config = await loadConfig(databaseConfig);
+    if (!config.database) throw new Error('Integration database is not configured');
+    const schema = `identity_contract_${randomBytes(8).toString('hex')}`;
+    const pool = createPool({ ...config.database, schema }, () => {});
+    const cleanup = async () => {
       try {
-        await migrate(pool, resolve('migrations'));
-        await pool.query(
-          // CASCADE: 0040 added FK children (identity_user_roles, role
-          // assignments, audit log) to the shared test schema.
-          'TRUNCATE identity_external_identities, identity_migration_map, identity_users, identity_sessions CASCADE'
-        );
+        await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
       } finally {
         await pool.end();
       }
+    };
+    try {
+      await migrate(pool, resolve('migrations'), schema);
+    } catch (error) {
+      await cleanup();
+      throw error;
     }
-  );
+    return { store: new PgIdentityStore(pool), pool, cleanup };
+  });
 }

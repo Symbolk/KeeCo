@@ -1,3 +1,4 @@
+import { HistoricalIdentityStore } from './helpers/historical-identity-store.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -12,7 +13,6 @@ import {
   InMemoryIdentityStore,
   LoginThrottle,
   PgIdentityAuditWriter,
-  PgIdentityStore,
   PgIdentityTransactor,
   PgRoleDirectoryStore
 } from '@keeco/identity';
@@ -58,7 +58,7 @@ async function candidateSql(): Promise<string> {
 interface World {
   pool: Pool;
   scoped: DatabaseConfig;
-  users: PgIdentityStore;
+  users: HistoricalIdentityStore;
   directory: PgRoleDirectoryStore;
   judge: IdentityAuthorizationService;
 }
@@ -83,7 +83,7 @@ describePg('round 23 directory-sync PostgreSQL rehearsal', () => {
       // hand below, exactly like the integrator will).
       await migrateBaselineBefore(admin, '0051', schemaName);
       const pool = createPool(scoped, () => {});
-      const users = new PgIdentityStore(pool);
+      const users = new HistoricalIdentityStore(pool);
       const directory = new PgRoleDirectoryStore(pool);
       const judge = new IdentityAuthorizationService({
         users,

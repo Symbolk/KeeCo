@@ -20,6 +20,7 @@ function tenantWire(row: QueryResultRow): Record<string, unknown> {
     id: row['id'],
     name: row['name'],
     status: row['status'],
+    kind: row['kind'],
     ...(String(row['tenant_identifier'] ?? '') !== ''
       ? { tenantIdentifier: row['tenant_identifier'] }
       : {}),
@@ -64,6 +65,7 @@ function quotaWire(row: QueryResultRow): Record<string, unknown> {
 function governanceWire(row: QueryResultRow): Record<string, unknown> {
   return {
     tenantId: row['id'],
+    kind: row['kind'],
     tenantIdentifier: String(row['tenant_identifier'] ?? ''),
     enterpriseDomain: String(row['enterprise_domain'] ?? ''),
     managerEmails: row['manager_emails'],

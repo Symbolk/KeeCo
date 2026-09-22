@@ -1,3 +1,4 @@
+import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -338,8 +339,9 @@ describePg('candidate configuration wiring (PostgreSQL buildApp)', () => {
   }> {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
+    const participationStore = new InMemoryIdentityStore();
     const identity = new IdentityService({
-      store: new InMemoryIdentityStore(),
+      store: participationStore,
       tenantId: 'local',
       sessionTtlMs: 8 * 3_600_000,
       rememberMeTtlMs: 30 * 86_400_000,
@@ -354,6 +356,7 @@ describePg('candidate configuration wiring (PostgreSQL buildApp)', () => {
       logging: { level: 'silent' },
       database: fileConfig.database
     });
+    await mirrorDirectorySubjects(fileConfig.database, participationStore, 'local');
     const built = await buildApp(config, { identity });
     cleanup.push(() => built.app.close());
     return {
@@ -387,7 +390,7 @@ describePg('candidate configuration wiring (PostgreSQL buildApp)', () => {
     expect(detail.statusCode).toBe(401);
   });
 
-  it('answers the bounded 503 without resolver adapters and 404 for unknown detail rows', async () => {
+  it('answers 404 for unknown candidates and detail rows before resolving dependencies', async () => {
     const { server, cookie } = await appWithIdentity();
     const session = await cookie();
     const resolved = await server.inject({
@@ -396,9 +399,9 @@ describePg('candidate configuration wiring (PostgreSQL buildApp)', () => {
       headers: { cookie: session },
       payload: {}
     });
-    expect(resolved.statusCode).toBe(503);
+    expect(resolved.statusCode).toBe(404);
     expect((resolved.json() as { error: { code: string } }).error.code).toBe(
-      'candidate_configuration_resolvers_unavailable'
+      'agent_candidate_not_found'
     );
     const detail = await server.inject({
       method: 'POST',

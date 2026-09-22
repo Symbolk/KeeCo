@@ -328,6 +328,7 @@ export function invocationFor(
     bindingDigest: 'sha256:binding',
     principal: { ...principal, ...overrides.principal },
     modelIdentifier: null,
+    modelCatalogId: null,
     modelSemanticDigest: null,
     agentReleaseId: null,
     tool: {

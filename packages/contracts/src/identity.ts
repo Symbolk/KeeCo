@@ -1,5 +1,44 @@
 import { z } from 'zod';
 
+/** Account continuity and a selected work identity; no credentials or role union. */
+export const accountWorkContextSchema = z.strictObject({
+  id: z.string().min(1),
+  tenantId: z.string(),
+  name: z.string(),
+  kind: z.enum(['personal', 'organization', 'team', 'platform']),
+  state: z.enum(['active', 'invited', 'suspended', 'left']),
+  requiresEnterpriseAuthentication: z.boolean()
+});
+export const accountContextsResponseSchema = z.strictObject({
+  accountId: z.string().min(1),
+  contexts: z.array(accountWorkContextSchema)
+});
+export const leaveAccountContextSchema = z.strictObject({ contextId: z.string().min(1).max(256) });
+export type AccountWorkContextResponse = z.infer<typeof accountWorkContextSchema>;
+
+export const createTeamSpaceSchema = z.strictObject({ name: z.string().trim().min(1).max(128) });
+export const teamSpaceViewSchema = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  organizationId: z.string().nullable(),
+  version: z.string().regex(/^[1-9][0-9]*$/),
+  contextId: z.string()
+});
+export const teamMembersSchema = z.array(
+  z.strictObject({
+    id: z.string(),
+    displayName: z.string(),
+    role: z.enum(['owner', 'member'])
+  })
+);
+export const teamInvitationSchema = z.strictObject({
+  expiresInHours: z.number().int().min(1).max(168).default(24)
+});
+export const acceptTeamInvitationSchema = z.strictObject({
+  token: z.string().regex(/^[A-Za-z0-9_-]{43}$/)
+});
+export const teamMemberRoleSchema = z.strictObject({ role: z.enum(['owner', 'member']) });
+
 // ---- Identity / session wire contracts (legacy frontend auth contract) ----
 
 export const roleCodeSchema = z.enum([
@@ -25,6 +64,30 @@ export const loginRequestSchema = z.strictObject({
   rememberMe: z.boolean().optional()
 });
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
+
+/**
+ * D8 self-service registration (default ToC posture): email + password, no
+ * organization/team concepts. One atomic transaction lands the personal
+ * tenant + user (tenant_admin) + directory binding; the response carries a
+ * live session (HttpOnly cookie) — register and land directly.
+ */
+export const registerRequestSchema = z.strictObject({
+  email: z.email(),
+  password: z.string().min(1).max(256),
+  displayName: z.string().min(1).max(128).optional()
+});
+export type RegisterRequest = z.infer<typeof registerRequestSchema>;
+
+export const provisionPersonalSpaceSchema = z.strictObject({
+  currentPassword: z.string().min(1).max(256),
+  password: z.string().min(8).max(256)
+});
+export const recreatePersonalSpaceSchema = z.strictObject({});
+export const accountProfileSchema = z.strictObject({
+  accountId: z.string().min(1),
+  email: z.email(),
+  displayName: z.string()
+});
 
 export const loginCandidateSchema = z.strictObject({
   tenantId: z.string(),
@@ -75,6 +138,12 @@ export const changePasswordRequestSchema = z.strictObject({
   newPassword: z.string().min(8).max(256)
 });
 export type ChangePasswordRequest = z.infer<typeof changePasswordRequestSchema>;
+
+export const closeAccountRequestSchema = z.strictObject({
+  currentPassword: z.string().min(1).max(256),
+  confirmation: z.literal('close-account')
+});
+export type CloseAccountRequest = z.infer<typeof closeAccountRequestSchema>;
 
 export const activateLoginRequestSchema = z.strictObject({
   tenantId: z.string().optional(),

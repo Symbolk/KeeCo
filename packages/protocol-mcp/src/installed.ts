@@ -661,6 +661,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       bindingDigest: fingerprintOf(context),
       principal,
       modelIdentifier: null,
+      modelCatalogId: null,
       modelSemanticDigest: null,
       agentReleaseId: null,
       tool: {

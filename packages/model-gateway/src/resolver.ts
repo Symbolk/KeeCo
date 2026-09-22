@@ -1,4 +1,9 @@
-import { createProviderModelClient, isLanguageProtocol } from '@keeco/agent-runtime';
+import {
+  createProviderModelClient,
+  isLanguageProtocol,
+  parameterProfileOf,
+  resolveModelParameters
+} from '@keeco/agent-runtime';
 import type { ModelClient, ModelGenerateRequest, ModelResponse } from '@keeco/agent-runtime';
 import type { ModelCatalogStore } from './catalog/port.js';
 import type { ModelRecord, ProviderRecord, RouteRecord } from './catalog/types.js';
@@ -69,6 +74,28 @@ export async function resolveAuthorizedModel(
       403,
       `model ${identifier} exists but is not available to this user`
     );
+  return resolveModelRoute(store, principal, model);
+}
+
+/** Exact catalog selection for publication and execution; aliases are not identities. */
+export async function resolveAuthorizedModelById(
+  store: ModelCatalogStore,
+  policy: ModelAccessPolicy,
+  principal: ModelPrincipal,
+  catalogId: string
+): Promise<AuthorizedModelBinding> {
+  const model = await store.getModel(principal.tenantId, catalogId);
+  if (!model || model.status !== 'enabled' || !(await policy.canUse(principal, model))) {
+    throw new CatalogError('modelhub_not_found', 404, 'Model not found');
+  }
+  return resolveModelRoute(store, principal, model);
+}
+
+async function resolveModelRoute(
+  store: ModelCatalogStore,
+  principal: ModelPrincipal,
+  model: ModelRecord
+): Promise<AuthorizedModelBinding> {
   const routes = (await store.listRoutes(principal.tenantId, model.id)).filter(
     (route) => route.status === 'enabled'
   );
@@ -83,7 +110,7 @@ export async function resolveAuthorizedModel(
   throw new CatalogError(
     'model_route_unavailable',
     503,
-    `model ${identifier} has no enabled route to an active credentialed provider`
+    `model ${model.modelId} has no enabled route to an active credentialed provider`
   );
 }
 
@@ -218,11 +245,19 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
   return {
     id: `bound:${binding.model.modelId}`,
     async generate(request: ModelGenerateRequest): Promise<ModelResponse> {
+      const profile = parameterProfileOf(
+        binding.route.protocol,
+        binding.model.protocolCapabilities
+      );
+      const selections = resolveModelParameters(profile, request.invocation?.modelParameters);
       const provider = deps.currentProvider
         ? await currentProviderOrFail(deps.currentProvider, binding)
         : binding.provider;
       const apiKey = deps.credentials.resolve(provider);
       const adapter = createProviderModelClient({
+        ...(profile
+          ? { parameters: { protocol: binding.route.protocol, profile, selections } }
+          : {}),
         protocol: binding.route.protocol,
         baseUrl: binding.provider.baseUrl,
         model: binding.route.upstreamModelId,

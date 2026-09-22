@@ -26,7 +26,7 @@ import type { PluginOperationExecutor } from '@keeco/agent-runtime';
  * — the target snapshots the registry at construction, so registration must
  * happen during plugin/service module init, never after startup. The registry
  * starts EMPTY at process boot. The composition root registers first-party
- * Office (`keeco/office`) when Document+artifacts exist, and MCP executors
+ * Office (`keeco-office`) when Document+artifacts exist, and MCP executors
  * when `config.mcp.servedPackages` is non-empty. Until those fire, `plugin.*`
  * stays undeclared (unknown_capability) — never a success stand-in.
  *

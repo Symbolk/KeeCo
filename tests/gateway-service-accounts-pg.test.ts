@@ -1,3 +1,4 @@
+import { HistoricalIdentityStore } from './helpers/historical-identity-store.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -10,7 +11,6 @@ import { migrateBaselineBefore, migrationFile } from './helpers/migration-baseli
 import {
   IdentityAuthorizationService,
   PgIdentityAuditWriter,
-  PgIdentityStore,
   PgIdentityTransactor,
   PgRoleDirectoryStore,
   PgServiceAccountStore,
@@ -97,8 +97,8 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
       await pool.query(`INSERT INTO identity_tenants (id, name) VALUES ('${TENANT}', 'P01c Co')`);
       // Legacy world (before 0040): only the reviewed narrow mode may write
       // projection-only users; a strict store fails loudly on 42P01 (P01b).
-      const legacyUsers = new PgIdentityStore(pool, { preMigrationProjectionWrites: true });
-      const users = new PgIdentityStore(pool);
+      const legacyUsers = new HistoricalIdentityStore(pool, { preMigrationProjectionWrites: true });
+      const users = new HistoricalIdentityStore(pool);
       for (const [id, roles] of [
         ['manager', ['api_admin']],
         ['plain', ['member']],
@@ -396,7 +396,7 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
       [TENANT]
     );
     const authorization = new IdentityAuthorizationService({
-      users: new PgIdentityStore(pool),
+      users: new HistoricalIdentityStore(pool),
       directory: new PgRoleDirectoryStore(pool),
       transactor: new PgIdentityTransactor(pool),
       audit: new PgIdentityAuditWriter()

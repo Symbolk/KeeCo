@@ -227,15 +227,16 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
       '/api/v1/billing/provider-bills'
     ]) {
       const accepted = await app.inject({ method: 'POST', url, payload: {} });
-      expect(accepted.statusCode, url).toBe(200);
-      expect(accepted.json().status, url).toBe('accepted');
+      expect(accepted.statusCode, url).toBe(501);
+      expect(accepted.json().error.code, url).toBe('business_operation_not_implemented');
     }
     const synced = await app.inject({
       method: 'POST',
       url: '/api/v1/billing/exchange-rates/sync',
       payload: {}
     });
-    expect(synced.json()).toMatchObject({ status: 'accepted', synced: 0 });
+    expect(synced.statusCode).toBe(501);
+    expect(synced.json().error.code).toBe('business_operation_not_implemented');
     const policy = await app.inject({
       method: 'POST',
       url: '/api/v1/quota/policies/upsert',

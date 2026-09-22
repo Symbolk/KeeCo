@@ -39,7 +39,8 @@ const ERROR_STATUS: Record<string, number> = {
   memory_workbench_item_not_found: 404,
   memory_workbench_conflict: 409,
   memory_workbench_storage_unavailable: 503,
-  memory_workbench_plugin_unavailable: 503
+  memory_workbench_plugin_unavailable: 503,
+  memory_workbench_unavailable: 503
 };
 
 /** Legacy writeServiceError messages. */
@@ -49,7 +50,8 @@ const ERROR_MESSAGE: Record<string, string> = {
   memory_workbench_conflict:
     '同一记忆标识已有不同内容，或同步状态已变化。请核对后使用新的导入标识。',
   memory_workbench_storage_unavailable: '记忆存储暂不可用，请重试并核对保存状态。',
-  memory_workbench_plugin_unavailable: 'Memory plugin is unavailable.'
+  memory_workbench_plugin_unavailable: 'Memory plugin is unavailable.',
+  memory_workbench_unavailable: 'Memory workbench service has been shut down.'
 };
 
 class PrincipalRequiredError extends Error {

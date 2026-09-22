@@ -104,6 +104,7 @@ export interface ModelCatalogStore {
   ): Promise<'deleted' | 'missing'>;
 
   // Routes
+  getRoute(tenantId: string, id: string): Promise<RouteRecord | null>;
   syncDefaultRoute(
     input: Omit<RouteRecord, 'id' | 'createdAt' | 'updatedAt' | 'routeKind'> &
       Pick<RouteRecord, 'tenantId' | 'modelCatalogId'>

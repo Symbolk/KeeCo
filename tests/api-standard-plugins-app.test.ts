@@ -1,3 +1,4 @@
+import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -78,14 +79,17 @@ describePg('standard plugin wiring (PostgreSQL + artifacts + session identity)',
     cleanup.push(() => Promise.resolve(rmSync(blobDir, { recursive: true, force: true })));
 
     const runId = randomBytes(4).toString('hex');
+    const participationStore = new InMemoryIdentityStore();
     const identity = new IdentityService({
-      store: new InMemoryIdentityStore(),
+      store: participationStore,
       tenantId: 'local',
       sessionTtlMs: 8 * 3_600_000,
       rememberMeTtlMs: 30 * 86_400_000,
       throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
     });
     await identity.createUser({
+      // A persisted account without grants exercises the permission boundary.
+      roles: [],
       email: `standard-${runId}@example.com`,
       displayName: 'Standard User',
       password: 'standard-password-1'
@@ -95,6 +99,7 @@ describePg('standard plugin wiring (PostgreSQL + artifacts + session identity)',
       database: fileConfig.database,
       artifacts: { directory: blobDir }
     });
+    await mirrorDirectorySubjects(fileConfig.database, participationStore, 'local');
     const built = await buildApp(config, { identity });
     cleanup.push(() => built.app.close());
 

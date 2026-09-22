@@ -13,6 +13,7 @@
  */
 
 export { ProviderHttpError, isProviderHttpError } from './providers/errors.js';
+export * from './providers/parameters.js';
 export type { ProviderErrorCode } from './providers/errors.js';
 export { AnthropicMessagesModelAdapter } from './providers/anthropic.js';
 export { GeminiGenerateContentModelAdapter, geminiBase } from './providers/gemini.js';

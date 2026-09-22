@@ -4,7 +4,12 @@ import { ProviderHttpError } from './errors.js';
 import { versionedBase } from './http.js';
 import { asArray, asRecord, classifyFinishReason, settleTurn, usageFromUnknown } from './parse.js';
 import { parseJsonData } from './sse.js';
-import { joinedInstructions, openAiTools, toOpenAiMessages } from './transcript.js';
+import {
+  joinedInstructions,
+  openAiToolNameRestorer,
+  openAiTools,
+  toOpenAiMessages
+} from './transcript.js';
 import type {
   AdapterGenerateRequest,
   ProviderModelOptions,
@@ -13,7 +18,10 @@ import type {
 } from './types.js';
 import { resolveProviderOptions } from './types.js';
 
-function parseOpenAiResponse(body: Record<string, unknown>): ProviderTurn {
+function parseOpenAiResponse(
+  body: Record<string, unknown>,
+  restoreToolName: (wireName: string) => string = (name) => name
+): ProviderTurn {
   const choices = asArray(body['choices']);
   const choice = asRecord(choices?.[0]);
   const message = asRecord(choice?.['message']);
@@ -32,7 +40,7 @@ function parseOpenAiResponse(body: Record<string, unknown>): ProviderTurn {
     return [
       {
         id: call['id'] as string,
-        name: fn['name'] as string,
+        name: restoreToolName(fn['name'] as string),
         arguments: typeof fn['arguments'] === 'string' ? fn['arguments'] : '{}'
       }
     ];
@@ -52,7 +60,8 @@ function parseOpenAiResponse(body: Record<string, unknown>): ProviderTurn {
 
 async function consumeOpenAiSse(
   frames: AsyncIterable<{ event: string; data: string }>,
-  onDelta?: AdapterGenerateRequest['onDelta']
+  onDelta?: AdapterGenerateRequest['onDelta'],
+  restoreToolName: (wireName: string) => string = (name) => name
 ): Promise<ProviderTurn> {
   let content = '';
   const calls = new Map<number, { id: string; name: string; arguments: string }>();
@@ -81,7 +90,7 @@ async function consumeOpenAiSse(
         const index = typeof call?.['index'] === 'number' ? (call['index'] as number) : 0;
         const current = calls.get(index) ?? { id: '', name: '', arguments: '' };
         if (typeof call?.['id'] === 'string') current.id = call['id'] as string;
-        if (typeof fn?.['name'] === 'string') current.name = fn['name'] as string;
+        if (typeof fn?.['name'] === 'string') current.name = restoreToolName(fn['name'] as string);
         if (typeof fn?.['arguments'] === 'string') current.arguments += fn['arguments'];
         calls.set(index, current);
         onDelta?.({
@@ -121,6 +130,11 @@ export class OpenAIChatModelAdapter implements ModelClient {
     const system = joinedInstructions(request.instructions);
     const messages = toOpenAiMessages(request.transcript);
     if (system) messages.unshift({ role: 'system', content: system });
+    // Slice G: strict OpenAI-compatible vendors (deepseek direct, live-probed)
+    // enforce ^[a-zA-Z0-9_-]+$ on function names; capability ids are dotted.
+    // Serializers sanitize on the way out; this map restores the original ids
+    // in the vendor's tool_calls so dispatch routes them correctly.
+    const restoreToolName = openAiToolNameRestorer(request.tools, request.transcript);
     const body: Record<string, unknown> = {
       model: this.options.model,
       messages,
@@ -135,8 +149,8 @@ export class OpenAIChatModelAdapter implements ModelClient {
       body,
       options: this.options,
       request,
-      parseJson: parseOpenAiResponse,
-      consumeSse: consumeOpenAiSse
+      parseJson: (response) => parseOpenAiResponse(response, restoreToolName),
+      consumeSse: (frames, onDelta) => consumeOpenAiSse(frames, onDelta, restoreToolName)
     });
   }
 }

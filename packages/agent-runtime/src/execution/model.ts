@@ -74,7 +74,7 @@ export class EchoModelAdapter implements ModelClient {
     const replies = request.transcript.filter((entry) => entry.role === 'tool');
     if (replies.length)
       return { content: `done: ${replies.map((r) => r.content).join('; ')}`, toolCalls: [] };
-    const user = request.transcript.find((entry) => entry.role === 'user');
+    const user = request.transcript.findLast((entry) => entry.role === 'user');
     const prompt = user?.content ?? '';
     const tool = request.tools[0]?.id;
     if (tool && prompt.includes('[use-tool]')) {

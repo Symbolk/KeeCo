@@ -494,7 +494,7 @@ function methodFromOptions(arg) {
   for (const property of arg.properties) {
     if (
       ts.isPropertyAssignment(property) &&
-      ts.isIdentifier(property.name) &&
+      (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
       property.name.text === 'method' &&
       ts.isStringLiteral(property.initializer)
     )
@@ -507,8 +507,8 @@ function hasOption(arg, name) {
   if (!arg || !ts.isObjectLiteralExpression(arg)) return false;
   return arg.properties.some(
     (property) =>
-      ts.isPropertyAssignment(property) &&
-      ts.isIdentifier(property.name) &&
+      (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) &&
+      (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
       property.name.text === name
   );
 }
@@ -1012,6 +1012,21 @@ function evidenceFor(entry, evidenceIndex) {
 }
 
 /** Summary counts; explicitly not an acceptance signal. */
+function hasBusinessEffect(item) {
+  const effect = item.businessEffect;
+  return (
+    item.kind === 'acceptance' &&
+    item.result?.outcome === 'pass' &&
+    effect &&
+    ['readback', 'observable-effect'].includes(effect.kind) &&
+    typeof effect.assertion === 'string' &&
+    effect.assertion.trim().length > 0 &&
+    Array.isArray(effect.statusCodes) &&
+    effect.statusCodes.length > 0 &&
+    effect.statusCodes.every((code) => Number.isInteger(code) && code >= 200 && code < 300)
+  );
+}
+
 export function summarizeLedger(ledger) {
   const byStatus = {};
   for (const status of LEDGER_STATUSES) byStatus[status] = 0;
@@ -1028,6 +1043,9 @@ export function summarizeLedger(ledger) {
     manual: (ledger.manualEntries ?? []).length,
     nodeOnlyRoutes: (ledger.nodeOnlyRoutes ?? []).length,
     byStatus,
+    businessVerified: ledger.entries.filter(
+      (entry) => entry.status === 'accepted' && (entry.evidence ?? []).some(hasBusinessEffect)
+    ).length,
     needsReview,
     dynamicPaths,
     unresolvedCallSites: (ledger.review?.unresolvedCallSites ?? []).length,
@@ -1088,6 +1106,10 @@ export async function validateLedger({ ledger, frontend, node, evidenceIndex, ro
           `acceptance-gaps-open: ${entry.key} still has gaps — ${(entry.gaps ?? []).join('; ')}`
         );
       const acceptance = (entry.evidence ?? []).filter((item) => item.kind === 'acceptance');
+      if (!acceptance.some(hasBusinessEffect))
+        errors.push(
+          `acceptance-business-effect-missing: ${entry.key} — error-contract checks cannot accept business migration`
+        );
       if (!acceptance.length) errors.push(`acceptance-evidence-missing: ${entry.key}`);
       for (const item of acceptance) {
         // the result must be a structured SUCCESS record — a failed run can
@@ -1482,14 +1504,20 @@ export function mergeLedger({
   const entries = fresh.entries.map((entry) => {
     const old = previousByKey.get(entry.key);
     const seed = seeds.statusPatterns.find((pattern) => pattern.match(entry));
+    // A seed re-opens a gap ONLY when its status actually governs the entry.
+    // When a manual status (accepted/explicitly-unsupported/…) is preserved,
+    // the cited acceptance already superseded the seed's open gap — unioning
+    // the seed gap back in would invalidate that acceptance on every regen
+    // (batch 24 had to hand-clear ws-acceptance-pending twice before this).
+    const seedGoverns = seed !== undefined && !(old && MANUAL_STATUSES.has(old.status));
     let status = entry.status;
     let statusReason = null;
-    if (seed) {
+    if (seedGoverns) {
       status = seed.status;
       statusReason = seed.reason ?? null;
     }
-    let gaps = dedupe([...entry.gaps, ...(seed?.gaps ?? [])]);
-    let notes = seed?.note ?? null;
+    let gaps = dedupe([...entry.gaps, ...(seedGoverns ? (seed?.gaps ?? []) : [])]);
+    let notes = seedGoverns ? (seed?.note ?? null) : null;
     let needsReview = [...entry.needsReview];
     let evidence = [...entry.evidence];
     let reviewOverrides = null;
@@ -1526,6 +1554,12 @@ export function mergeLedger({
         const invalidation = `acceptance invalidated ${stamp} (node ${oldLocator ?? 'none'} → ${freshLocator ?? 'none'}); historical acceptance evidence retained, re-verify before accepting again`;
         notes = notes ? `${notes} | ${invalidation}` : invalidation;
       }
+    }
+    if (status === 'accepted' && !evidence.some(hasBusinessEffect)) {
+      status = 'partial';
+      statusReason =
+        'Historical wire/error acceptance does not establish a completed business operation.';
+      gaps = dedupe([...gaps, 'business-effect-acceptance-required']);
     }
     return {
       ...entry,

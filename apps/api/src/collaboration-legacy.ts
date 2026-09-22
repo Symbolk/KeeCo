@@ -4,7 +4,6 @@ import type {
   CollaborationEventRow,
   CollaborationRecord,
   CollaborationService,
-  OuterRunRecord,
   ParticipantRecord
 } from '@keeco/collaboration';
 import type { SessionGuard, SessionPrincipal } from './session-auth.js';
@@ -37,6 +36,7 @@ export interface CollaborationLegacyRoutesOptions {
   monitor: MonitorService;
   /** Present only when identity is active; trusted-local profiles pass null. */
   guard: SessionGuard | null;
+  workspaceId?: string;
 }
 
 function text(value: unknown): string {
@@ -125,10 +125,6 @@ function toCollaboratorView(record: ParticipantRecord): Record<string, unknown> 
 }
 
 /** Run view plus the history-item message the legacy state list expects. */
-function toHistoryItem(run: OuterRunRecord): Record<string, unknown> {
-  return { ...toLegacyRunView(run), message: run.prompt };
-}
-
 export function registerCollaborationLegacyRoutes(
   app: FastifyInstance,
   options: CollaborationLegacyRoutesOptions
@@ -156,7 +152,8 @@ export function registerCollaborationLegacyRoutes(
   ): Promise<boolean> => {
     if (!principal) return true;
     const member = await service.membership(collaborationId, 'human', principal.user.id);
-    if (member) return true;
+    const record = await service.getCollaboration(collaborationId);
+    if (member?.status === 'active' && record?.tenantId === principal.user.tenantId) return true;
     await flatError(reply, request, 403, 'forbidden', 'not a participant of this collaboration');
     return false;
   };
@@ -178,11 +175,20 @@ export function registerCollaborationLegacyRoutes(
     const limit = listLimit(text(query['limit']));
     if (limit === null)
       return flatError(reply, request, 400, 'invalid_query', 'limit must be 1–200');
-    const records = await service.listCollaborations({ limit: MAX_LIST_LIMIT });
+    const records = await service.listCollaborations(
+      { limit: MAX_LIST_LIMIT, ...(principal ? { memberId: principal.user.id } : {}) },
+      principal
+        ? { tenantId: principal.user.tenantId, workspaceId: options.workspaceId ?? 'default' }
+        : undefined
+    );
     const data: Record<string, unknown>[] = [];
     for (const record of records) {
       if (data.length >= limit) break;
-      if (principal && !(await service.membership(record.id, 'human', principal.user.id))) continue;
+      if (
+        principal &&
+        (await service.membership(record.id, 'human', principal.user.id))?.status !== 'active'
+      )
+        continue;
       data.push(toCollaborationView(record, await ownerOf(record.id)));
     }
     return { data };
@@ -496,7 +502,12 @@ export function registerCollaborationLegacyRoutes(
     const agentId = text(query['agentId']);
     const afterUpdatedAt = text(query['afterUpdatedAt']);
     const afterId = text(query['afterId']);
-    const records = await service.listCollaborations({ limit: MAX_LIST_LIMIT });
+    const records = await service.listCollaborations(
+      { limit: MAX_LIST_LIMIT, ...(principal ? { memberId: principal.user.id } : {}) },
+      principal
+        ? { tenantId: principal.user.tenantId, workspaceId: options.workspaceId ?? 'default' }
+        : undefined
+    );
     const data: Record<string, unknown>[] = [];
     for (const record of records) {
       if (data.length >= limit) break;
@@ -508,14 +519,18 @@ export function registerCollaborationLegacyRoutes(
             (record.updatedAt.getTime() === boundary && record.id > afterId));
         if (newer) continue;
       }
-      if (principal && !(await service.membership(record.id, 'human', principal.user.id))) continue;
+      if (
+        principal &&
+        (await service.membership(record.id, 'human', principal.user.id))?.status !== 'active'
+      )
+        continue;
       const [latest] = await service.listOuterRuns(record.id, 1);
       // The summary is a runs projection: collaborations without any run are
       // outside this endpoint's contract.
       if (!latest) continue;
       if (agentId && !(latest.branches ?? []).some((branch) => branch.agentId === agentId))
         continue;
-      const view = toLegacyRunView(latest);
+      const view = toLegacyRunView(latest, await service.runObservations(latest.id));
       data.push({
         collaborationId: record.id,
         mainThreadId: MAIN_THREAD_ID,
@@ -571,7 +586,12 @@ export function registerCollaborationLegacyRoutes(
       triggerKind: 'interactive',
       triggerId: '',
       executionMode: 'interactive',
-      runs: page.map(toHistoryItem),
+      runs: await Promise.all(
+        page.map(async (run) => ({
+          ...toLegacyRunView(run, await service.runObservations(run.id)),
+          message: run.prompt
+        }))
+      ),
       hasMoreRuns: runs.length > page.length,
       ...(last
         ? { nextRunCursor: { createdAt: last.createdAt.toISOString(), runId: last.id } }
@@ -609,6 +629,6 @@ export function registerCollaborationLegacyRoutes(
       name: 'collaboration.legacy.run_read',
       message: `Legacy collaboration run read model served (${collaborationId})`
     });
-    return toLegacyRunView(run);
+    return toLegacyRunView(run, await service.runObservations(run.id));
   });
 }

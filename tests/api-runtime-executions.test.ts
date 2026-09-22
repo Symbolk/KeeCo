@@ -1,3 +1,9 @@
+import {
+  AgentRunService,
+  PgRunStore,
+  LocalTrustedTarget,
+  EchoModelAdapter
+} from '@keeco/agent-runtime';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -115,83 +121,147 @@ describePg('workflow executions surface (PostgreSQL)', () => {
     }
   });
 
-  it('serves the agent executions chain with plugin pins and terminal cancel', async () => {
+  it('projects native operations, enforces owner isolation and atomically cancels the observed version', async () => {
     const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool: Pool = createPool(fileConfig.database, () => {});
+    if (!fileConfig.database) throw new Error('Database required');
+    const schema = 'execution_view_' + randomBytes(8).toString('hex');
+    const pool = createPool({ ...fileConfig.database, schema }, () => {});
     cleanup.push(() => pool.end());
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
-
-    const app: FastifyInstance = Fastify({ logger: false });
+    cleanup.push(() => pool.query('DROP SCHEMA "' + schema + '" CASCADE'));
+    await migrate(pool, resolve('migrations'), schema);
+    const ledger = new PgRunStore(pool);
+    const runs = new AgentRunService({
+      store: ledger,
+      authority: 'test',
+      scope: { tenantId: 'owner-tenant', workspaceId: 'default' },
+      targets: [new LocalTrustedTarget(new EchoModelAdapter(), [])],
+      principalScope: true
+    });
+    let actor = { tenantId: 'owner-tenant', userId: 'owner-user' };
+    const accepted = await runs.submit(
+      { idempotencyKey: 'native-view-cancel', prompt: 'Pending native operation' },
+      {
+        principal: {
+          tenantId: actor.tenantId,
+          workspaceId: 'default',
+          subject: { kind: 'user', id: actor.userId },
+          source: 'http-session',
+          delegatedBy: null
+        }
+      }
+    );
+    if (accepted.outcome !== 'created') throw new Error('Run missing');
+    const executionId = 'aexec_projection';
+    await pool.query(
+      'INSERT INTO agent_executions(id,tenant_id,agent_id,created_by,native_run_id,workspace_id) VALUES($1,$2,$3,$4,$5,$6)',
+      [executionId, actor.tenantId, 'fixture-agent', actor.userId, accepted.run.id, 'default']
+    );
+    const app = Fastify();
+    cleanup.push(() => app.close());
     registerRuntimeExecRoutes(app, {
       pool,
+      ledger,
+      runs,
+      workspaceId: 'default',
       authorize: async () => true,
-      resolveActor: () => ({ tenantId: 'local', userId: 'usr-exec-test' })
+      resolveActor: () => actor
     });
-    cleanup.push(() => app.close());
-    await app.ready();
-
-    const runId = randomBytes(4).toString('hex');
-    const started = await app.inject({
-      method: 'POST',
-      url: '/api/runtime/v1/agent-executions',
-      payload: { agentId: `ag_it_${runId}`, triggerKind: 'manual' }
+    const oldPath = '/api/runtime/v1/agent-executions';
+    const newPath = '/api/v1/agent-executions';
+    expect(
+      (await app.inject({ method: 'POST', url: oldPath, payload: { agentId: 'not-real' } }))
+        .statusCode
+    ).toBe(501);
+    expect((await pool.query('SELECT 1 FROM agent_executions')).rowCount).toBe(1);
+    const detail = await app.inject({ url: oldPath + '/detail?executionID=' + executionId });
+    expect(detail.json()).toMatchObject({
+      id: executionId,
+      status: 'running',
+      nativeRunId: accepted.run.id
     });
-    expect(started.statusCode).toBe(201);
-    const executionId = started.json().id as string;
-    expect(executionId).toMatch(/^aexec_/);
-
-    const detail = await app.inject({
-      url: `/api/runtime/v1/agent-executions/detail?executionID=${executionId}`
+    expect(
+      (await app.inject({ url: newPath + '/detail?executionID=' + executionId })).json()
+    ).toEqual(detail.json());
+    const observation = await app.inject({
+      url: oldPath + '/observation?executionID=' + executionId
     });
-    expect(detail.statusCode).toBe(200);
-    expect(detail.json().agentId).toBe(`ag_it_${runId}`);
+    expect(observation.json().operations).toMatchObject([
+      { kind: 'model_call', status: 'pending', hasResult: false, turn: 0, generation: 1 }
+    ]);
+    expect(
+      (await app.inject({ url: oldPath + '/result?executionID=' + executionId })).statusCode
+    ).toBe(409);
     expect(
       (
         await app.inject({
-          url: '/api/runtime/v1/agent-executions/detail?executionID=aexec_absent_it'
+          method: 'POST',
+          url: oldPath + '/plugins/revisions',
+          payload: { executionId, attachPluginIds: ['other'] }
         })
       ).statusCode
-    ).toBe(404);
-
-    const observation = await app.inject({
-      url: `/api/runtime/v1/agent-executions/observation?executionID=${executionId}`
-    });
-    expect(observation.statusCode).toBe(200);
-    expect(observation.json().execution.id).toBe(executionId);
-
-    const result = await app.inject({
-      url: `/api/runtime/v1/agent-executions/result?executionID=${executionId}`
-    });
-    expect(result.statusCode).toBe(200);
-    expect(result.json()).toMatchObject({ executionId, status: 'pending' });
-
-    const pin = await app.inject({
+    ).toBe(409);
+    expect((await pool.query('SELECT 1 FROM agent_execution_plugin_pins')).rowCount).toBe(0);
+    for (const foreign of [
+      { tenantId: 'other-tenant', userId: 'owner-user' },
+      { tenantId: 'owner-tenant', userId: 'other-user' }
+    ]) {
+      actor = foreign;
+      for (const suffix of ['detail', 'observation', 'result', 'plugins'])
+        expect(
+          (await app.inject({ url: newPath + '/' + suffix + '?executionID=' + executionId }))
+            .statusCode
+        ).toBe(404);
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: newPath + '/cancel?executionID=' + executionId,
+            payload: { expectedVersion: detail.json().version }
+          })
+        ).statusCode
+      ).toBe(404);
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: newPath + '/plugins/revisions',
+            payload: { executionId }
+          })
+        ).statusCode
+      ).toBe(404);
+    }
+    actor = { tenantId: 'owner-tenant', userId: 'owner-user' };
+    const stale = await app.inject({
       method: 'POST',
-      url: '/api/runtime/v1/agent-executions/plugins/revisions',
-      payload: { executionID: executionId, pluginKey: `it-plugin-${runId}`, revision: 'rev-1' }
+      url: newPath + '/cancel?executionID=' + executionId,
+      payload: { expectedVersion: detail.json().version + 1 }
     });
-    expect(pin.statusCode).toBe(200);
-    const pins = await app.inject({
-      url: `/api/runtime/v1/agent-executions/plugins?executionID=${executionId}`
-    });
-    expect(pins.statusCode).toBe(200);
-    expect(
-      (pins.json().plugins as { key: string; revision: string }[]).some(
-        (p) => p.key === `it-plugin-${runId}` && p.revision === 'rev-1'
+    expect(stale.statusCode).toBe(409);
+    expect((await ledger.getRun(accepted.run.id))?.status).toBe('running');
+    const outcomes = await Promise.all(
+      [1, 2].map(() =>
+        app.inject({
+          method: 'POST',
+          url: oldPath + '/cancel?executionID=' + executionId,
+          payload: { expectedVersion: detail.json().version }
+        })
       )
-    ).toBe(true);
-
-    const cancelled = await app.inject({
-      method: 'POST',
-      url: `/api/runtime/v1/agent-executions/cancel?executionID=${executionId}`
+    );
+    expect(outcomes.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    expect((await ledger.getRun(accepted.run.id))?.status).toBe('canceled');
+    expect(
+      (await pool.query('SELECT 1 FROM agent_attempts WHERE run_id=$1', [accepted.run.id])).rowCount
+    ).toBe(0);
+    await pool.query(
+      "INSERT INTO agent_executions(id,tenant_id,agent_id,created_by,status,result) VALUES('historical',$1,'old-agent',$2,'succeeded','preserved')",
+      [actor.tenantId, actor.userId]
+    );
+    expect(
+      (await app.inject({ url: newPath + '/detail?executionID=historical' })).json()
+    ).toMatchObject({ executionSource: 'historical-record', status: 'succeeded' });
+    expect((await app.inject({ url: newPath + '/result?executionID=historical' })).json()).toEqual({
+      executionId: 'historical',
+      payload: 'preserved'
     });
-    expect(cancelled.statusCode).toBe(200);
-    expect(cancelled.json().status).toBe('cancelled');
-    const cancelAgain = await app.inject({
-      method: 'POST',
-      url: `/api/runtime/v1/agent-executions/cancel?executionID=${executionId}`
-    });
-    expect(cancelAgain.statusCode).toBe(404);
   });
 });

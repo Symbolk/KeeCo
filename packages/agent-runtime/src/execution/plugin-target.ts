@@ -428,6 +428,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
         source: source
       },
       modelIdentifier: stringOf(invocation['modelIdentifier']),
+      modelCatalogId: stringOf(invocation['modelCatalogId']),
       modelSemanticDigest: stringOf(invocation['modelSemanticDigest']),
       agentReleaseId: stringOf(invocation['agentReleaseId']),
       tool: {

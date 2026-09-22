@@ -1,14 +1,23 @@
 import type {
   CollaborationEventRow,
   CollaborationRecord,
+  EntryPlanRecord,
   MessageRecord,
-  OuterBranch,
-  OuterRunPrincipal,
   OuterRunRecord,
+  OuterRunWaiting,
   ParticipantRecord
 } from './domain.js';
-import { MAIN_THREAD_ID, participantStatusOnAdd } from './domain.js';
+import {
+  MAIN_THREAD_ID,
+  participantStatusOnAdd,
+  canAppendEntryPlan,
+  entryPlanDigest
+} from './domain.js';
 import type {
+  AdmitEntryPlanInput,
+  AdmitEntryPlanResult,
+  CreateOuterRunInput,
+  CreateOuterRunResult,
   AddParticipantResult,
   CollaborationStore,
   CollabScope,
@@ -19,6 +28,12 @@ import type {
   RenameCollaborationResult
 } from './store.js';
 import { assertMutableOuter, assertOuterTransition } from './store.js';
+import {
+  contextItemsOf,
+  contextSnapshot,
+  type CollaborationContextSnapshot,
+  type CollaborationContextProjection
+} from './context.js';
 
 /**
  * Single-process collaboration store. Fine for one local node without a
@@ -27,6 +42,8 @@ import { assertMutableOuter, assertOuterTransition } from './store.js';
  * alias internal state.
  */
 export class InMemoryCollaborationStore implements CollaborationStore {
+  private contexts = new Map<string, CollaborationContextSnapshot>();
+  private contextProjections = new Map<string, CollaborationContextProjection>();
   private collaborations = new Map<string, CollaborationRecord>();
   private participants = new Map<string, ParticipantRecord>();
   private messages = new Map<string, MessageRecord>();
@@ -36,6 +53,7 @@ export class InMemoryCollaborationStore implements CollaborationStore {
     Set<{ cursor: number; listener: (events: CollaborationEventRow[]) => void }>
   >();
   private runs = new Map<string, OuterRunRecord>();
+  private plans = new Map<string, EntryPlanRecord>();
   private eventSeq = new Map<string, number>();
   private threadSeq = new Map<string, number>();
 
@@ -146,9 +164,9 @@ export class InMemoryCollaborationStore implements CollaborationStore {
     const current = this.collaborations.get(input.collaborationId);
     if (!current) return { outcome: 'not-found' };
     const staleVersion = current.version !== input.expectedVersion;
-    const staleTitle =
-      input.expectedTitle !== undefined && current.title !== input.expectedTitle;
-    if (staleVersion || staleTitle) return { outcome: 'version-mismatch', record: structuredClone(current) };
+    const staleTitle = input.expectedTitle !== undefined && current.title !== input.expectedTitle;
+    if (staleVersion || staleTitle)
+      return { outcome: 'version-mismatch', record: structuredClone(current) };
     const record: CollaborationRecord = {
       ...current,
       title: input.title,
@@ -172,11 +190,22 @@ export class InMemoryCollaborationStore implements CollaborationStore {
 
   async listCollaborations(
     scope: CollabScope,
-    options: { limit: number; afterCreatedAt?: Date; afterId?: string }
+    options: { limit: number; afterCreatedAt?: Date; afterId?: string; memberId?: string }
   ): Promise<CollaborationRecord[]> {
     return [...this.collaborations.values()]
       .filter(
         (record) => record.tenantId === scope.tenantId && record.workspaceId === scope.workspaceId
+      )
+      .filter(
+        (record) =>
+          !options.memberId ||
+          [...this.participants.values()].some(
+            (p) =>
+              p.collaborationId === record.id &&
+              p.principalType === 'human' &&
+              p.principalId === options.memberId &&
+              p.status === 'active'
+          )
       )
       .filter((record) => {
         if (!options.afterCreatedAt) return true;
@@ -367,22 +396,11 @@ export class InMemoryCollaborationStore implements CollaborationStore {
       .map((message) => structuredClone(message));
   }
 
-  async createOuterRun(input: {
-    runId: string;
-    collaborationId: string;
-    scope: CollabScope;
-    requestKey: string;
-    requestDigest: string;
-    maxAttempts: number;
-    prompt: string;
-    principal?: OuterRunPrincipal | null;
-    branches?: OuterBranch[] | null;
-    now: Date;
-  }): Promise<
-    | { outcome: 'created'; run: OuterRunRecord }
-    | { outcome: 'duplicate'; run: OuterRunRecord }
-    | { outcome: 'conflict'; run: OuterRunRecord }
-  > {
+  async createOuterRun(input: CreateOuterRunInput): Promise<CreateOuterRunResult> {
+    return this.insertOuterRun(input);
+  }
+
+  private insertOuterRun(input: CreateOuterRunInput): CreateOuterRunResult {
     if (!this.collaborations.has(input.collaborationId))
       throw new Error(`Collaboration missing: ${input.collaborationId}`);
     for (const existing of this.runs.values()) {
@@ -398,7 +416,18 @@ export class InMemoryCollaborationStore implements CollaborationStore {
         };
       }
     }
+    const snapshot = input.captureContext
+      ? contextSnapshot(
+          input.contextPolicy === 'isolated' ? [] : this.contextItems(input.collaborationId),
+          input.contextPolicy
+        )
+      : null;
     const run: OuterRunRecord = {
+      ...(input.runtimeMode ? { runtimeMode: structuredClone(input.runtimeMode) } : {}),
+      ...(input.model ? { model: structuredClone(input.model) } : {}),
+      ...(snapshot
+        ? { context: { kind: 'collaboration' as const, id: input.runId, digest: snapshot.digest } }
+        : {}),
       id: input.runId,
       collaborationId: input.collaborationId,
       tenantId: input.scope.tenantId,
@@ -406,6 +435,7 @@ export class InMemoryCollaborationStore implements CollaborationStore {
       requestKey: input.requestKey,
       requestDigest: input.requestDigest,
       principal: input.principal ?? null,
+      ...(input.approvalMode ? { approvalMode: input.approvalMode } : {}),
       status: 'received',
       attemptCount: 0,
       maxAttempts: input.maxAttempts,
@@ -420,10 +450,11 @@ export class InMemoryCollaborationStore implements CollaborationStore {
       updatedAt: input.now
     };
     this.runs.set(run.id, run);
+    if (snapshot) this.contexts.set(run.id, structuredClone(snapshot));
     this.emit(
       run.collaborationId,
       'run.received',
-      { runId: run.id, requestKey: run.requestKey },
+      { runId: run.id, requestKey: run.requestKey, prompt: run.prompt },
       input.now
     );
     return { outcome: 'created', run: structuredClone(run) };
@@ -434,13 +465,104 @@ export class InMemoryCollaborationStore implements CollaborationStore {
     return run ? structuredClone(run) : null;
   }
 
+  async getOuterRunByRequestKey(scope: CollabScope, collaborationId: string, requestKey: string) {
+    const run = [...this.runs.values()].find(
+      (item) =>
+        item.tenantId === scope.tenantId &&
+        item.workspaceId === scope.workspaceId &&
+        item.collaborationId === collaborationId &&
+        item.requestKey === requestKey
+    );
+    return structuredClone(run ?? null);
+  }
+
+  private contextItems(collaborationId: string) {
+    return contextItemsOf(
+      (this.events.get(collaborationId) ?? [])
+        .filter((event) =>
+          ['message.posted', 'run.received', 'run.succeeded', 'run.partial'].includes(event.type)
+        )
+        .map((event) => {
+          const message = this.messages.get(String(event.payload['messageId']));
+          const run = this.runs.get(String(event.payload['runId']));
+          return {
+            ...event,
+            message_content: message && !message.withdrawnAt ? message.content : null,
+            author_type: message?.authorType ?? null,
+            prompt: run?.prompt ?? null
+          };
+        })
+    );
+  }
+  async readContextItems(collaborationId: string) {
+    return this.contextItems(collaborationId);
+  }
+  async getRunContext(runId: string) {
+    return structuredClone(this.contexts.get(runId) ?? null);
+  }
+  async getContextProjection(collaborationId: string) {
+    return structuredClone(this.contextProjections.get(collaborationId) ?? null);
+  }
+  async saveContextProjection(projection: CollaborationContextProjection) {
+    if (
+      contextSnapshot(this.contextItems(projection.collaborationId)).digest !==
+      projection.sourceDigest
+    )
+      throw new Error('context_source_changed');
+    const existing = this.contextProjections.get(projection.collaborationId);
+    if (existing?.sourceDigest === projection.sourceDigest)
+      return { projection: structuredClone(existing), created: false };
+    this.contextProjections.set(projection.collaborationId, structuredClone(projection));
+    if (projection.dropped.conversationTurns + projection.dropped.observations > 0) {
+      for (const stage of ['started', 'completed'])
+        this.emit(
+          projection.collaborationId,
+          'lifecycle.event',
+          {
+            lifecycle: 'context.compaction',
+            cycleId: projection.id,
+            stage,
+            trigger: 'manual',
+            dropped: projection.dropped,
+            sourceCharacters: projection.sourceCharacters,
+            projectedCharacters: projection.projectedCharacters,
+            memory: { status: stage === 'started' ? 'pending' : 'unavailable' }
+          },
+          new Date(projection.createdAt)
+        );
+    }
+    return { projection: structuredClone(projection), created: true };
+  }
+
+  async getApprovalInteraction(
+    runId: string,
+    interactionId: string
+  ): Promise<OuterRunWaiting | null> {
+    const run = this.runs.get(runId);
+    if (!run) return null;
+    const event = (this.events.get(run.collaborationId) ?? []).find(
+      (row) =>
+        row.type === 'run.waiting_approval' &&
+        row.payload['runId'] === runId &&
+        (row.payload['waiting'] as OuterRunWaiting | undefined)?.interactionId === interactionId
+    );
+    return event ? structuredClone(event.payload['waiting'] as OuterRunWaiting) : null;
+  }
+
   async listOuterRuns(options: {
     statuses?: OuterRunRecord['status'][];
+    collaborationId?: string;
+    newestFirst?: boolean;
     limit: number;
   }): Promise<OuterRunRecord[]> {
     return [...this.runs.values()]
       .filter((run) => !options.statuses || options.statuses.includes(run.status))
-      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
+      .filter((run) => !options.collaborationId || run.collaborationId === options.collaborationId)
+      .sort(
+        (a, b) =>
+          (options.newestFirst ? -1 : 1) *
+          (a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
+      )
       .slice(0, options.limit)
       .map((run) => structuredClone(run));
   }
@@ -495,5 +617,122 @@ export class InMemoryCollaborationStore implements CollaborationStore {
     subscribers.add(subscription);
     this.listeners.set(collaborationId, subscribers);
     return () => subscribers.delete(subscription);
+  }
+
+  async createEntryPlan(
+    plan: EntryPlanRecord
+  ): Promise<{ record: EntryPlanRecord; created: boolean } | null> {
+    const key = `${plan.collaborationId}:${plan.planId}:${plan.planRevision}`;
+    for (const existing of this.plans.values()) {
+      if (
+        existing.collaborationId === plan.collaborationId &&
+        existing.requestKey === plan.requestKey
+      )
+        return plan.requestDigest && existing.requestDigest === plan.requestDigest
+          ? { record: structuredClone(existing), created: false }
+          : null;
+    }
+    const head =
+      [...this.plans.values()]
+        .filter((p) => p.planId === plan.planId)
+        .sort((a, b) => b.planRevision - a.planRevision)[0] ?? null;
+    const collaboration = this.collaborations.get(plan.collaborationId);
+    if (
+      !collaboration ||
+      collaboration.tenantId !== plan.tenantId ||
+      collaboration.workspaceId !== plan.workspaceId ||
+      !canAppendEntryPlan(plan, head)
+    )
+      return null;
+    this.plans.set(key, structuredClone(plan));
+    return { record: structuredClone(plan), created: true };
+  }
+
+  async getEntryPlanByRequestKey(
+    collaborationId: string,
+    requestKey: string
+  ): Promise<EntryPlanRecord | null> {
+    return structuredClone(
+      [...this.plans.values()].find(
+        (plan) => plan.collaborationId === collaborationId && plan.requestKey === requestKey
+      ) ?? null
+    );
+  }
+
+  async getEntryPlan(
+    collaborationId: string,
+    planId: string,
+    planRevision?: number
+  ): Promise<EntryPlanRecord | null> {
+    const revisions = [...this.plans.values()]
+      .filter((plan) => plan.collaborationId === collaborationId && plan.planId === planId)
+      .sort((a, b) => b.planRevision - a.planRevision);
+    const record =
+      planRevision === undefined
+        ? revisions[0]
+        : revisions.find((plan) => plan.planRevision === planRevision);
+    return record ? structuredClone(record) : null;
+  }
+
+  async admitEntryPlan({ ref, run: input }: AdmitEntryPlanInput): Promise<AdmitEntryPlanResult> {
+    const key = `${input.collaborationId}:${ref.planId}:${ref.planRevision}`;
+    const plan = this.plans.get(key);
+    if (
+      !plan ||
+      plan.digest !== ref.digest ||
+      entryPlanDigest(plan.planId, plan.planRevision, plan.content) !== plan.digest ||
+      plan.tenantId !== input.scope.tenantId ||
+      plan.workspaceId !== input.scope.workspaceId ||
+      plan.content['goal'] !== input.prompt ||
+      input.requestKey !== `plan-confirm:${plan.planId}:r${plan.planRevision}`
+    )
+      return { outcome: 'rejected', reason: 'plan-mismatch' };
+    if (plan.confirmedRunId !== null) {
+      const run = this.runs.get(plan.confirmedRunId);
+      if (
+        !run ||
+        run.collaborationId !== plan.collaborationId ||
+        run.tenantId !== plan.tenantId ||
+        run.workspaceId !== plan.workspaceId ||
+        run.requestKey !== input.requestKey ||
+        (run.principal?.subjectKind ?? null) !== (input.principal?.subjectKind ?? null) ||
+        (run.principal?.subjectId ?? null) !== (input.principal?.subjectId ?? null)
+      )
+        return { outcome: 'rejected', reason: 'plan-owner-mismatch' };
+      return {
+        outcome: 'admitted',
+        plan: structuredClone(plan),
+        run: structuredClone(run),
+        created: false
+      };
+    }
+    if (
+      [...this.plans.values()].some(
+        (candidate) =>
+          candidate.planId === plan.planId && candidate.planRevision > plan.planRevision
+      )
+    )
+      return { outcome: 'rejected', reason: 'plan-stale' };
+    // No await through insertion and receipt: subscribers run after both exist.
+    const result = this.insertOuterRun(input);
+    if (result.outcome === 'conflict') return { outcome: 'rejected', reason: 'plan-run-conflict' };
+    plan.confirmedRunId = result.run.id;
+    plan.confirmedAt = input.now;
+    return {
+      outcome: 'admitted',
+      plan: structuredClone(plan),
+      run: result.run,
+      created: result.outcome === 'created'
+    };
+  }
+
+  async appendEvents(
+    collaborationId: string,
+    events: { type: string; payload: Record<string, unknown> }[],
+    now: Date
+  ): Promise<void> {
+    if (!this.collaborations.has(collaborationId))
+      throw new Error(`Collaboration missing: ${collaborationId}`);
+    for (const event of events) this.emit(collaborationId, event.type, event.payload, now);
   }
 }

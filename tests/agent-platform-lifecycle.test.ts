@@ -1,3 +1,4 @@
+import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -62,7 +63,7 @@ async function approvedAgent(h: Harness, tenantId = 't1') {
     requiredSuites: ['suite-smoke'],
     actor: 'author-1'
   });
-  const { decision, revision } = await h.lifecycle.recordDecision({
+  const { decision, revision } = await recordApprovalFixture(h.store, h.lifecycle, {
     tenantId,
     candidateId: candidate.id,
     outcome: 'approved',
@@ -122,7 +123,7 @@ function contractSuite(label: string, make: () => Promise<Harness>): void {
       expect(again.replayed).toBe(true);
       expect(again.candidate.id).toBe(candidate.id);
 
-      const second = await h.lifecycle.recordDecision({
+      const second = await recordApprovalFixture(h.store, h.lifecycle, {
         tenantId: 't1',
         candidateId: candidate.id,
         outcome: 'approved',

@@ -9,6 +9,7 @@ import type {
   ResolvedProviderOptions
 } from './types.js';
 import { mergeUsage } from './parse.js';
+import { compileModelParameters } from './parameters.js';
 
 export async function completeProviderTurn(input: {
   url: string;
@@ -22,10 +23,18 @@ export async function completeProviderTurn(input: {
     onDelta?: (delta: ModelStreamDelta) => void
   ) => Promise<ProviderTurn>;
 }): Promise<ProviderTurn> {
+  const wire = input.options.parameters
+    ? compileModelParameters({
+        ...input.options.parameters,
+        body: input.body,
+        headers: input.headers,
+        url: input.url
+      })
+    : input;
   const posted = await postProvider({
-    url: input.url,
-    headers: input.headers,
-    body: input.body,
+    url: wire.url,
+    headers: wire.headers,
+    body: wire.body,
     timeoutMs: input.options.timeoutMs,
     maxResponseBytes: input.options.maxResponseBytes,
     request: input.request

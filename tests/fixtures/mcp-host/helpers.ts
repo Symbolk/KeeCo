@@ -28,6 +28,7 @@ export const invocation: InvocationContext = {
     source: 'trusted-local'
   },
   modelIdentifier: null,
+  modelCatalogId: null,
   modelSemanticDigest: null,
   agentReleaseId: 'release',
   tool: {

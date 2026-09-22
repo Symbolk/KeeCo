@@ -5,6 +5,7 @@
  * the push protocol with attempt reconciliation.
  */
 import { createHash, randomBytes } from 'node:crypto';
+import { CallGate } from './admission.js';
 import {
   MemoryWorkbenchError,
   memoryImportDigest,
@@ -99,8 +100,16 @@ export interface MemoryPushResult {
   readonly pluginId: string;
 }
 
+function workbenchShutDown(): MemoryWorkbenchError {
+  return new MemoryWorkbenchError(
+    'memory_workbench_unavailable',
+    'Memory workbench service has been shut down.'
+  );
+}
+
 export class MemoryWorkbenchService {
   private readonly plugins: MemoryWorkbenchPlugin[];
+  private readonly gate = new CallGate();
 
   constructor(
     private readonly store: MemoryWorkbenchStore,
@@ -109,25 +118,52 @@ export class MemoryWorkbenchService {
     this.plugins = plugins.filter((plugin): plugin is MemoryWorkbenchPlugin => plugin != null);
   }
 
+  /** Stop accepting work. Calls already admitted still converge; drain() waits for them. */
+  close(): void {
+    this.gate.close();
+  }
+
+  drain(): Promise<void> {
+    return this.gate.drain();
+  }
+
+  get closed(): boolean {
+    return this.gate.closed;
+  }
+
+  private admit<T>(work: () => Promise<T>): Promise<T> {
+    return this.gate.run(workbenchShutDown, work);
+  }
+
   /** Legacy Query. */
-  async query(
+  query(
     tenantId: string,
     userId: string,
     filter: MemoryItemQueryFilter
   ): Promise<MemoryWorkbenchItem[]> {
-    if (
-      !validScope(tenantId, userId) ||
-      (filter.from !== null && filter.to !== null && filter.from > filter.to)
-    ) {
-      throw invalid('Invalid memory workbench request.');
-    }
-    return this.store.list(tenantId, userId, filter).catch((error: unknown) => {
-      throw storage(error);
+    return this.admit(async () => {
+      if (
+        !validScope(tenantId, userId) ||
+        (filter.from !== null && filter.to !== null && filter.from > filter.to)
+      ) {
+        throw invalid('Invalid memory workbench request.');
+      }
+      return this.store.list(tenantId, userId, filter).catch((error: unknown) => {
+        throw storage(error);
+      });
     });
   }
 
   /** Legacy Get. */
-  async get(tenantId: string, userId: string, id: string): Promise<MemoryWorkbenchItem> {
+  get(tenantId: string, userId: string, id: string): Promise<MemoryWorkbenchItem> {
+    return this.admit(() => this.readItem(tenantId, userId, id));
+  }
+
+  private async readItem(
+    tenantId: string,
+    userId: string,
+    id: string
+  ): Promise<MemoryWorkbenchItem> {
     const trimmed = id.trim();
     if (!validScope(tenantId, userId) || trimmed === '') {
       throw invalid('Invalid memory workbench request.');
@@ -146,7 +182,16 @@ export class MemoryWorkbenchService {
   }
 
   /** Legacy Import: validated, digested, batch-stamped, insert-only. */
-  async import(
+  import(
+    tenantId: string,
+    userId: string,
+    adapter: string,
+    items: MemoryWorkbenchItem[]
+  ): Promise<MemoryWorkbenchItem[]> {
+    return this.admit(() => this.importItems(tenantId, userId, adapter, items));
+  }
+
+  private async importItems(
     tenantId: string,
     userId: string,
     adapter: string,
@@ -242,7 +287,15 @@ export class MemoryWorkbenchService {
   }
 
   /** Legacy Graph: center-scoped one-hop selection over visible items. */
-  async graph(tenantId: string, userId: string, centerId: string): Promise<MemoryGraph> {
+  graph(tenantId: string, userId: string, centerId: string): Promise<MemoryGraph> {
+    return this.admit(() => this.readGraph(tenantId, userId, centerId));
+  }
+
+  private async readGraph(
+    tenantId: string,
+    userId: string,
+    centerId: string
+  ): Promise<MemoryGraph> {
     const items = await this.query(tenantId, userId, {
       source: '',
       kind: '',
@@ -284,7 +337,11 @@ export class MemoryWorkbenchService {
   }
 
   /** Legacy Health (synchronous aggregation; plugin probes fan out). */
-  async health(): Promise<MemoryHealthResult> {
+  health(): Promise<MemoryHealthResult> {
+    return this.admit(() => this.probeHealth());
+  }
+
+  private async probeHealth(): Promise<MemoryHealthResult> {
     const adapters = memoryImportAdapters().map((adapter) => ({
       id: adapter.id,
       name: adapter.name,
@@ -334,37 +391,44 @@ export class MemoryWorkbenchService {
   }
 
   /** Legacy Sessions. */
-  async sessions(tenantId: string, userId: string, pluginId: string): Promise<unknown> {
-    const plugin = this.resolvePlugin(pluginId);
-    return plugin.sessions(tenantId, userId);
+  sessions(tenantId: string, userId: string, pluginId: string): Promise<unknown> {
+    return this.admit(async () => {
+      const plugin = this.resolvePlugin(pluginId);
+      return plugin.sessions(tenantId, userId);
+    });
   }
 
   /** Legacy ListDirectory (AGFS user-namespace guard). */
-  async listDirectory(
-    tenantId: string,
-    userId: string,
-    pluginId: string,
-    uri: string
-  ): Promise<unknown> {
-    validateUserURI(userId, uri, false);
-    const plugin = this.resolvePlugin(pluginId);
-    return plugin.listDirectory(tenantId, userId, uri.trim());
+  listDirectory(tenantId: string, userId: string, pluginId: string, uri: string): Promise<unknown> {
+    return this.admit(async () => {
+      validateUserURI(userId, uri, false);
+      const plugin = this.resolvePlugin(pluginId);
+      return plugin.listDirectory(tenantId, userId, uri.trim());
+    });
   }
 
   /** Legacy ReadFile (AGFS user-namespace guard, uri required). */
-  async readFile(
-    tenantId: string,
-    userId: string,
-    pluginId: string,
-    uri: string
-  ): Promise<unknown> {
-    validateUserURI(userId, uri, true);
-    const plugin = this.resolvePlugin(pluginId);
-    return plugin.readFile(tenantId, userId, uri.trim());
+  readFile(tenantId: string, userId: string, pluginId: string, uri: string): Promise<unknown> {
+    return this.admit(async () => {
+      validateUserURI(userId, uri, true);
+      const plugin = this.resolvePlugin(pluginId);
+      return plugin.readFile(tenantId, userId, uri.trim());
+    });
   }
 
   /** Legacy Search. */
-  async search(
+  search(
+    tenantId: string,
+    userId: string,
+    pluginId: string,
+    mode: string,
+    query: string,
+    topK: number
+  ): Promise<unknown> {
+    return this.admit(async () => this.runSearch(tenantId, userId, pluginId, mode, query, topK));
+  }
+
+  private async runSearch(
     tenantId: string,
     userId: string,
     pluginId: string,
@@ -394,7 +458,16 @@ export class MemoryWorkbenchService {
 
   /** Legacy Push: per-item attempt protocol, never re-invoking a settled or
    * in-flight attempt. */
-  async push(
+  push(
+    tenantId: string,
+    userId: string,
+    pluginId: string,
+    ids: readonly string[]
+  ): Promise<MemoryPushResult[]> {
+    return this.admit(() => this.pushItems(tenantId, userId, pluginId, ids));
+  }
+
+  private async pushItems(
     tenantId: string,
     userId: string,
     pluginId: string,

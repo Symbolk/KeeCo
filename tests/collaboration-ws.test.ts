@@ -422,7 +422,7 @@ describe('legacy collaboration WebSocket compatibility', () => {
     expect(refused['kind']).toBe('error');
     expect(refused['payload']).toMatchObject({ code: 'run-terminal', retryable: false });
 
-    // Unknown run / unknown command / unsupported command / id conflicts.
+    // Unknown run / unknown command / invalid input.append / id conflicts.
     socket.send(command('cmd-x-1', 'run.cancel', {}, { collaborationId, runId: 'crun_nope' }));
     const missing = (await socket.until((frame) => frame['correlationId'] === 'cmd-x-1')).at(-1)!;
     expect(missing['payload']).toMatchObject({ code: 'run_not_found' });
@@ -431,11 +431,13 @@ describe('legacy collaboration WebSocket compatibility', () => {
     const unknown = (await socket.until((frame) => frame['correlationId'] === 'cmd-x-2')).at(-1)!;
     expect(unknown['payload']).toMatchObject({ code: 'command_unknown' });
 
+    // P06: input.append is implemented now — a malformed payload is rejected
+    // with the legacy input-validation code instead of command_unsupported.
     socket.send(command('cmd-x-3', 'input.append', { mode: 'steer' }, { collaborationId }));
-    const unsupported = (await socket.until((frame) => frame['correlationId'] === 'cmd-x-3')).at(
+    const invalidInput = (await socket.until((frame) => frame['correlationId'] === 'cmd-x-3')).at(
       -1
     )!;
-    expect(unsupported['payload']).toMatchObject({ code: 'command_unsupported' });
+    expect(invalidInput['payload']).toMatchObject({ code: 'collaboration_input_invalid' });
 
     // A reused command id is a conflict even when the command would otherwise
     // be valid — the old server deduped transport ids this way.

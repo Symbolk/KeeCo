@@ -44,6 +44,8 @@ export interface CollaborationRoutesOptions {
   kickExecution: () => void;
   /** Concurrent event-stream connections; excess gets 503 STREAM_LIMIT. */
   maxStreams?: number;
+  workspaceId?: string;
+  revalidateSession?: (request: FastifyRequest) => Promise<boolean>;
   /**
    * E01 server-side principal derivation (HTTP session). The outer run
    * persists it atomically before it becomes claimable; every continuation
@@ -145,6 +147,23 @@ export function registerCollaborationRoutes(
   options: CollaborationRoutesOptions
 ): void {
   const { service, monitor, kickExecution, outerPrincipalOf } = options;
+  const scopeOf = (request: FastifyRequest) =>
+    request.sessionPrincipal
+      ? {
+          tenantId: request.sessionPrincipal.user.tenantId,
+          workspaceId: options.workspaceId ?? 'default'
+        }
+      : undefined;
+  const canRead = async (request: FastifyRequest, collaborationId: string): Promise<boolean> => {
+    const principal = request.sessionPrincipal;
+    if (!principal) return true;
+    const record = await service.getCollaboration(collaborationId);
+    return (
+      record?.tenantId === principal.user.tenantId &&
+      record.workspaceId === (options.workspaceId ?? 'default') &&
+      (await service.membership(collaborationId, 'human', principal.user.id)) !== null
+    );
+  };
   const maxStreams = options.maxStreams ?? 32;
   const streams = new Set<() => void>();
   app.addHook('onClose', async () => {
@@ -189,7 +208,7 @@ export function registerCollaborationRoutes(
     const principal = request.sessionPrincipal;
     if (!principal) return true;
     const member = await service.membership(collaborationId, 'human', principal.user.id);
-    if (!member) {
+    if (!member || !(await canRead(request, collaborationId))) {
       await reply.code(403).send({
         error: {
           code: 'NOT_PARTICIPANT',
@@ -226,7 +245,7 @@ export function registerCollaborationRoutes(
     const principal = request.sessionPrincipal;
     if (principal && parsed.data.ownerId !== principal.user.id)
       return actorMismatch(reply, parsed.data.ownerId, principal.user.id);
-    const record = await service.createCollaboration(parsed.data);
+    const record = await service.createCollaboration(parsed.data, scopeOf(request));
     return reply.code(201).send({ collaboration: toCollaboration(record) });
   });
 
@@ -238,17 +257,22 @@ export function registerCollaborationRoutes(
         ? new Date(query['afterCreatedAt'])
         : undefined;
     const afterId = query['afterId'];
-    const collaborations = await service.listCollaborations({
-      limit,
-      ...(afterCreatedAt ? { afterCreatedAt, ...(afterId ? { afterId } : {}) } : {})
-    });
+    const collaborations = await service.listCollaborations(
+      {
+        limit,
+        ...(request.sessionPrincipal ? { memberId: request.sessionPrincipal.user.id } : {}),
+        ...(afterCreatedAt ? { afterCreatedAt, ...(afterId ? { afterId } : {}) } : {})
+      },
+      scopeOf(request)
+    );
     return { collaborations: collaborations.map(toCollaboration) };
   });
 
   app.get('/api/v1/collaborations/:collaborationId', async (request, reply) => {
     const { collaborationId } = request.params as { collaborationId: string };
     const record = await service.getCollaboration(collaborationId);
-    if (!record) return notFound(reply, 'COLLABORATION_NOT_FOUND');
+    if (!record || !(await canRead(request, collaborationId)))
+      return notFound(reply, 'COLLABORATION_NOT_FOUND');
     return { collaboration: toCollaboration(record) };
   });
 
@@ -297,7 +321,8 @@ export function registerCollaborationRoutes(
   app.get('/api/v1/collaborations/:collaborationId/participants', async (request, reply) => {
     const { collaborationId } = request.params as { collaborationId: string };
     const record = await service.getCollaboration(collaborationId);
-    if (!record) return notFound(reply, 'COLLABORATION_NOT_FOUND');
+    if (!record || !(await canRead(request, collaborationId)))
+      return notFound(reply, 'COLLABORATION_NOT_FOUND');
     const participants = await service.listParticipants(collaborationId);
     return { participants: participants.map(toParticipant) };
   });
@@ -343,7 +368,8 @@ export function registerCollaborationRoutes(
   app.get('/api/v1/collaborations/:collaborationId/messages', async (request, reply) => {
     const { collaborationId } = request.params as { collaborationId: string };
     const record = await service.getCollaboration(collaborationId);
-    if (!record) return notFound(reply, 'COLLABORATION_NOT_FOUND');
+    if (!record || !(await canRead(request, collaborationId)))
+      return notFound(reply, 'COLLABORATION_NOT_FOUND');
     const query = request.query as Record<string, string | undefined>;
     const limit = Math.min(Math.max(Number(query['limit'] ?? 50) || 50, 1), 200);
     const afterRaw = Number(query['afterSeq'] ?? 0);
@@ -369,7 +395,8 @@ export function registerCollaborationRoutes(
   app.get('/api/v1/collaborations/:collaborationId/events', async (request, reply) => {
     const { collaborationId } = request.params as { collaborationId: string };
     const record = await service.getCollaboration(collaborationId);
-    if (!record) return notFound(reply, 'COLLABORATION_NOT_FOUND');
+    if (!record || !(await canRead(request, collaborationId)))
+      return notFound(reply, 'COLLABORATION_NOT_FOUND');
     const query = request.query as Record<string, string | undefined>;
     const afterRaw = Number(query['after'] ?? 0);
     const after = Number.isInteger(afterRaw) && afterRaw >= 0 ? afterRaw : 0;
@@ -388,7 +415,8 @@ export function registerCollaborationRoutes(
   app.get('/api/v1/collaborations/:collaborationId/events/stream', async (request, reply) => {
     const { collaborationId } = request.params as { collaborationId: string };
     const record = await service.getCollaboration(collaborationId);
-    if (!record) return notFound(reply, 'COLLABORATION_NOT_FOUND');
+    if (!record || !(await canRead(request, collaborationId)))
+      return notFound(reply, 'COLLABORATION_NOT_FOUND');
     if (streams.size >= maxStreams)
       return reply.code(503).send({
         error: { code: 'STREAM_LIMIT', message: 'Stream limit reached', requestId: request.id }
@@ -425,7 +453,23 @@ export function registerCollaborationRoutes(
       streams.delete(close);
       reply.raw.end();
     };
+    let writes = Promise.resolve();
     const write = (event: CollaborationEventRow) => {
+      writes = writes
+        .then(async () => {
+          if (closed) return;
+          if (
+            !(await canRead(request, collaborationId)) ||
+            (options.revalidateSession && !(await options.revalidateSession(request)))
+          ) {
+            close();
+            return;
+          }
+          writeAuthorized(event);
+        })
+        .catch(close);
+    };
+    const writeAuthorized = (event: CollaborationEventRow) => {
       if (closed) return;
       if (
         !reply.raw.write(
@@ -464,7 +508,14 @@ export function registerCollaborationRoutes(
     })();
     if (!closed) {
       heartbeat = setInterval(() => {
-        if (!reply.raw.write(': heartbeat\n\n')) close();
+        void (async () => {
+          if (
+            !(await canRead(request, collaborationId)) ||
+            (options.revalidateSession && !(await options.revalidateSession(request)))
+          )
+            return close();
+          if (!closed && !reply.raw.write(': heartbeat\n\n')) close();
+        })().catch(close);
       }, 15000);
       heartbeat.unref();
     }
@@ -483,11 +534,26 @@ export function registerCollaborationRoutes(
       ...parsed.data,
       ...(outerPrincipalOf ? { principal: outerPrincipalOf(request) } : {})
     });
+    if (submitted.outcome === 'rejected-model') {
+      return reply
+        .code(
+          submitted.reason === 'missing_service' || submitted.reason === 'model_unavailable'
+            ? 503
+            : 403
+        )
+        .send({
+          error: {
+            code: 'MODEL_SELECTION_REFUSED',
+            message: submitted.reason,
+            requestId: request.id
+          }
+        });
+    }
     if (submitted.outcome === 'rejected-agents') {
       return invalid(
         reply,
         'INVALID_SUBMISSION',
-        'agents must list 2–8 unique agent ids when present'
+        'agents must list 1–8 unique agent ids when present'
       );
     }
     if (submitted.outcome === 'conflict') {
@@ -513,7 +579,8 @@ export function registerCollaborationRoutes(
   app.get('/api/v1/collaborations/:collaborationId/runs', async (request, reply) => {
     const { collaborationId } = request.params as { collaborationId: string };
     const record = await service.getCollaboration(collaborationId);
-    if (!record) return notFound(reply, 'COLLABORATION_NOT_FOUND');
+    if (!record || !(await canRead(request, collaborationId)))
+      return notFound(reply, 'COLLABORATION_NOT_FOUND');
     const query = request.query as Record<string, string | undefined>;
     const limit = Math.min(Math.max(Number(query['limit'] ?? 20) || 20, 1), 100);
     const outerRuns = await service.listOuterRuns(collaborationId, limit);
@@ -523,7 +590,12 @@ export function registerCollaborationRoutes(
   app.get('/api/v1/collaborations/:collaborationId/runs/:runId', async (request, reply) => {
     const { collaborationId, runId } = request.params as { collaborationId: string; runId: string };
     const run = await service.getOuterRun(runId);
-    if (!run || run.collaborationId !== collaborationId) return notFound(reply, 'RUN_NOT_FOUND');
+    if (
+      !run ||
+      run.collaborationId !== collaborationId ||
+      !(await canRead(request, collaborationId))
+    )
+      return notFound(reply, 'RUN_NOT_FOUND');
     return { run: toOuterRun(run) };
   });
 

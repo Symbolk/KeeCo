@@ -74,16 +74,23 @@ export class InMemorySkillStore implements SkillStore {
   }
 
   async putDraft(record: SkillDraftRecord): Promise<void> {
-    this.drafts.set(`${record.tenantId}${record.skillId}`, clone(record));
+    this.drafts.set(
+      JSON.stringify([record.tenantId, record.skillId, record.ownerUserId]),
+      clone(record)
+    );
   }
 
-  async getDraft(tenantId: string, skillId: string): Promise<SkillDraftRecord | null> {
-    const draft = this.drafts.get(`${tenantId}${skillId}`);
+  async getDraft(
+    tenantId: string,
+    skillId: string,
+    ownerUserId: string
+  ): Promise<SkillDraftRecord | null> {
+    const draft = this.drafts.get(JSON.stringify([tenantId, skillId, ownerUserId]));
     return draft ? clone(draft) : null;
   }
 
-  async deleteDraft(tenantId: string, skillId: string): Promise<boolean> {
-    return this.drafts.delete(`${tenantId}${skillId}`);
+  async deleteDraft(tenantId: string, skillId: string, ownerUserId: string): Promise<boolean> {
+    return this.drafts.delete(JSON.stringify([tenantId, skillId, ownerUserId]));
   }
 
   private mustSkill(tenantId: string, skillId: string): SkillRecord {

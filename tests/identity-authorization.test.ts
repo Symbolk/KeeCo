@@ -557,15 +557,23 @@ describe('legacy HTTP routes on a Fastify loopback', () => {
       system: true,
       editable: false
     });
-    // Exactly the 43 final permissions, matrix rows in legacy shape.
-    expect(body.permissionMatrix).toHaveLength(43);
-    const catalogRow = body.permissionMatrix.find(
-      (row: { permissionCode: string }) => row.permissionCode === 'platform.catalog.manage'
+    // D3 presentation layering (2026-09-22): the matrix view for tenant
+    // actors hides the 12 infrastructure codes (sandbox.* / agent.runtime.* /
+    // platform.*) — 43 - 12 = 31 rows. Judgment is unchanged; this is the
+    // catalog VIEW. Row shape keeps the legacy split-domain semantics.
+    expect(body.permissionMatrix).toHaveLength(31);
+    expect(
+      body.permissionMatrix.find(
+        (row: { permissionCode: string }) => row.permissionCode === 'platform.catalog.manage'
+      )
+    ).toBeUndefined();
+    const workspaceRow = body.permissionMatrix.find(
+      (row: { permissionCode: string }) => row.permissionCode === 'workspace.access'
     );
-    expect(catalogRow).toEqual({
-      permissionCode: 'platform.catalog.manage',
-      resourceDomain: 'platform',
-      action: 'platform.catalog.manage',
+    expect(workspaceRow).toEqual({
+      permissionCode: 'workspace.access',
+      resourceDomain: 'workspace',
+      action: 'workspace.access',
       dataScope: 'tenant',
       highRisk: false,
       roles: []

@@ -69,7 +69,12 @@ export function registerTenantMirrorRoutes(
   app.post('/api/v1/ops/capacity-scheduling/actions', async (request, reply) => {
     await requireActor(request, reply);
     if (reply.sent) return reply;
-    return reply.send({ status: 'accepted', action: 'unknown', audit: 'none', warnings: [] });
+    return reply.code(501).send({
+      error: {
+        code: 'business_operation_not_implemented',
+        message: 'This business operation is not implemented.'
+      }
+    });
   });
   app.get('/api/v1/ops/observability-alerts', async (request, reply) => {
     await requireActor(request, reply);
@@ -99,7 +104,12 @@ export function registerTenantMirrorRoutes(
   app.post('/api/v1/ops/runtime-events/actions', async (request, reply) => {
     await requireActor(request, reply);
     if (reply.sent) return reply;
-    return reply.send({ status: 'accepted', action: 'unknown', audit: 'none', warnings: [] });
+    return reply.code(501).send({
+      error: {
+        code: 'business_operation_not_implemented',
+        message: 'This business operation is not implemented.'
+      }
+    });
   });
   app.get('/api/v1/ops/service-monitor', async (request, reply) => {
     await requireActor(request, reply);
@@ -175,12 +185,22 @@ export function registerTenantMirrorRoutes(
   app.post('/api/v1/observability/alerts/actions', async (request, reply) => {
     await requireActor(request, reply);
     if (reply.sent) return reply;
-    return reply.send({ status: 'accepted' });
+    return reply.code(501).send({
+      error: {
+        code: 'business_operation_not_implemented',
+        message: 'This business operation is not implemented.'
+      }
+    });
   });
   app.post('/api/v1/observability/notification-channels/upsert', async (request, reply) => {
     await requireActor(request, reply);
     if (reply.sent) return reply;
-    return reply.send({ status: 'accepted' });
+    return reply.code(501).send({
+      error: {
+        code: 'business_operation_not_implemented',
+        message: 'This business operation is not implemented.'
+      }
+    });
   });
 
   // ---- model specs mirror (v1 tenant surface) ----

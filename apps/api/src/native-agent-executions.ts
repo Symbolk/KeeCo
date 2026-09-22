@@ -1,0 +1,310 @@
+import { createHash } from 'node:crypto';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { Pool, QueryResultRow } from 'pg';
+import type { AgentRunService, RunRecord, RunStore, CallRecord } from '@keeco/agent-runtime';
+import { z } from 'zod';
+
+export interface AgentExecutionRoutesOptions {
+  pool: Pool;
+  ledger?: RunStore;
+  runs?: AgentRunService;
+  workspaceId?: string;
+  resolveActor(request: FastifyRequest): { tenantId: string; userId: string } | null;
+}
+const query = z.strictObject({ executionID: z.string().min(1).max(256) });
+const sha = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const statusOf = (run: RunRecord, calls: CallRecord[]) => {
+  if (run.status === 'pending') return 'queued';
+  if (run.status === 'canceling') return 'cancelling';
+  if (run.status === 'canceled') return 'cancelled';
+  if (
+    run.status === 'running' &&
+    calls.some(
+      (call) =>
+        call.status === 'intended' &&
+        call.generation === run.leaseGeneration &&
+        call.approval?.status === 'pending'
+    )
+  )
+    return 'waiting';
+  return run.status;
+};
+
+/** These are projections of native authority; the legacy row contributes identities only. */
+export function registerAgentExecutionRoutes(
+  app: FastifyInstance,
+  options: AgentExecutionRoutesOptions
+): void {
+  const fail = (reply: FastifyReply, status: number, code: string, message: string) =>
+    reply.code(status).send({ error: { code, message } });
+  const read = async (request: FastifyRequest, reply: FastifyReply, executionId?: string) => {
+    const actor = options.resolveActor(request);
+    if (!actor) {
+      fail(reply, 401, 'authentication_required', 'Authentication is required.');
+      return null;
+    }
+    const parsed = query.safeParse(executionId ? { executionID: executionId } : request.query);
+    if (!parsed.success) {
+      fail(reply, 400, 'invalid_request', 'executionID is required.');
+      return null;
+    }
+    const row = (
+      await options.pool.query<QueryResultRow>(
+        'SELECT * FROM agent_executions WHERE id=$1 AND tenant_id=$2 AND created_by=$3',
+        [parsed.data.executionID, actor.tenantId, actor.userId]
+      )
+    ).rows[0];
+    if (!row) {
+      fail(reply, 404, 'not_found', 'Execution not found.');
+      return null;
+    }
+    if (!row['native_run_id']) return { row, run: null, calls: [] as CallRecord[] };
+    if (!options.ledger) {
+      fail(reply, 503, 'execution_authority_unavailable', 'Execution authority unavailable.');
+      return null;
+    }
+    const run = await options.ledger.getRun(String(row['native_run_id']));
+    if (
+      !run ||
+      run.tenantId !== actor.tenantId ||
+      run.workspaceId !== options.workspaceId ||
+      run.workspaceId !== row['workspace_id'] ||
+      run.input.principal?.subject.kind !== 'user' ||
+      run.input.principal.subject.id !== actor.userId
+    ) {
+      fail(reply, 404, 'not_found', 'Execution not found.');
+      return null;
+    }
+    const calls = await options.ledger.listCalls(run.id);
+    return { row, run, calls };
+  };
+  const wire = ({
+    row,
+    run,
+    calls
+  }: {
+    row: QueryResultRow;
+    run: RunRecord | null;
+    calls: CallRecord[];
+  }) =>
+    run
+      ? {
+          id: row['id'],
+          tenantId: run.tenantId,
+          agentId: run.binding?.agent?.agentId ?? row['agent_id'],
+          runtimeRevisionId: run.binding?.agent?.revisionId ?? '',
+          runtimeAuthority: 'production',
+          runtimeRevisionDigest: run.binding?.agent?.revisionDigest ?? '',
+          agentPlanDigest: run.binding?.agent?.behaviorDigest ?? '',
+          triggerId: row['trigger_id'],
+          triggerKind: row['trigger_kind'],
+          runtimeSessionId: row['runtime_session_id'],
+          conversationId: row['conversation_id'],
+          nativeRunId: run.id,
+          status: statusOf(run, calls),
+          failureCode: run.failure?.code ?? '',
+          deadline: new Date(run.createdAt.getTime() + run.budget.runDeadlineMs).toISOString(),
+          attemptCount: run.usage.attemptsCreated,
+          maxAttempts: run.budget.maxAttemptsPerCall,
+          version: run.driverVersion + 1,
+          createdAt: run.createdAt.toISOString(),
+          updatedAt: run.updatedAt.toISOString()
+        }
+      : {
+          id: row['id'],
+          tenantId: row['tenant_id'],
+          agentId: row['agent_id'],
+          runtimeRevisionId: row['runtime_revision_id'],
+          runtimeAuthority: 'production',
+          runtimeRevisionDigest: row['runtime_revision_digest'],
+          agentPlanDigest: row['agent_plan_digest'],
+          triggerId: row['trigger_id'],
+          triggerKind: row['trigger_kind'],
+          runtimeSessionId: row['runtime_session_id'],
+          conversationId: row['conversation_id'],
+          status:
+            row['status'] === 'pending'
+              ? 'queued'
+              : row['status'] === 'waiting_input'
+                ? 'waiting'
+                : row['status'],
+          failureCode: row['failure_code'],
+          deadline: row['deadline'],
+          cancelRequestedAt: row['cancel_requested_at'],
+          attemptCount: Number(row['attempt_count']),
+          maxAttempts: Number(row['max_attempts']),
+          version: Number(row['version']),
+          createdAt: row['created_at'],
+          updatedAt: row['updated_at'],
+          executionSource: 'historical-record'
+        };
+  const detail = async (request: FastifyRequest, reply: FastifyReply) => {
+    const execution = await read(request, reply);
+    return execution ? reply.send(wire(execution)) : reply;
+  };
+  const observation = async (request: FastifyRequest, reply: FastifyReply) => {
+    const execution = await read(request, reply);
+    if (!execution) return reply;
+    if (!execution.run)
+      return fail(
+        reply,
+        503,
+        'execution_authority_unavailable',
+        'Historical execution has no connected execution authority.'
+      );
+    return reply.send({
+      execution: wire(execution),
+      operations: execution.calls.map((call, index) => ({
+        id: call.id,
+        sequence: index + 1,
+        turn: typeof call.input.round === 'number' ? call.input.round : 0,
+        generation: call.generation,
+        kind: call.kind === 'model' ? 'model_call' : 'plugin_call',
+        status:
+          (
+            { intended: 'pending', dispatched: 'running', canceled: 'cancelled' } as Record<
+              string,
+              string
+            >
+          )[call.status] ?? call.status,
+        operation: call.capabilityId,
+        requestDigest: sha(call.input),
+        ...(call.result ? { resultDigest: sha(call.result) } : {}),
+        failureCode: call.error?.code ?? '',
+        hasResult: call.result !== null
+      }))
+    });
+  };
+  const result = async (request: FastifyRequest, reply: FastifyReply) => {
+    const execution = await read(request, reply);
+    if (!execution) return reply;
+    if (!execution.run) {
+      if (!['succeeded', 'failed', 'cancelled'].includes(String(execution.row['status'])))
+        return fail(
+          reply,
+          503,
+          'execution_authority_unavailable',
+          'Historical execution has no connected execution authority.'
+        );
+      return reply.send({
+        executionId: execution.row['id'],
+        payload: execution.row['result'] || null
+      });
+    }
+    if (!['succeeded', 'failed', 'canceled'].includes(execution.run.status))
+      return fail(reply, 409, 'execution_not_terminal', 'Execution has not finished.');
+    return reply.send({ executionId: execution.row['id'], payload: execution.run.output });
+  };
+  const cancel = async (request: FastifyRequest, reply: FastifyReply) => {
+    const execution = await read(request, reply);
+    if (!execution) return reply;
+    if (!execution.run)
+      return fail(
+        reply,
+        503,
+        'execution_authority_unavailable',
+        'Historical execution has no connected execution authority.'
+      );
+    const body = z
+      .strictObject({ expectedVersion: z.number().int().positive() })
+      .safeParse(request.body);
+    if (!body.success) return fail(reply, 400, 'invalid_request', 'expectedVersion is required.');
+    if (!options.runs)
+      return fail(
+        reply,
+        503,
+        'execution_authority_unavailable',
+        'Execution authority unavailable.'
+      );
+    const canceled = await options.runs.cancel(execution.run.id, body.data.expectedVersion - 1);
+    if (canceled.outcome === 'rejected')
+      return fail(reply, 409, canceled.reason, 'Execution changed or is terminal.');
+    return reply.send(wire({ ...execution, run: canceled.run }));
+  };
+  const plugins = async (request: FastifyRequest, reply: FastifyReply) => {
+    const execution = await read(request, reply);
+    if (!execution) return reply;
+    if (!execution.run)
+      return fail(
+        reply,
+        503,
+        'execution_authority_unavailable',
+        'Historical execution has no connected execution authority.'
+      );
+    const bound = new Map(
+      execution.run.binding?.tools
+        .filter((tool) => tool.plugin)
+        .map((tool) => [tool.plugin!.installationId, tool.plugin!])
+    );
+    return reply.send({
+      revision: execution.run.leaseGeneration + 1,
+      revisionToken: execution.run.binding?.closureDigest ?? '',
+      items: [...bound.values()].map((plugin) => ({
+        id: plugin.installationId,
+        installationHandle: plugin.installationId,
+        packageKey: plugin.packageKey,
+        pluginKey: plugin.packageKey,
+        contract: 'plugin.invoke',
+        category: 'tool',
+        name: plugin.packageKey,
+        summary: '',
+        providerName: '',
+        availability: 'unavailable',
+        configurationRequired: false,
+        configurationStatus: 'configured',
+        configurationRevision: plugin.packageDigest,
+        selectable: false,
+        removable: false,
+        statusDetail: 'Frozen publication snapshot; current authorization is checked at execution.',
+        abilities: execution.run
+          .binding!.tools.filter((tool) => tool.plugin?.installationId === plugin.installationId)
+          .flatMap((tool) => tool.operations.map((operation) => ({ id: operation, kind: 'tool' }))),
+        surfaces: []
+      })),
+      availableItems: []
+    });
+  };
+  const revise = async (request: FastifyRequest, reply: FastifyReply) => {
+    const body = z.object({ executionId: z.string().min(1) }).safeParse(request.body);
+    if (!body.success) return fail(reply, 400, 'invalid_request', 'executionId is required.');
+    const execution = await read(request, reply, body.data.executionId);
+    if (!execution) return reply;
+    if (!execution.run)
+      return fail(
+        reply,
+        503,
+        'execution_authority_unavailable',
+        'Historical execution has no connected execution authority.'
+      );
+    return fail(
+      reply,
+      409,
+      'execution_configuration_immutable',
+      'Running executions retain their approved publication; publish a new configuration for a new execution.'
+    );
+  };
+  const trigger = async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!options.resolveActor(request))
+      return fail(reply, 401, 'authentication_required', 'Authentication is required.');
+    return fail(
+      reply,
+      501,
+      'runtime_session_not_migrated',
+      'Manual execution requires the production runtime session adapter.'
+    );
+  };
+  app.post('/api/v1/agent-executions', trigger);
+  app.post('/api/runtime/v1/agent-executions', trigger);
+  app.get('/api/v1/agent-executions/detail', detail);
+  app.get('/api/runtime/v1/agent-executions/detail', detail);
+  app.get('/api/v1/agent-executions/observation', observation);
+  app.get('/api/runtime/v1/agent-executions/observation', observation);
+  app.get('/api/v1/agent-executions/result', result);
+  app.get('/api/runtime/v1/agent-executions/result', result);
+  app.post('/api/v1/agent-executions/cancel', cancel);
+  app.post('/api/runtime/v1/agent-executions/cancel', cancel);
+  app.get('/api/v1/agent-executions/plugins', plugins);
+  app.get('/api/runtime/v1/agent-executions/plugins', plugins);
+  app.post('/api/v1/agent-executions/plugins/revisions', revise);
+  app.post('/api/runtime/v1/agent-executions/plugins/revisions', revise);
+}

@@ -10,12 +10,13 @@ import { usersCommand } from './users.js';
 import { migrateIdentityCommand } from './migrate-identity.js';
 import { restoreLegacyPasswordsCommand } from './restore-legacy-passwords.js';
 import { acpCommand } from './acp-command.js';
+import { workerCommand } from './worker.js';
 
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help') || args.length === 0) {
     console.log(
-      'KeeCo CLI\n  doctor [--config file]\n  monitor [--config file]\n  db migrate [--config file]\n  db migrate-identity [--apply] [--source-schema public] [--config file]  (legacy users → identity; dry-run by default)\n  db restore-legacy-passwords [--apply] [--source-schema public] [--config file]  (repair forced-reset hashes from legacy users; dry-run by default)\n  runs list|show|events [--config file]  (ledger observation; runs --help)\n  users list|create|reset-password [--config file]  (identity bootstrap; users --help)\n  acp serve|connect [--config file]  (ACP stdio agent / isolated peer; acp --help)\n  secrets generate-key  (print a fresh base64 master key for the secrets.masterKey setting)'
+      'KeeCo CLI\n  doctor [--config file]\n  monitor [--config file]\n  db migrate [--config file]\n  db migrate-identity [--apply] [--source-schema public] [--config file]  (legacy users → identity; dry-run by default)\n  db restore-legacy-passwords [--apply] [--source-schema public] [--config file]  (repair forced-reset hashes from legacy users; dry-run by default)\n  runs list|show|events [--config file]  (ledger observation; runs --help)\n  users list|create|reset-password [--config file]  (identity bootstrap; users --help)\n  worker [--once] [--trusted-local] [--config file]  (independent execution worker; SIGINT/SIGTERM drains)\n  acp serve|connect [--config file]  (ACP stdio agent / isolated peer; acp --help)\n  secrets generate-key  (print a fresh base64 master key for the secrets.masterKey setting)'
     );
     return;
   }
@@ -96,6 +97,10 @@ async function main() {
   }
   if (args[0] === 'acp') {
     await acpCommand(args.slice(1), config);
+    return;
+  }
+  if (args[0] === 'worker') {
+    await workerCommand(args.slice(1), config);
     return;
   }
   if (args[0] !== 'doctor' && args[0] !== 'monitor') throw new Error('Unknown command; use --help');

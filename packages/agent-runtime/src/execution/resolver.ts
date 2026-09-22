@@ -1,12 +1,109 @@
 import type { RunSubmit } from '@keeco/contracts';
 import type { DispatchClaim, RunScope } from '../store/port.js';
 import type {
+  BoundAgent,
+  BoundModel,
   DispatchRevalidation,
   ExecutionBinding,
   ExecutionPrincipal,
   SubmissionRefusal,
   SubmissionResolution
 } from './binding.js';
+
+/** A model choice plus optional server-resolved plan facts; never a grant. */
+export interface ModelSubmissionReference {
+  readonly thinkingEffort?: 'low' | 'standard' | 'high';
+  readonly speedPreference?: 'fast' | 'balanced' | 'stable';
+  readonly identifier: string;
+  readonly parameters?: import('./providers/parameters.js').ModelParameterSelections;
+  readonly parameterProfileRevision?: string;
+  readonly expected?: Pick<
+    BoundModel,
+    'modelCatalogId' | 'semanticDigest' | 'parameterProfileDigest'
+  >;
+}
+
+export function matchesModelSelection(
+  actual: BoundModel | null,
+  selected: ModelSubmissionReference
+): boolean {
+  return (
+    !!actual &&
+    actual.identifier === selected.identifier &&
+    (!selected.parameterProfileRevision ||
+      actual.parameterProfileRevision === selected.parameterProfileRevision) &&
+    (!selected.parameters ||
+      Object.entries(selected.parameters).every(
+        ([key, value]) => actual.parameters?.[key] === value
+      )) &&
+    (!selected.expected ||
+      (actual.modelCatalogId === selected.expected.modelCatalogId &&
+        actual.semanticDigest === selected.expected.semanticDigest &&
+        actual.parameterProfileDigest === selected.expected.parameterProfileDigest))
+  );
+}
+
+/** Explicit order so JSONB round trips cannot change a request digest. */
+export function modelSelectionValue(selected: ModelSubmissionReference): ModelSubmissionReference {
+  return {
+    identifier: selected.identifier,
+    ...(selected.thinkingEffort ? { thinkingEffort: selected.thinkingEffort } : {}),
+    ...(selected.speedPreference ? { speedPreference: selected.speedPreference } : {}),
+    ...(selected.parameterProfileRevision
+      ? { parameterProfileRevision: selected.parameterProfileRevision }
+      : {}),
+    ...(selected.parameters
+      ? {
+          parameters: Object.fromEntries(
+            Object.entries(selected.parameters).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          )
+        }
+      : {}),
+    ...(selected.expected
+      ? {
+          expected: {
+            modelCatalogId: selected.expected.modelCatalogId,
+            semanticDigest: selected.expected.semanticDigest,
+            ...(selected.expected.parameterProfileDigest
+              ? { parameterProfileDigest: selected.expected.parameterProfileDigest }
+              : {})
+          }
+        }
+      : {})
+  };
+}
+
+/** Server-proven selection, never accepted as an authorization grant. */
+export interface AgentSubmissionReference {
+  readonly agentId: string;
+  readonly installationId: string;
+  readonly expected?: Pick<
+    BoundAgent,
+    'installationVersion' | 'releaseId' | 'revisionId' | 'revisionDigest'
+  >;
+}
+
+/** Compare selection semantics without moving a previously accepted publication. */
+export function matchesAgentSelection(
+  actual: BoundAgent | null,
+  selected: AgentSubmissionReference | null
+): boolean {
+  if (!selected) return actual === null;
+  if (
+    !actual ||
+    actual.agentId !== selected.agentId ||
+    actual.installationId !== selected.installationId
+  )
+    return false;
+  const expected = selected.expected;
+  return (
+    !expected ||
+    (actual.installationVersion === expected.installationVersion &&
+      actual.releaseId === expected.releaseId &&
+      actual.revisionId === expected.revisionId &&
+      actual.revisionDigest === expected.revisionDigest)
+  );
+}
 
 /**
  * E01 admission ports. agent-runtime owns the shapes; the production
@@ -29,7 +126,8 @@ export interface SubmissionResolver {
      * proves the installation pin → release → revision → candidate/decision
      * chain for exactly this agent.
      */
-    readonly agent: { agentId: string; installationId: string } | null;
+    readonly agent: AgentSubmissionReference | null;
+    readonly model?: ModelSubmissionReference;
     /**
      * A previously sealed binding to REVALIDATE instead of re-resolving
      * (retry / waiting_input resume / recovery / branch rebuild). The
@@ -85,9 +183,13 @@ export interface ExecutionInstructionProvider {
 
 /** Submission-time context handed to AgentRunService.submit alongside the wire payload. */
 export interface SubmissionContext {
+  readonly model?: ModelSubmissionReference;
+  readonly context?: import('../context.js').RunContextReference;
+  /** Server-owned policy (e.g. scheduled execution); overrides optional wire posture. */
+  readonly approvalMode?: import('@keeco/contracts').ToolApprovalMode;
   readonly principal: ExecutionPrincipal | null;
   /** Installed-agent execution context; null for free runs. */
-  readonly agent?: { agentId: string; installationId: string } | null;
+  readonly agent?: AgentSubmissionReference | null;
   /** Stored binding to inherit (retry/resume/rebuild); revalidated, never re-resolved. */
   readonly existingBinding?: ExecutionBinding | null;
   /**

@@ -289,8 +289,30 @@ describe('collaboration API', () => {
     expect(single.statusCode).toBe(202);
     expect((single.json() as OuterRunBody).run.branches).toBeNull();
 
-    // Agent-list shape rules: too few, duplicates, too many.
-    for (const agents of [['agent-a'], ['agent-a', 'agent-a'], Array<string>(9).fill('agent')]) {
+    // Explicitly selecting one published Agent is distinct from free execution.
+    const selected = await server.inject({
+      method: 'POST',
+      url: `/api/v1/collaborations/${collaborationId}/runs`,
+      payload: { requestKey: 'api-selected-0001', prompt: 'selected answer', agents: ['agent-a'] }
+    });
+    expect(selected.statusCode).toBe(202);
+    expect((selected.json() as OuterRunBody).run.branches?.map((branch) => branch.agentId)).toEqual(
+      ['agent-a']
+    );
+
+    // The current contract accepts 1–8 unique ids, but never an empty list.
+    const forgedPlan = await server.inject({
+      method: 'POST',
+      url: `/api/v1/collaborations/${collaborationId}/runs`,
+      payload: {
+        requestKey: 'public-forged-plan',
+        prompt: 'do not execute',
+        planRef: { planId: 'forged', planRevision: 1 }
+      }
+    });
+    expect(forgedPlan.statusCode).toBe(400);
+    expect(forgedPlan.json().error.code).toBe('INVALID_SUBMISSION');
+    for (const agents of [[], ['agent-a', 'agent-a'], Array<string>(9).fill('agent')]) {
       const invalid = await server.inject({
         method: 'POST',
         url: `/api/v1/collaborations/${collaborationId}/runs`,

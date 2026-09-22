@@ -7,6 +7,7 @@ import {
   type ConstructionService,
   type ConstructionSource,
   type ConstructionSourceRequest,
+  type NativeAgentBuildService,
   type OciStudioService,
   type OciStudioSnapshot,
   type ResolutionItem
@@ -34,6 +35,7 @@ import {
 export interface AgentConstructionRouteOptions {
   construction: ConstructionService;
   ociStudio: OciStudioService;
+  nativeBuild: NativeAgentBuildService;
   resolveActor: (
     request: FastifyRequest
   ) =>
@@ -42,6 +44,14 @@ export interface AgentConstructionRouteOptions {
 }
 
 const ERROR_STATUS: Record<string, number> = {
+  agent_invalid: 400,
+  agent_spec_not_valid: 422,
+  native_build_forbidden: 403,
+  native_build_too_large: 413,
+  native_build_artifact_conflict: 422,
+  native_graph_invalid: 422,
+  native_execution_unsupported: 422,
+  native_artifact_invalid: 422,
   agent_not_found: 404,
   agent_draft_not_found: 404,
   construction_not_found: 404,
@@ -198,13 +208,10 @@ export function registerAgentConstructionRoutes(
   app: FastifyInstance,
   options: AgentConstructionRouteOptions
 ): void {
-  const { construction, ociStudio, resolveActor } = options;
+  const { construction, ociStudio, nativeBuild, resolveActor } = options;
 
   app.post('/api/v1/agents/construction-runs', async (request, reply) => {
     const who = await resolveActor(request);
-    if (!who.admin) {
-      return fail(reply, request, 403, 'construction_unauthorized', 'Tenant admin scope required');
-    }
     const body = (request.body ?? {}) as {
       expectedDraftVersion?: number;
       idempotencyKey?: string;
@@ -217,6 +224,35 @@ export function registerAgentConstructionRoutes(
           'expectedDraftVersion and source are required'
         );
       }
+      if (body.source.kind === 'native') {
+        const source = body.source;
+        if (
+          source.version !== 'native/v1' ||
+          !source.native ||
+          typeof source.native !== 'object' ||
+          Array.isArray(source.native) ||
+          Object.keys(source.native).length !== 0 ||
+          Object.keys(source).some((key) => !['kind', 'version', 'native'].includes(key))
+        )
+          throw new AgentPlatformError(
+            'construction_source_invalid',
+            'native/v1 requires an empty native envelope; source comes from the versioned draft'
+          );
+        const result = await nativeBuild.construct(who, {
+          agentId: queryOf(request, 'agentId'),
+          expectedDraftVersion: body.expectedDraftVersion,
+          idempotencyKey: body.idempotencyKey ?? ''
+        });
+        return reply.code(result.replayed ? 200 : 202).send(toRunView(result.run));
+      }
+      if (!who.admin)
+        return fail(
+          reply,
+          request,
+          403,
+          'construction_unauthorized',
+          'Tenant admin scope required for external construction'
+        );
       const { run, replayed } = await construction.startConstruction(
         { tenantId: who.tenantId, userId: who.userId },
         {

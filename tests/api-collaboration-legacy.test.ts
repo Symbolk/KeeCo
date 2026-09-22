@@ -302,6 +302,7 @@ describe('legacy read models with an active session guard', () => {
   /** Resolves the session user from a test header, like the cookie guard does. */
   function headerGuard(): SessionGuard {
     return {
+      resolve: async () => null,
       require: async (request, reply) => {
         const userId = request.headers['x-test-user'];
         if (typeof userId !== 'string' || !userId) {
@@ -349,7 +350,8 @@ describe('legacy read models with an active session guard', () => {
     registerCollaborationLegacyRoutes(server, {
       service: collab,
       monitor: runtime.monitor,
-      guard: headerGuard()
+      guard: headerGuard(),
+      workspaceId: SCOPE.workspaceId
     });
     cleanup.push(async () => {
       await server.close();

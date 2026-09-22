@@ -1,3 +1,32 @@
+import { createAutomationPlugin, type AutomationHost } from '@keeco/automation';
+import { NativeAutomationExecution, PgCollaborationObservations } from '@keeco/execution-plane';
+import { registerCollaborationObservationRoutes } from './collaboration-observations.js';
+import { registerCollaborationResourceRoutes } from './collaboration-resources.js';
+import { CollaborationResourceService } from '@keeco/collaboration';
+import {
+  PgCollaborationResources,
+  DocumentResourceSources,
+  PgCollaborationResourceProjection
+} from '@keeco/execution-plane';
+import { createPgRateWindows } from '@keeco/quota';
+import { OrgSyncService } from '@keeco/identity';
+import { orgSnapshotLoader } from './org-sync-source.js';
+import { PersonalSpaceCleanup } from './personal-space-cleanup.js';
+import {
+  SkillImportService,
+  SkillPublicationService,
+  PgSkillPublicationStore
+} from '@keeco/skills';
+import { GatewaySecurityPolicyService } from '@keeco/model-gateway';
+import {
+  createGovernedDispatchModelClient,
+  modelPublicationResolver,
+  skillPublicationResolver
+} from '@keeco/execution-plane';
+import {
+  ModelPublicationRevisionService,
+  PgModelPublicationRevisionStore
+} from '@keeco/model-gateway';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { IncomingMessage } from 'node:http';
@@ -35,7 +64,12 @@ import { InMemoryImportStore, PgImportStore } from '@keeco/imports';
 import {
   ChannelBindingError,
   ChannelBindingService,
+  EnterpriseCodeService,
   IdentityAuthorizationService,
+  AccountParticipationService,
+  createTeamSpacesPlugin,
+  createAccountIdentityPlugin,
+  ParticipationError,
   IdentityService,
   LoginThrottle,
   PgChannelEnterpriseTenantReader,
@@ -65,10 +99,6 @@ import {
   ProviderProbe,
   TenantScopeModelAccessPolicy,
   createAdHocModelCall,
-  createDispatchModelClient,
-  createMeteredModelClient,
-  createTracedModelClient,
-  type AuthorizedModelBinding,
   type CatalogActor,
   type ModelCatalogStore,
   type ModelPrincipal
@@ -104,19 +134,21 @@ import {
   PgArtifactMetaStore,
   S3ArtifactBlobStore
 } from '@keeco/artifacts';
-import { HostTokenSigner, PgDocumentStore } from '@keeco/document';
+import { HostTokenSigner, PgDocumentStore, type DocumentActor } from '@keeco/document';
 import { NotificationService, PgNotificationStore } from '@keeco/notifications';
 import { AsrService, PgAsrStore } from '@keeco/asr';
 import {
-  CoreMemoryService,
   MemoryError,
-  MemoryService,
   PgCoreMemoryAgentStore,
   PgCoreMemoryCollaborationStore,
   PgCoreMemoryIdentityStore,
   PgMemoryStoreRepository,
+  createMemoryPlugin,
   loadBundledCoreMemoryGuide,
-  type CoreMemoryCollaborationAccess
+  memoryConfigSchema,
+  type CoreMemoryCollaborationAccess,
+  type CoreMemoryService,
+  type MemoryService
 } from '@keeco/memory';
 import {
   ChannelError,
@@ -132,7 +164,6 @@ import {
   PgRunCompletionRouteStore,
   RunCompletionReconciler,
   unwiredChannelIdentities,
-  unwiredConversationStarter,
   type ChannelAdapter,
   type ChannelAdmissionLimiter,
   type ChannelIdentityResolver,
@@ -175,14 +206,20 @@ import { registerAgentConvRoutes } from './agent-conversations.js';
 import { registerLongtailRoutes } from './longtail.js';
 import { registerTenantMirrorRoutes } from './tenant-mirrors.js';
 import { registerAdminRoutes } from './admin-surfaces.js';
+import { registerEnterpriseCodeRoutes } from './enterprise-codes.js';
+import { registerAccountContextRoutes } from './account-contexts.js';
+import { registerTeamSpaceRoutes } from './team-spaces.js';
 import { registerResidualRoutes } from './residual.js';
 import { registerSkillRoutes } from './skill.js';
+import { publishedAgentResolverOf } from './collaboration-agents.js';
 import {
-  MemoryWorkbenchService,
   OpenVikingMemoryPlugin,
   PgMemoryWorkbenchStore,
   UnavailableMemoryPlugin,
-  type MemoryWorkbenchPlugin
+  createMemoryWorkbenchPlugin,
+  memoryWorkbenchConfigSchema,
+  type MemoryWorkbenchPlugin,
+  type MemoryWorkbenchService
 } from '@keeco/memory-workbench';
 import {
   EmbeddedKnowledgeEngine,
@@ -197,9 +234,12 @@ import { AgentAuthoringService, PgAgentPlatformStore } from '@keeco/agent-platfo
 import { MatterService, PgMatterStore } from '@keeco/matter';
 import {
   AgentLifecycleService,
+  NativeAgentBuildService,
   AgentDebugService,
   CandidateConfigurationService,
   CandidateEvidenceService,
+  AgentAdmissionService,
+  type AgentAuthoringAuthorization,
   CandidatePluginResolutionService,
   ConstructionService,
   InProcessConstructionCoordinator,
@@ -215,16 +255,22 @@ import {
 import {
   CollaborationService,
   InMemoryCollaborationStore,
-  PgCollaborationStore
+  CollaborationContextService,
+  PgCollaborationStore,
+  PgCollaborationDefaultsStore
 } from '@keeco/collaboration';
 import { acceptsHtml, isServicePath } from './ui.js';
 import { createUpgradeBridge, registerDevUiProxy } from './devUi.js';
 import { archiveDueTraces, createGatewayTraceSink } from '@keeco/traces';
 import { CORDIS_VERSION, createPlatformRuntime } from './runtime.js';
 import { registerAuthRoutes } from './auth.js';
-import { createSessionGuard } from './session-auth.js';
+import { createSessionGuard, readSessionToken } from './session-auth.js';
 import { registerModelCatalogRoutes } from './model-catalog.js';
-import { registerRuntimeModeRoutes } from './runtime-modes.js';
+import {
+  nativeRuntimeModeReadiness,
+  registerRuntimeModeRoutes,
+  resolveNativeRuntimeMode
+} from './runtime-modes.js';
 import { registerAgentCenterRoutes } from './agent-center.js';
 import { registerAutomationRoutes } from './automations.js';
 import { registerCollaborationDefaultsRoutes } from './collaboration-defaults.js';
@@ -303,6 +349,7 @@ import { registerAgentPluginRoutes } from './agent-plugins.js';
 import { registerAgentPluginResolutionRoutes } from './agent-plugin-resolutions.js';
 import { registerAgentCandidateConfigurationRoutes } from './agent-candidate-configuration.js';
 import { registerAgentCandidateEvidenceRoutes } from './agent-candidate-evidence.js';
+import { registerAgentNativeBuildRoutes } from './agent-native-build.js';
 import { registerAgentInstallationConfigurationRoutes } from './agent-installation-configuration.js';
 import { registerWorkflowRoutes } from './workflows.js';
 import { CordisPluginActivator } from './plugin-activator.js';
@@ -363,8 +410,7 @@ export async function buildApp(
     pluginActivator?: PluginActivator;
     /** P15 batch 3 test seams: channel adapters (provider decoder/sender
      *  plugins are the batch-5 evaluation), identity/conversation/launcher
-     *  ports (all wired by default since P19 batches 42-45; seams remain for
-     *  tests), binder, bot-link. */
+     *  ports (the P01/P12 gaps stay unwired in production), binder, bot-link. */
     channelAdapters?: ChannelAdapter[];
     channelIdentities?: ChannelIdentityResolver;
     channelConversations?: ConversationStarter;
@@ -439,8 +485,32 @@ export async function buildApp(
   // Session enforcement for business surfaces. Active only when identity is:
   // without a database the foundation stays in its documented trusted-local
   // profile (single operator, loopback-class trust) and these routes stay open.
+  const accountParticipation = pool ? new AccountParticipationService(pool) : null;
+  const accountIdentityFiber = pool
+    ? runtime.context.plugin(
+        createAccountIdentityPlugin(pool, {
+          sessionTtlMs: config.identity.sessionTtlMs,
+          rememberMeTtlMs: config.identity.rememberMeTtlMs,
+          throttle: new LoginThrottle({
+            maxAttempts: config.identity.maxLoginAttempts,
+            lockoutMs: config.identity.lockoutMs
+          }),
+          legacyPasswordPepper: config.identity.legacyPasswordPepper
+        })
+      )
+    : null;
+  if (accountIdentityFiber) await accountIdentityFiber;
+  const accountIdentity = accountIdentityFiber ? runtime.context.accountIdentity.accounts : null;
+  const teamSpaceFiber = pool ? runtime.context.plugin(createTeamSpacesPlugin(pool)) : null;
+  if (teamSpaceFiber) await teamSpaceFiber;
+  const teamSpaces = teamSpaceFiber ? runtime.context.teamSpaces.teams : null;
   const sessionGuard = identity
-    ? createSessionGuard({ identity, cookieName: config.identity.cookieName })
+    ? createSessionGuard({
+        identity,
+        cookieName: config.identity.cookieName,
+        ...(accountParticipation ? { participation: accountParticipation } : {}),
+        ...(accountIdentity ? { accounts: accountIdentity } : {})
+      })
     : null;
   /**
    * Business prefixes that require a session once identity is active. Auth,
@@ -449,10 +519,15 @@ export async function buildApp(
    * covers models/providers/routes/grants without catching unrelated paths.
    */
   const PROTECTED_API_PREFIXES = [
+    '/api/v1/team-spaces',
     '/api/v1/collaborations',
+    '/api/v1/collaboration-defaults',
+    '/api/v1/account',
     '/api/v1/automation-tasks',
     '/api/v1/automation-runs',
+    '/api/v1/agent-executions',
     '/api/v1/runs',
+    '/api/v1/runtime-modes',
     '/api/v1/imports',
     '/api/v1/tags',
     '/api/v1/websearch',
@@ -460,6 +535,7 @@ export async function buildApp(
     '/api/self/v1/conversion-jobs',
     '/api/v1/service-accounts',
     '/api/v1/identity',
+    '/api/v1/enterprise-codes',
     '/api/v1/users',
     '/api/v1/standard-plugins',
     '/api/v1/a2a-peers',
@@ -515,6 +591,10 @@ export async function buildApp(
     '/api/self/v1/collaboration-resources',
     '/api/self/v1/collaboration-runs',
     '/api/self/v1/collaboration-usage',
+    '/api/v1/collaboration-usage',
+    '/api/v1/collaboration-activities',
+    '/api/v1/collaboration-resources',
+    '/api/v1/collaboration-resource-history',
     '/api/self/v1/collaboration-memory/update',
     '/api/self/v1/matter-impact',
     '/api/self/v1/matter-goal-bindings',
@@ -528,6 +608,7 @@ export async function buildApp(
     '/api/v1/observability',
     '/api/center/v1/observability',
     '/api/center/v1/auth/change-password',
+    '/api/v1/auth/change-password',
     '/api/v1/models',
     '/api/v1/model-providers',
     '/api/v1/model-routes',
@@ -540,6 +621,7 @@ export async function buildApp(
     '/api/runtime',
     '/api/self/v1/plugins',
     '/api/self/v1/agent-attachments',
+    '/api/v1/agent-attachments',
     '/api/self/v1/notifications',
     '/api/center/v1/settings/asr',
     '/api/v1/memory',
@@ -606,6 +688,19 @@ export async function buildApp(
   // mapping it replaced.
   const isCatalogAdmin = (user: { id: string; tenantId: string }): Promise<boolean> =>
     hasTenantPermission(user, 'model.manage');
+  // A person's own Skill resources do not require a management role. Shared
+  // scopes continue through directory authorization; no ambient role is added.
+  const authorizeSkill = async (
+    actor: { tenantId: string; userId: string },
+    permission: string
+  ): Promise<boolean> => {
+    if (
+      (permission === 'workspace.access' || permission === 'workspace.content.manage') &&
+      (await accountParticipation?.ownsPersonalSpace(actor))
+    )
+      return true;
+    return hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission);
+  };
   // Provider-credential sealing (P03): the database model catalog is the model
   // authority. Without a configured master key the catalog surface and
   // database model resolution stay disabled — no silent plaintext fallback.
@@ -619,6 +714,14 @@ export async function buildApp(
   const catalogStore = pool && secretsBox ? new PgModelCatalogStore(pool) : null;
   const catalogCredentials = secretsBox ? new ProviderCredentialResolver(secretsBox) : null;
   const modelPolicy = catalogStore ? new TenantScopeModelAccessPolicy(catalogStore) : null;
+  const modelPublicationRevisions =
+    pool && catalogStore && modelPolicy
+      ? new ModelPublicationRevisionService(
+          catalogStore,
+          modelPolicy,
+          new PgModelPublicationRevisionStore(pool)
+        )
+      : null;
   const modelCatalog =
     catalogStore && catalogCredentials && modelPolicy
       ? new ModelCatalogService(
@@ -680,7 +783,8 @@ export async function buildApp(
           users: identityStore,
           directory: roleDirectory,
           transactor: identityTransactor,
-          audit: identityAudit
+          audit: identityAudit,
+          customRolesEnabled: config.identity.customRoles.enabled
         })
       : null;
   const serviceAccounts =
@@ -834,8 +938,23 @@ export async function buildApp(
   // Agent authoring (P12a): drafts/editor/revisions over durable rows;
   // database-backed only, same honesty rule as the catalog surface.
   const agentPlatformStore = pool ? new PgAgentPlatformStore(pool) : null;
+  const skillPublications =
+    pool && skills ? new SkillPublicationService(skills, new PgSkillPublicationStore(pool)) : null;
   const agentPlatform = agentPlatformStore ? new AgentAuthoringService(agentPlatformStore) : null;
   const agentLifecycle = agentPlatformStore ? new AgentLifecycleService(agentPlatformStore) : null;
+  const authorizeAgentAuthoring: AgentAuthoringAuthorization = async (actor, agent) => {
+    const user = await identity?.userById(actor.userId);
+    if (!user || user.tenantId !== actor.tenantId || user.status !== 'active') return false;
+    if ((await roleDirectory?.getTenantStatus(actor.tenantId)) !== 'active') return false;
+    return (
+      (await accountParticipation?.ownsPersonalSpace(actor)) === true ||
+      agent.createdBy === actor.userId ||
+      hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, 'agent.manage')
+    );
+  };
+  const nativeAgentBuild = agentPlatformStore
+    ? new NativeAgentBuildService(agentPlatformStore, authorizeAgentAuthoring)
+    : null;
   // Document authority (P14 batch 2): the Host callback surface mounts only
   // with the database (revision/proposal/receipt store), a configured host
   // token key, and the artifact plane carrying attachment bytes — the legacy
@@ -843,9 +962,14 @@ export async function buildApp(
   const documentStore = pool ? new PgDocumentStore(pool) : null;
   // Notifications (P15 batch 1): database-backed only, owner-scoped self reads.
   const notifications = pool ? new NotificationService(new PgNotificationStore(pool)) : null;
-  // Memory stores (P16 batch 1): per-tenant memory-store configuration
-  // registry; database-backed only (legacy module refused to build without it).
-  const memoryStores = pool ? new MemoryService(new PgMemoryStoreRepository(pool)) : null;
+  // KeeCoMem (P16): the memory Cordis plugins mount after collaboration
+  // access exists. Without a database the routes stay unmounted (honest 404).
+  // The fibers are disposed on shutdown before the pool ends.
+  let memoryStores: MemoryService | null = null;
+  let coreMemory: CoreMemoryService | null = null;
+  let memoryFiber: Fiber | null = null;
+  let memoryWorkbench: MemoryWorkbenchService | null = null;
+  let memoryWorkbenchFiber: Fiber | null = null;
   // Knowledge bases (P16 batches 3+4): database-backed only (legacy module
   // refused to build without it). The engine assembles from configuration —
   // legacy module.go: '' (unset) is degraded mode, an unknown type fails
@@ -903,9 +1027,6 @@ export async function buildApp(
     }
     return plugins;
   })();
-  const memoryWorkbench = pool
-    ? new MemoryWorkbenchService(new PgMemoryWorkbenchStore(pool), memoryWorkbenchPlugins)
-    : null;
   // ASR bridging (P15 batch 4): settings/preferences persist sealed provider
   // credentials, so the surface needs both the database and the secrets box;
   // without them the routes stay unmounted (honest 404, never faked).
@@ -920,11 +1041,9 @@ export async function buildApp(
       : null;
   // Channels (P15 batch 3): the provider-neutral messaging backbone. Provider
   // adapters arrive through the registry seam (channel plugins are the
-  // batch-5 evaluation); identity resolution, conversation admission and the
-  // run launcher are wired by default since P19 batches 42-45 (PG binding
-  // plane + enterprise corp mapping + P12 conversation bridge +
-  // CollaborationChannelDriver port) — the composition below keeps honest
-  // unwired fallbacks only for the no-database profile.
+  // batch-5 evaluation); identity resolution and conversation/runtime
+  // bridging stay unwired ports until P01/P12 land — admission fails bounded,
+  // never faked.
   //
   // Production profile (P19 batches 34-39): the feishu, wecom, wechat and
   // telegram adapters ARE composed on the database credentials plane
@@ -975,6 +1094,19 @@ export async function buildApp(
       ? {
           store: documentStore,
           attachments: documentAttachments,
+          authorizeActor: async (actor: DocumentActor): Promise<boolean> => {
+            if (!identity || !roleDirectory) {
+              throw new Error('Document subject authority unavailable');
+            }
+            // The current Host wire actor is explicitly a USER. Do not guess a
+            // service identity or substitute the operator if that user is absent.
+            // userById includes the durable account/membership liveness check.
+            const user = await identity.userById(actor.userId);
+            if (!user || user.status !== 'active' || user.tenantId !== actor.tenantId) {
+              return false;
+            }
+            return (await roleDirectory.getTenantStatus(actor.tenantId)) === 'active';
+          },
           tokens: new HostTokenSigner(
             Buffer.from(config.document.hostTokenKey, 'base64'),
             config.document.hostTokenTtlMs,
@@ -982,7 +1114,7 @@ export async function buildApp(
           )
         }
       : null;
-  // Office (P14-5b production wiring): executor for agent plugin.keeco/office
+  // Office (P14-5b production wiring): executor for agent plugin.keeco-office
   // plus the frontend plugin-tool HTTP path. Requires the Document store and
   // the artifact plane; without either the HTTP invoker stays null (503).
   let officeComputeHost: ComputeHost | null = null;
@@ -1005,20 +1137,33 @@ export async function buildApp(
   const pluginResolutions = agentPlatformStore
     ? new CandidatePluginResolutionService(agentPlatformStore)
     : null;
-  // Candidate configuration resolution (P12c batch 6 b-4c): the model and
-  // dependency revision resolver ports have no adapter in this profile, so
-  // POST /configuration-resolution answers the legacy bounded 503
-  // candidate_configuration_resolvers_unavailable; the detail endpoint reads
-  // the durable row without the ports.
+  // Model pins resolve against durable non-secret snapshots and live access.
+  // Skill pins prove exact revisions and bytes; Agent dependencies still refuse.
   const candidateConfigurations = agentPlatformStore
-    ? new CandidateConfigurationService(agentPlatformStore)
+    ? new CandidateConfigurationService(agentPlatformStore, {
+        models: modelPublicationRevisions
+          ? modelPublicationResolver(modelPublicationRevisions)
+          : null,
+        dependencies: skillPublications
+          ? skillPublicationResolver(skillPublications, (actor) =>
+              authorizeSkill(actor, 'workspace.access')
+            )
+          : null
+      })
     : null;
-  // Candidate validation evidence (P12c batch 6 b-4d): the list endpoint
-  // reads durable rows; recording stays service-internal until the
-  // StartValidation batch lands.
+  // Historical evidence is readable; only the server admission controller
+  // produces the checks consumed by the public admission operation.
   const candidateEvidence = agentPlatformStore
     ? new CandidateEvidenceService(agentPlatformStore)
     : null;
+  const agentAdmission =
+    agentPlatformStore && candidateConfigurations
+      ? new AgentAdmissionService(
+          agentPlatformStore,
+          candidateConfigurations,
+          authorizeAgentAuthoring
+        )
+      : null;
   // Installation desired configuration (P12c batch 6 b-4e): no external port —
   // manifest decoding is local, so the service is always constructible when a
   // store exists.
@@ -1092,7 +1237,9 @@ export async function buildApp(
   const quotaGuard = new QuotaGuard(
     redisConnection
       ? createRateLimiter(redisConnection, new RedisNamespace(config.redis!.keyPrefix))
-      : createInMemoryRateWindows()
+      : pool
+        ? createPgRateWindows(pool)
+        : createInMemoryRateWindows()
   );
   // Channel admission limiter (P15 batch 3): Redis window, fail CLOSED — the
   // binding-code claim flow travels this path, so a Redis outage rejects
@@ -1294,79 +1441,16 @@ export async function buildApp(
   };
   const databaseModelClient: ModelClient | null =
     catalogStore && catalogCredentials && modelPolicy
-      ? createDispatchModelClient({
+      ? createGovernedDispatchModelClient({
           store: catalogStore,
           policy: modelPolicy,
           credentials: catalogCredentials,
           fallbackPrincipal: runtimeModelPrincipal,
           resolveDefaultIdentifier: resolveDefaultModelId,
-          // Provider rpm quota (P09): consumed from the SAME single verified
-          // resolution, before the upstream call; tpm needs post-call token
-          // accounting — registered as a gap.
-          onQuota: async (binding) => {
-            // The migrated legacy catalog uses 0 for "no rpm limit"; keeco's
-            // schema reserves null for that. Both mean "do not enforce" —
-            // enforcing 0 would refuse every call.
-            if (binding.provider.rpmLimit === null || binding.provider.rpmLimit < 1) return;
-            await quotaGuard.enforceRequest({
-              tenantId: binding.model.tenantId,
-              subject: `provider:${binding.provider.id}:rpm`,
-              limit: binding.provider.rpmLimit,
-              windowMs: 60_000
-            });
-          },
-          // Metering and request tracing (追踪板块) compose per generate():
-          // one requestId shared by the usage ledger event and the trace row
-          // so a billed call correlates with its trace; tracing stays
-          // independent of metering so traces exist even when the usage
-          // ledger is unavailable.
-          ...(usageMeter || traceSink
-            ? {
-                wrap: (
-                  inner: ModelClient,
-                  binding: AuthorizedModelBinding,
-                  principal: ModelPrincipal
-                ) => {
-                  const requestId = `api:${randomUUID()}`;
-                  let client: ModelClient = inner;
-                  if (usageMeter) {
-                    client = createMeteredModelClient(client, usageMeter, {
-                      tenantId: binding.model.tenantId,
-                      // Metered as the run principal (the billable subject),
-                      // never as the worker.
-                      subjectUserId: principal.userId,
-                      requestId,
-                      modelCatalogId: binding.model.id,
-                      modelId: binding.model.modelId,
-                      routeId: binding.route.id,
-                      providerId: binding.provider.id,
-                      protocol: binding.route.protocol
-                    });
-                  }
-                  if (traceSink) {
-                    client = createTracedModelClient(
-                      client,
-                      {
-                        tenantId: binding.model.tenantId,
-                        userId: principal.userId,
-                        requestId,
-                        modelCatalogId: binding.model.id,
-                        modelId: binding.model.modelId,
-                        upstreamModel: binding.route.upstreamModelId,
-                        providerId: binding.provider.id,
-                        providerName: binding.provider.name,
-                        protocol: binding.route.protocol
-                      },
-                      {
-                        sink: traceSink,
-                        onError: (message) => app.log.warn({ component: 'traces' }, message)
-                      }
-                    );
-                  }
-                  return client;
-                }
-              }
-            : {})
+          quotaGuard,
+          usageMeter,
+          traceSink,
+          onError: (message) => app.log.warn({ component: 'traces' }, message)
         })
       : null;
   // Session-user inference (self gateway): an AD-HOC call — per-request
@@ -1474,20 +1558,37 @@ export async function buildApp(
     await bindingFiber; // activation settled (or startup fails honestly)
     executionBinding = runtime.context.executionBinding;
   }
+  const collaborationContext = new CollaborationContextService(collaborationStore, {
+    allowTrustedLocal: !identity
+  });
   const service = new AgentRunService({
+    contextReader: collaborationContext,
     store: runStore,
     targets,
     authority: config.runtime.authority,
     scope,
     workerId: config.runtime.workerId,
     leaseTtlMs: config.runtime.leaseTtlMs,
+    // O05: bounded concurrent dispatch + lease renewal for long calls. null
+    // lets the service derive leaseTtlMs/3 (floor 500ms).
+    maxConcurrentAttempts: config.runtime.maxConcurrentAttempts,
+    ...(config.runtime.leaseRenewIntervalMs !== null
+      ? { leaseRenewIntervalMs: config.runtime.leaseRenewIntervalMs }
+      : {}),
     context: runtime.agentContext,
+    principalScope: true,
     // E01 authenticated mode: the official execution-binding plugin (mounted
     // on the platform runtime context) is the single admission authority —
     // submission resolves and seals, dispatch revalidates the sealed facts,
     // recovery quarantines binding-less active runs. Without identity the
     // trusted-local profile keeps its documented binding-free semantics.
-    ...(executionBinding ? { resolver: executionBinding, revalidator: executionBinding } : {}),
+    ...(executionBinding
+      ? {
+          resolver: executionBinding,
+          revalidator: executionBinding,
+          instructions: executionBinding
+        }
+      : {}),
     // E01 H1 (round-9 production wiring): the authoritative history reader
     // over the SAME ledger this service dispatches from. Submissions that
     // carry server-validated prior-run references now validate and load
@@ -1505,11 +1606,43 @@ export async function buildApp(
           : observation.message
       })
   });
+  const collaborationDefaults = pool ? new PgCollaborationDefaultsStore(pool) : null;
+  const collaborationObservations = pool ? new PgCollaborationObservations(pool) : null;
+  const collaborationResources =
+    pool && documentStore
+      ? new CollaborationResourceService(
+          new PgCollaborationResources(pool),
+          new DocumentResourceSources(documentStore, documentAttachments)
+        )
+      : null;
+  const resourceProjection =
+    pool && collaborationResources
+      ? new PgCollaborationResourceProjection(pool, collaborationResources, async (actor) => {
+          if (!identity || !roleDirectory)
+            throw new Error('Resource subject authority unavailable');
+          const user = await identity.userById(actor.userId);
+          return (
+            !!user &&
+            user.status === 'active' &&
+            user.tenantId === actor.tenantId &&
+            (await roleDirectory.getTenantStatus(actor.tenantId)) === 'active'
+          );
+        })
+      : null;
   const collaboration = new CollaborationService({
+    ...(resourceProjection ? { resourceProjection } : {}),
+    ...(collaborationObservations ? { observations: collaborationObservations } : {}),
+    ...(collaborationDefaults ? { defaults: collaborationDefaults } : {}),
+    context: collaborationContext,
     store: collaborationStore,
     runs: service,
     runLedger: runStore,
     scope,
+    // O04: fan-out branches resolve through the real admission chain
+    // (installation → release pin → revision digest → candidate → live
+    // decision), never the default stand-in. Trusted-local (no database)
+    // keeps the documented default resolver.
+    ...(agentLifecycle ? { publishedAgents: publishedAgentResolverOf(agentLifecycle) } : {}),
     onObservation: (observation) =>
       monitor.record({
         layer: observation.layer,
@@ -1537,9 +1670,9 @@ export async function buildApp(
   // through the migrated collaboration service. The starter is the legacy
   // orchestration adapter port: channel session id = collaboration id,
   // command/request-key replay dedupes runs, created=false on exact replay.
-  // The bridge is always the default conversations port (the service is
-  // composed for both PG and in-memory stores); the test seam can still
-  // inject a stub, and the identity gate remains the admission boundary.
+  // Without the collaboration service this falls back to the unwired stub;
+  // the service is always composed (PG or in-memory store), so the default
+  // bridge is live and the identity gate remains the admission boundary.
   const channelInbound = new InboundService({
     identities: options.channelIdentities ?? channelIdentityResolver,
     conversations:
@@ -1548,7 +1681,8 @@ export async function buildApp(
         collaboration,
         scope
       }),
-    launcher: channelCompletion && channelReconciler ? (options.channelLauncher ?? channelLauncher) : null,
+    launcher:
+      channelCompletion && channelReconciler ? (options.channelLauncher ?? channelLauncher) : null,
     completion: channelCompletion,
     routes: channelReconciler,
     outbound: channelOutbound,
@@ -1581,15 +1715,33 @@ export async function buildApp(
       }));
     }
   };
-  const coreMemory = pool
-    ? new CoreMemoryService({
-        collaborations: coreMemoryCollaborationAccess,
-        memory: new PgCoreMemoryCollaborationStore(pool),
-        identities: new PgCoreMemoryIdentityStore(pool),
-        agents: new PgCoreMemoryAgentStore(pool),
-        guide: loadBundledCoreMemoryGuide()
-      })
-    : null;
+  if (pool) {
+    memoryFiber = runtime.context.plugin(
+      createMemoryPlugin({
+        stores: new PgMemoryStoreRepository(pool),
+        core: {
+          collaborations: coreMemoryCollaborationAccess,
+          memory: new PgCoreMemoryCollaborationStore(pool),
+          identities: new PgCoreMemoryIdentityStore(pool),
+          agents: new PgCoreMemoryAgentStore(pool),
+          guide: loadBundledCoreMemoryGuide()
+        }
+      }),
+      memoryConfigSchema.parse({})
+    );
+    await memoryFiber;
+    memoryStores = runtime.context.memory.stores;
+    coreMemory = runtime.context.memory.core;
+    memoryWorkbenchFiber = runtime.context.plugin(
+      createMemoryWorkbenchPlugin({
+        store: new PgMemoryWorkbenchStore(pool),
+        plugins: memoryWorkbenchPlugins
+      }),
+      memoryWorkbenchConfigSchema.parse({})
+    );
+    await memoryWorkbenchFiber;
+    memoryWorkbench = runtime.context.memoryWorkbench.workbench;
+  }
   // Matter (协作事项, P16 batch 6/7a): board, members, memory, workspace and
   // collaboration binding surfaces. Database-backed only; without a pool the
   // routes stay unmounted (honest 404), like the legacy module.
@@ -1679,6 +1831,33 @@ export async function buildApp(
   const tickMs = Math.max(5_000, Math.floor(config.runtime.leaseTtlMs / 2));
   const dispatcher = setInterval(kickExecution, tickMs);
   dispatcher.unref();
+  // Resume durable work as soon as the application is ready. Waiting for the
+  // lease-renewal interval leaves terminal projection repairs idle after restart.
+  app.addHook('onReady', async () => {
+    kickExecution();
+  });
+  let automation: AutomationHost | null = null;
+  let automationFiber: Fiber | null = null;
+  if (pool && executionBinding && agentLifecycle) {
+    automationFiber = runtime.context.plugin(
+      createAutomationPlugin({
+        pool,
+        execution: new NativeAutomationExecution({
+          pool,
+          ledger: runStore,
+          runs: service,
+          resolver: executionBinding,
+          lifecycle: agentLifecycle,
+          workspaceId: scope.workspaceId,
+          onAdmitted: kickExecution
+        }),
+        onError: () => app.log.error('Automation pass failed; durable work remains recoverable')
+      })
+    );
+    await automationFiber;
+    automation = runtime.context.automation;
+  }
+
   // Channel outbox dispatcher + run-completion reconciler (P15 batch 3): the
   // composition root drives the legacy 2s scan loops; both are durable PG
   // workers, so process shutdown simply stops ticking (leases recover).
@@ -1771,12 +1950,37 @@ export async function buildApp(
         }, config.traces.archiveIntervalMinutes * 60_000)
       : null;
   traceArchiveTick?.unref();
+  const personalSpaceCleanup = pool
+    ? new PersonalSpaceCleanup(pool, blobStore, traceObjectStore)
+    : null;
+  let cleanupPass = Promise.resolve();
+  const cleanupTick = personalSpaceCleanup
+    ? setInterval(() => {
+        cleanupPass = cleanupPass
+          .then(() => personalSpaceCleanup.runOnce())
+          .catch((error: unknown) => {
+            app.log.warn(
+              { component: 'personal-space-cleanup', err: error },
+              'Personal-space byte cleanup remains pending'
+            );
+          });
+      }, 30000)
+    : null;
+  cleanupTick?.unref();
   app.decorateRequest('sessionPrincipal', null);
+  app.decorateRequest('accountPrincipal', null);
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id);
     if (request.url.startsWith('/api/')) reply.header('cache-control', 'no-store');
     if (!sessionGuard) return;
     const pathname = request.url.split('?')[0]!;
+    // Random receipts survive session erasure and expose only ID/status.
+    if (
+      request.method === 'GET' &&
+      (pathname === '/api/v1/account/deletion-status' ||
+        pathname === '/api/v1/account/closure-status')
+    )
+      return;
     if (
       !PROTECTED_API_PREFIXES.some(
         (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
@@ -1832,31 +2036,57 @@ export async function buildApp(
   });
   app.addHook('onClose', async () => {
     usageFlusher?.stop();
-    // Waits for an in-flight non-model replay; the pool stays open until the
-    // shared cleanup below ends it.
-    await nonModelUsage?.close();
-    // Installed-MCP owner (round 22): suspends every served binding after
-    // confirming its IO closed. Must complete BEFORE the pool ends — the
-    // owner persists binding state through it (P25d: owner.close() precedes
-    // the standard plugin service, which itself owns no resources).
-    await installedMcp?.close();
-    // Any elicitation still parked must resolve 'cancel' before the pool ends.
+    if (cleanupTick) clearInterval(cleanupTick);
     mcpInputDecisions?.close();
-    await officeRuntime?.close();
-    if (officeRuntime) {
-      unregisterTrustedPluginExecutorInstance(officeRuntime.executor);
-    }
-    if (officeComputeHost) await officeComputeHost.dispose();
-    const results = await Promise.allSettled([
+    // Borrowers drain before the infrastructure owners. One failed owner must
+    // not skip the other releases or strand the database pool.
+    const businessRelease = await Promise.allSettled([
+      cleanupPass,
+      // Cordis disposal reports callback failures through its logger; await the
+      // resource owner directly as well so shutdown failure remains observable.
+      automation?.close(),
+      automationFiber?.dispose(),
+      nonModelUsage?.close(),
+      installedMcp?.close(),
+      (async () => {
+        const officeRelease = await Promise.allSettled([officeRuntime?.close()]);
+        if (officeRuntime) unregisterTrustedPluginExecutorInstance(officeRuntime.executor);
+        const computeRelease = await Promise.allSettled([officeComputeHost?.dispose()]);
+        const failures = [...officeRelease, ...computeRelease].filter(
+          (result): result is PromiseRejectedResult => result.status === 'rejected'
+        );
+        if (failures.length)
+          throw new AggregateError(
+            failures.map((result) => result.reason),
+            'Office cleanup failed'
+          );
+      })(),
+      teamSpaceFiber?.dispose(),
+      accountIdentityFiber?.dispose(),
+      memoryFiber?.dispose(),
+      memoryWorkbenchFiber?.dispose()
+    ]);
+    const infrastructureRelease = await Promise.allSettled([
       runtime.close(),
       sandbox?.close(),
-      redisConnection?.close(),
-      pool?.end()
+      redisConnection?.close()
     ]);
-    const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    const poolRelease = await Promise.allSettled([pool?.end()]);
+    const failed = [...businessRelease, ...infrastructureRelease, ...poolRelease].filter(
+      (result): result is PromiseRejectedResult => result.status === 'rejected'
+    );
+    for (const failure of failed)
+      monitor.record({
+        layer: 'L5',
+        level: 'error',
+        component: 'api',
+        name: 'resource.cleanup_failed',
+        message:
+          failure.reason instanceof Error ? failure.reason.message : 'resource cleanup failed'
+      });
     if (failed.length)
       throw new AggregateError(
-        failed.map((r) => r.reason),
+        failed.map((result) => result.reason),
         'Resource cleanup failed'
       );
   });
@@ -2069,6 +2299,8 @@ export async function buildApp(
       return status();
     });
     app.get('/api/v1/monitor/events', async () => monitor.snapshot());
+    if (accountParticipation) registerAccountContextRoutes(app, accountParticipation);
+    if (teamSpaces) registerTeamSpaceRoutes(app, teamSpaces);
     registerRunRoutes(app, {
       service,
       store: runStore,
@@ -2098,6 +2330,28 @@ export async function buildApp(
     registerCollaborationRoutes(app, {
       service: collaboration,
       monitor,
+      workspaceId: scope.workspaceId,
+      ...(identity
+        ? {
+            revalidateSession: async (request: import('fastify').FastifyRequest) => {
+              const token = readSessionToken(request.headers.cookie, config.identity.cookieName);
+              const current =
+                token && sessionGuard
+                  ? await sessionGuard
+                      .resolve(token, request.sessionPrincipal?.user.id)
+                      .catch((error: unknown) => {
+                        if (error instanceof ParticipationError) return null;
+                        throw error;
+                      })
+                  : null;
+              return (
+                current !== null &&
+                current.user.id === request.sessionPrincipal?.user.id &&
+                current.user.tenantId === request.sessionPrincipal.user.tenantId
+              );
+            }
+          }
+        : {}),
       kickExecution,
       // E01: outer runs persist the session principal from the first durable
       // write; every continuation inherits it through the ledger.
@@ -2111,8 +2365,11 @@ export async function buildApp(
     registerCollaborationLegacyRoutes(app, {
       service: collaboration,
       monitor,
-      guard: sessionGuard
+      guard: sessionGuard,
+      workspaceId: scope.workspaceId
     });
+    registerCollaborationObservationRoutes(app, collaborationObservations);
+    registerCollaborationResourceRoutes(app, collaborationResources, resourceProjection);
     // Enterprise OAuth login flows: authorize redirects, code-for-token
     // callbacks, config readiness, email-OTP and forgot-password (honest
     // 503 until SMTP is composed). These are the login surface — they sit
@@ -2137,6 +2394,7 @@ export async function buildApp(
       registerSelfGatewayRoutes(app, {
         pool: pool!,
         keys: gatewayKeys,
+        ...(pool ? { securityPolicies: new GatewaySecurityPolicyService(pool) } : {}),
         modelCall: sessionModelCall,
         listAuthorizedModels: async (tenantId) => {
           if (!catalogStore) return [];
@@ -2159,6 +2417,7 @@ export async function buildApp(
       // as the self gateway; uncomposed protocol variants answer honest 503.
       registerGatewayRoutes(app, {
         keys: gatewayKeys,
+        securityPolicies: new GatewaySecurityPolicyService(pool),
         modelCall: sessionModelCall,
         listAuthorizedModels: async (tenantId) => {
           if (!catalogStore) return [];
@@ -2188,6 +2447,9 @@ export async function buildApp(
         if (pool) {
           registerRuntimeExecRoutes(app, {
             pool,
+            ledger: runStore,
+            runs: service,
+            workspaceId: scope.workspaceId,
             authorize: async (actor, permission) =>
               hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
             resolveActor: (request) => {
@@ -2258,10 +2520,29 @@ export async function buildApp(
                 }
               });
             }
+            // Enterprise codes (D8 ToB entry): issue/revoke/list for
+            // organization admins, public resolve, authenticated redeem.
+            if (pool) {
+              registerEnterpriseCodeRoutes(app, {
+                codes: new EnterpriseCodeService({ pool }),
+                authorize: async (actor, permission) =>
+                  hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+                resolveActor: (request) => {
+                  const principal = request.sessionPrincipal;
+                  return principal
+                    ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+                    : null;
+                }
+              });
+            }
             // Residual batch: every remaining pending endpoint.
             if (pool) {
               registerResidualRoutes(app, {
                 pool,
+                ...(secretsBox
+                  ? { orgSync: new OrgSyncService(pool, orgSnapshotLoader(pool, secretsBox)) }
+                  : {}),
+                ...(skills ? { skillImports: new SkillImportService(skills) } : {}),
                 resolveActor: (request) => {
                   const principal = request.sessionPrincipal;
                   return principal
@@ -2281,6 +2562,25 @@ export async function buildApp(
       }
     }
     registerAuthRoutes(app, {
+      ...(accountIdentity ? { accounts: accountIdentity } : {}),
+      ...(sessionGuard ? { resolveSession: sessionGuard.resolve } : {}),
+      ...(personalSpaceCleanup ? { cleanup: personalSpaceCleanup } : {}),
+      ...(pool
+        ? {
+            preparePurge: async (tenantId: string) => {
+              const personal = await pool.query(
+                "SELECT 1 FROM identity_tenants WHERE id=$1 AND kind='personal'",
+                [tenantId]
+              );
+              if (!personal.rowCount) return;
+              const active = await pool.query<{ id: string }>(
+                "SELECT id FROM agent_runs WHERE tenant_id=$1 AND status NOT IN ('succeeded','failed','canceled')",
+                [tenantId]
+              );
+              for (const run of active.rows) await service.cancel(run.id);
+            }
+          }
+        : {}),
       identity,
       cookie: { name: config.identity.cookieName, secure: config.identity.cookieSecure },
       hostname: config.server.host,
@@ -2293,6 +2593,7 @@ export async function buildApp(
     if (modelCatalog) {
       registerModelCatalogRoutes(app, {
         service: modelCatalog,
+        revisions: modelPublicationRevisions,
         resolveActor: async (request): Promise<CatalogActor> => {
           const principal = request.sessionPrincipal;
           if (!principal)
@@ -2306,10 +2607,23 @@ export async function buildApp(
       });
     }
     // Legacy runtime-mode catalog projection consumed by the imported
-    // frontend; readiness is honest: only the model harness contract is
-    // satisfied today, other modes list as unavailable with a reason.
+    // frontend. The current native driver truthfully implements only the
+    // adaptive ReAct loop; every other catalog mode remains unavailable.
+    const runtimeModeReadinessFor = async (tenantId: string, userId: string) => {
+      if (!modelCatalog)
+        return nativeRuntimeModeReadiness(options.modelClient !== undefined || provider !== null);
+      try {
+        const models = await modelCatalog.listModelsForUser(
+          { tenantId, userId, admin: false },
+          'execution'
+        );
+        return nativeRuntimeModeReadiness(models.length > 0);
+      } catch {
+        return nativeRuntimeModeReadiness(false);
+      }
+    };
     registerRuntimeModeRoutes(app, {
-      satisfiedContracts: new Set(modelCatalog ? ['harness.model.v1'] : [])
+      resolveReadiness: ({ tenantId, userId }) => runtimeModeReadinessFor(tenantId, userId)
     });
     // Browser RUM ingress (public by contract, bounded and non-identifying).
     registerTelemetryRoutes(app, { monitor });
@@ -2745,13 +3059,13 @@ export async function buildApp(
       });
     }
     // Skill surface — unified /api/v1 convention (scope from auth, legacy
-    // self paths as thin aliases). Reads: workspace.access; writes:
-    // workspace.content.manage; draft: any authenticated user.
+    // self paths as thin aliases). Personal ownership or directory permission
+    // authorizes catalog access; private drafts always remain author-scoped.
     if (pool) {
       registerSkillRoutes(app, {
         service: skills,
-        authorize: async (actor, permission) =>
-          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+        publications: skillPublications,
+        authorize: authorizeSkill,
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;
           return principal
@@ -2796,11 +3110,19 @@ export async function buildApp(
     if (agentPlatform) {
       registerAgentCenterRoutes(app, { service: agentPlatform });
     }
-    // Automation reads return an honest empty state until the scheduler
-    // domain migrates; writes fail loudly with 501 (see automations.ts).
-    registerAutomationRoutes(app);
+    // Automation uses owner-scoped persistence and the published native execution adapter.
+    registerAutomationRoutes(app, {
+      service: automation,
+      resolveActor: (request) =>
+        request.sessionPrincipal
+          ? {
+              tenantId: request.sessionPrincipal.user.tenantId,
+              userId: request.sessionPrincipal.user.id
+            }
+          : null
+    });
     if (pool) {
-      registerCollaborationDefaultsRoutes(app, pool);
+      registerCollaborationDefaultsRoutes(app, collaborationDefaults!);
       registerUsageStatisticsRoutes(app, pool);
       registerTraceRoutes(app, {
         pool,
@@ -3040,6 +3362,7 @@ export async function buildApp(
     if (agentLifecycle) {
       registerAgentLifecycleRoutes(app, {
         lifecycle: agentLifecycle,
+        admission: agentAdmission,
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;
           if (!principal)
@@ -3057,8 +3380,7 @@ export async function buildApp(
         pool,
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;
-          if (!principal)
-            throw new Error('Agent debug route reached without a session principal');
+          if (!principal) throw new Error('Agent debug route reached without a session principal');
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id
@@ -3066,10 +3388,11 @@ export async function buildApp(
         }
       });
     }
-    if (agentConstruction && ociStudio) {
+    if (agentConstruction && ociStudio && nativeAgentBuild) {
       registerAgentConstructionRoutes(app, {
         construction: agentConstruction,
         ociStudio,
+        nativeBuild: nativeAgentBuild,
         resolveActor: async (request) => {
           const principal = request.sessionPrincipal;
           if (!principal)
@@ -3147,9 +3470,11 @@ export async function buildApp(
         }
       });
     }
+    if (nativeAgentBuild) registerAgentNativeBuildRoutes(app, nativeAgentBuild);
     if (candidateEvidence) {
       registerAgentCandidateEvidenceRoutes(app, {
         evidence: candidateEvidence,
+        admission: agentAdmission,
         resolveActor: async (request) => {
           const principal = request.sessionPrincipal;
           if (!principal)
@@ -3225,15 +3550,31 @@ export async function buildApp(
       service: collaboration,
       monitor,
       kickExecution,
+      workspaceId: config.runtime.workspaceId,
+      resolveRuntimeMode: async ({ tenantId, userId, selection }) =>
+        tenantId && userId
+          ? resolveNativeRuntimeMode(
+              tenantId,
+              userId,
+              selection,
+              await runtimeModeReadinessFor(tenantId, userId)
+            )
+          : null,
       // Connection-lifetime session revocation (P01/P06): when identity is
       // active, established collaboration sockets re-validate periodically
       // and before every command. Trusted-local (no identity) keeps the
       // legacy ungated semantics.
-      ...(identity
+      ...(sessionGuard
         ? {
             sessionRevalidation: {
-              validate: (token: string) =>
-                identity.resolveSession(token).then((live) => live !== null)
+              validate: (token: string, contextId?: string) =>
+                sessionGuard
+                  .resolve(token, contextId)
+                  .then((live) => live !== null)
+                  .catch((error: unknown) => {
+                    if (error instanceof ParticipationError) return false;
+                    throw error;
+                  })
             }
           }
         : {})

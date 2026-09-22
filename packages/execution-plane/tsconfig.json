@@ -1,0 +1,71 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../agent-platform"
+    },
+    {
+      "path": "../agent-runtime"
+    },
+    {
+      "path": "../artifacts"
+    },
+    {
+      "path": "../config"
+    },
+    {
+      "path": "../identity"
+    },
+    {
+      "path": "../model-gateway"
+    },
+    {
+      "path": "../plugin-platform"
+    },
+    {
+      "path": "../secrets"
+    },
+    {
+      "path": "../skills"
+    },
+    {
+      "path": "../storage"
+    },
+    {
+      "path": "../agent-context"
+    },
+    {
+      "path": "../quota"
+    },
+    {
+      "path": "../redis"
+    },
+    {
+      "path": "../usage"
+    },
+    {
+      "path": "../traces"
+    },
+    {
+      "path": "../document"
+    },
+    {
+      "path": "../office"
+    },
+    {
+      "path": "../automation"
+    },
+    {
+      "path": "../contracts"
+    },
+    {
+      "path": "../collaboration"
+    }
+  ]
+}

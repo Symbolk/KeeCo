@@ -140,6 +140,7 @@ import {
 import { registerChannelRoutes } from './channels.js';
 import { createFeishuChannelAdapter } from './channels-feishu.js';
 import { createWecomChannelAdapter } from './channels-wecom.js';
+import { createDingtalkChannelAdapter } from './channels-dingtalk.js';
 import { registerChannelHostRoutes, type ChannelHostBinder } from './channel-host.js';
 import { DocumentHostAttachments } from './document-attachments.js';
 import { registerDocumentHostRoutes } from './document-host.js';
@@ -909,18 +910,21 @@ export async function buildApp(
   // bridging stay unwired ports until P01/P12 land — admission fails bounded,
   // never faked.
   //
-  // Production profile (P19 batches 34-36): the feishu and wecom adapters ARE
+  // Production profile (P19 batches 34-37): the feishu and wecom adapters ARE
   // composed on the database credentials plane (0070+0071+0072) as fidelity
   // ports of the legacy Go plugins — signature-verified ingress and the real
-  // console verification echoes. With no credential row a decoder fails
-  // closed (channel_event_credentials → 503 channel_event_unavailable), so
-  // registering adapters never widens the admitted set. The test seam
-  // (options.channelAdapters) takes precedence unchanged.
+  // console verification echoes; the dingtalk adapter is the legacy
+  // send-only plugin's outbound port. With no credential row a provider
+  // surface fails closed (channel_event_credentials → 503
+  // channel_event_unavailable for ingress; sender_unavailable for the
+  // outbox), so registering adapters never widens the admitted set. The
+  // test seam (options.channelAdapters) takes precedence unchanged.
   const channelCredentialsReader = pool ? new PgChannelCredentialsReader(pool) : null;
   const productionChannelAdapters = channelCredentialsReader
     ? [
         createFeishuChannelAdapter({ credentials: channelCredentialsReader }),
-        createWecomChannelAdapter({ credentials: channelCredentialsReader })
+        createWecomChannelAdapter({ credentials: channelCredentialsReader }),
+        createDingtalkChannelAdapter({ credentials: channelCredentialsReader })
       ]
     : [];
   const channelRegistry = new ChannelRegistry(options.channelAdapters ?? productionChannelAdapters);

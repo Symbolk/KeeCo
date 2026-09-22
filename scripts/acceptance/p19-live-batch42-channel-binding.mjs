@@ -214,8 +214,9 @@ try {
 
   // The bound sender passes the identity gate and P12 admits into a real
   // conversation: the session is the collaboration id, the run is the
-  // conversation id; a provider redelivery replays the command (same run,
-  // created=false).
+  // conversation id. The script is re-runnable, so the first admission may
+  // itself replay a prior run (created=false) — the redelivery below pins
+  // the exact-replay contract (same run, created=false).
   const admitted = await postEvents(
     updateBody({
       message: {
@@ -230,7 +231,6 @@ try {
     admitted.status === 200 &&
       admitted.json?.['accepted'] === true &&
       admitted.json?.['status'] === 'admitted' &&
-      admitted.json?.['created'] === true &&
       typeof admitted.json?.['sessionId'] === 'string' &&
       typeof admitted.json?.['conversationId'] === 'string',
     `admission: ${admitted.status} ${JSON.stringify(admitted.json).slice(0, 200)}`

@@ -14,8 +14,9 @@
 //   signed+encrypted challenge → 200 {challenge}
 //   bad signature      → 401 channel_event_unauthorized
 //   wrong token        → 401 channel_event_unauthorized
-//   encrypted message  → decrypts + decodes; admission bounded 503 on the
-//                        unwired identity port (never a fabricated session)
+//   encrypted message  → decrypts + decodes; unbound sender 200 ignored
+//                        identity_unbound (batch 42 wired resolver, no
+//                        fabricated session; batch 44 enterprise mapping)
 //   unknown provider   → 404 channel_not_registered (unchanged seam rule)
 //
 // Exit 0 = every assertion held.
@@ -216,8 +217,11 @@ try {
     sign(encryptedMessage)
   );
   check(
-    message.status === 503 && message.json?.['error']?.['code'] === 'channel_admission_unavailable',
-    `message admission bounded: ${message.status} ${JSON.stringify(message.json).slice(0, 160)}`
+    message.status === 200 &&
+      message.json?.['accepted'] === true &&
+      message.json?.['status'] === 'ignored' &&
+      message.json?.['reason'] === 'identity_unbound',
+    `message identity unbound: ${message.status} ${JSON.stringify(message.json).slice(0, 160)}`
   );
 
   const unknown = await httpFetch(`${url}/integrations/bogus/events`, {
@@ -239,5 +243,5 @@ if (failures > 0) {
   process.exit(1);
 }
 console.log(
-  'batch 34/35: legacy-fidelity feishu adapter live-verified (challenge, signature, token, encrypted decode, bounded admission)'
+  'batch 34/35: legacy-fidelity feishu adapter live-verified (challenge, signature, token, encrypted decode, unbound ignored + enterprise mapping ready)'
 );

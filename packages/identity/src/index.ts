@@ -34,6 +34,14 @@ export {
   type LegacyPasswordRestoreRow
 } from './legacy-migration.js';
 export { LoginThrottle, type LoginAttemptInfo } from './throttle.js';
+export {
+  EnterpriseCodeError,
+  EnterpriseCodeService,
+  normalizeEnterpriseCode,
+  type EnterpriseCodeFailure,
+  type EnterpriseCodeRecord,
+  type EnterpriseCodeServiceOptions
+} from './enterprise-codes.js';
 // P19 batch 40: channel identity binding plane (P01) — fidelity port of the
 // legacy identity channel_binding.go / channel_access.go: short-lived
 // single-use binding codes (wechat/telegram) + the durable binding table as
@@ -65,6 +73,7 @@ export {
   type ExternalIdentityBindingRepository
 } from './channel-binding.js';
 export { PgExternalIdentityBindingRepository } from './channel-binding-pg.js';
+export { PgChannelEnterpriseTenantReader } from './channel-enterprise-pg.js';
 export {
   IDENTITY_ERRORS,
   IdentityService,

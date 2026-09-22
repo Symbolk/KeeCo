@@ -38,6 +38,7 @@ import {
   IdentityAuthorizationService,
   IdentityService,
   LoginThrottle,
+  PgChannelEnterpriseTenantReader,
   PgExternalIdentityBindingRepository,
   PgIdentityAuditWriter,
   PgIdentityStore,
@@ -1201,11 +1202,11 @@ export async function buildApp(
           };
     }
   };
-  // Identity resolution for admission (P01 batch 42): channel-only providers
-  // resolve through the durable binding; the enterprise corp-tenant mapping
-  // (feishu/wecom/dingtalk enabled-provider tenants) is the remaining
-  // enterprise-authorization gap, so those providers stay bounded unbound
-  // rather than resolving through a mapping that does not exist yet.
+  // Identity resolution for admission (P01 batch 42 + enterprise batch 44):
+  // channel-only providers resolve through the durable binding; enterprise
+  // providers (feishu/wecom/dingtalk) resolve through the enabled-provider
+  // corp → tenant mapping over enterprise_auth_settings (0059) plus the
+  // binding in that tenant — the legacy ResolveActor contract verbatim.
   const channelIdentityResolver: ChannelIdentityResolver = pool
     ? {
         resolveActor: async (provider, providerTenantId, providerUserId) => {
@@ -1226,7 +1227,7 @@ export async function buildApp(
                       : { id: String(row['id']), status: String(row['status']) };
                   }
                 },
-                enterprise: null
+                enterprise: new PgChannelEnterpriseTenantReader(pool)
               },
               provider,
               providerTenantId,

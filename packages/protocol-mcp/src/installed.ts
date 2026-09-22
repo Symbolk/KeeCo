@@ -144,6 +144,12 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       if (!Number.isSafeInteger(value) || value < 1) denied('invalid_limits');
   }
 
+  /** Current-process liveness fence for catalog projections; durable `ready` alone is insufficient. */
+  isOwnedReady(bindingId: string): boolean {
+    const binding = this.live.get(bindingId);
+    return binding?.ready === true && !binding.stop.signal.aborted;
+  }
+
   // ---------------------------------------------------------------- policy
 
   private async allowed(

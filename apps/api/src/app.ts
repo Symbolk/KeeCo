@@ -346,6 +346,7 @@ import { registerAgentDebugRoutes } from './agent-debug.js';
 import { registerAgentConstructionRoutes } from './agent-construction.js';
 import { registerAgentRuntimePackageRoutes } from './agent-runtime-package.js';
 import { registerAgentPluginRoutes } from './agent-plugins.js';
+import { StandardMcpPluginCatalog } from './standard-mcp-catalog.js';
 import { registerAgentPluginResolutionRoutes } from './agent-plugin-resolutions.js';
 import { registerAgentCandidateConfigurationRoutes } from './agent-candidate-configuration.js';
 import { registerAgentCandidateEvidenceRoutes } from './agent-candidate-evidence.js';
@@ -887,15 +888,24 @@ export async function buildApp(
           decisions: mcpInputDecisions
         })
       : null;
+  const standardPluginStore = pool ? new PgPluginPlatformStore(pool) : null;
   const standardPlugins =
-    pool && artifacts && standardAuthority
-      ? new StandardPluginService(new PgPluginPlatformStore(pool), {
+    standardPluginStore && artifacts && standardAuthority
+      ? new StandardPluginService(standardPluginStore, {
           artifacts,
           authority: standardAuthority,
           owners: installedMcp ? { 'mcp-server': installedMcp } : {}
         })
       : null;
   standardPluginsRef.current = standardPlugins;
+  const standardMcpCatalog =
+    standardPluginStore && installedMcpStore && installedMcp
+      ? new StandardMcpPluginCatalog({
+          standard: standardPluginStore,
+          installed: installedMcpStore,
+          isOwnedReady: (bindingId) => installedMcp.isOwnedReady(bindingId)
+        })
+      : null;
   // MCP executors (P25d, round-22): one executor per operator-declared served
   // package (config.mcp.servedPackages), registered BEFORE createPluginTarget
   // snapshots the registry below. Operations are a live projection of
@@ -3421,12 +3431,12 @@ export async function buildApp(
         }
       });
     }
-    // Agent plugin catalog (P12c batch 6 b-4a): the catalog port has no
-    // adapter in this profile, so both endpoints answer the legacy nil-port
-    // 503 until the plugin-platform projection plane lands (P10 later batch).
+    // Agent plugin catalog: project only active, currently owned standard MCP
+    // bindings. Imported/installed-only rows and stale durable bindings remain
+    // invisible, so selection never promises a plugin this process cannot call.
     if (agentPlatformStore) {
       registerAgentPluginRoutes(app, {
-        catalog: null,
+        catalog: standardMcpCatalog,
         resolveActor: async (request) => {
           const principal = request.sessionPrincipal;
           if (!principal) throw new Error('Agent plugin route reached without a session principal');

@@ -182,6 +182,13 @@ call is `succeeded`, the peer observed `tools/call`, the second request contains
 and the outer collaboration reaches `succeeded`. This is an integration fixture, not evidence for
 a real third-party model provider.
 
+That private-schema PostgreSQL/official-SDK path now also rotates the worker after a successful
+tool round trip, resumes the same published Agent and MCP installation under a fresh owner instance,
+then checks three failure boundaries: cancelling during the native approval wait settles the outer
+run as `cancelled` without another tool call; a model HTTP 503 settles it as `failed`; and an MCP
+`isError` tool result settles it as `failed` with exactly one failing tool call. These assertions
+do not yet simulate an abrupt owner crash or cancellation while a remote tool is already in flight.
+
 A subsequent real Chrome run used the unchanged client and a private PostgreSQL schema on
 `127.0.0.1:4311`: register a personal account, import/approve/enable an official-SDK MCP peer,
 publish and install a native Agent with database model and plugin pins, select that Agent in the
@@ -605,8 +612,9 @@ catalog is not evidence that the source records were deleted.
 
 1. Verify the spaced-name installed-Agent path in Chrome with an isolated live package/Agent,
    and evaluate the remaining extra-composer-tag combinations without changing the client source.
-2. Extend the published-Agent worker integration to in-flight cancellation, owner loss and model
-   or tool failure, verifying no duplicate external side effect and correct outer settlement.
+2. Extend the published-Agent worker integration from verified graceful rotation and settled
+   failures to abrupt owner loss and in-flight cancellation, checking the exact external side-effect
+   receipt and outer settlement under those races.
 3. Bind generic market releases to verified standard package bytes, then exercise the full
    market discovery/install/activation/retirement path with a controlled browser fixture.
 4. Add the standard `agent-skill` owner, then close the browser CSP issue independently.

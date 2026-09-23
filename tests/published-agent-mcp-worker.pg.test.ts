@@ -28,7 +28,7 @@ const pluginSchema = 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json
 const mcpSchema = 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json';
 
 describePg('published Agent + installed MCP + independent worker (PostgreSQL)', () => {
-  it('executes an automatically pinned Agent plugin only after approval on a recovered worker', async () => {
+  it('executes a pinned Agent plugin and settles cancellation and failures across worker rotation', async () => {
     const loaded = await loadConfig('.local/test-database.yaml');
     if (!loaded.database) throw new Error('Integration database is not configured');
     const schema = `agent_mcp_worker_${randomBytes(8).toString('hex')}`;
@@ -45,17 +45,23 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
       const toolReply = (body['messages'] as { role: string; content: string }[] | undefined)?.find(
         (message) => message.role === 'tool'
       );
-      if (modelRequests.length > 1 && !toolReply?.content.includes('from-model')) {
+      if (JSON.stringify(body['messages']).includes('force model failure')) {
+        response.writeHead(503, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ error: 'Fixture model failure' }));
+        return;
+      }
+      if (toolReply && !toolReply.content.includes('from-model')) {
         response.writeHead(500, { 'content-type': 'application/json' });
         response.end(JSON.stringify({ error: 'MCP result did not reach the model' }));
         return;
       }
       const tool = (body['tools'] as { function: { name: string } }[] | undefined)?.[0];
+      const failTool = JSON.stringify(body['messages']).includes('force tool failure');
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(
         JSON.stringify({
           choices: [
-            modelRequests.length === 1
+            !toolReply
               ? {
                   finish_reason: 'tool_calls',
                   message: {
@@ -68,7 +74,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
                         function: {
                           name: tool?.function.name,
                           arguments: JSON.stringify({
-                            operation: 'echo',
+                            operation: failTool ? 'error' : 'echo',
                             arguments: { value: 'from-model' }
                           })
                         }
@@ -158,7 +164,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
         url: peer.url,
         addresses: ['127.0.0.1'],
         allowPrivateNetwork: true,
-        tools: ['whoami', 'echo'],
+        tools: ['whoami', 'echo', 'error'],
         headers: {}
       });
       await call(
@@ -215,7 +221,11 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
             }
           ],
           pluginBindings: [
-            { id: 'binding-echo', pluginDependencyId: plugin.pluginKey, operations: ['echo'] }
+            {
+              id: 'binding-echo',
+              pluginDependencyId: plugin.pluginKey,
+              operations: ['echo', 'error']
+            }
           ],
           graph: { nodes: [], controlEdges: [] },
           triggerContract: { triggers: [{ id: 'chat', kind: 'conversation' }] }
@@ -287,7 +297,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
       await worker.runOnce(); // recover the API-owned MCP binding before run admission
       const collaborationStore = new PgCollaborationStore(pool);
       const runs = new PgRunStore(pool);
-      const collab = new CollaborationService({
+      let collab = new CollaborationService({
         store: collaborationStore,
         runs: worker.service,
         runLedger: runs,
@@ -375,6 +385,112 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
       expect(peer.calls).toContainEqual({ name: 'echo', arguments: { value: 'from-model' } });
       expect(modelRequests).toHaveLength(2);
       expect(JSON.stringify(modelRequests[1]?.['messages'])).toContain('from-model');
+
+      // A new owner instance must be able to resume the exact installation and
+      // published Agent pin; the first worker's in-memory MCP session is gone.
+      await worker.close();
+      worker = await composeExecutionWorker({ config });
+      await worker.runOnce();
+      collab = new CollaborationService({
+        store: collaborationStore,
+        runs: worker.service,
+        runLedger: runs,
+        scope: { tenantId: me.tenantId, workspaceId: config.runtime.workspaceId },
+        publishedAgents: publishedAgentResolverOf(
+          new AgentLifecycleService(new PgAgentPlatformStore(pool)),
+          new CandidateConfigurationService(new PgAgentPlatformStore(pool))
+        )
+      });
+
+      const submitAgain = async (requestKey: string, goal: string) => {
+        const plan = await collab.draftPlan({
+          collaborationId: conversation.id,
+          requestKey,
+          goal,
+          agentIds: [agent.id],
+          capabilityMode: 'auto',
+          plugins: { collaborationPluginIds: [], agentOverrides: [] },
+          permissionMode: 'always_ask',
+          principal
+        });
+        expect(plan.outcome, JSON.stringify(plan)).toBe('drafted');
+        if (plan.outcome !== 'drafted') throw new Error('Collaboration plan refused');
+        const confirmation = await collab.confirmPlan(
+          conversation.id,
+          {
+            planId: plan.plan.planId,
+            planRevision: plan.plan.planRevision,
+            digest: plan.plan.digest
+          },
+          principal
+        );
+        expect(confirmation.outcome, JSON.stringify(confirmation)).toBe('confirmed');
+        if (confirmation.outcome !== 'confirmed')
+          throw new Error('Collaboration confirmation refused');
+        return confirmation.run;
+      };
+
+      const cancelled = await submitAgain('agent-mcp-cancel', 'Echo from-model, then cancel.');
+      let cancelWait;
+      for (let pass = 0; pass < 12; pass++) {
+        await worker.runOnce();
+        const current = await collab.reconcile(cancelled.id);
+        if (current?.waiting?.nativeCall) {
+          cancelWait = current;
+          break;
+        }
+      }
+      expect(cancelWait?.status).toBe('waiting_input');
+      const cancelResult = await collab.command(cancelled.id, 'cancel');
+      expect(cancelResult.outcome).toBe('accepted');
+      for (let pass = 0; pass < 12; pass++) {
+        await worker.runOnce();
+        if ((await collab.reconcile(cancelled.id))?.status === 'cancelled') break;
+      }
+      expect((await collab.getOuterRun(cancelled.id))?.status).toBe('cancelled');
+      expect(peer.calls).toHaveLength(1);
+
+      const failed = await submitAgain('agent-mcp-model-failure', 'force model failure');
+      for (let pass = 0; pass < 12; pass++) {
+        await worker.runOnce();
+        if ((await collab.reconcile(failed.id))?.status === 'failed') break;
+      }
+      expect((await collab.getOuterRun(failed.id))?.status).toBe('failed');
+      expect(peer.calls).toHaveLength(1);
+
+      const toolFailed = await submitAgain('agent-mcp-tool-failure', 'force tool failure');
+      let toolWait;
+      for (let pass = 0; pass < 12; pass++) {
+        await worker.runOnce();
+        const current = await collab.reconcile(toolFailed.id);
+        if (current?.waiting?.nativeCall) {
+          toolWait = current;
+          break;
+        }
+      }
+      expect(toolWait?.status).toBe('waiting_input');
+      if (!toolWait?.waiting?.interactionId) throw new Error('Tool approval was not projected');
+      const toolDecisionKey = 'approve';
+      const toolDecision = await collab.decideApproval(toolFailed.id, {
+        authorId: me.id,
+        approved: true,
+        interactionId: toolWait.waiting.interactionId,
+        expectedVersion: toolWait.version,
+        decisionKey: toolDecisionKey,
+        decisionDigest: approvalDecisionDigest({
+          runId: toolFailed.id,
+          interactionId: toolWait.waiting.interactionId,
+          expectedVersion: toolWait.version,
+          decisionKey: toolDecisionKey
+        })
+      });
+      expect(toolDecision.outcome, JSON.stringify(toolDecision)).toBe('accepted');
+      for (let pass = 0; pass < 12; pass++) {
+        await worker.runOnce();
+        if ((await collab.reconcile(toolFailed.id))?.status === 'failed') break;
+      }
+      expect((await collab.getOuterRun(toolFailed.id))?.status).toBe('failed');
+      expect(peer.calls.filter((call) => call.name === 'error')).toHaveLength(1);
     } finally {
       await worker?.close();
       await api?.app.close();

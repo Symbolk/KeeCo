@@ -154,9 +154,10 @@ describe('single-port development proxy', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('x-upstream-marker')).toBe('vite-stand-in');
     expect(await response.text()).toBe('upstream:GET:/app/main.tsx');
-    expect(response.headers.get('content-security-policy') ?? '').not.toMatch(
-      /upgrade-insecure-requests/i
-    );
+    const csp = response.headers.get('content-security-policy') ?? '';
+    expect(csp).not.toMatch(/upgrade-insecure-requests/i);
+    expect(csp).toMatch(/script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'/);
+    expect(csp).not.toContain("'unsafe-eval'");
     expect(response.headers.get('strict-transport-security')).toBeNull();
   });
 

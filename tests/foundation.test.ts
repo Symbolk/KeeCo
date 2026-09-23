@@ -183,6 +183,8 @@ describe('API and lifecycle', () => {
     expect(response.headers['cache-control']).toBe('no-store');
     const csp = String(response.headers['content-security-policy'] ?? '');
     expect(csp).not.toMatch(/upgrade-insecure-requests/i);
+    expect(csp).toMatch(/script-src 'self' 'wasm-unsafe-eval'(?:;|$)/);
+    expect(csp).not.toContain("'unsafe-eval'");
     expect(response.headers['strict-transport-security']).toBeUndefined();
     const unknown = await app.inject('/api/v1/missing');
     expect(unknown.statusCode).toBe(404);

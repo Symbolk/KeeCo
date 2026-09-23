@@ -2452,12 +2452,14 @@ export async function buildApp(
           fontSrc: ["'self'", 'data:', 'https://cdn.jsdelivr.net'],
           imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
           workerSrc: ["'self'", 'blob:'],
+          // Shiki compiles its bundled WebAssembly in a worker. This permits
+          // WASM only; JavaScript eval remains forbidden in both profiles.
+          scriptSrc: ["'self'", "'wasm-unsafe-eval'", ...(devUi ? ["'unsafe-inline'"] : [])],
           upgradeInsecureRequests: null,
           // Dev-proxy mode only: Vite's react-refresh preamble is an inline
           // script and the HMR client opens a WebSocket to the dev server.
           ...(devUi
             ? {
-                scriptSrc: ["'self'", "'unsafe-inline'"],
                 connectSrc: ["'self'", `ws://${devUi.host}`, `wss://${devUi.host}`]
               }
             : {})

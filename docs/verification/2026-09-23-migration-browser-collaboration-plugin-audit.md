@@ -627,6 +627,13 @@ continued to work, but code highlighting/rendering that depends on that worker i
 The CSP should authorize the minimum required worker/WASM mechanism without broadly enabling
 arbitrary script execution.
 
+Follow-up: the Gateway CSP now permits `script-src 'wasm-unsafe-eval'` in both bundled and
+development UI modes while leaving JavaScript `'unsafe-eval'` forbidden. Header regressions passed
+in the foundation and dev-proxy suites (21/21), and targeted lint/typecheck passed. The shared
+`4310` process was still serving its previous CSP at this check; it was not restarted while another
+task was using that process. A live browser reload after deployment is still required before this
+item can be called browser-verified.
+
 ### P2 — Local marketplace source and representative data
 
 The fresh tenant's plugin market is empty because no community source or releases are configured.

@@ -708,3 +708,34 @@ an all-domain historical ID cutover or Office tool execution.
 The broader migration remains active. In particular, S4-style migration completion cannot be
 claimed without old-data reconciliation, credential/byte verification, writer stop, cutover and
 rollback evidence.
+
+## Shared-account browser recheck after the MCP cancellation batch
+
+The existing Chrome session on `127.0.0.1:4310` remained authenticated as
+`zhoupeng@tlaic.ac.cn`. Its UUID-v7 collaboration still displayed the persisted
+“UUIDv7 回归已收到” reply and reported a connected WebSocket. The collaboration
+plugin chooser now listed `KeeCo Office`, while the Agent market still said
+“暂无可使用的智能体”. This is a catalog observation only: the current free-run
+WebSocket admission rejects explicit plugin selections without a published
+Agent (`plugin_selection_requires_agent`), so the chooser's automatic-capability
+copy is not proof that this account can execute that plugin in a free run.
+Office/Document implementation is being handled separately; no Office action
+was selected or invoked in this recheck.
+
+The standard Agent Plugins `agent-skill` component remains a distinct migration
+gap. Package parsing preserves its `SKILL.md` and asset inventory, but production
+`StandardPluginService` assemblies register only the `mcp-server` owner. The
+standard enable path checks every component owner before activation, and the
+existing installation test expects `owner_unavailable` for an unbound skill.
+This is a correct fail-closed result, not usable skill runtime ownership. A real
+owner must provide durable acquisition/fence/release receipts and connect the
+verified instruction bytes to the Skill publication/execution authority before
+such packages may be advertised as active. A metadata-only owner would turn a
+blocked package into a misleading success.
+
+The isolated published-Agent browser fixture uses a separate test account and
+private schema. It was started and stopped without login or MCP calls during this
+recheck because the owner had specifically requested debugging with the shared
+account. Browser acceptance of the spaced-name installed-Agent path therefore
+remains open pending a permitted isolated test account or a usable Agent for the
+specified account.

@@ -811,3 +811,19 @@ production `GraphExecutionPort` that uses the sealed model/plugin closure and
 existing Run/Call/Checkpoint authority; only after that may the debug and
 publication gates open. Keeping those gates closed is preferable to silently
 running the generic Agent loop and discarding the editor's graph semantics.
+
+## WebSocket workspace boundary and generated-ID follow-up
+
+The authenticated legacy WebSocket reader checked tenant and active membership but omitted the
+workspace check already present in the modern collaboration API and legacy HTTP handlers. A
+member shared across workspaces could therefore subscribe by knowing another workspace's
+collaboration ID. Commit `8177daa` adds the configured workspace to the common WebSocket read
+gate, which covers both the read-only channel and the runtime subscribe/replay path. A real
+loopback WebSocket test creates a collaboration in a second workspace for the same tenant and
+same user; both endpoints refuse it and leave zero event subscriptions. This is a source-code
+and socket-test result, not yet a deployed-browser test of a multi-workspace account.
+
+The same commit replaces KeeCo-generated millisecond/prefixed chat-completion response IDs on
+both gateway surfaces and Echo tool-call IDs with unprefixed UUID v7 values. Repeated-call tests
+assert valid, distinct IDs. Provider-supplied IDs, opaque protocol tokens, content digests and
+historical stored IDs are not rewritten by this change.

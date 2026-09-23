@@ -33,6 +33,37 @@ export interface MarketCatalogOptions {
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
 }
 
+/** Old catalog rows can claim installability even though no package binding exists. */
+function unboundCatalogDisplay(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const display = value as Record<string, unknown>;
+  const release = display['release'];
+  const actions = display['actions'];
+  return {
+    ...display,
+    ...(release && typeof release === 'object' && !Array.isArray(release)
+      ? { release: { ...release, catalogOnly: true } }
+      : {}),
+    ...(Array.isArray(actions)
+      ? {
+          actions: actions.map((value: unknown) => {
+            if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+            const action = value as Record<string, unknown>;
+            if (action['code'] !== 'install') return action;
+            const blockers = Array.isArray(action['blockers'])
+              ? action['blockers'].filter((item): item is string => typeof item === 'string')
+              : [];
+            return {
+              ...action,
+              executable: false,
+              blockers: [...new Set([...blockers, 'standard_package_binding_unavailable'])]
+            };
+          })
+        }
+      : {})
+  };
+}
+
 export function registerPluginMarketCatalog(
   app: FastifyInstance,
   options: MarketCatalogOptions
@@ -85,7 +116,7 @@ export function registerPluginMarketCatalog(
       const page = hasNext ? rows.slice(0, pageSize) : rows;
       const last = page.at(-1);
       return reply.send({
-        items: page.map((row) => row['display']),
+        items: page.map((row) => unboundCatalogDisplay(row['display'])),
         ...(hasNext && last
           ? {
               nextCursor: PlainCursor.encode({
@@ -116,7 +147,7 @@ export function registerPluginMarketCatalog(
         )
       ).rows[0];
       if (!row) return reply.send({ found: false });
-      return reply.send({ found: true, document: row['display'] });
+      return reply.send({ found: true, document: unboundCatalogDisplay(row['display']) });
     });
 
     // -------------------------------------------------------------- community
@@ -436,7 +467,7 @@ function projectDisplay(
       compatibility: {},
       permissionSummary: [],
       publishedAt: new Date().toISOString(),
-      catalogOnly: false
+      catalogOnly: true
     },
     context: { kind: 'enterprise', admission: 'listed', installation: 'not-installed' },
     actions: [

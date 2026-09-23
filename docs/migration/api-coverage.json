@@ -19251,7 +19251,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-catalog.ts:65",
+        "locator": "apps/api/src/plugin-market-catalog.ts:96",
         "route": "GET /api/v1/plugin-market/catalog"
       },
       "evidence": [
@@ -19338,7 +19338,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-catalog.ts:100",
+        "locator": "apps/api/src/plugin-market-catalog.ts:131",
         "route": "GET /api/v1/plugin-market/catalog/entry"
       },
       "evidence": [
@@ -19492,7 +19492,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-catalog.ts:123",
+        "locator": "apps/api/src/plugin-market-catalog.ts:154",
         "route": "GET /api/v1/plugin-market/community/search"
       },
       "evidence": [
@@ -19851,7 +19851,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-catalog.ts:198",
+        "locator": "apps/api/src/plugin-market-catalog.ts:229",
         "route": "GET /api/v1/plugin-market/contracts"
       },
       "evidence": [
@@ -19938,7 +19938,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-catalog.ts:207",
+        "locator": "apps/api/src/plugin-market-catalog.ts:238",
         "route": "GET /api/v1/plugin-market/contracts/detail"
       },
       "evidence": [
@@ -20025,7 +20025,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-catalog.ts:131",
+        "locator": "apps/api/src/plugin-market-catalog.ts:162",
         "route": "GET /api/v1/plugin-market/hub-intents"
       },
       "evidence": [
@@ -20112,7 +20112,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-catalog.ts:217",
+        "locator": "apps/api/src/plugin-market-catalog.ts:248",
         "route": "POST /api/v1/plugin-market/imports"
       },
       "evidence": [
@@ -20159,7 +20159,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-catalog.ts:343",
+        "locator": "apps/api/src/plugin-market-catalog.ts:374",
         "route": "POST /api/v1/plugin-market/install-previews"
       },
       "evidence": [

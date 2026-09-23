@@ -410,6 +410,13 @@ approval and tombstoned the installation, a fresh browser load showed no availab
 
 ## Validation evidence
 
+- Unbound-catalog projection follow-up: the focused PostgreSQL market and API-ledger tests passed
+  36/36; `npm run build`, the full client suite (390 files / 2984 tests), and repository-wide
+  Prettier passed. `npm run check` passed lint, architecture guards and typecheck, but its backend
+  phase ended at 3510 passed / 1 failed when the existing automation recovery test timed out
+  under full-suite load. That exact file immediately passed 7/7 in isolation; this is not a green
+  single-invocation full gate. Real Chrome confirmed the blocked plugin action and a sixth
+  completed collaboration round after the supervised API restart.
 - Automatic-plan MCP follow-up: private-schema published-Agent/installed-MCP test passed 1/1,
   including exact approval before the peer call and a final model answer. TypeScript, targeted
   ESLint and Prettier passed. The full `npm run check` reached 3472 passing backend tests and one
@@ -593,6 +600,25 @@ arbitrary script execution.
 The fresh tenant's plugin market is empty because no community source or releases are configured.
 This is not an API fabrication bug, but it prevents browser verification of discovery-to-install.
 A deterministic local fixture or controlled source is needed for repeatable acceptance.
+
+A later Chrome recheck of the specified shared account found one enterprise catalog item,
+`Flow Package` (`flow-pkg-4a2b2b07`), while the Agent tab still said no usable Agents. The item
+matches the repository's synthetic P19 batch-3 acceptance script, not a migrated legacy offer.
+Its detail page said `not-installed` and displayed an Install action. A read-only database check
+found that this stored display still had `catalogOnly=false` and `actions.install.executable=true`,
+while the `local` tenant had no matching `plugin_packages` row or standard revision. The API source
+already generated a blocked action for new
+rows, but its catalog reads returned the old JSON unchanged. Catalog list and exact-entry reads
+now force unbound releases to `catalogOnly=true` and the install action to disabled with
+`standard_package_binding_unavailable`; a PostgreSQL regression test seeds the stale JSON and
+checks both responses. This is an accuracy/fail-closed correction, **not** a working installation.
+After `npm run build` passed, the supervised `4310` API process restarted onto the new build.
+The shared-account Chrome page then showed a disabled Install button,
+`standard_package_binding_unavailable`, and `尚无可安装发行` for this item. The same browser visibly listed callable model entries,
+consistent with its already completed ordinary collaboration turns and inconsistent with a claim
+that all models had disappeared.
+After the restart, the same existing collaboration retained its five earlier replies and a sixth
+browser-submitted round returned the requested `六轮正常`; the UI reported its WebSocket connected.
 
 ### P1 — Historical plugin-market offers are still only in the legacy schema
 

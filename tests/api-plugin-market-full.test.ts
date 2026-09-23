@@ -379,6 +379,30 @@ describePg('plugin market full surface (PostgreSQL + session identity)', () => {
       );
       expect(diverged.status).toBe(409);
 
+      // A rolling-upgrade row may still advertise a runnable install even
+      // though no standard package bytes or binding have ever been verified.
+      const saved = (
+        await seed.query<{ display: Record<string, unknown> }>(
+          `SELECT display FROM plugin_market_catalog_entries
+           WHERE tenant_id='local' AND source_namespace='enterprise' AND package_key=$1`,
+          [`pkg-${runId}`]
+        )
+      ).rows[0]?.display;
+      if (!saved) throw new Error('Imported catalog entry is missing');
+      expect((saved['release'] as Record<string, unknown>)['catalogOnly']).toBe(true);
+      await seed.query(
+        `UPDATE plugin_market_catalog_entries SET display=$2
+         WHERE tenant_id='local' AND source_namespace='enterprise' AND package_key=$1`,
+        [
+          `pkg-${runId}`,
+          JSON.stringify({
+            ...saved,
+            release: { ...(saved['release'] as Record<string, unknown>), catalogOnly: false },
+            actions: [{ code: 'install', executable: true, blockers: [] }]
+          })
+        ]
+      );
+
       const catalog = await call('GET', '/api/v1/plugin-market/catalog?tenantId=local');
       expect(catalog.status).toBe(200);
       expect(
@@ -390,6 +414,7 @@ describePg('plugin market full surface (PostgreSQL + session identity)', () => {
       );
       expect(seededEntry).toBeDefined();
       expect((seededEntry!['context'] as Record<string, unknown>)['kind']).toBe('enterprise');
+      expect((seededEntry!['release'] as Record<string, unknown>)['catalogOnly']).toBe(true);
       expect(seededEntry!['actions']).toMatchObject([
         {
           code: 'install',
@@ -402,6 +427,21 @@ describePg('plugin market full surface (PostgreSQL + session identity)', () => {
         `/api/v1/plugin-market/catalog/entry?sourceNamespace=enterprise&packageKey=pkg-${runId}`
       );
       expect(entry.body['found']).toBe(true);
+      expect((entry.body['document'] as Record<string, unknown>)['actions']).toMatchObject([
+        {
+          code: 'install',
+          executable: false,
+          blockers: ['standard_package_binding_unavailable']
+        }
+      ]);
+      const unchanged = (
+        await seed.query<{ display: Record<string, unknown> }>(
+          `SELECT display FROM plugin_market_catalog_entries
+           WHERE tenant_id='local' AND source_namespace='enterprise' AND package_key=$1`,
+          [`pkg-${runId}`]
+        )
+      ).rows[0]?.display;
+      expect((unchanged?.['release'] as Record<string, unknown>)['catalogOnly']).toBe(false);
       const wrongNs = await call(
         'GET',
         `/api/v1/plugin-market/catalog/entry?sourceNamespace=community&packageKey=pkg-${runId}`

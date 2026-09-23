@@ -1,4 +1,4 @@
-import { isEntityId, newEntityId } from '@keeco/ids';
+import { newEntityId } from '@keeco/ids';
 import type { ModelClient, ModelGenerateRequest } from '@keeco/agent-runtime';
 import {
   createDispatchModelClient,
@@ -11,11 +11,11 @@ import {
 import type { QuotaGuard } from '@keeco/quota';
 import type { UsageMeter } from '@keeco/usage';
 
-/** Preserve historical metering keys on replay; new KeeCo request IDs are UUID v7. */
+/** The durable attempt key cannot change until historical usage rows are remapped. */
 export function governedModelRequestId(request: ModelGenerateRequest): string {
   const attemptId = request.invocation?.attemptId;
   if (!attemptId) return newEntityId();
-  return isEntityId(attemptId) ? attemptId : `attempt:${attemptId}`;
+  return `attempt:${attemptId}`;
 }
 
 /** Shared API/worker execution policy: authorize, limit, meter and trace each call. */

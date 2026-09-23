@@ -20,9 +20,9 @@ describe('governed model request identity', () => {
     expect(second).not.toBe(first);
   });
 
-  it('uses the durable UUID v7 attempt as the metering and trace key', () => {
+  it('retains the historical metering key for a UUID v7 attempt during recovery', () => {
     const attemptId = newEntityId();
-    expect(governedModelRequestId(request(attemptId))).toBe(attemptId);
+    expect(governedModelRequestId(request(attemptId))).toBe(`attempt:${attemptId}`);
   });
 
   it('retains historical attempt keys so recovery does not double-bill', () => {

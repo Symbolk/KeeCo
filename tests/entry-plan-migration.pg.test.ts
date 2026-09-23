@@ -56,7 +56,7 @@ describePg('entry plan request migration', () => {
       );
       const beforePlan = (await pool.query('SELECT * FROM collaboration_entry_plans')).rows[0];
       const beforeRun = (await pool.query('SELECT * FROM collaboration_runs')).rows[0];
-      await migrate(pool, resolve('migrations'), schema);
+      await migrate(pool, resolve('migrations'), schema, { allowUuidV7DataRewrite: true });
       expect((await pool.query('SELECT * FROM collaboration_entry_plans')).rows[0]).toEqual({
         ...beforePlan,
         request_digest: null

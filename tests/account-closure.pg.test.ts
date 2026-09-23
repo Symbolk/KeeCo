@@ -143,7 +143,7 @@ describePg('whole account closure', () => {
       ('','reused-user','personal_space.purged','tenant','deleted-ambiguous','{}',now())`,
       [alice.contexts[0].id, alice.accountId, bob.accountId]
     );
-    await migrate(pool, resolve('migrations'), schema);
+    await migrate(pool, resolve('migrations'), schema, { allowUuidV7DataRewrite: true });
     expect(
       (await pool.query('SELECT * FROM identity_account_credentials ORDER BY account_id')).rows
     ).toEqual(credentials);

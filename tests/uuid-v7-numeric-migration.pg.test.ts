@@ -49,7 +49,12 @@ describePg('UUID v7 numeric-ID migration with retained rows', () => {
         `INSERT INTO tags_audit_log (actor_user_id, action, resource_id)
          VALUES ('actor', 'tag.create', 'resource')`
       );
-      await migrate(pool, resolve('migrations'), schemaName);
+      await expect(migrate(pool, resolve('migrations'), schemaName)).rejects.toThrow(
+        'UUID v7 data rewrite requires'
+      );
+      await migrate(pool, resolve('migrations'), schemaName, {
+        allowUuidV7DataRewrite: true
+      });
     } catch (error) {
       await pool.query(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`).catch(() => undefined);
       await pool.end().catch(() => undefined);

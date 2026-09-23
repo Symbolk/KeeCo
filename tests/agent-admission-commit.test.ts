@@ -354,7 +354,9 @@ describePg('admission commit (PostgreSQL)', () => {
       createdAt: clock()
     });
     const before = (await db.pool.query('SELECT * FROM agent_revisions')).rows;
-    await migrate(db.pool, resolve('migrations'), db.schema);
+    await migrate(db.pool, resolve('migrations'), db.schema, {
+      allowUuidV7DataRewrite: true
+    });
     expect((await db.pool.query('SELECT * FROM agent_revisions')).rows).toEqual(before);
     expect((await h.importApproval()).revision!.id).toBe('legacy-revision');
     expect((await h.approve(2)).revision!.id).not.toBe('legacy-revision');

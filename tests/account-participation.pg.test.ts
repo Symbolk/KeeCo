@@ -358,7 +358,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
       });
       const before = await pool.query('SELECT * FROM identity_users ORDER BY id');
       const sessionBefore = await pool.query('SELECT * FROM identity_sessions ORDER BY id');
-      await migrate(pool, resolve('migrations'), schema);
+      await migrate(pool, resolve('migrations'), schema, { allowUuidV7DataRewrite: true });
       expect((await pool.query('SELECT * FROM identity_users ORDER BY id')).rows).toEqual(
         before.rows
       );

@@ -420,9 +420,11 @@ describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
       ]
     );
     const before = (await db.pool.query('SELECT * FROM skill_drafts')).rows;
-    expect(await migrate(db.pool, resolve('migrations'), db.schema)).toContain(
-      '0094_skill_draft_authors.sql'
-    );
+    expect(
+      await migrate(db.pool, resolve('migrations'), db.schema, {
+        allowUuidV7DataRewrite: true
+      })
+    ).toContain('0094_skill_draft_authors.sql');
     expect((await db.pool.query('SELECT * FROM skill_drafts')).rows).toEqual(before);
     expect((await service.getDraft('historical', skill.id, 'old-author'))?.contentDigest).toBe(
       digest

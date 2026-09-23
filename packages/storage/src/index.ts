@@ -60,7 +60,8 @@ function quoteSchema(schema: string): string {
 export async function migrate(
   pool: pg.Pool,
   directory: string,
-  schema: string = 'keeco'
+  schema: string = 'keeco',
+  options: { allowUuidV7DataRewrite?: boolean } = {}
 ): Promise<string[]> {
   const names = (await readdir(directory))
     .filter((name) => /^\d{4}_[a-z0-9_]+\.sql$/.test(name))
@@ -102,6 +103,20 @@ export async function migrate(
     }
     const existing = new Set(applied.rows.map((row) => row.name));
     const lastApplied = applied.rows.at(-1)?.name;
+    // The UUID v7 numeric-PK migrations rewrite existing rows. Never let an
+    // ordinary migration invocation do that on an established schema before
+    // the all-domain cutover has a verified backup and stopped writers.
+    if (
+      existing.size > 0 &&
+      !options.allowUuidV7DataRewrite &&
+      migrations.some(
+        ({ name }) => (name.startsWith('0113_') || name.startsWith('0114_')) && !existing.has(name)
+      )
+    ) {
+      throw new Error(
+        'UUID v7 data rewrite requires an explicit, verified all-domain cutover; ordinary db migrate is blocked'
+      );
+    }
     const executed: string[] = [];
     for (const migration of migrations) {
       if (existing.has(migration.name)) continue;

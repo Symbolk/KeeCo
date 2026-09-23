@@ -280,7 +280,7 @@ pg('admission consumption (PostgreSQL)', () => {
     const before = await Promise.all(
       tables.map(async (table) => (await pool.query(`SELECT * FROM ${table} ORDER BY id`)).rows)
     );
-    await migrate(pool, resolve('migrations'), schema);
+    await migrate(pool, resolve('migrations'), schema, { allowUuidV7DataRewrite: true });
     const after = await Promise.all(
       tables.map(async (table) => (await pool.query(`SELECT * FROM ${table} ORDER BY id`)).rows)
     );

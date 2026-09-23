@@ -78,6 +78,12 @@ other natural-key-derived IDs have inbound references and need an explicit
 mapping table. Historical source-system IDs in `public` are out of scope and
 must remain unchanged.
 
+The normal `db migrate` path now refuses to apply migrations 0113/0114 to an
+already-migrated schema. Only a cutover runner that explicitly opts into the
+data rewrite after backup, writer stop and mapping verification may cross that
+gate. Fresh private schemas and explicit rehearsal tests can still apply the
+SQL. This guard is not itself a full cutover plan or backup.
+
 The current browser acceptance fixture creates and removes a random test
 schema; it is not the shared-data migration rehearsal or proof of UUID v7
 conformance.

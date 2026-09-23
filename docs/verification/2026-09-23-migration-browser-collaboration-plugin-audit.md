@@ -707,6 +707,15 @@ the WebSocket connected. Older `colb_*` collaborations remained visible. This
 proves new first-turn persistence and history replay in the real browser, not
 an all-domain historical ID cutover or Office tool execution.
 
+The readiness probe previously checked only `keeco_metadata`, so the shared
+schema at `0109` was reported ready even though the first-turn write required
+`collaboration_initial_requests` from `0111`. It now requires both the exact
+`0111` migration receipt and that table. A private-schema PostgreSQL test
+checks each missing state and the ready state; focused storage/foundation tests
+passed 18/18. This changes readiness reporting only: the shared `4310` process
+has not yet been restarted onto this build, and the deferred `0113`/`0114`
+historical UUID rewrite remains outside the readiness requirement.
+
 ## Recommended next implementation order
 
 1. Verify the spaced-name installed-Agent path in Chrome with an isolated live package/Agent,

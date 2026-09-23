@@ -36,11 +36,24 @@ export async function databaseStatus(
   schema: string = 'keeco'
 ): Promise<'ready' | 'unavailable' | 'migration-required'> {
   try {
-    const result = await pool.query<{ available: boolean }>(
-      'SELECT to_regclass($1) IS NOT NULL AS available',
-      [`${schema}.keeco_metadata`]
+    const objects = await pool.query<{ metadata: boolean; ledger: boolean; firstTurn: boolean }>(
+      'SELECT to_regclass($1) IS NOT NULL AS metadata, to_regclass($2) IS NOT NULL AS ledger, to_regclass($3) IS NOT NULL AS "firstTurn"',
+      [
+        `${schema}.keeco_metadata`,
+        `${schema}.keeco_schema_migrations`,
+        `${schema}.collaboration_initial_requests`
+      ]
     );
-    return result.rows[0]?.available ? 'ready' : 'migration-required';
+    if (!objects.rows[0]?.metadata || !objects.rows[0].ledger || !objects.rows[0].firstTurn)
+      return 'migration-required';
+    // The current collaboration first-turn path writes this table. A schema
+    // stopped at 0109 used to report ready despite rejecting every new turn.
+    // Later UUID v7 data rewrites are deliberately not required for readiness.
+    const required = await pool.query<{ applied: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM ${quoteSchema(schema)}.keeco_schema_migrations WHERE name = $1) AS applied`,
+      ['0111_collaboration_initial_request_ids.sql']
+    );
+    return required.rows[0]?.applied ? 'ready' : 'migration-required';
   } catch {
     return 'unavailable';
   }

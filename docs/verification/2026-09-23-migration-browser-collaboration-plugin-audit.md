@@ -827,3 +827,29 @@ The same commit replaces KeeCo-generated millisecond/prefixed chat-completion re
 both gateway surfaces and Echo tool-call IDs with unprefixed UUID v7 values. Repeated-call tests
 assert valid, distinct IDs. Provider-supplied IDs, opaque protocol tokens, content digests and
 historical stored IDs are not rewritten by this change.
+
+## Ninth-turn replay performance and browser recheck
+
+The `4310` launchd API process was older than the current built server. After a server build and
+controlled restart, the same shared account still authenticated and loaded the historical
+collaboration. A protocol-level subscription to its 81-event backlog received all events and
+the ordered acknowledgment, but took about 38 seconds. Repeated historical events of one Run
+were each re-reading its full durable run projection. The runtime channel now reuses one
+projection per Run within a replay only; live events still read fresh state, and each emitted
+event still passes the membership, tenant and workspace gate. The same authenticated socket
+probe then took about 9 seconds for 81 events and the acknowledgment. A focused test proves
+that historical events share one projection while a later live continuation gets a fresh one;
+the three WebSocket suites passed 91/91 tests.
+
+In real Chrome with `zhoupeng@tlaic.ac.cn`, the existing collaboration reached “已连接” after
+replay. A ninth browser-submitted turn returned “九轮正常”. Reload restored that request and answer
+and returned to “已连接”. The new Run ID is an unprefixed UUID v7. This is an ordinary model and
+collaboration proof, not proof of Agent graph publication or legacy plugin activation.
+
+During earlier debugging, the page twice presented “登录已过期” although the account's recently
+minted `identity_sessions` row was still unrevoked and within its database expiry. A temporary
+frontend diagnostic showed `/api/center/v1/me` and several self APIs returning 401 after the
+page had lost authenticated state, but did not establish whether the browser cookie was absent,
+overwritten or rejected. That diagnostic was removed; the cause remains an open auth/session
+investigation rather than a claim that the stored user or session data was deleted. No legacy
+`public` rows or historical KeeCo IDs were changed by this performance fix.

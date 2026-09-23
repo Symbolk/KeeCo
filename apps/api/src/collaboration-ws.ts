@@ -749,16 +749,16 @@ function tailEvents(
   service: CollaborationService,
   collaborationId: string,
   afterSequence: number,
-  emit: (row: CollaborationEventRow) => void
+  emit: (row: CollaborationEventRow, replay: boolean) => void
 ): { unsubscribe: () => void; started: Promise<boolean> } {
   let cursor = afterSequence;
   let live = false;
   let cancelled = false;
   let detach: (() => void) | null = null;
   const buffered: CollaborationEventRow[] = [];
-  const deliver = (event: CollaborationEventRow): void => {
+  const deliver = (event: CollaborationEventRow, replay: boolean): void => {
     if (!cancelled && event.seq > cursor) {
-      emit(event);
+      emit(event, replay);
       cursor = event.seq;
     }
   };
@@ -775,7 +775,7 @@ function tailEvents(
     detach = service.subscribeEvents(collaborationId, head, (events) => {
       if (cancelled) return;
       if (!live) buffered.push(...events);
-      else for (const event of events) deliver(event);
+      else for (const event of events) deliver(event, false);
     });
     if (cancelled) {
       // Cancelled while the head query was in flight: release the tail this
@@ -788,12 +788,12 @@ function tailEvents(
       if (cancelled) return false;
       const page = await service.listEvents(collaborationId, cursor, REPLAY_PAGE);
       if (cancelled) return false;
-      for (const event of page.events) deliver(event);
+      for (const event of page.events) deliver(event, true);
       if (page.events.length < REPLAY_PAGE) break;
     }
     if (cancelled) return false;
     buffered.sort((a, b) => a.seq - b.seq);
-    for (const event of buffered) deliver(event);
+    for (const event of buffered) deliver(event, false);
     buffered.length = 0;
     live = true;
     return true;
@@ -820,11 +820,14 @@ export function registerCollaborationWebSockets(
   ): Promise<boolean> => {
     const principal = request.sessionPrincipal;
     if (!principal) return sessionRevalidation === undefined;
-    const record = await service.getCollaboration(collaborationId);
+    const [record, membership] = await Promise.all([
+      service.getCollaboration(collaborationId),
+      service.membership(collaborationId, 'human', principal.user.id)
+    ]);
     return (
       record?.tenantId === principal.user.tenantId &&
       record.workspaceId === workspaceId &&
-      (await service.membership(collaborationId, 'human', principal.user.id))?.status === 'active'
+      membership?.status === 'active'
     );
   };
   const maxConnections = options.maxConnections ?? 64;
@@ -1093,13 +1096,25 @@ export function registerCollaborationWebSockets(
     };
 
     /** Emits one durable event as a legacy envelope, run view embedded. */
-    const forwardEvent = async (event: CollaborationEventRow): Promise<void> => {
+    const forwardEvent = async (
+      event: CollaborationEventRow,
+      replayRunViews?: Map<string, Promise<Record<string, unknown> | null>>
+    ): Promise<void> => {
       const payload: Record<string, unknown> = { ...event.payload };
       const runId = text(payload['runId']);
       if (runId) {
-        const run = await service.getOuterRun(runId);
-        if (run && run.collaborationId === event.collaborationId)
-          payload['run'] = await projectedLegacyRunView(service, run);
+        let projected = replayRunViews?.get(runId);
+        if (!projected) {
+          projected = (async () => {
+            const run = await service.getOuterRun(runId);
+            return run && run.collaborationId === event.collaborationId
+              ? projectedLegacyRunView(service, run)
+              : null;
+          })();
+          replayRunViews?.set(runId, projected);
+        }
+        const runView = await projected;
+        if (runView) payload['run'] = runView;
       }
       const sent = sendEnvelope({
         version: 1,
@@ -1139,13 +1154,17 @@ export function registerCollaborationWebSockets(
     ): Promise<'ok' | 'missing' | 'limit'> => {
       const record = await service.getCollaboration(collaborationId);
       if (!record || !(await canRead(request.raw, collaborationId))) return 'missing';
-      const emit = (row: CollaborationEventRow): void =>
+      // A historical replay projects the current durable run view, not an
+      // event-time snapshot. Reuse that view for repeated events of one run;
+      // live events bypass the cache so subsequent state transitions stay fresh.
+      const replayRunViews = new Map<string, Promise<Record<string, unknown> | null>>();
+      const emit = (row: CollaborationEventRow, replay: boolean): void =>
         channel.serialize(async () => {
           if (!(await canRead(request.raw, collaborationId))) {
             subscriptions.remove(collaborationId);
             return;
           }
-          await forwardEvent(row);
+          await forwardEvent(row, replay ? replayRunViews : undefined);
         });
       if (!subscriptions.has(collaborationId)) {
         const tail = tailEvents(service, collaborationId, afterSequence, emit);
@@ -1153,7 +1172,9 @@ export function registerCollaborationWebSockets(
           tail.unsubscribe();
           return 'limit';
         }
-        return (await tail.started) ? 'ok' : 'missing';
+        const started = await tail.started;
+        channel.serialize(async () => replayRunViews.clear());
+        return started ? 'ok' : 'missing';
       }
       // Already tailing: this requester only needs its own backlog replay;
       // the client drops rows at or below its own cursor.
@@ -1162,12 +1183,13 @@ export function registerCollaborationWebSockets(
         const page = await service.listEvents(collaborationId, cursor, REPLAY_PAGE);
         for (const event of page.events) {
           if (event.seq > cursor) {
-            emit(event);
+            emit(event, true);
             cursor = event.seq;
           }
         }
         if (page.events.length < REPLAY_PAGE) break;
       }
+      channel.serialize(async () => replayRunViews.clear());
       return 'ok';
     };
 

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
 import WebSocket from 'ws';
@@ -519,6 +519,46 @@ describe('legacy collaboration WebSocket compatibility', () => {
     // All four durable rows were replayed between the replay markers.
     const replayed = frames.filter((frame) => frame['kind'] === 'event' && frame['sequence']);
     expect(replayed.map((frame) => frame['sequence'])).toEqual([1, 2, 3]);
+    socket.close();
+  });
+
+  it('projects one durable run once across its historical replay events', async () => {
+    const stack = await makeStack();
+    const collaborationId = await makeCollaboration(stack.collab);
+    const submitted = await stack.collab.submitRun({
+      collaborationId,
+      requestKey: 'ws-replay-cache-01',
+      prompt: 'historical run'
+    });
+    if (submitted.outcome !== 'created') throw new Error('expected created run');
+    await stack.collab.command(submitted.run.id, 'pause');
+    const eventPage = await stack.collab.listEvents(collaborationId, 0, 100);
+    const runEvents = eventPage.events.filter(
+      (event) => (event.payload as { runId?: string }).runId === submitted.run.id
+    );
+    expect(runEvents.length).toBeGreaterThan(1);
+
+    const observations = vi.spyOn(stack.collab, 'runObservations');
+    const socket = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
+    await socket.next();
+    socket.send(
+      command(
+        'cmd-replay-cache',
+        'collaboration.subscribe',
+        { afterSequence: 0 },
+        { collaborationId }
+      )
+    );
+    const frames = await socket.until((frame) => frame['correlationId'] === 'cmd-replay-cache');
+    expect(frames.filter((frame) => frame['runId'] === submitted.run.id)).toHaveLength(
+      runEvents.length
+    );
+    expect(observations).toHaveBeenCalledTimes(1);
+
+    await stack.collab.command(submitted.run.id, 'continue');
+    const live = await socket.until((frame) => frame['type'] === 'run.continued');
+    expect((live.at(-1)!['payload'] as { run: { status: string } }).run.status).toBe('running');
+    expect(observations).toHaveBeenCalledTimes(2);
     socket.close();
   });
 

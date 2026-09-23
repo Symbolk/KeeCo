@@ -285,7 +285,9 @@ describePg('published automation through API and independent worker', () => {
       headers
     });
     const executionId = history.json().data[0].agentExecutionId as string;
-    expect(executionId).toMatch(/^aex_/);
+    expect(executionId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    );
     expect(requests).toHaveLength(1);
     expect(requests[0]).toContain('FROZEN_AUTOMATION_SYSTEM');
     expect(requests[0]).toContain('AUTOMATION_PROMPT');
@@ -388,7 +390,12 @@ describePg('published automation through API and independent worker', () => {
     expect(requests).toHaveLength(1);
     expect(
       (await pool.query('SELECT status,agent_execution_id FROM automation_runs')).rows[0]
-    ).toMatchObject({ status: 'succeeded', agent_execution_id: expect.stringMatching(/^aex_/) });
+    ).toMatchObject({
+      status: 'succeeded',
+      agent_execution_id: expect.stringMatching(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+      )
+    });
     expect((await pool.query('SELECT 1 FROM agent_executions')).rowCount).toBe(1);
   });
 

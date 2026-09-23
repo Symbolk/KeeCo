@@ -111,3 +111,28 @@ conformance.
   FK/JSONB/reference mapping, a verified backup and a stopped-writer cutover;
   the numeric-row migration rehearsal covers only six tables and does not
   establish all-domain safety.
+
+## 2026-09-23 browser and automation checkpoint
+
+- In the real Chrome session for the supplied test account, the existing
+  collaboration history and authorized model catalog were visible. A seventh
+  turn in the existing migration test collaboration completed and returned the
+  expected answer. The new run ID was UUID v7; historical collaboration and
+  run IDs on the same page still carried legacy prefixes. The WebSocket status
+  temporarily showed subscription recovery, then returned to connected.
+- The enterprise plugin market exposed one historical Flow Package entry, but
+  its detail correctly disabled installation with
+  `standard_package_binding_unavailable`. This is not evidence that a usable
+  package has been migrated. The 52 deferred global system offers remain out
+  of scope by user decision.
+- Native automation execution now persists a UUID v7 once, keyed by the
+  existing unique `automation_run_id` index. Retries recover that stored ID,
+  including an execution-link failure followed by worker restart. This only
+  fixes new executions; existing `aex_` rows require the all-domain remap.
+- The read-only inventory now checks every declared foreign-key column that
+  points at an `id` column, not just primary IDs. On the live `keeco` schema it
+  found 132 such columns, with 2,351 non-v7 values spread across 79 columns.
+  These are reference occurrences (one entity may be referenced many times),
+  not additional entity rows. The same snapshot had 3,807 rows in `id`
+  columns, 1,902 non-v7. Text and JSONB references without foreign keys are
+  still uncounted and must be mapped before shared-data cutover.

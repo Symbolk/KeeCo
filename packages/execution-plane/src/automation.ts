@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import type { Pool } from 'pg';
 import { z } from 'zod';
+import { newEntityId } from '@keeco/ids';
 import { runSubmitSchema, type ToolApprovalMode } from '@keeco/contracts';
 import { AgentPlatformError, type AgentLifecycleService } from '@keeco/agent-platform';
 import {
@@ -51,9 +51,6 @@ const occurrenceDigest = (work: AutomationWork) =>
     scheduledAt: work.run.scheduledAt,
     input: work.input
   });
-const executionIdOf = (work: AutomationWork) =>
-  `aex_${createHash('sha256').update(work.run.id).digest('hex')}`;
-
 /** Durable occurrence → native Run → legacy execution identity. No process owns this handoff. */
 export class NativeAutomationExecution implements AutomationExecutionPort {
   constructor(
@@ -171,14 +168,14 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
   private async record(work: AutomationWork, run: RunRecord): Promise<string> {
     const prepared = this.verifyRun(work, run);
     const agent = prepared.binding.agent!;
-    const id = executionIdOf(work);
+    const id = newEntityId();
     await this.options.pool.query(
       `INSERT INTO agent_executions
        (id,tenant_id,agent_id,runtime_revision_id,runtime_revision_digest,agent_plan_digest,
         trigger_id,trigger_kind,created_by,native_run_id,automation_run_id,workspace_id,
         created_at,updated_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,'schedule',$8,$9,$10,$11,$12,$12)
-       ON CONFLICT (id) DO NOTHING`,
+       ON CONFLICT (automation_run_id) WHERE automation_run_id IS NOT NULL DO NOTHING`,
       [
         id,
         run.tenantId,
@@ -194,13 +191,28 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
         run.createdAt
       ]
     );
-    const found = await this.options.pool.query(
-      `SELECT 1 FROM agent_executions WHERE id=$1 AND tenant_id=$2 AND created_by=$3
-       AND native_run_id=$4 AND automation_run_id=$5 AND workspace_id=$6`,
-      [id, run.tenantId, work.run.ownerUserId, run.id, work.run.id, run.workspaceId]
+    const found = await this.options.pool.query<{
+      id: string;
+      tenant_id: string;
+      created_by: string;
+      native_run_id: string;
+      workspace_id: string;
+    }>(
+      `SELECT id,tenant_id,created_by,native_run_id,workspace_id
+         FROM agent_executions WHERE automation_run_id=$1`,
+      [work.run.id]
     );
-    if (found.rowCount !== 1) throw new Error('Automation execution identity conflict');
-    return id;
+    const recorded = found.rows[0];
+    if (
+      found.rowCount !== 1 ||
+      !recorded ||
+      recorded.tenant_id !== run.tenantId ||
+      recorded.created_by !== work.run.ownerUserId ||
+      recorded.native_run_id !== run.id ||
+      recorded.workspace_id !== run.workspaceId
+    )
+      throw new Error('Automation execution identity conflict');
+    return recorded.id;
   }
 
   async find(work: AutomationWork): Promise<string | null> {
@@ -239,7 +251,15 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
     const run = await this.options.ledger.getRunByIdempotency(principal, keyOf(work));
     if (!run) throw new Error('Admitted automation Run is missing');
     this.verifyRun(work, run);
-    if (work.run.agentExecutionId !== executionIdOf(work))
+    const execution = await this.options.pool.query<{ id: string; native_run_id: string }>(
+      'SELECT id,native_run_id FROM agent_executions WHERE automation_run_id=$1 AND tenant_id=$2',
+      [work.run.id, run.tenantId]
+    );
+    if (
+      execution.rowCount !== 1 ||
+      execution.rows[0]?.id !== work.run.agentExecutionId ||
+      execution.rows[0]?.native_run_id !== run.id
+    )
       throw new Error('Automation execution identity mismatch');
     if (run.status === 'succeeded') return { status: 'succeeded' as const };
     if (run.status === 'failed' || run.status === 'canceled')

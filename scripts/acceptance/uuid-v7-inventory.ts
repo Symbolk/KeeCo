@@ -41,6 +41,64 @@ async function main(): Promise<void> {
     const incoming = new Map(
       foreignKeys.rows.map((row) => [row.table_name, Number(row.references)])
     );
+    const foreignKeyColumns = await client.query<{
+      table_name: string;
+      column_name: string;
+      referenced_table: string;
+      data_type: string;
+    }>(
+      `SELECT child.relname AS table_name, child_column.attname AS column_name,
+              target.relname AS referenced_table,
+              format_type(child_column.atttypid, child_column.atttypmod) AS data_type
+         FROM pg_constraint relation
+         JOIN pg_class child ON child.oid=relation.conrelid
+         JOIN pg_namespace child_namespace ON child_namespace.oid=child.relnamespace
+         JOIN pg_class target ON target.oid=relation.confrelid
+         JOIN pg_namespace target_namespace ON target_namespace.oid=target.relnamespace
+         JOIN LATERAL unnest(relation.conkey, relation.confkey)
+           AS columns(child_attnum, target_attnum) ON true
+         JOIN pg_attribute child_column ON child_column.attrelid=child.oid
+           AND child_column.attnum=columns.child_attnum
+         JOIN pg_attribute target_column ON target_column.attrelid=target.oid
+           AND target_column.attnum=columns.target_attnum
+        WHERE relation.contype='f' AND child_namespace.nspname=$1
+          AND target_namespace.nspname=$1 AND target_column.attname='id'
+        ORDER BY child.relname, child_column.attname`,
+      [schema]
+    );
+    const foreignKeyIdColumns: Array<{
+      table: string;
+      column: string;
+      references: string;
+      type: string;
+      nonNull: number;
+      notV7: number;
+    }> = [];
+    for (const column of foreignKeyColumns.rows) {
+      if (!identifier.test(column.table_name) || !identifier.test(column.column_name))
+        throw new Error('Unexpected foreign-key identifier');
+      const table = `"${schema}"."${column.table_name}"`;
+      const field = `"${column.column_name}"`;
+      const textual =
+        column.data_type === 'text' || column.data_type.startsWith('character varying');
+      const result = await client.query<{ non_null: string; not_v7: string }>(
+        textual
+          ? `SELECT count(${field})::text AS non_null,
+                    count(*) FILTER (WHERE ${field} IS NOT NULL AND ${field} !~ $1)::text AS not_v7
+               FROM ${table}`
+          : `SELECT count(${field})::text AS non_null,
+                    count(${field})::text AS not_v7 FROM ${table}`,
+        textual ? [uuidV7] : []
+      );
+      foreignKeyIdColumns.push({
+        table: column.table_name,
+        column: column.column_name,
+        references: column.referenced_table,
+        type: column.data_type,
+        nonNull: Number(result.rows[0]?.non_null ?? 0),
+        notV7: Number(result.rows[0]?.not_v7 ?? 0)
+      });
+    }
     const rows: Array<{
       table: string;
       type: string;
@@ -83,6 +141,14 @@ async function main(): Promise<void> {
           incomingForeignKeys: foreignKeys.rows.reduce(
             (total, row) => total + Number(row.references),
             0
+          ),
+          foreignKeyIdColumnCount: foreignKeyIdColumns.length,
+          foreignKeyIdNotV7Values: foreignKeyIdColumns.reduce(
+            (total, column) => total + column.notV7,
+            0
+          ),
+          foreignKeyIdColumnsWithLegacyValues: foreignKeyIdColumns.filter(
+            (column) => column.notV7 > 0
           ),
           duplicateModelSpecKeys: Number(duplicateModelSpecKeys.rows[0]?.count ?? 0),
           tablesWithLegacyIds: rows.filter((row) => row.notV7 > 0)

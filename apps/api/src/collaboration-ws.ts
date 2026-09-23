@@ -1783,6 +1783,14 @@ export function registerCollaborationWebSockets(
           );
           return;
         }
+        if (submitted.outcome === 'rejected-plugin-plan') {
+          rejectCommand(
+            command,
+            'plugin_plan_required',
+            'published Agent plugins require a confirmed entry plan'
+          );
+          return;
+        }
         kick();
         // The run snapshot in the ack primes the legacy client immediately;
         // durable events carry further transitions.
@@ -2205,6 +2213,14 @@ export function registerCollaborationWebSockets(
         }
         if (submitted.outcome === 'rejected-agents') {
           rejectCommand(command, 'command_invalid', 'invalid agent set');
+          return;
+        }
+        if (submitted.outcome === 'rejected-plugin-plan') {
+          rejectCommand(
+            command,
+            'plugin_plan_required',
+            'published Agent plugins require a confirmed entry plan'
+          );
           return;
         }
         kick();

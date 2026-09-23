@@ -556,6 +556,13 @@ export function registerCollaborationRoutes(
         'agents must list 1–8 unique agent ids when present'
       );
     }
+    if (submitted.outcome === 'rejected-plugin-plan') {
+      return invalid(
+        reply,
+        'PLUGIN_PLAN_REQUIRED',
+        'published Agent plugins require a confirmed entry plan'
+      );
+    }
     if (submitted.outcome === 'conflict') {
       return reply.code(409).send({
         error: {

@@ -558,6 +558,13 @@ enabled and active at submission and tool dispatch. The confirmed run and reload
 and UI selection. Without a published Agent, explicit plugin choices still fail closed; free-run
 automatic discovery is not implemented. This does not make the unmigrated legacy packages usable.
 
+A later business-service review found one remaining bypass beneath that adapter: a direct
+`submitRun` with a plugin-bearing published Agent, or a caller-supplied `agentPlugins` closure,
+could still skip plan confirmation. Direct submissions now refuse with `rejected-plugin-plan`;
+REST and WebSocket callers receive `PLUGIN_PLAN_REQUIRED` / `plugin_plan_required`. A confirmed
+plan remains the runnable path, and no-plugin Agent submissions remain valid. The in-memory and
+PostgreSQL entry-plan tests plus WebSocket tests passed 87/87 after this change.
+
 The market catalog, release admission, install planning and preview surfaces exist, but
 this follow-up now bridges standard MCP package revisions to market install, list, activation,
 revocation and retirement using the durable standard service and exact owner receipts. The

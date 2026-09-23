@@ -218,6 +218,7 @@ export type SubmitRunOutcome =
   | { outcome: 'duplicate'; run: OuterRunRecord }
   | { outcome: 'conflict' }
   | { outcome: 'rejected-model'; reason: SubmissionRefusal }
+  | { outcome: 'rejected-plugin-plan' }
   | { outcome: 'rejected-agents' };
 
 export type CommandOutcome =
@@ -670,6 +671,9 @@ export class CollaborationService {
     input: Parameters<CollaborationService['submitRun']>[0],
     plan?: EntryPlanRef
   ): Promise<SubmitRunOutcome> {
+    // A caller cannot turn plugin declarations into runnable tools by passing
+    // unreviewed provider closures to the direct submission port.
+    if (!plan && input.agentPlugins) return { outcome: 'rejected-plugin-plan' };
     if (input.agents !== undefined) {
       if (input.agents.length < 1 || input.agents.length > 8) return { outcome: 'rejected-agents' };
       if (new Set(input.agents).size !== input.agents.length) return { outcome: 'rejected-agents' };
@@ -804,6 +808,15 @@ export class CollaborationService {
         });
         if (!binding) return { outcome: 'rejected-agents' };
         if (binding.agentId !== agentId) return { outcome: 'rejected-agents' };
+        // Direct Agent runs remain valid only when no plugin capability is
+        // exposed. Plugin-bearing Agents must be admitted via a confirmed
+        // entry plan so exact provider/grant closures are sealed on the Run.
+        if (
+          !plan &&
+          ((binding.plugins?.length ?? 0) > 0 ||
+            binding.tools.some((capability) => capability.startsWith('plugin.')))
+        )
+          return { outcome: 'rejected-plugin-plan' };
         const expected = input.agentRevisions?.find((pin) => pin.agentId === agentId);
         if (
           expected &&
@@ -2634,6 +2647,8 @@ export class CollaborationService {
     );
     if (submitted.outcome === 'rejected-agents')
       return { outcome: 'rejected', reason: 'plan-agents-invalid' };
+    if (submitted.outcome === 'rejected-plugin-plan')
+      return { outcome: 'rejected', reason: 'plan-plugins-invalid' };
     if (submitted.outcome === 'rejected-model')
       return { outcome: 'rejected', reason: `plan-model:${submitted.reason}` };
     if (submitted.outcome === 'conflict')

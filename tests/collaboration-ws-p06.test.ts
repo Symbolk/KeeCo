@@ -378,6 +378,24 @@ describe('P06 legacy runtime commands', () => {
     const collaborationId = await makeCollaboration(stack.collab);
     const socket = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
     await socket.next();
+    socket.send(
+      command(
+        'unplanned-agent-plugin',
+        'message.send',
+        {
+          requestKey: 'unplanned-agent-plugin',
+          agentId: 'agent-plugin',
+          input: { text: 'No plan' }
+        },
+        { collaborationId }
+      )
+    );
+    const unplanned = (
+      await socket.until((frame) => frame['correlationId'] === 'unplanned-agent-plugin')
+    ).at(-1)!;
+    expect(unplanned['kind']).toBe('error');
+    expect(unplanned['payload']).toMatchObject({ code: 'plugin_plan_required' });
+    expect(await stack.collab.listOuterRuns(collaborationId, 10)).toEqual([]);
     const selection = {
       requestKey: 'selected-plugin',
       agentId: 'agent-plugin',

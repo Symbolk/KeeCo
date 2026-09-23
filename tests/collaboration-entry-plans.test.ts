@@ -814,6 +814,24 @@ function planContract(
         title: 'Plugin plan',
         ownerId: 'user-1'
       });
+      expect(
+        await collab.submitRun({
+          collaborationId: col.id,
+          requestKey: 'plugin-direct',
+          prompt: 'Do not bypass plugin planning',
+          agents: ['agent-plugin']
+        })
+      ).toEqual({ outcome: 'rejected-plugin-plan' });
+      expect(
+        await collab.submitRun({
+          collaborationId: col.id,
+          requestKey: 'plugin-forged-closure',
+          prompt: 'Do not trust direct provider closures',
+          agents: ['agent-plugin'],
+          agentPlugins: [{ agentId: 'agent-plugin', plugins: [binding()] }]
+        })
+      ).toEqual({ outcome: 'rejected-plugin-plan' });
+      expect(await handle.collab.listOuterRuns({ limit: 10 })).toHaveLength(0);
       const selected = await collab.draftPlan({
         collaborationId: col.id,
         requestKey: 'plugin-selected',

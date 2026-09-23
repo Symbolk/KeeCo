@@ -159,3 +159,15 @@ between KeeCo and external IDs remain outside its proof. A private-copy
 rewrite rehearsal must cover those before touching the shared schema.
 `.local/test-database.yaml` points at the separate local test database and must
 not be confused with this shared-data snapshot.
+
+## 2026-09-23 later shared-data read-only check
+
+The same inventory script, run against `config/local.yaml` in a repeatable-read,
+read-only transaction, found 119 tables with an `id` column, 3,845 rows and
+1,903 non-v7 values. Declared references comprised 144 foreign keys and 133
+columns referencing an `id`; 2,359 non-v7 reference occurrences remain. The
+`identity_users` table still held 132 rows, and `models` still held 56 rows
+(55 historical non-v7 IDs). This confirms those target-schema rows were present
+at the time of the check; it is not a byte-for-byte reconciliation with the
+legacy `public` source or proof that the UUID cutover is safe. No row was
+rewritten by this inventory.

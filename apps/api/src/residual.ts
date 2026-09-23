@@ -135,11 +135,37 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     return reply.send({ context: null });
   });
 
-  app.post('/api/self/v1/entry/resolve', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return reply.send({ resolved: false, reason: 'no-entry-composed' });
-  });
+  const resolveEntry = async (request: FastifyRequest, reply: FastifyReply) => {
+    const actor = await auth(request, reply);
+    if (!actor) return reply;
+    const body = request.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body))
+      return reply
+        .code(400)
+        .send({ error: { code: 'invalid_request', message: 'Invalid entry.' } });
+    const input = body as Record<string, unknown>;
+    if (
+      typeof input['goal'] !== 'string' ||
+      !input['goal'].trim() ||
+      typeof input['requestKey'] !== 'string' ||
+      !input['requestKey'].trim() ||
+      typeof input['modelPreference'] !== 'string'
+    )
+      return reply
+        .code(400)
+        .send({ error: { code: 'invalid_request', message: 'Invalid entry.' } });
+    // Related-Matter ranking has not migrated. Return the frontend's valid
+    // no-target decision, explicitly marked as independent, instead of the
+    // old placeholder shape that forces an avoidable "invalid result" modal.
+    // No existing Matter or collaboration is falsely claimed as a match.
+    return reply.send({
+      context: [],
+      scene: 'general',
+      reason: '关联事项识别尚未迁移；独立发起协作。'
+    });
+  };
+  app.post('/api/v1/entry/resolve', resolveEntry);
+  app.post('/api/self/v1/entry/resolve', resolveEntry);
 
   // ==================== prometheus proxy ====================
   // The admin ops pages poll a Prometheus sidecar through this gateway. No

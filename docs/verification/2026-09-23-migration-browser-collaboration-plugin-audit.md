@@ -46,6 +46,12 @@ acceptance account was an isolated `tnt_*` test tenant, so its empty catalog doe
 data loss. Nor do these counts prove that every legacy domain, credential, document or tenant
 membership has been migrated. Full field- and behavior-level reconciliation remains open.
 
+One read-only semantic discrepancy needs a separate migration decision: all 37 imported
+tenant-scope model grants retain the legacy tenant identifier in `subject_id` while their
+`tenant_id` is `local`. The current tenant-scope policy checks grant scope rather than that field,
+so this did not cause the browser's model failure, but row-count equality alone did not expose it.
+Do not rewrite those grant subjects without a reviewed source-to-target tenant mapping.
+
 The unchanged client sends `tenantId` on market GET requests. The new installed-package route
 initially rejected that parameter and the real Chrome page displayed `plugin_market_invalid_request`.
 The shared market parser now accepts the hint only when it equals the authenticated actor's
@@ -222,6 +228,32 @@ cannot yet be accepted against the shared application. The market's Agent tab al
 Agents”, so the real account has no published-Agent execution authority. The isolated
 published-Agent/MCP test above tests the execution path without installing fixture capabilities
 into the shared tenant.
+
+A real-account minimum turn then exposed two independent compatibility breaks. The unchanged
+composer sends `modelPreference: "auto"`, which the WebSocket adapter had treated as a literal
+catalog identifier (`model_unavailable`). It also sends neutral `standard` thinking and `balanced`
+speed hints for imported models whose protocol capabilities declare no parameter controls
+(`model_parameters_invalid`). The collaboration service now first attempts the exact preferences,
+then retries its read-only model preflight after dropping only unsupported neutral hints; explicit
+canonical parameters and non-neutral choices still fail closed. The WebSocket adapter treats the
+`auto` sentinel as default selection. The smart-entry route's prior `{resolved:false}` placeholder
+was invalid under the unchanged client contract; the canonical `/api/v1/entry/resolve` handler and
+its thin legacy alias now return a valid, explicitly independent no-target decision while related
+Matter ranking remains unmigrated. This does not invent a related Matter or claim smart routing.
+
+After reloading the local API on `4310`, the signed-in account submitted the minimal prompt through
+the unchanged smart-entry UI with automatic model selection. The page displayed the actual model
+answer “正常”; a browser refresh restored the user message and answer from the persisted
+collaboration. The failed pre-fix diagnostic turn remains in this account's history; it was not
+deleted. This verifies one basic real-provider collaboration turn, not all models or long-running
+collaboration recovery paths.
+
+This browser-fix batch passed 51 focused backend tests, lint, typecheck, server/client builds,
+Prettier and the read-only three-file frontend baseline. The full backend run passed 3450 tests
+but had one timing-sensitive automation recovery failure; that unrelated file passed 7/7 when
+re-run alone. The full unchanged-frontend suite passed all 2984 assertions but exited nonzero
+because a Tiptap editor teardown timer threw after the jsdom environment closed; its originating
+file passed 3/3 alone. Thus this batch does not claim a clean single-invocation `npm run check`.
 
 The test exposed a genuine admission gap: the legacy MCP provider snapshot required HTTPS even
 when a separately approved standard MCP installation used loopback HTTP. Provider snapshot

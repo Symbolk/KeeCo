@@ -1261,7 +1261,11 @@ export function registerCollaborationWebSockets(
         rejectCommand(command, 'command_invalid', 'modelPreference must be a model identifier');
         return;
       }
-      const modelPreference = typeof requestedModel === 'string' ? requestedModel.trim() : '';
+      // The unchanged composer submits "auto" as a UI sentinel. It is not a
+      // catalog identifier: leaving it on the wire makes default resolution
+      // search for a literal model named auto and fail despite a usable model.
+      const requestedModelId = typeof requestedModel === 'string' ? requestedModel.trim() : '';
+      const modelPreference = requestedModelId === 'auto' ? '' : requestedModelId;
       const parameterOptions = modelParameterRequestSchema.safeParse({
         ...(payload['thinkingEffort'] !== undefined
           ? { thinkingEffort: payload['thinkingEffort'] }

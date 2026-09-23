@@ -31,6 +31,111 @@ describe('execution preference intent and default snapshots', () => {
     );
   });
 
+  it('accepts neutral composer preferences for an imported model without parameter controls', async () => {
+    const scope = { tenantId: 'tenant-neutral', workspaceId: 'workspace-neutral' };
+    const authority = new ExecutionBindingAuthority({
+      scope,
+      targets: [],
+      account: {
+        async userById() {
+          return { status: 'active' };
+        }
+      },
+      model: {
+        async defaultIdentifier() {
+          return 'legacy-model';
+        },
+        async resolveAuthorized(_principal, identifier) {
+          return {
+            modelCatalogId: 'legacy-catalog',
+            routeId: 'legacy-route',
+            providerId: 'legacy-provider',
+            routeProtocol: 'openai.chat',
+            upstreamModelId: identifier,
+            providerBaseUrl: 'https://provider.example/v1',
+            protocolCapabilities: {}
+          };
+        }
+      },
+      agents: null,
+      skills: null,
+      plugins: null,
+      services: null
+    });
+    const ledger = new InMemoryRunStore();
+    const runs = new AgentRunService({
+      store: ledger,
+      targets: [],
+      resolver: authority,
+      revalidator: authority,
+      authority: 'neutral-test',
+      scope,
+      workerId: 'neutral-worker',
+      leaseTtlMs: 1000
+    });
+    const store = new InMemoryCollaborationStore();
+    const service = new CollaborationService({ store, runs, runLedger: ledger, scope });
+    const collaboration = await service.createCollaboration({
+      kind: 'group',
+      purpose: 'general',
+      title: 'Neutral defaults',
+      ownerId: 'user-neutral'
+    });
+    const principal = {
+      subjectKind: 'user' as const,
+      subjectId: 'user-neutral',
+      source: 'http-session'
+    };
+    const input = {
+      collaborationId: collaboration.id,
+      prompt: 'hello',
+      principal,
+      thinkingEffort: 'standard' as const,
+      speedPreference: 'balanced' as const,
+      modelPreference: 'legacy-model'
+    };
+    const run = await service.submitRun({ ...input, requestKey: 'neutral-run' });
+    if (run.outcome !== 'created') throw new Error(JSON.stringify(run));
+    expect(run.run.model).toMatchObject({ identifier: 'legacy-model' });
+    expect(run.run.model?.parameters).toBeUndefined();
+    const draft = await service.draftPlan({
+      collaborationId: collaboration.id,
+      requestKey: 'neutral-plan',
+      goal: 'hello',
+      principal,
+      thinkingEffort: 'standard',
+      speedPreference: 'balanced',
+      modelPreference: 'legacy-model'
+    });
+    expect(draft.outcome).toBe('drafted');
+    if (draft.outcome !== 'drafted') throw new Error('expected plan');
+    expect(
+      await service.confirmPlan(
+        collaboration.id,
+        {
+          planId: draft.plan.planId,
+          planRevision: draft.plan.planRevision,
+          digest: draft.plan.digest
+        },
+        principal
+      )
+    ).toMatchObject({ outcome: 'confirmed' });
+    expect(
+      await service.submitRun({
+        ...input,
+        requestKey: 'unsupported-high',
+        thinkingEffort: 'high'
+      })
+    ).toMatchObject({ outcome: 'rejected-model', reason: 'model_parameters_invalid' });
+    expect(
+      await service.submitRun({
+        ...input,
+        requestKey: 'unsupported-explicit',
+        modelParameters: { 'reasoning.effort': 'medium' }
+      })
+    ).toMatchObject({ outcome: 'rejected-model', reason: 'model_parameters_invalid' });
+  });
+
   it('checks replay before mutable defaults, freezes approval/parameters and isolates owners', async () => {
     const scope = { tenantId: 'tenant-defaults', workspaceId: 'workspace-defaults' };
     const defaults = new InMemoryCollaborationDefaultsStore();

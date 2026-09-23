@@ -227,6 +227,27 @@ async function makeRun(collab: CollaborationService, collaborationId: string, ke
 }
 
 describe('P06 legacy runtime commands', () => {
+  it('treats the unchanged composer auto sentinel as default selection', async () => {
+    const stack = await makeStack();
+    const socket = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
+    await socket.next();
+    socket.send(
+      command('auto-model-run', 'message.send', {
+        requestKey: 'auto-model-run',
+        modelPreference: 'auto',
+        input: { text: 'Use the default model' }
+      })
+    );
+    const result = (await socket.until((frame) => frame['correlationId'] === 'auto-model-run')).at(
+      -1
+    )!;
+    expect(result['kind']).toBe('ack');
+    const payload = result['payload'] as Record<string, unknown>;
+    const run = (await stack.collab.listOuterRuns(String(payload['collaborationId']), 10))[0];
+    expect(run?.model).toBeUndefined();
+    socket.close();
+  });
+
   it.each(['run.start', 'message.send'])(
     'creates a durable collaboration for a first %s without a scope',
     async (type) => {

@@ -531,6 +531,7 @@ export async function buildApp(
     '/api/v1/collaborations',
     '/api/v1/collaboration-defaults',
     '/api/v1/collaboration-plugins',
+    '/api/v1/entry',
     '/api/v1/account',
     '/api/v1/automation-tasks',
     '/api/v1/automation-runs',

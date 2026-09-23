@@ -311,6 +311,35 @@ export class CollaborationService {
     this.publishedAgents = options.publishedAgents ?? defaultPublishedAgents;
   }
 
+  /**
+   * The unchanged composer always sends its neutral standard/balanced hints.
+   * Preserve them when a model declares matching controls, but retry a
+   * read-only preflight without only those hints when the model does not.
+   * Explicit canonical parameters and non-neutral hints remain fail-closed.
+   */
+  private async prepareModelSelectionWithNeutralFallback(
+    input: Parameters<AgentRunService['prepareModelSelection']>[0],
+    context: Parameters<AgentRunService['prepareModelSelection']>[1]
+  ): ReturnType<AgentRunService['prepareModelSelection']> {
+    let result = await this.runs.prepareModelSelection(input, context);
+    if (result.outcome !== 'refused' || result.reason !== 'model_parameters_invalid') return result;
+    const neutralThinking = input.thinkingEffort === 'standard';
+    const neutralSpeed = input.speedPreference === 'balanced';
+    const attempts = [
+      ...(neutralSpeed ? [{ ...input, speedPreference: undefined }] : []),
+      ...(neutralThinking ? [{ ...input, thinkingEffort: undefined }] : []),
+      ...(neutralThinking && neutralSpeed
+        ? [{ ...input, thinkingEffort: undefined, speedPreference: undefined }]
+        : [])
+    ];
+    for (const candidate of attempts) {
+      result = await this.runs.prepareModelSelection(candidate, context);
+      if (result.outcome === 'resolved' || result.reason !== 'model_parameters_invalid')
+        return result;
+    }
+    return result;
+  }
+
   async createCollaboration(
     input: {
       kind: CollaborationRecord['kind'];
@@ -794,7 +823,7 @@ export class CollaborationService {
       input.speedPreference
     ) {
       for (const branch of branches ?? [null]) {
-        const resolved = await this.runs.prepareModelSelection(
+        const resolved = await this.prepareModelSelectionWithNeutralFallback(
           {
             idempotencyKey: input.requestKey,
             prompt: branch?.prompt ?? input.prompt,
@@ -1726,12 +1755,25 @@ export class CollaborationService {
       const parameters = run.model?.parameters ?? inherited.single?.model?.parameters;
       const revision =
         run.model?.parameterProfileRevision ?? inherited.single?.model?.parameterProfileRevision;
+      const differsFromPinnedParameters =
+        requested &&
+        Object.entries(requested).some(([key, value]) => {
+          if (parameters?.[key] === value) return false;
+          // A neutral shorthand that was unsupported at admission was not
+          // pinned. It cannot change a waiting run's actual model behavior.
+          if (parameters?.[key] !== undefined || Object.hasOwn(input.modelParameters ?? {}, key))
+            return true;
+          return !(
+            (key === 'reasoning.effort' && input.thinkingEffort === 'standard') ||
+            (key === 'execution.speed' && input.speedPreference === 'balanced')
+          );
+        });
       if (
         (input.modelPreference &&
           identifier !== input.modelPreference &&
           modelCatalogId !== input.modelPreference) ||
         (input.modelParameterProfileRevision && input.modelParameterProfileRevision !== revision) ||
-        (requested && Object.entries(requested).some(([key, value]) => parameters?.[key] !== value))
+        differsFromPinnedParameters
       )
         return { outcome: 'rejected', reason: 'model-selection-mismatch' };
     }
@@ -2165,7 +2207,7 @@ export class CollaborationService {
       input.speedPreference
     ) {
       for (const execution of executionAgents.length ? executionAgents : [null]) {
-        const resolved = await this.runs.prepareModelSelection(
+        const resolved = await this.prepareModelSelectionWithNeutralFallback(
           {
             idempotencyKey: input.requestKey,
             prompt: input.goal,

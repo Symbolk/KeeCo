@@ -853,3 +853,12 @@ page had lost authenticated state, but did not establish whether the browser coo
 overwritten or rejected. That diagnostic was removed; the cause remains an open auth/session
 investigation rather than a claim that the stored user or session data was deleted. No legacy
 `public` rows or historical KeeCo IDs were changed by this performance fix.
+
+The parallel isolated Office browser fixture was subsequently found on another `127.0.0.1`
+port in the same Chrome profile, signed in as its synthetic account. Both local servers use
+the host-only `keeco_session` cookie name; browser cookies do not separate ports. Cookie
+replacement by that fixture is therefore the most likely explanation for the shared page's
+401 while its PostgreSQL session remained valid, although raw cookie values were deliberately
+not inspected. Repeating the shared-account check at `localhost:4310` gives it a separate
+host-only cookie and avoids this test collision. The isolated fixture's cookie naming/host
+should be separated before concurrent browser tests are treated as session-lifetime evidence.

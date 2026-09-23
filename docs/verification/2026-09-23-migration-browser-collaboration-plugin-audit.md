@@ -585,8 +585,21 @@ cross-tenant and digest rejection, release-ID collision rollback, and stale-plan
 does **not** make existing unbound entries installable: their previews still have
 `standard_package_binding_unavailable`. No legacy `system` offer was migrated. A controlled
 browser fixture for this new market-managed path and a user-facing package admission workflow
-are still pending. Timed activation leases, generic installation queues, plugin configuration
+were still pending at the binding-only checkpoint. Timed activation leases, generic installation queues, plugin configuration
 and standard `agent-skill` ownership remain unavailable, rather than being reported as successful.
+
+A disposable browser acceptance fixture now starts the unchanged client and the assembled API
+against a random schema in the dedicated test database, with copied standard package bytes and
+an exact market release binding. The real browser showed the enterprise card, enabled Install,
+the dependency-digest confirmation, and the successful installed-but-disabled operation.
+This exposed a stale catalog projection: the detail still said `not-installed` and allowed another
+click. Catalog list/detail and previews now read the durable standard installation and block
+repeat install (or an implicit upgrade) without trusting saved display JSON. The private-schema
+test covers the transition; the browser reload then showed `installed_disabled` and a disabled
+Install action with `already_installed`. Immediately after submit, the unchanged client keeps its
+cached catalog document until reload; no frontend contract or component was changed. The fixture
+was stopped and its random schema/artifact directory removed. This proves market discovery and
+installation in a real browser, not market-managed MCP activation or end-to-end tool execution.
 
 ### P1 — Published-Agent worker failure and cancellation parity
 
@@ -664,9 +677,9 @@ catalog is not evidence that the source records were deleted.
 2. Extend the published-Agent worker integration from verified graceful rotation and settled
    failures to abrupt owner loss and in-flight cancellation, checking the exact external side-effect
    receipt and outer settlement under those races.
-3. Exercise the explicit market-to-standard binding through full browser
-   discovery/install/activation/retirement with a controlled fixture, then add a user-facing
-   admission workflow without changing the pinned client.
+3. Extend the controlled browser fixture from verified market discovery/install to MCP
+   approval, activation, collaboration tool use and retirement; then add a user-facing admission
+   workflow without changing the pinned client.
 4. Add the standard `agent-skill` owner, then close the browser CSP issue independently.
 
 The broader migration remains active. In particular, S4-style migration completion cannot be

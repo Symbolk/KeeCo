@@ -1,12 +1,13 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
-import type { StandardPluginService } from '@keeco/plugin-platform';
+import type { StandardPluginService, StandardRevision } from '@keeco/plugin-platform';
 import {
   boundStandardPackage,
   boundStandardRevision,
   standardMarketActor,
   standardMarketBinding
 } from './plugin-market-standard.js';
+import type { StandardMarketSnapshot } from './plugin-market-standard.js';
 import {
   allowedQuery,
   assertTenantContext,
@@ -72,16 +73,60 @@ function unboundCatalogDisplay(value: unknown): unknown {
   };
 }
 
-function catalogDisplay(value: unknown, bound: boolean, canInstall: boolean): unknown {
-  if (!bound) return unboundCatalogDisplay(value);
+function installedSibling(
+  revision: StandardRevision,
+  installations: StandardMarketSnapshot[]
+): StandardMarketSnapshot | null {
+  return (
+    installations.find(
+      (item) =>
+        item.revision.packageKey === revision.packageKey &&
+        item.installation.scopeKind === 'tenant' &&
+        item.installation.observedState !== 'tombstoned'
+    ) ?? null
+  );
+}
+
+function installBlockers(
+  revision: StandardRevision | null,
+  installation: StandardMarketSnapshot | null,
+  canInstall: boolean
+): string[] {
+  if (!revision) return ['standard_package_binding_unavailable'];
+  if (installation)
+    return [
+      installation.revision.packageId === revision.packageId
+        ? 'already_installed'
+        : 'explicit_upgrade_required'
+    ];
+  return canInstall ? [] : ['permission_denied'];
+}
+
+function catalogDisplay(
+  value: unknown,
+  revision: StandardRevision | null,
+  installation: StandardMarketSnapshot | null,
+  canInstall: boolean
+): unknown {
+  if (!revision) return unboundCatalogDisplay(value);
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
   const display = value as Record<string, unknown>;
   const release = display['release'];
   const actions = display['actions'];
+  const context = display['context'];
+  const blockers = installBlockers(revision, installation, canInstall);
   return {
     ...display,
     ...(release && typeof release === 'object' && !Array.isArray(release)
       ? { release: { ...release, catalogOnly: false } }
+      : {}),
+    ...(context && typeof context === 'object' && !Array.isArray(context)
+      ? {
+          context: {
+            ...context,
+            installation: installation?.installation.observedState ?? 'not-installed'
+          }
+        }
       : {}),
     ...(Array.isArray(actions)
       ? {
@@ -91,8 +136,8 @@ function catalogDisplay(value: unknown, bound: boolean, canInstall: boolean): un
             return action['code'] === 'install'
               ? {
                   ...action,
-                  executable: canInstall,
-                  blockers: canInstall ? [] : ['permission_denied']
+                  executable: blockers.length === 0,
+                  blockers
                 }
               : action;
           })
@@ -188,16 +233,26 @@ export function registerPluginMarketCatalog(
         page.some((row) => standardMarketBinding(row['release_json']))
           ? await options.standard.listRevisions(standardMarketActor(actor))
           : [];
+      const installations =
+        options.standard && revisions.length > 0
+          ? await options.standard.listInstallations(standardMarketActor(actor))
+          : [];
       const canInstall =
         (await authorize(actor, 'agent.manage')) && (await authorize(actor, 'plugin.manage'));
       return reply.send({
-        items: page.map((row) =>
-          catalogDisplay(
+        items: page.map((row) => {
+          const revision = boundStandardRevision(
+            row['release_json'],
+            String(row['package_key']),
+            revisions
+          );
+          return catalogDisplay(
             row['display'],
-            !!boundStandardRevision(row['release_json'], String(row['package_key']), revisions),
+            revision,
+            revision ? installedSibling(revision, installations) : null,
             canInstall
-          )
-        ),
+          );
+        }),
         ...(hasNext && last
           ? {
               nextCursor: PlainCursor.encode({
@@ -232,14 +287,23 @@ export function registerPluginMarketCatalog(
         )
       ).rows[0];
       if (!row) return reply.send({ found: false });
-      const bound =
-        (await authorize(actor, 'plugin.read')) &&
-        !!(await boundStandardPackage(options.standard, actor, row['release_json'], packageKey));
+      const revision = (await authorize(actor, 'plugin.read'))
+        ? await boundStandardPackage(options.standard, actor, row['release_json'], packageKey)
+        : null;
+      const installations =
+        revision && options.standard
+          ? await options.standard.listInstallations(standardMarketActor(actor))
+          : [];
       const canInstall =
         (await authorize(actor, 'agent.manage')) && (await authorize(actor, 'plugin.manage'));
       return reply.send({
         found: true,
-        document: catalogDisplay(row['display'], bound, canInstall)
+        document: catalogDisplay(
+          row['display'],
+          revision,
+          revision ? installedSibling(revision, installations) : null,
+          canInstall
+        )
       });
     });
 
@@ -529,6 +593,15 @@ export function registerPluginMarketCatalog(
         packageKey
       );
       const canInstall = await authorize(actor, 'plugin.manage');
+      const installations =
+        revision && options.standard
+          ? await options.standard.listInstallations(standardMarketActor(actor))
+          : [];
+      const blockers = installBlockers(
+        revision,
+        revision ? installedSibling(revision, installations) : null,
+        canInstall
+      );
       const plan = {
         releaseDigest,
         entry: { sourceNamespace: namespace, packageKey },
@@ -568,11 +641,7 @@ export function registerPluginMarketCatalog(
         planDigest,
         releaseDigest,
         expiresAt,
-        blockers: revision
-          ? canInstall
-            ? []
-            : ['permission_denied']
-          : ['standard_package_binding_unavailable'],
+        blockers,
         lockDigest: digestOf([lock]),
         dependencyLocks: [{ ...lock, installOrder: 1 }]
       });

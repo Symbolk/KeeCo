@@ -392,6 +392,19 @@ describePg('standard package market bridge (PostgreSQL)', () => {
     );
     expect(replay.statusCode).toBe(200);
     expect(replay.json().installationHandle).toBe(installed.json().installationHandle);
+    const installedEntry = (await call('GET', entryUrl)).json().document;
+    expect(installedEntry.context.installation).toBe('installed_disabled');
+    expect(installedEntry.actions).toMatchObject([
+      { code: 'install', executable: false, blockers: ['already_installed'] }
+    ]);
+    const installedList = (await call('GET', '/api/v1/plugin-market/catalog')).json().items;
+    expect(installedList[0].context.installation).toBe('installed_disabled');
+    const secondPreview = await call(
+      'POST',
+      '/api/v1/plugin-market/install-previews',
+      previewInput
+    );
+    expect(secondPreview.json().blockers).toEqual(['already_installed']);
     expect(
       (await pool.query('SELECT count(*)::int AS count FROM plugin_installations')).rows[0]?.count
     ).toBe(1);

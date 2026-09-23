@@ -410,6 +410,14 @@ approval and tombstoned the installation, a fresh browser load showed no availab
 
 ## Validation evidence
 
+- Catalog-pagination follow-up: the enterprise catalog now emits a structured `v2` cursor and
+  reads previously issued `v1` cursors by splitting their composite key before the PostgreSQL
+  comparison. A PostgreSQL regression pages through three package keys in one source with
+  `pageSize=1` and rejects a malformed cursor. The focused market and API-ledger files passed
+  35/35. The full `npm run check` passed: 309 backend files / 3518 tests, 390 client files / 2984
+  tests, lint, architecture guards, typecheck, production builds and Prettier. The three original
+  frontend contract files remained unchanged. A browser fixture with multiple catalog items
+  remains to be checked.
 - Unbound-catalog projection follow-up: the focused PostgreSQL market and API-ledger tests passed
   36/36; `npm run build`, the full client suite (390 files / 2984 tests), and repository-wide
   Prettier passed. `npm run check` passed lint, architecture guards and typecheck, but its backend
@@ -619,6 +627,13 @@ consistent with its already completed ordinary collaboration turns and inconsist
 that all models had disappeared.
 After the restart, the same existing collaboration retained its five earlier replies and a sixth
 browser-submitted round returned the requested `六轮正常`; the UI reported its WebSocket connected.
+
+The catalog's previous unsigned `v1` pagination cursor packed `(sourceNamespace, packageKey)`
+into one NUL-delimited value but compared it to only the SQL `source_namespace` column. That
+skipped later package keys from the same source and could pass NUL into a PostgreSQL text
+parameter. Catalog reads now split legacy cursors and compare both columns, while new cursors
+encode the fields separately as `v2`. This fixes directory pagination without admitting or
+installing any additional release.
 
 ### P1 — Historical plugin-market offers are still only in the legacy schema
 

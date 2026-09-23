@@ -97,14 +97,39 @@ export function registerPluginMarketCatalog(
       const actor = await requirePermission(request, 'workspace.access');
       const query = allowedQuery(request, ['tenantId', 'cursor', 'pageSize']);
       const pageSize = parsePageSize(query['pageSize'], 100);
-      const after = query['cursor']
-        ? String(PlainCursor.decode(query['cursor'])['after'] ?? '')
-        : '';
+      const cursor = query['cursor'] ? PlainCursor.decode(query['cursor']) : null;
+      let afterNamespace = '';
+      let afterPackageKey = '';
+      if (cursor) {
+        if (
+          cursor['version'] === 'v2' &&
+          typeof cursor['sourceNamespace'] === 'string' &&
+          typeof cursor['packageKey'] === 'string'
+        ) {
+          afterNamespace = cursor['sourceNamespace'];
+          afterPackageKey = cursor['packageKey'];
+        } else if (cursor['version'] === 'v1' && typeof cursor['after'] === 'string') {
+          const separator = cursor['after'].indexOf('\u0000');
+          if (separator < 0 || separator !== cursor['after'].lastIndexOf('\u0000'))
+            throw marketFail.cursor();
+          afterNamespace = cursor['after'].slice(0, separator);
+          afterPackageKey = cursor['after'].slice(separator + 1);
+        } else {
+          throw marketFail.cursor();
+        }
+        if (
+          !afterNamespace ||
+          !afterPackageKey ||
+          afterNamespace.includes('\u0000') ||
+          afterPackageKey.includes('\u0000')
+        )
+          throw marketFail.cursor();
+      }
       const params: unknown[] = [actor.tenantId];
       let where = 'tenant_id = $1';
-      if (after !== '') {
-        params.push(after);
-        where += ` AND (source_namespace, package_key) > ($${params.length}::text, '')`;
+      if (cursor) {
+        params.push(afterNamespace, afterPackageKey);
+        where += ` AND (source_namespace, package_key) > ($${params.length - 1}::text, $${params.length}::text)`;
       }
       const result = await pool.query<QueryResultRow>(
         `SELECT display, source_namespace, package_key FROM plugin_market_catalog_entries
@@ -120,8 +145,9 @@ export function registerPluginMarketCatalog(
         ...(hasNext && last
           ? {
               nextCursor: PlainCursor.encode({
-                version: 'v1',
-                after: `${last['source_namespace']}\u0000${last['package_key']}`
+                version: 'v2',
+                sourceNamespace: last['source_namespace'],
+                packageKey: last['package_key']
               })
             }
           : {})

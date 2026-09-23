@@ -19338,7 +19338,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-catalog.ts:131",
+        "locator": "apps/api/src/plugin-market-catalog.ts:157",
         "route": "GET /api/v1/plugin-market/catalog/entry"
       },
       "evidence": [
@@ -19492,7 +19492,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-catalog.ts:154",
+        "locator": "apps/api/src/plugin-market-catalog.ts:180",
         "route": "GET /api/v1/plugin-market/community/search"
       },
       "evidence": [
@@ -19851,7 +19851,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-catalog.ts:229",
+        "locator": "apps/api/src/plugin-market-catalog.ts:255",
         "route": "GET /api/v1/plugin-market/contracts"
       },
       "evidence": [
@@ -19938,7 +19938,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-catalog.ts:238",
+        "locator": "apps/api/src/plugin-market-catalog.ts:264",
         "route": "GET /api/v1/plugin-market/contracts/detail"
       },
       "evidence": [
@@ -20025,7 +20025,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-catalog.ts:162",
+        "locator": "apps/api/src/plugin-market-catalog.ts:188",
         "route": "GET /api/v1/plugin-market/hub-intents"
       },
       "evidence": [
@@ -20112,7 +20112,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-catalog.ts:248",
+        "locator": "apps/api/src/plugin-market-catalog.ts:274",
         "route": "POST /api/v1/plugin-market/imports"
       },
       "evidence": [
@@ -20159,7 +20159,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-catalog.ts:374",
+        "locator": "apps/api/src/plugin-market-catalog.ts:400",
         "route": "POST /api/v1/plugin-market/install-previews"
       },
       "evidence": [

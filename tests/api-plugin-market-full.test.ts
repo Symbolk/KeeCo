@@ -193,6 +193,10 @@ describePg('plugin market full surface (PostgreSQL + session identity)', () => {
           await purge.query(`DELETE FROM plugin_market_catalog_entries WHERE package_key = $1`, [
             `pkg-${runId}`
           ]);
+          await purge.query(
+            `DELETE FROM plugin_market_catalog_entries WHERE source_namespace = $1`,
+            [`page-${runId}`]
+          );
           await purge.query(`DELETE FROM identity_user_roles WHERE user_id = $1`, [adminId]);
           await purge.query(`DELETE FROM identity_users WHERE id = $1`, [adminId]);
         } finally {
@@ -442,6 +446,60 @@ describePg('plugin market full surface (PostgreSQL + session identity)', () => {
         )
       ).rows[0]?.display;
       expect((unchanged?.['release'] as Record<string, unknown>)['catalogOnly']).toBe(false);
+
+      // The old cursor encoded a composite key with NUL. Accept it at the
+      // boundary, but compare the two SQL columns separately and emit v2.
+      const pageNamespace = `page-${runId}`;
+      for (const packageKey of ['a', 'b', 'c']) {
+        await seed.query(
+          `INSERT INTO plugin_market_catalog_entries
+           (tenant_id, source_namespace, package_key, release_id, release_digest, version, display)
+           VALUES ('local', $1, $2, $3, $4, '1', $5)`,
+          [
+            pageNamespace,
+            packageKey,
+            `release-page-${runId}-${packageKey}`,
+            imported.body['releaseDigest'],
+            JSON.stringify({
+              ...saved,
+              product: {
+                ...(saved['product'] as Record<string, unknown>),
+                sourceNamespace: pageNamespace,
+                packageKey
+              }
+            })
+          ]
+        );
+      }
+      let pageCursor = Buffer.from(
+        JSON.stringify({ version: 'v1', after: `${pageNamespace}\u00000` })
+      ).toString('base64url');
+      for (const packageKey of ['a', 'b', 'c']) {
+        const page = await call(
+          'GET',
+          `/api/v1/plugin-market/catalog?pageSize=1&cursor=${encodeURIComponent(pageCursor)}`
+        );
+        expect(page.status).toBe(200);
+        expect(
+          (page.body['items'] as Array<Record<string, unknown>>).map(
+            (item) => (item['product'] as Record<string, unknown>)['packageKey']
+          )
+        ).toEqual([packageKey]);
+        pageCursor = String(page.body['nextCursor'] ?? '');
+        if (packageKey !== 'c') expect(pageCursor).not.toBe('');
+      }
+      const malformedCursor = Buffer.from(
+        JSON.stringify({ version: 'v2', sourceNamespace: pageNamespace, packageKey: '' })
+      ).toString('base64url');
+      expect(
+        (
+          await call(
+            'GET',
+            `/api/v1/plugin-market/catalog?pageSize=1&cursor=${encodeURIComponent(malformedCursor)}`
+          )
+        ).status
+      ).toBe(400);
+
       const wrongNs = await call(
         'GET',
         `/api/v1/plugin-market/catalog/entry?sourceNamespace=community&packageKey=pkg-${runId}`

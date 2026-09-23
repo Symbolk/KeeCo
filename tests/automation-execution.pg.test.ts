@@ -374,6 +374,15 @@ describePg('published automation through API and independent worker', () => {
       [task.id]
     );
     await worker.runOnce();
+    await until(
+      async () =>
+        (
+          await pool.query(
+            "SELECT 1 FROM automation_runs WHERE task_id=$1 AND status='succeeded'",
+            [task.id]
+          )
+        ).rowCount === 1
+    );
     const after = (await pool.query('SELECT id,binding FROM agent_runs')).rows[0]!;
     expect(after).toEqual(before);
     expect(requests).toHaveLength(1);

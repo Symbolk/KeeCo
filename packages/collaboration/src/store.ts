@@ -111,6 +111,13 @@ export type AdmitEntryPlanResult =
 export interface CollaborationStore {
   createCollaboration(input: CreateCollaborationInput): Promise<CollaborationRecord>;
 
+  /** Atomically bind a first-turn request digest to a generated collaboration ID. */
+  claimImplicitCollaboration(
+    input: CreateCollaborationInput,
+    requestDigest: string,
+    legacyId: string
+  ): Promise<{ record: CollaborationRecord; created: boolean }>;
+
   getCollaboration(collaborationId: string): Promise<CollaborationRecord | null>;
 
   /**

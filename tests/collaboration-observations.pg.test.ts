@@ -168,7 +168,19 @@ describePg('collaboration observations from production execution ledgers', () =>
         activity: {
           kind: 'analysis',
           status: 'succeeded',
-          subject: 'model.generate'
+          subject: 'model.generate',
+          details: [
+            {
+              label: '模型调用证据',
+              items: [
+                expect.arrayContaining([
+                  { label: '能力', text: 'model.generate' },
+                  { label: '状态', text: 'succeeded' },
+                  { label: '尝试次数', text: '1' }
+                ])
+              ]
+            }
+          ]
         }
       });
       expect(history.body).not.toContain('private-model-output');
@@ -482,8 +494,34 @@ describePg('collaboration observations from production execution ledgers', () =>
           now()+i*interval '1 second',now()+i*interval '1 second' FROM generate_series(1,260) i`,
         [nativeId]
       );
+      await pool.query(
+        `UPDATE agent_calls SET capability_id='plugin.keeco-office',
+          input='{"operation":"create","arguments":{"secret":"private-argument"}}'::jsonb,
+          result=$1::jsonb WHERE id='history_260'`,
+        [
+          JSON.stringify({
+            documentId: 'doc_visible_receipt',
+            version: 3,
+            digest: `sha256:${'a'.repeat(64)}`,
+            format: 'pptx',
+            secret: 'private-receipt'
+          })
+        ]
+      );
       const hot = await reader.runView(runId);
       expect(hot?.activities).toHaveLength(192);
+      const officeActivity = hot?.activities.find(
+        (activity) => activity.activityId === 'call:history_260'
+      );
+      expect(officeActivity).toMatchObject({ kind: 'tool', operation: 'create' });
+      expect(officeActivity?.details).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            label: 'Document 回执',
+            items: [expect.arrayContaining([{ label: '文档 ID', text: 'doc_visible_receipt' }])]
+          })
+        ])
+      );
       const outer = await new PgCollaborationStore(pool).getOuterRun(runId);
       if (!outer) throw new Error('Outer run missing');
       const originalParsed = JSON.parse(
@@ -555,6 +593,7 @@ describePg('collaboration observations from production execution ledgers', () =>
         revision: 3
       });
       expect(JSON.stringify(updated?.activities[0])).toContain('外部操作结果未知');
+      expect(JSON.stringify(updated?.activities[0])).not.toContain('doc_visible_receipt');
       expect(
         (await pool.query("SELECT status FROM agent_calls WHERE id='history_260'")).rows[0].status
       ).toBe('unknown');

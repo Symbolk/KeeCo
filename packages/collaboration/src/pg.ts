@@ -1,4 +1,5 @@
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
+import { newEntityId } from '@keeco/ids';
 import {
   contextItemsOf,
   contextSnapshot,
@@ -294,52 +295,97 @@ export class PgCollaborationStore implements CollaborationStore {
     return result.rows[0] ? Number(result.rows[0].seq) + 1 : 1;
   }
 
-  async createCollaboration(input: CreateCollaborationInput): Promise<CollaborationRecord> {
-    return this.transaction(async (client) => {
-      const inserted = await client.query<CollabRow>(
-        `INSERT INTO collaborations (id, tenant_id, workspace_id, kind, purpose, title, created_at, updated_at)
+  private async insertCollaboration(
+    client: PoolClient,
+    input: CreateCollaborationInput
+  ): Promise<CollaborationRecord> {
+    const inserted = await client.query<CollabRow>(
+      `INSERT INTO collaborations (id, tenant_id, workspace_id, kind, purpose, title, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $7) RETURNING *`,
-        [
-          input.collaborationId,
-          input.tenantId,
-          input.workspaceId,
-          input.kind,
-          input.purpose,
-          input.title,
-          input.now
-        ]
-      );
-      const owner = await client.query<CollabRow>(
-        `INSERT INTO collaboration_participants
+      [
+        input.collaborationId,
+        input.tenantId,
+        input.workspaceId,
+        input.kind,
+        input.purpose,
+        input.title,
+        input.now
+      ]
+    );
+    const owner = await client.query<CollabRow>(
+      `INSERT INTO collaboration_participants
            (id, collaboration_id, principal_type, principal_id, role, participant_scope, status, added_by, reason, created_at, updated_at)
          VALUES ($1, $2, 'human', $3, 'owner', 'collaboration', 'active', $3, NULL, $4, $4) RETURNING *`,
-        [
-          `prt_${input.collaborationId.slice(4)}_owner`,
-          input.collaborationId,
-          input.ownerId,
-          input.now
-        ]
+      [newEntityId(), input.collaborationId, input.ownerId, input.now]
+    );
+    await this.emit(
+      client,
+      input.collaborationId,
+      'collaboration.created',
+      { collaborationId: input.collaborationId, kind: input.kind, ownerId: input.ownerId },
+      input.now
+    );
+    await this.emit(
+      client,
+      input.collaborationId,
+      'participant.added',
+      {
+        participantId: owner.rows[0]!.id,
+        principalId: input.ownerId,
+        role: 'owner',
+        status: 'active'
+      },
+      input.now
+    );
+    return toCollab(inserted.rows[0]!);
+  }
+
+  async createCollaboration(input: CreateCollaborationInput): Promise<CollaborationRecord> {
+    return this.transaction((client) => this.insertCollaboration(client, input));
+  }
+
+  async claimImplicitCollaboration(
+    input: CreateCollaborationInput,
+    requestDigest: string,
+    legacyId: string
+  ): Promise<{ record: CollaborationRecord; created: boolean }> {
+    return this.transaction(async (client) => {
+      await client.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('collaboration-initial:' || $1, 0))",
+        [requestDigest]
       );
-      await this.emit(
-        client,
-        input.collaborationId,
-        'collaboration.created',
-        { collaborationId: input.collaborationId, kind: input.kind, ownerId: input.ownerId },
-        input.now
+      const bound = await client.query<{
+        collaboration_id: string;
+        tenant_id: string;
+        workspace_id: string;
+        owner_id: string;
+      }>(
+        'SELECT collaboration_id,tenant_id,workspace_id,owner_id FROM collaboration_initial_requests WHERE request_digest=$1',
+        [requestDigest]
       );
-      await this.emit(
-        client,
-        input.collaborationId,
-        'participant.added',
-        {
-          participantId: owner.rows[0]!.id,
-          principalId: input.ownerId,
-          role: 'owner',
-          status: 'active'
-        },
-        input.now
-      );
-      return toCollab(inserted.rows[0]!);
+      if (
+        bound.rows[0] &&
+        (bound.rows[0].tenant_id !== input.tenantId ||
+          bound.rows[0].workspace_id !== input.workspaceId ||
+          bound.rows[0].owner_id !== input.ownerId)
+      )
+        throw new Error('Implicit collaboration request scope conflict');
+      const existingId = bound.rows[0]?.collaboration_id ?? legacyId;
+      const existing = await client.query<CollabRow>('SELECT * FROM collaborations WHERE id=$1', [
+        existingId
+      ]);
+      const row = existing.rows[0];
+      if (row && (row.tenant_id !== input.tenantId || row.workspace_id !== input.workspaceId))
+        throw new Error('Implicit collaboration scope conflict');
+      const record = row ? toCollab(row) : await this.insertCollaboration(client, input);
+      if (!bound.rows[0])
+        await client.query(
+          `INSERT INTO collaboration_initial_requests
+             (request_digest, collaboration_id, tenant_id, workspace_id, owner_id, created_at)
+           VALUES ($1,$2,$3,$4,$5,$6)`,
+          [requestDigest, record.id, input.tenantId, input.workspaceId, input.ownerId, input.now]
+        );
+      return { record, created: !row };
     });
   }
 
@@ -512,7 +558,7 @@ export class PgCollaborationStore implements CollaborationStore {
              (id, collaboration_id, thread_id, seq, type, author_type, author_id, reply_to, content, created_at)
            VALUES ($1, $2, $3, $4, 'system_notice', 'human', $5, NULL, $6, $7) RETURNING *`,
           [
-            `msg_${participant.id}_invite`,
+            newEntityId(),
             input.collaborationId,
             MAIN_THREAD_ID,
             seq,

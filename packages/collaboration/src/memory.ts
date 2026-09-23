@@ -1,3 +1,4 @@
+import { newEntityId } from '@keeco/ids';
 import type {
   CollaborationEventRow,
   CollaborationRecord,
@@ -45,6 +46,19 @@ export class InMemoryCollaborationStore implements CollaborationStore {
   private contexts = new Map<string, CollaborationContextSnapshot>();
   private contextProjections = new Map<string, CollaborationContextProjection>();
   private collaborations = new Map<string, CollaborationRecord>();
+  private initialRequests = new Map<
+    string,
+    { id: string; tenantId: string; workspaceId: string; ownerId: string }
+  >();
+  private pendingInitialRequests = new Map<
+    string,
+    {
+      claim: Promise<{ record: CollaborationRecord; created: boolean }>;
+      tenantId: string;
+      workspaceId: string;
+      ownerId: string;
+    }
+  >();
   private participants = new Map<string, ParticipantRecord>();
   private messages = new Map<string, MessageRecord>();
   private events = new Map<string, CollaborationEventRow[]>();
@@ -119,7 +133,7 @@ export class InMemoryCollaborationStore implements CollaborationStore {
     };
     this.collaborations.set(record.id, record);
     const owner: ParticipantRecord = {
-      id: `prt_${record.id.slice(4)}_owner`,
+      id: newEntityId(),
       collaborationId: record.id,
       principalType: 'human',
       principalId: input.ownerId,
@@ -145,6 +159,72 @@ export class InMemoryCollaborationStore implements CollaborationStore {
       input.now
     );
     return structuredClone(record);
+  }
+
+  async claimImplicitCollaboration(
+    input: CreateCollaborationInput,
+    requestDigest: string,
+    legacyId: string
+  ): Promise<{ record: CollaborationRecord; created: boolean }> {
+    const pending = this.pendingInitialRequests.get(requestDigest);
+    if (pending) {
+      if (
+        pending.tenantId !== input.tenantId ||
+        pending.workspaceId !== input.workspaceId ||
+        pending.ownerId !== input.ownerId
+      )
+        throw new Error('Implicit collaboration request scope conflict');
+      const result = await pending.claim;
+      return { record: result.record, created: false };
+    }
+    const claim = this.claimInitialRequest(input, requestDigest, legacyId);
+    this.pendingInitialRequests.set(requestDigest, {
+      claim,
+      tenantId: input.tenantId,
+      workspaceId: input.workspaceId,
+      ownerId: input.ownerId
+    });
+    try {
+      return await claim;
+    } finally {
+      this.pendingInitialRequests.delete(requestDigest);
+    }
+  }
+
+  private async claimInitialRequest(
+    input: CreateCollaborationInput,
+    requestDigest: string,
+    legacyId: string
+  ): Promise<{ record: CollaborationRecord; created: boolean }> {
+    const bound = this.initialRequests.get(requestDigest);
+    if (
+      bound &&
+      (bound.tenantId !== input.tenantId ||
+        bound.workspaceId !== input.workspaceId ||
+        bound.ownerId !== input.ownerId)
+    )
+      throw new Error('Implicit collaboration request scope conflict');
+    const existingId = bound?.id ?? legacyId;
+    const existing = this.collaborations.get(existingId);
+    if (existing) {
+      if (existing.tenantId !== input.tenantId || existing.workspaceId !== input.workspaceId)
+        throw new Error('Implicit collaboration scope conflict');
+      this.initialRequests.set(requestDigest, {
+        id: existing.id,
+        tenantId: input.tenantId,
+        workspaceId: input.workspaceId,
+        ownerId: input.ownerId
+      });
+      return { record: structuredClone(existing), created: false };
+    }
+    const record = await this.createCollaboration(input);
+    this.initialRequests.set(requestDigest, {
+      id: record.id,
+      tenantId: input.tenantId,
+      workspaceId: input.workspaceId,
+      ownerId: input.ownerId
+    });
+    return { record, created: true };
   }
 
   async getCollaboration(collaborationId: string): Promise<CollaborationRecord | null> {
@@ -287,7 +367,7 @@ export class InMemoryCollaborationStore implements CollaborationStore {
     );
     if (participant.status === 'invited') {
       await this.postMessage({
-        messageId: `msg_${participant.id}_invite`,
+        messageId: newEntityId(),
         collaborationId: input.collaborationId,
         threadId: MAIN_THREAD_ID,
         type: 'system_notice',

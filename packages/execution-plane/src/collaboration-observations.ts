@@ -42,6 +42,12 @@ interface CallRow {
   turn: string;
   status: string;
   capability_id: string;
+  operation: string | null;
+  result_document_id: string | null;
+  result_version: string | null;
+  result_digest: string | null;
+  result_format: string | null;
+  error_code: string | null;
   created_at: Date;
   updated_at: Date;
   started_at: Date | null;
@@ -69,6 +75,70 @@ interface ActivityWindow {
   activityIds: string[];
 }
 const activityId = (callId: string) => `call:${callId}`;
+const SAFE_ERROR_CODES = new Set([
+  'invalid_request',
+  'not_found',
+  'version_conflict',
+  'idempotency_conflict',
+  'review_scope_denied',
+  'unsupported_feature',
+  'document_invalid',
+  'target_missing',
+  'permission_denied',
+  'compute_unavailable',
+  'unavailable',
+  'timed_out',
+  'external_unknown'
+]);
+
+function safeIdentifier(value: string | null, maxLength = 128): string | null {
+  return value && value.length <= maxLength && /^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/u.test(value)
+    ? value
+    : null;
+}
+
+function callDetails(call: CallRow): NonNullable<CollaborationActivity['details']> {
+  const operation = call.kind === 'tool' ? safeIdentifier(call.operation, 64) : null;
+  const errorCode =
+    call.error_code && SAFE_ERROR_CODES.has(call.error_code) ? call.error_code : null;
+  const details: NonNullable<CollaborationActivity['details']> = [
+    {
+      label: call.kind === 'model' ? '模型调用证据' : '调用证据',
+      items: [
+        [
+          { label: '调用 ID', text: safeIdentifier(call.id) ?? '不可显示' },
+          { label: '能力', text: safeIdentifier(call.capability_id) ?? '不可显示' },
+          ...(operation ? [{ label: '操作', text: operation }] : []),
+          { label: '状态', text: call.status },
+          { label: '尝试次数', text: String(call.attempt_count) },
+          ...(errorCode ? [{ label: '错误码', text: errorCode }] : [])
+        ]
+      ]
+    }
+  ];
+  if (
+    call.kind === 'tool' &&
+    call.capability_id === 'plugin.keeco-office' &&
+    call.status === 'succeeded'
+  ) {
+    const documentId = safeIdentifier(call.result_document_id);
+    const version = call.result_version;
+    const digest = call.result_digest;
+    const format = call.result_format;
+    const receipt = [
+      ...(documentId ? [{ label: '文档 ID', text: documentId }] : []),
+      ...(version && /^[1-9][0-9]{0,14}$/u.test(version) ? [{ label: '版本', text: version }] : []),
+      ...(digest && /^(?:sha256:)?[0-9a-f]{64}$/u.test(digest)
+        ? [{ label: '摘要', text: digest }]
+        : []),
+      ...(format && ['pptx', 'docx', 'xlsx', 'pdf', 'markdown', 'text', 'code'].includes(format)
+        ? [{ label: '格式', text: format }]
+        : [])
+    ];
+    if (receipt.length) details.push({ label: 'Document 回执', items: [receipt] });
+  }
+  return details;
+}
 
 export class PgCollaborationObservations implements CollaborationObservations {
   constructor(private readonly pool: Pool) {}
@@ -171,6 +241,9 @@ export class PgCollaborationObservations implements CollaborationObservations {
       await client.query<CallRow>(
         `WITH ${nativeRuns}
       SELECT c.id,c.run_id,c.kind,c.status,c.capability_id,c.created_at,c.updated_at,c.attempt_count,
+        c.input->>'operation' AS operation,c.result->>'documentId' AS result_document_id,
+        c.result->>'version' AS result_version,c.result->>'digest' AS result_digest,
+        c.result->>'format' AS result_format,c.error->>'code' AS error_code,
         c.task_id,CASE WHEN t.id IS NOT NULL THEN r.status ELSE NULL END AS task_status,
         DENSE_RANK() OVER (PARTITION BY c.task_id ORDER BY c.generation,
           CASE WHEN c.kind='model' THEN (c.input->>'round')::int ELSE 2147483647 END) AS turn,
@@ -223,6 +296,13 @@ export class PgCollaborationObservations implements CollaborationObservations {
           : { scope: 'run' as const };
 
       const completed = terminal(call);
+      const operation = call.kind === 'tool' ? safeIdentifier(call.operation, 64) : null;
+      const details = callDetails(call);
+      if (call.status === 'unknown')
+        details.push({
+          label: '执行结果待核对',
+          items: [[{ label: '状态', text: '外部操作结果未知，不会自动重新执行。' }]]
+        });
       const base = {
         activityId: id,
         parentActivityId: call.kind === 'model' ? call.task_id : `run:${call.run_id}`,
@@ -239,18 +319,10 @@ export class PgCollaborationObservations implements CollaborationObservations {
                 ? 'succeeded'
                 : 'failed') as CollaborationActivity['status'],
         subject: call.capability_id,
+        ...(operation ? { operation } : {}),
         ...(call.started_at ? { startedAt: call.started_at.toISOString() } : {}),
         ...(completed ? { completedAt: call.updated_at.toISOString() } : {}),
-        ...(call.status === 'unknown'
-          ? {
-              details: [
-                {
-                  label: '执行结果待核对',
-                  items: [[{ label: '状态', text: '外部操作结果未知，不会自动重新执行。' }]]
-                }
-              ]
-            }
-          : {})
+        ...(details.length ? { details } : {})
       };
       const digest = createHash('sha256')
         .update(JSON.stringify({ ...base, coordinates }))

@@ -670,6 +670,26 @@ advertising an unbound capability as usable: its legacy revisions reference a `p
 grant in the old tenant, not a verified new standard-package installation. The absence in the new
 catalog is not evidence that the source records were deleted.
 
+## UUID v7 first-turn browser follow-up
+
+The shared `keeco` schema was still at migration `0109` while the running API
+already called `collaboration_initial_requests`; the unchanged browser showed
+an optimistic first message stuck at “正在准备回复”, but no collaboration row was
+committed. Read-only checks identified the missing table. Only schema-safe
+`0110` (new-account UUID v7 function) and `0111` (first-turn request mapping
+table) were applied in one transaction, with checksums recorded. They do not
+rewrite existing user, model or collaboration rows. Migrations `0113` and
+`0114` rewrite historical numeric IDs and remain deliberately unapplied on
+the shared database pending backup, stopped writers and rehearsal.
+
+After that correction, the specified shared account created a new collaboration
+from the original page. Its URL used unprefixed UUID v7
+`01a0ce46-0223-76fe-be4c-34abd4e86936`; the real model returned
+“UUIDv7 回归已收到”, and refresh restored both the user message and answer with
+the WebSocket connected. Older `colb_*` collaborations remained visible. This
+proves new first-turn persistence and history replay in the real browser, not
+an all-domain historical ID cutover or Office tool execution.
+
 ## Recommended next implementation order
 
 1. Verify the spaced-name installed-Agent path in Chrome with an isolated live package/Agent,

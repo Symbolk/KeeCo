@@ -28,6 +28,7 @@ export interface CollaborationActivity {
   kind: 'analysis' | 'tool';
   status: 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
   subject: string;
+  operation?: string;
   startedAt?: string;
   completedAt?: string;
   details?: { label: string; items: { label: string; text: string }[][] }[];

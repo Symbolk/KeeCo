@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { toolUserArguments, requestedModelParameters } from '@keeco/agent-runtime';
 import type { CollaborationDefaultsStore } from './defaults.js';
 import type { CollaborationObservations, CollaborationRunObservation } from './observations.js';
@@ -303,10 +304,7 @@ export class CollaborationService {
     this.runLedger = options.runLedger;
     this.scope = options.scope;
     this.now = options.now ?? (() => new Date());
-    this.makeId =
-      options.makeId ??
-      ((prefix) =>
-        `${prefix}_${createHash('sha256').update(`${prefix}:${this.now().toISOString()}:${Math.random()}`).digest('hex').slice(0, 24)}`);
+    this.makeId = options.makeId ?? (() => newEntityId());
     this.observe = (observation) => options.onObservation?.(observation);
     this.publishedAgents = options.publishedAgents ?? defaultPublishedAgents;
   }
@@ -415,6 +413,36 @@ export class CollaborationService {
       collaborationId: record.id
     });
     return { record, created: true };
+  }
+
+  /** First-turn replay is keyed by request digest, never by a derived entity ID. */
+  async ensureImplicitCollaboration(
+    input: {
+      collaborationId: string;
+      kind: CollaborationRecord['kind'];
+      purpose: CollaborationRecord['purpose'];
+      title: string;
+      ownerId: string;
+    },
+    requestDigest: string,
+    legacyId: string,
+    scope: CollabScope = this.scope
+  ): Promise<{ record: CollaborationRecord; created: boolean }> {
+    const result = await this.store.claimImplicitCollaboration(
+      { ...input, ...scope, now: this.now() },
+      requestDigest,
+      legacyId
+    );
+    if (result.created)
+      this.observe({
+        layer: 'L1',
+        level: 'info',
+        component: 'collaboration',
+        name: 'collaboration.created',
+        message: `Collaboration ${result.record.id} created (${result.record.kind}/${result.record.purpose})`,
+        collaborationId: result.record.id
+      });
+    return result;
   }
 
   /**

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { DriverTranscriptEntry, RunContextReader } from '@keeco/agent-runtime';
 import type { CollaborationStore } from './store.js';
 
@@ -206,7 +207,7 @@ export class CollaborationContextService implements RunContextReader {
     });
     const projection: CollaborationContextProjection = {
       excerptLimit,
-      id: `cmp_${createHash('sha256').update(`${collaborationId}:${source.digest}`).digest('hex').slice(0, 32)}`,
+      id: newEntityId(),
       collaborationId,
       sourceDigest: source.digest,
       replacements,

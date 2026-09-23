@@ -2833,7 +2833,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:285",
+        "locator": "apps/api/src/gateway.ts:286",
         "route": "GET /api/gateway/anthropic"
       },
       "evidence": [
@@ -2883,7 +2883,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:290",
+        "locator": "apps/api/src/gateway.ts:291",
         "route": "GET /api/gateway/anthropic/v1"
       },
       "evidence": [
@@ -2929,7 +2929,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:264",
+        "locator": "apps/api/src/gateway.ts:265",
         "route": "GET /api/gateway/anthropic/v1/messages"
       },
       "evidence": [
@@ -2975,7 +2975,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:200",
+        "locator": "apps/api/src/gateway.ts:201",
         "route": "GET /api/gateway/v1/chat/completions"
       },
       "evidence": [
@@ -3032,7 +3032,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:99",
+        "locator": "apps/api/src/gateway.ts:100",
         "route": "POST /api/gateway/v1/chat/completions"
       },
       "evidence": [
@@ -3082,7 +3082,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:230",
+        "locator": "apps/api/src/gateway.ts:231",
         "route": "GET /api/gateway/v1/embeddings"
       },
       "evidence": [
@@ -3129,7 +3129,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:83",
+        "locator": "apps/api/src/gateway.ts:84",
         "route": "GET /api/gateway/v1/models"
       },
       "evidence": [
@@ -3175,7 +3175,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:248",
+        "locator": "apps/api/src/gateway.ts:249",
         "route": "GET /api/gateway/v1/models/:model"
       },
       "evidence": [
@@ -3221,7 +3221,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:212",
+        "locator": "apps/api/src/gateway.ts:213",
         "route": "GET /api/gateway/v1/responses"
       },
       "evidence": [
@@ -6619,7 +6619,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/collaboration-ws.ts:976",
+        "locator": "apps/api/src/collaboration-ws.ts:977",
         "route": "GET /api/self/v1/collaboration-runtime-channel"
       },
       "evidence": [
@@ -7786,7 +7786,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:268",
+        "locator": "apps/api/src/self-gateway.ts:269",
         "route": "GET /api/self/v1/gateway"
       },
       "evidence": [
@@ -7832,7 +7832,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:276",
+        "locator": "apps/api/src/self-gateway.ts:277",
         "route": "GET /api/self/v1/gateway/anthropic/messages"
       },
       "evidence": [
@@ -7879,7 +7879,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:72",
+        "locator": "apps/api/src/self-gateway.ts:73",
         "route": "GET /api/self/v1/gateway/api-keys"
       },
       "evidence": [
@@ -7930,7 +7930,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:98",
+        "locator": "apps/api/src/self-gateway.ts:99",
         "route": "POST /api/self/v1/gateway/api-keys"
       },
       "evidence": [
@@ -7987,7 +7987,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:129",
+        "locator": "apps/api/src/self-gateway.ts:130",
         "route": "POST /api/self/v1/gateway/api-keys/delete"
       },
       "evidence": [
@@ -8033,13 +8033,17 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:316",
+        "locator": "apps/api/src/self-gateway.ts:317",
         "route": "GET /api/self/v1/gateway/chat/completions"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-gateway-key-surface.test.ts"
         },
         {
           "kind": "test-locator",
@@ -8090,13 +8094,17 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:165",
+        "locator": "apps/api/src/self-gateway.ts:166",
         "route": "POST /api/self/v1/gateway/chat/completions"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-gateway-key-surface.test.ts"
         },
         {
           "kind": "test-locator",
@@ -8141,7 +8149,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:149",
+        "locator": "apps/api/src/self-gateway.ts:150",
         "route": "GET /api/self/v1/gateway/models"
       },
       "evidence": [
@@ -8187,7 +8195,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:298",
+        "locator": "apps/api/src/self-gateway.ts:299",
         "route": "GET /api/self/v1/gateway/models/:model"
       },
       "evidence": [
@@ -8233,7 +8241,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/self-gateway.ts:285",
+        "locator": "apps/api/src/self-gateway.ts:286",
         "route": "GET /api/self/v1/gateway/responses"
       },
       "evidence": [
@@ -27978,25 +27986,25 @@
       "method": "POST",
       "path": "/api/gateway/v1/responses",
       "matchPath": "/api/gateway/v1/responses",
-      "locator": "apps/api/src/gateway.ts:221"
+      "locator": "apps/api/src/gateway.ts:222"
     },
     {
       "method": "POST",
       "path": "/api/gateway/v1/embeddings",
       "matchPath": "/api/gateway/v1/embeddings",
-      "locator": "apps/api/src/gateway.ts:238"
+      "locator": "apps/api/src/gateway.ts:239"
     },
     {
       "method": "POST",
       "path": "/api/gateway/v1/models/:model",
       "matchPath": "/api/gateway/v1/models/{}",
-      "locator": "apps/api/src/gateway.ts:256"
+      "locator": "apps/api/src/gateway.ts:257"
     },
     {
       "method": "POST",
       "path": "/api/gateway/anthropic/v1/messages",
       "matchPath": "/api/gateway/anthropic/v1/messages",
-      "locator": "apps/api/src/gateway.ts:273"
+      "locator": "apps/api/src/gateway.ts:274"
     },
     {
       "method": "POST",
@@ -28272,7 +28280,7 @@
       "method": "POST",
       "path": "/api/self/v1/gateway/models/:model",
       "matchPath": "/api/self/v1/gateway/models/{}",
-      "locator": "apps/api/src/self-gateway.ts:306"
+      "locator": "apps/api/src/self-gateway.ts:307"
     },
     {
       "method": "POST",

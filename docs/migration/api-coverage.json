@@ -4671,7 +4671,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-center.ts:118",
+        "locator": "apps/api/src/agent-center.ts:126",
         "route": "GET /api/self/v1/agent-center/agents"
       },
       "evidence": [
@@ -4722,7 +4722,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-center.ts:126",
+        "locator": "apps/api/src/agent-center.ts:134",
         "route": "GET /api/self/v1/agent-center/agents/discover"
       },
       "evidence": [
@@ -4867,7 +4867,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-center.ts:122",
+        "locator": "apps/api/src/agent-center.ts:130",
         "route": "GET /api/self/v1/agent-center/agents/mine"
       },
       "evidence": [
@@ -4924,7 +4924,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-center.ts:130",
+        "locator": "apps/api/src/agent-center.ts:138",
         "route": "GET /api/self/v1/agent-center/grants"
       },
       "evidence": [
@@ -6619,7 +6619,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/collaboration-ws.ts:937",
+        "locator": "apps/api/src/collaboration-ws.ts:943",
         "route": "GET /api/self/v1/collaboration-runtime-channel"
       },
       "evidence": [

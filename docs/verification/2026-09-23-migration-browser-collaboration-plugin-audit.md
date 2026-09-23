@@ -181,6 +181,48 @@ published-Agent authority boundary; the UI should not imply that merely selectin
 an executable capability. The exact free-run request/entry-plan presentation still needs a
 separate compatibility check.
 
+Follow-up verification traced that mismatch to the legacy `message.send`/`run.start` WebSocket
+adapter: the unchanged client transmitted `plugins` and `capabilityMode`, but the adapter silently
+discarded both. Explicit choices now fail closed for a free run or unsupported auto-mode selection.
+Manual mode with a published Agent instead drafts and confirms an immutable entry plan, pins the
+exact selected provider closure, and returns the usual legacy run snapshot. Request-key replay
+returns the same run. A `message.send` answer to a waiting planned run keeps its admitted plugin
+selection; attempts to change that selection are rejected before the answer is applied. This keeps
+the existing Agent authority boundary; it does not make the 52
+deferred global system offers executable.
+
+The real Chrome follow-up used the isolated `4311` fixture and found that entry-plan confirmation
+incorrectly compared the frontend's model catalog UUID only to the published model's logical ID.
+Confirmation and waiting-input continuation now accept either identity only when the same pinned
+model catalog ID is present. After the fix, Chrome selected the fixture's published Agent, database
+model and MCP plugin in manual mode, submitted a collaboration, approved one exact tool call,
+observed the real MCP `tools/call` and received “MCP browser round trip complete.” Refresh retained
+the completed call and answer. The first refresh did not restore the manual plugin selection in the
+composer; the run projection now reads only the immutable plan bound to that exact run and emits
+its UI-safe requested plugin combination and manual mode. WebSocket tests cover this projection;
+a second Chrome run after restarting the fixture confirmed that refresh now retains “插件，当前 1 项”
+alongside the completed call and answer.
+
+Auto mode with explicit plugin choices is still refused because its UI promises both selected and
+other available capabilities, while the current entry-plan selection deliberately narrows to an
+exact set. The existing `@Agent Name` parser gap for names with spaces also remains in the unchanged
+frontend. Neither limitation is hidden by reporting a successful plugin execution.
+
+The follow-up on the shared `4310` application used the migrated
+`zhoupeng@tlaic.ac.cn` account, not the isolated fixture. Login succeeded and the personal center
+showed the expected email and name. The personal “model access” page showed no _personal_
+providers or models, while the shared model catalog displayed tenant-authorized, callable models
+(including GLM, DeepSeek and Qwen), and the collaboration model picker listed Z.AI, DeepSeek and
+MiniMax choices. The tenant user-management page reported 100 users. These observations establish
+that this account and tenant model catalog are not absent from the configured shared database; they
+do not prove that every legacy row or credential has been reconciled. The same account's
+collaboration plugin picker returned “no available plugins”. That result is consistent with the
+decision not to migrate the 52 legacy global system offers, and means real-account plugin execution
+cannot yet be accepted against the shared application. The market's Agent tab also said “no usable
+Agents”, so the real account has no published-Agent execution authority. The isolated
+published-Agent/MCP test above tests the execution path without installing fixture capabilities
+into the shared tenant.
+
 The test exposed a genuine admission gap: the legacy MCP provider snapshot required HTTPS even
 when a separately approved standard MCP installation used loopback HTTP. Provider snapshot
 validation now permits only literal loopback `127.0.0.1` or `::1` over HTTP; public HTTP and URL

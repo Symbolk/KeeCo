@@ -14,7 +14,8 @@ import {
   CollaborationService,
   CollaborationContextService,
   InMemoryCollaborationStore,
-  approvalDecisionDigest
+  approvalDecisionDigest,
+  type PublishedAgentResolver
 } from '@keeco/collaboration';
 import { createPlatformRuntime, type PlatformRuntime } from '../apps/api/src/runtime.js';
 import {
@@ -54,7 +55,9 @@ afterEach(async () => {
 
 async function makeStack(
   model: ModelClient = new EchoModelAdapter(),
-  withContext = false
+  withContext = false,
+  publishedAgents?: PublishedAgentResolver,
+  executeOnKick = true
 ): Promise<Stack> {
   const runtime = await createPlatformRuntime(64);
   let idSeq = 0;
@@ -83,7 +86,7 @@ async function makeStack(
     scope: SCOPE,
     now: () => new Date(),
     makeId,
-    publishedAgents: {
+    publishedAgents: publishedAgents ?? {
       async resolve(input) {
         return { agentId: input.agentId, prompt: input.outerPrompt, tools: ['test.echo'] };
       }
@@ -100,6 +103,7 @@ async function makeStack(
     service: collab,
     monitor: runtime.monitor,
     kickExecution: () => {
+      if (!executeOnKick) return;
       void (async () => {
         await runs.dispatchAll();
         await collab.reconcileAll();
@@ -269,6 +273,220 @@ describe('P06 legacy runtime commands', () => {
       retry.close();
     }
   );
+
+  it.each(['run.start', 'message.send'])(
+    'refuses a %s plugin choice without a published Agent instead of silently running free',
+    async (type) => {
+      const stack = await makeStack();
+      const collaborationId = await makeCollaboration(stack.collab);
+      const socket = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
+      await socket.next();
+      socket.send(
+        command(
+          'free-plugin',
+          type,
+          {
+            requestKey: 'free-plugin',
+            capabilityMode: 'manual',
+            plugins: { collaborationPluginIds: ['plugin-one'], agentOverrides: [] },
+            input: { text: 'Use my selected plugin' }
+          },
+          { collaborationId }
+        )
+      );
+      const result = (await socket.until((frame) => frame['correlationId'] === 'free-plugin')).at(
+        -1
+      )!;
+      expect(result['kind']).toBe('error');
+      expect(result['payload']).toMatchObject({ code: 'plugin_selection_requires_agent' });
+      expect(await stack.collab.listOuterRuns(collaborationId, 10)).toEqual([]);
+      socket.close();
+    }
+  );
+
+  it('confirms an explicit plugin choice through the published Agent plan and replays one run', async () => {
+    const plugin = {
+      pluginKey: 'plugin-one',
+      capability: 'plugin.plugin-one',
+      definitionRevisionDigest: `sha256:${'1'.repeat(64)}`,
+      providerRevisionId: 'provider-revision-1',
+      providerRevisionDigest: `sha256:${'2'.repeat(64)}`,
+      providerKind: 'package' as const,
+      providerProtocol: 'mcp' as const,
+      sourceId: 'source-1',
+      sourceRevisionId: 'source-revision-1',
+      sourceRevisionDigest: `sha256:${'4'.repeat(64)}`,
+      interfaceSchemaDigest: `sha256:${'5'.repeat(64)}`,
+      policyDigest: `sha256:${'6'.repeat(64)}`,
+      allowedOperations: ['search.query']
+    };
+    const stack = await makeStack(new EchoModelAdapter(), false, {
+      async resolve({ agentId, outerPrompt }) {
+        return {
+          agentId,
+          prompt: outerPrompt,
+          tools: [plugin.capability, 'test.echo'],
+          plugins: [plugin],
+          pin: {
+            installationId: 'inst-plugin',
+            installationVersion: 1,
+            releaseId: 'release-plugin',
+            revisionId: 'revision-plugin',
+            revisionDigest: `sha256:${'7'.repeat(64)}`
+          }
+        };
+      }
+    });
+    const collaborationId = await makeCollaboration(stack.collab);
+    const socket = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
+    await socket.next();
+    const selection = {
+      requestKey: 'selected-plugin',
+      agentId: 'agent-plugin',
+      capabilityMode: 'manual',
+      plugins: { collaborationPluginIds: ['plugin-one'], agentOverrides: [] },
+      input: { text: 'Use one plugin' }
+    };
+    socket.send(command('selected-plugin', 'message.send', selection, { collaborationId }));
+    const first = (await socket.until((frame) => frame['correlationId'] === 'selected-plugin')).at(
+      -1
+    )!;
+    expect(first['kind']).toBe('ack');
+    const firstPayload = first['payload'] as Record<string, unknown>;
+    expect(String(firstPayload['runId'])).toBeTruthy();
+    expect(firstPayload['run']).toMatchObject({
+      capabilityMode: 'manual',
+      plugins: selection.plugins,
+      requestedPlugins: selection.plugins
+    });
+    const [run] = await stack.collab.listOuterRuns(collaborationId, 10);
+    expect(run?.branches?.[0]?.tools).toEqual(['test.echo', plugin.capability]);
+    expect(run?.requestKey).toMatch(/^plan-confirm:plan_.*:r1$/);
+    expect(await projectedLegacyRunView(stack.collab, run!)).toMatchObject({
+      capabilityMode: 'manual',
+      plugins: selection.plugins
+    });
+
+    socket.send(command('selected-plugin-retry', 'message.send', selection, { collaborationId }));
+    const replay = (
+      await socket.until((frame) => frame['correlationId'] === 'selected-plugin-retry')
+    ).at(-1)!;
+    expect(replay['kind']).toBe('ack');
+    expect((replay['payload'] as Record<string, unknown>)['runId']).toBe(firstPayload['runId']);
+    expect(await stack.collab.listOuterRuns(collaborationId, 10)).toHaveLength(1);
+    socket.close();
+  });
+
+  it('refuses auto-mode plugin choices instead of pretending they were applied', async () => {
+    const stack = await makeStack();
+    const collaborationId = await makeCollaboration(stack.collab);
+    const socket = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
+    await socket.next();
+    socket.send(
+      command(
+        'auto-plugin',
+        'message.send',
+        {
+          capabilityMode: 'auto',
+          plugins: { collaborationPluginIds: ['plugin-one'], agentOverrides: [] },
+          input: { text: 'Try my selected plugin' }
+        },
+        { collaborationId }
+      )
+    );
+    const result = (await socket.until((frame) => frame['correlationId'] === 'auto-plugin')).at(
+      -1
+    )!;
+    expect(result['kind']).toBe('error');
+    expect(result['payload']).toMatchObject({ code: 'plugin_selection_requires_manual_mode' });
+    expect(await stack.collab.listOuterRuns(collaborationId, 10)).toEqual([]);
+    socket.close();
+  });
+
+  it('answers a waiting planned run with its unchanged manual selection and refuses a changed one', async () => {
+    const stack = await makeStack(
+      new EchoModelAdapter(),
+      false,
+      {
+        async resolve({ agentId, outerPrompt }) {
+          return {
+            agentId,
+            prompt: outerPrompt,
+            tools: ['test.echo'],
+            pin: {
+              installationId: 'inst-wait',
+              installationVersion: 1,
+              releaseId: 'release-wait',
+              revisionId: 'revision-wait',
+              revisionDigest: `sha256:${'8'.repeat(64)}`
+            }
+          };
+        }
+      },
+      false
+    );
+    const collaborationId = await makeCollaboration(stack.collab);
+    const socket = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
+    await socket.next();
+    const plugins = { collaborationPluginIds: [], agentOverrides: [] };
+    socket.send(
+      command(
+        'planned-wait',
+        'message.send',
+        {
+          agentId: 'agent-wait',
+          capabilityMode: 'manual',
+          plugins,
+          input: { text: 'Choose destination' }
+        },
+        { collaborationId }
+      )
+    );
+    const admitted = (await socket.until((frame) => frame['correlationId'] === 'planned-wait')).at(
+      -1
+    )!;
+    expect(admitted['kind']).toBe('ack');
+    const runId = String((admitted['payload'] as Record<string, unknown>)['runId']);
+    expect(await stack.collab.askInput(runId, 'Which destination?')).toMatchObject({
+      outcome: 'accepted'
+    });
+    socket.send(
+      command(
+        'changed-wait',
+        'message.send',
+        {
+          capabilityMode: 'manual',
+          plugins: { collaborationPluginIds: ['unapproved-plugin'], agentOverrides: [] },
+          input: { text: 'Changed tools' }
+        },
+        { collaborationId }
+      )
+    );
+    const refused = (await socket.until((frame) => frame['correlationId'] === 'changed-wait')).at(
+      -1
+    )!;
+    expect(refused['kind']).toBe('error');
+    expect(refused['payload']).toMatchObject({ code: 'plugin_selection_immutable' });
+    socket.send(
+      command(
+        'same-wait',
+        'message.send',
+        {
+          capabilityMode: 'manual',
+          plugins,
+          input: { text: 'PostgreSQL' }
+        },
+        { collaborationId }
+      )
+    );
+    const answered = (await socket.until((frame) => frame['correlationId'] === 'same-wait')).at(
+      -1
+    )!;
+    expect(answered['kind']).toBe('ack');
+    expect(answered['payload']).toMatchObject({ sourceRunId: runId, status: 'applied' });
+    expect(await stack.collab.listOuterRuns(collaborationId, 10)).toHaveLength(1);
+    socket.close();
+  });
 
   it('projects the durable model answer into the legacy run result', async () => {
     const stack = await makeStack();

@@ -205,7 +205,9 @@ function planContract(
       const continued = await collab.submitInput(confirmed.run.id, {
         authorId: 'user-1',
         answer: 'More',
-        modelPreference: 'chosen-model'
+        // The unchanged composer sends the selected catalog UUID while the
+        // publication pins the model's logical identifier.
+        modelPreference: 'catalog-chosen'
       });
       if (continued.outcome !== 'accepted') throw new Error(JSON.stringify(continued));
       expect(

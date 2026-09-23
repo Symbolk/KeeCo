@@ -1719,12 +1719,17 @@ export class CollaborationService {
         return { outcome: 'rejected', reason: 'model-selection-mismatch' };
       }
       const inherited = await this.inheritedBindings(run);
-      const identifier = run.model?.identifier ?? inherited.single?.model?.identifier;
+      const model = run.model ?? inherited.single?.model;
+      const identifier = model?.identifier;
+      const modelCatalogId =
+        run.model?.expected?.modelCatalogId ?? inherited.single?.model?.modelCatalogId;
       const parameters = run.model?.parameters ?? inherited.single?.model?.parameters;
       const revision =
         run.model?.parameterProfileRevision ?? inherited.single?.model?.parameterProfileRevision;
       if (
-        (input.modelPreference && identifier !== input.modelPreference) ||
+        (input.modelPreference &&
+          identifier !== input.modelPreference &&
+          modelCatalogId !== input.modelPreference) ||
         (input.modelParameterProfileRevision && input.modelParameterProfileRevision !== revision) ||
         (requested && Object.entries(requested).some(([key, value]) => parameters?.[key] !== value))
       )
@@ -2260,6 +2265,57 @@ export class CollaborationService {
     return { outcome: 'found', plan };
   }
 
+  /** UI-safe selection from the immutable plan that admitted this exact run. */
+  async confirmedPluginSelection(run: OuterRunRecord): Promise<{
+    collaborationPluginIds: string[];
+    agentOverrides: { agentId: string; addPluginIds: string[]; excludePluginIds: string[] }[];
+  } | null> {
+    const match = /^plan-confirm:(.+):r([1-9]\d*)$/.exec(run.requestKey);
+    if (!match) return null;
+    const plan = await this.store.getEntryPlan(run.collaborationId, match[1]!, Number(match[2]));
+    if (
+      !plan ||
+      plan.confirmedRunId !== run.id ||
+      entryPlanDigest(plan.planId, plan.planRevision, plan.content) !== plan.digest
+    )
+      return null;
+    const selection = plan.content['plugins'];
+    if (!selection || typeof selection !== 'object' || Array.isArray(selection)) return null;
+    const value = selection as Record<string, unknown>;
+    if (
+      !Array.isArray(value['collaborationPluginIds']) ||
+      !value['collaborationPluginIds'].every((id) => typeof id === 'string') ||
+      !Array.isArray(value['agentOverrides'])
+    )
+      return null;
+    const overrides = value['agentOverrides'].map((item) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+      const entry = item as Record<string, unknown>;
+      if (
+        typeof entry['agentId'] !== 'string' ||
+        !Array.isArray(entry['addPluginIds']) ||
+        !entry['addPluginIds'].every((id) => typeof id === 'string') ||
+        !Array.isArray(entry['excludePluginIds']) ||
+        !entry['excludePluginIds'].every((id) => typeof id === 'string')
+      )
+        return null;
+      return {
+        agentId: entry['agentId'],
+        addPluginIds: [...entry['addPluginIds']] as string[],
+        excludePluginIds: [...entry['excludePluginIds']] as string[]
+      };
+    });
+    if (overrides.some((item) => !item)) return null;
+    return {
+      collaborationPluginIds: [...value['collaborationPluginIds']] as string[],
+      agentOverrides: overrides as {
+        agentId: string;
+        addPluginIds: string[];
+        excludePluginIds: string[];
+      }[]
+    };
+  }
+
   /**
    * Confirms a plan revision into exactly one outer run (P06). The store CAS
    * on confirmedRunId makes retries idempotent: a replayed confirm returns
@@ -2367,7 +2423,9 @@ export class CollaborationService {
       return { outcome: 'rejected', reason: 'plan-model-unpinned' };
     if (
       preferences?.modelPreference &&
-      (!model?.expected || model.identifier !== preferences.modelPreference)
+      (!model?.expected ||
+        (model.identifier !== preferences.modelPreference &&
+          model.expected.modelCatalogId !== preferences.modelPreference))
     )
       return { outcome: 'rejected', reason: 'plan-model-unpinned' };
     const agentRevisions: { agentId: string; revisionId: string; revisionDigest: string }[] = [];

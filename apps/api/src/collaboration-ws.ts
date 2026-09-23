@@ -369,13 +369,23 @@ export async function projectedLegacyRunView(
   service: CollaborationService,
   run: OuterRunRecord
 ): Promise<Record<string, unknown>> {
-  const [observation, outcome] = await Promise.all([
+  const [observation, outcome, selectedPlugins] = await Promise.all([
     service.runObservations(run.id),
     run.status === 'succeeded' || run.status === 'partial'
       ? service.projectChannelOutcome(run.id)
-      : Promise.resolve(null)
+      : Promise.resolve(null),
+    service.confirmedPluginSelection(run)
   ]);
-  return toLegacyRunView(run, observation, outcome?.answer);
+  return {
+    ...toLegacyRunView(run, observation, outcome?.answer),
+    ...(selectedPlugins
+      ? {
+          plugins: selectedPlugins,
+          requestedPlugins: selectedPlugins,
+          capabilityMode: 'manual'
+        }
+      : {})
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1351,6 +1361,41 @@ export function registerCollaborationWebSockets(
           );
           return;
         }
+        const selectedPlugins =
+          payload['plugins'] === undefined ? undefined : entryPlanPlugins(payload['plugins']);
+        const capabilityMode = payload['capabilityMode'];
+        if (
+          selectedPlugins === null ||
+          (capabilityMode !== undefined && capabilityMode !== 'auto' && capabilityMode !== 'manual')
+        ) {
+          rejectCommand(command, 'command_invalid', 'invalid capability mode or plugins');
+          return;
+        }
+        const pluginsRequested = Boolean(
+          selectedPlugins?.collaborationPluginIds.length ||
+          selectedPlugins?.agentOverrides.some(
+            (entry) => entry.addPluginIds.length || entry.excludePluginIds.length
+          )
+        );
+        // Explicit plugin choices require an immutable, pin-proven Agent plan.
+        // Automatic capability selection is not a plan selection: accepting
+        // those choices through submitRun would silently discard them.
+        if (!collaborationId && pluginsRequested && capabilityMode !== 'manual') {
+          rejectCommand(
+            command,
+            'plugin_selection_requires_manual_mode',
+            'explicit plugin selection requires manual capability mode'
+          );
+          return;
+        }
+        if (!collaborationId && pluginsRequested && !selectedAgents?.length) {
+          rejectCommand(
+            command,
+            'plugin_selection_requires_agent',
+            'selected plugins require a published Agent'
+          );
+          return;
+        }
         if (!collaborationId) {
           // The unchanged frontend opens a new workspace with message.send;
           // run.start and message.send share the same session-bound, idempotent
@@ -1400,6 +1445,22 @@ export function registerCollaborationWebSockets(
           const active = await service.listOuterRuns(collaborationId, 32);
           const waiting = active.find((run) => run.status === 'waiting_input');
           if (waiting) {
+            if (selectedPlugins) {
+              const admitted = await service.confirmedPluginSelection(waiting);
+              if (
+                (admitted &&
+                  (JSON.stringify(selectedPlugins) !== JSON.stringify(admitted) ||
+                    capabilityMode !== 'manual')) ||
+                (!admitted && pluginsRequested)
+              ) {
+                rejectCommand(
+                  command,
+                  'plugin_selection_immutable',
+                  'a waiting run cannot change its admitted plugin selection'
+                );
+                return;
+              }
+            }
             const answered = await service.submitInput(waiting.id, {
               authorId: actorId,
               ...(modelPreference ? { modelPreference } : {}),
@@ -1442,7 +1503,93 @@ export function registerCollaborationWebSockets(
             }
           }
         }
+        if (pluginsRequested && capabilityMode !== 'manual') {
+          rejectCommand(
+            command,
+            'plugin_selection_requires_manual_mode',
+            'explicit plugin selection requires manual capability mode'
+          );
+          return;
+        }
+        if (pluginsRequested && !selectedAgents?.length) {
+          rejectCommand(
+            command,
+            'plugin_selection_requires_agent',
+            'selected plugins require a published Agent'
+          );
+          return;
+        }
         const requestKey = text(payload['requestKey']).trim() || id;
+        if (capabilityMode === 'manual' && selectedAgents?.length) {
+          const drafted = await service.draftPlan({
+            collaborationId,
+            requestKey,
+            goal: prompt,
+            agentIds: selectedAgents,
+            plugins: selectedPlugins ?? { collaborationPluginIds: [], agentOverrides: [] },
+            ...(contextPolicy ? { contextPolicy } : {}),
+            ...(runtimeMode ? { runtimeMode } : {}),
+            ...(approvalMode ? { permissionMode: approvalMode } : {}),
+            ...(modelPreference ? { modelPreference } : {}),
+            ...(parameterOptions.data.thinkingEffort
+              ? { thinkingEffort: parameterOptions.data.thinkingEffort }
+              : {}),
+            ...(parameterOptions.data.speedPreference
+              ? { speedPreference: parameterOptions.data.speedPreference }
+              : {}),
+            ...(parameterOptions.data.modelParameters
+              ? { modelParameters: parameterOptions.data.modelParameters }
+              : {}),
+            ...(parameterOptions.data.modelParameterProfileRevision
+              ? {
+                  modelParameterProfileRevision: parameterOptions.data.modelParameterProfileRevision
+                }
+              : {}),
+            ...(principal
+              ? {
+                  principal: {
+                    subjectKind: 'user' as const,
+                    subjectId: principal.user.id,
+                    source: 'ws-session'
+                  }
+                }
+              : {})
+          });
+          if (drafted.outcome !== 'drafted') {
+            rejectCommand(
+              command,
+              'plan_draft_rejected',
+              `plugin plan rejected: ${drafted.reason}`
+            );
+            return;
+          }
+          const confirmed = await service.confirmPlan(
+            collaborationId,
+            {
+              planId: drafted.plan.planId,
+              planRevision: drafted.plan.planRevision,
+              digest: drafted.plan.digest
+            },
+            principal
+              ? { subjectKind: 'user', subjectId: principal.user.id, source: 'ws-session' }
+              : null
+          );
+          if (confirmed.outcome !== 'confirmed') {
+            rejectCommand(
+              command,
+              'confirmation_invalid',
+              `plugin plan confirmation rejected: ${confirmed.reason}`
+            );
+            return;
+          }
+          kick();
+          ack(command, {
+            collaborationId,
+            runId: confirmed.run.id,
+            run: await projectedLegacyRunView(service, confirmed.run)
+          });
+          return;
+        }
         // E01: WS run.start derives the outer principal from the
         // upgrade-arbitrated session on the socket — a claimed identity in
         // the command payload is never consulted.

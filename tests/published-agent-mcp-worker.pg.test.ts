@@ -57,6 +57,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
       }
       const tool = (body['tools'] as { function: { name: string } }[] | undefined)?.[0];
       const failTool = JSON.stringify(body['messages']).includes('force tool failure');
+      const hangTool = JSON.stringify(body['messages']).includes('hang after approval');
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(
         JSON.stringify({
@@ -74,7 +75,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
                         function: {
                           name: tool?.function.name,
                           arguments: JSON.stringify({
-                            operation: failTool ? 'error' : 'echo',
+                            operation: failTool ? 'error' : hangTool ? 'hang' : 'echo',
                             arguments: { value: 'from-model' }
                           })
                         }
@@ -164,7 +165,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
         url: peer.url,
         addresses: ['127.0.0.1'],
         allowPrivateNetwork: true,
-        tools: ['whoami', 'echo', 'error'],
+        tools: ['whoami', 'echo', 'error', 'hang'],
         headers: {}
       });
       await call(
@@ -224,7 +225,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
             {
               id: 'binding-echo',
               pluginDependencyId: plugin.pluginKey,
-              operations: ['echo', 'error']
+              operations: ['echo', 'error', 'hang']
             }
           ],
           graph: { nodes: [], controlEdges: [] },
@@ -450,13 +451,64 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
       expect((await collab.getOuterRun(cancelled.id))?.status).toBe('cancelled');
       expect(peer.calls).toHaveLength(1);
 
+      const inFlight = await submitAgain(
+        'agent-mcp-inflight-cancel',
+        'Use hang after approval, then cancel.'
+      );
+      let inFlightWait;
+      for (let pass = 0; pass < 12; pass++) {
+        await worker.runOnce();
+        const current = await collab.reconcile(inFlight.id);
+        if (current?.waiting?.nativeCall) {
+          inFlightWait = current;
+          break;
+        }
+      }
+      expect(inFlightWait?.status).toBe('waiting_input');
+      if (!inFlightWait?.waiting?.interactionId)
+        throw new Error('In-flight tool approval was not projected');
+      const inFlightDecisionKey = 'approve';
+      const inFlightDecision = await collab.decideApproval(inFlight.id, {
+        authorId: me.id,
+        approved: true,
+        interactionId: inFlightWait.waiting.interactionId,
+        expectedVersion: inFlightWait.version,
+        decisionKey: inFlightDecisionKey,
+        decisionDigest: approvalDecisionDigest({
+          runId: inFlight.id,
+          interactionId: inFlightWait.waiting.interactionId,
+          expectedVersion: inFlightWait.version,
+          decisionKey: inFlightDecisionKey
+        })
+      });
+      expect(inFlightDecision.outcome).toBe('accepted');
+      const dispatching = worker.runOnce();
+      for (let tick = 0; tick < 1_000 && !peer.calls.some((call) => call.name === 'hang'); tick++)
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(peer.calls.filter((call) => call.name === 'hang')).toHaveLength(1);
+      const inFlightCancel = await collab.command(inFlight.id, 'cancel');
+      expect(inFlightCancel.outcome).toBe('accepted');
+      await dispatching;
+      for (let pass = 0; pass < 12; pass++) {
+        await worker.runOnce();
+        if ((await collab.reconcile(inFlight.id))?.status === 'cancelled') break;
+      }
+      const inFlightSettled = await collab.getOuterRun(inFlight.id);
+      expect(inFlightSettled?.status).toBe('cancelled');
+      const inFlightCalls = inFlightSettled?.innerRunId
+        ? await runs.listCalls(inFlightSettled.innerRunId)
+        : [];
+      expect(inFlightCalls.filter((call) => call.kind === 'tool')).toHaveLength(1);
+      expect(inFlightCalls.find((call) => call.kind === 'tool')?.status).toBe('unknown');
+      expect(peer.calls.filter((call) => call.name === 'hang')).toHaveLength(1);
+
       const failed = await submitAgain('agent-mcp-model-failure', 'force model failure');
       for (let pass = 0; pass < 12; pass++) {
         await worker.runOnce();
         if ((await collab.reconcile(failed.id))?.status === 'failed') break;
       }
       expect((await collab.getOuterRun(failed.id))?.status).toBe('failed');
-      expect(peer.calls).toHaveLength(1);
+      expect(peer.calls).toHaveLength(2);
 
       const toolFailed = await submitAgain('agent-mcp-tool-failure', 'force tool failure');
       let toolWait;
@@ -491,6 +543,14 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
       }
       expect((await collab.getOuterRun(toolFailed.id))?.status).toBe('failed');
       expect(peer.calls.filter((call) => call.name === 'error')).toHaveLength(1);
+
+      // An unobserved remote effect remains fenced even after another worker
+      // takes over the MCP installation; recovery must not resend tools/call.
+      await worker.close();
+      worker = await composeExecutionWorker({ config });
+      await worker.runOnce();
+      expect(peer.calls.filter((call) => call.name === 'hang')).toHaveLength(1);
+      expect((await collaborationStore.getOuterRun(inFlight.id))?.status).toBe('cancelled');
     } finally {
       await worker?.close();
       await api?.app.close();

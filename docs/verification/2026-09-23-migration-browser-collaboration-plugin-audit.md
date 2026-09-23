@@ -606,9 +606,12 @@ installation in a real browser, not market-managed MCP activation or end-to-end 
 The independent worker now assembles an `InstalledMcpOwner`, resumes released or expired leases,
 and projects the same dynamic standard MCP component capability as the API. The new private-schema
 test proves a published Agent's complete model → MCP tool → model success path, including sealed
-model/tool configuration and terminal collaboration settlement. Cancellation during an in-flight
-MCP call, owner loss and failed model/tool branches in that same published-Agent path remain open;
-the test does not establish all worker failure semantics.
+model/tool configuration and terminal collaboration settlement. The same private-schema test now
+holds an SDK-backed MCP `tools/call` after the peer receives it, cancels the outer collaboration,
+and checks that the inner call is `unknown`, the outer Run is `cancelled`, and a fresh worker does
+not resend the call. Graceful worker rotation and model/tool failure settlement are also covered.
+Abrupt owner-process loss during a call and a real-browser cancellation/reconnect trace remain
+open; graceful rotation does not establish crash recovery under that race.
 
 ### P1 — Standard `agent-skill` resource ownership
 

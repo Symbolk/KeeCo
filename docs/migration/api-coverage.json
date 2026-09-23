@@ -3760,7 +3760,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/collaboration-plugins.ts:84",
+        "locator": "apps/api/src/collaboration-plugins.ts:96",
         "route": "GET /api/runtime/v1/collaboration-plugins"
       },
       "evidence": [
@@ -27750,7 +27750,7 @@
       "method": "GET",
       "path": "/api/v1/collaboration-plugins",
       "matchPath": "/api/v1/collaboration-plugins",
-      "locator": "apps/api/src/collaboration-plugins.ts:83"
+      "locator": "apps/api/src/collaboration-plugins.ts:95"
     },
     {
       "method": "POST",

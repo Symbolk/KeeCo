@@ -774,3 +774,40 @@ recheck because the owner had specifically requested debugging with the shared
 account. Browser acceptance of the spaced-name installed-Agent path therefore
 remains open pending a permitted isolated test account or a usable Agent for the
 specified account.
+
+## Shared-account eighth-turn browser check and current blockers
+
+The existing Chrome session for `zhoupeng@tlaic.ac.cn` was used against the
+running single-port application at `127.0.0.1:4310`. In the historical
+`colb_fa465d0839684e318ca7482c` collaboration, the original page loaded the
+previous seven user/reply pairs. The socket briefly displayed “连接正常，实时订阅恢复中”
+during history recovery, then showed “已连接”. A browser-submitted eighth turn,
+“迁移联调第八轮：请只回复‘八轮正常’。”, reached model execution and rendered “八轮正常”.
+After a full page reload, both the request and answer were still present. The
+new outer Run was `01a0cedd-d6bf-7605-b880-40b6d649c139` (unprefixed UUID v7);
+the older collaboration and first six Run IDs remain historical prefixed IDs.
+This verifies current deployed ordinary collaboration admission, execution,
+a connected WebSocket status and durable browser replay; the page alone does
+not isolate WebSocket delivery from query refresh. It does not verify the latest
+source commits: the supervised API process had started before those commits.
+
+The same account's collaboration plugin chooser listed `KeeCo Office`, but no
+Office action was selected or invoked because that implementation is owned by
+another task. The Agent market still displayed “暂无可使用的智能体”. The sole enterprise
+market card, the synthetic `Flow Package`, showed a disabled Install button,
+`standard_package_binding_unavailable`, and “尚无可安装发行”. This is an accurate
+refusal for an unbound display offer, not usable plugin execution or evidence
+that legacy packages were migrated. The 52 global `system` offers remain
+explicitly deferred by the user.
+
+The production Agent graph path remains the principal blocker to proving the
+original Agent editor → debug → publish → installed Agent → plugin-bearing
+collaboration journey. Current source still throws `agent_graph_unsupported`
+from debug compilation and installed-release resolution; the production
+agent-pin adapter also rejects graph specs. A static graph build and a
+fixture-backed GraphRunDriver are insufficient. Any implementation must first
+verify the exact native artifact and runtime requirements, then compose a
+production `GraphExecutionPort` that uses the sealed model/plugin closure and
+existing Run/Call/Checkpoint authority; only after that may the debug and
+publication gates open. Keeping those gates closed is preferable to silently
+running the generic Agent loop and discarding the editor's graph semantics.

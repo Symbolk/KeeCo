@@ -1022,7 +1022,14 @@ export function registerCollaborationWebSockets(
     };
 
     const subscriptions = new SubscriptionSet(MAX_SUBSCRIPTIONS);
-    const seenCommands = new Set<string>();
+    const seenCommands = new Map<
+      string,
+      {
+        signature: string;
+        state: 'pending' | 'accepted' | 'rejected';
+        accepted: RuntimeEnvelope | null;
+      }
+    >();
     const seenOrder: string[] = [];
     let lastSequence = 0;
 
@@ -1035,19 +1042,26 @@ export function registerCollaborationWebSockets(
      * the legacy client advances its cursor per event, not per ack.
      */
     const ack = (command: RuntimeEnvelope, payload: unknown, runId?: string): void => {
+      const response: RuntimeEnvelope = {
+        version: 1,
+        kind: 'ack',
+        type: 'command.accepted',
+        id: newEntityId(),
+        scope: command.scope,
+        ...(command.collaborationId ? { collaborationId: command.collaborationId } : {}),
+        ...(runId ? { runId } : {}),
+        correlationId: command.id,
+        sentAt: nowIso(),
+        payload
+      };
+      const seen = seenCommands.get(command.id);
+      if (seen) {
+        seen.state = 'accepted';
+        if (command.type === 'run.start' || command.type === 'message.send')
+          seen.accepted = response;
+      }
       channel.serialize(async () => {
-        sendEnvelope({
-          version: 1,
-          kind: 'ack',
-          type: 'command.accepted',
-          id: newEntityId(),
-          scope: command.scope,
-          ...(command.collaborationId ? { collaborationId: command.collaborationId } : {}),
-          ...(runId ? { runId } : {}),
-          correlationId: command.id,
-          sentAt: nowIso(),
-          payload
-        });
+        sendEnvelope(response);
       });
     };
 
@@ -1055,8 +1069,13 @@ export function registerCollaborationWebSockets(
       command: RuntimeEnvelope | null,
       code: string,
       message: string,
-      retryable = false
+      retryable = false,
+      recordOutcome = true
     ): void => {
+      if (command && recordOutcome) {
+        const seen = seenCommands.get(command.id);
+        if (seen) seen.state = 'rejected';
+      }
       channel.serialize(async () => {
         sendEnvelope({
           version: 1,
@@ -1188,15 +1207,39 @@ export function registerCollaborationWebSockets(
         sentAt: nowIso(),
         payload: envelope['payload']
       };
-      if (seenCommands.has(id)) {
-        rejectCommand(command, 'command_id_conflict', 'command id reused within this connection');
-        return;
-      }
-      seenCommands.add(id);
-      seenOrder.push(id);
-      if (seenOrder.length > SEEN_COMMANDS_LIMIT) {
-        const evicted = seenOrder.shift();
-        if (evicted) seenCommands.delete(evicted);
+      // The unchanged client reuses requestKey as the transport ID when it
+      // retries an uncertain admission. Replay accepted run receipts, and
+      // permit an identical rejected request to be retried; never let a
+      // changed payload borrow the old command ID.
+      const signature = JSON.stringify([type, scope, collaborationId, envelope['payload']]);
+      const seen = seenCommands.get(id);
+      if (seen) {
+        if ((type !== 'run.start' && type !== 'message.send') || seen.signature !== signature) {
+          rejectCommand(
+            command,
+            'command_id_conflict',
+            'command id reused within this connection',
+            false,
+            false
+          );
+          return;
+        }
+        if (seen.state === 'accepted' && seen.accepted) {
+          const accepted = seen.accepted;
+          channel?.serialize(async () => {
+            sendEnvelope({ ...accepted, id: newEntityId(), sentAt: nowIso() });
+          });
+          return;
+        }
+        if (seen.state === 'pending') return;
+        seen.state = 'pending';
+      } else {
+        seenCommands.set(id, { signature, state: 'pending', accepted: null });
+        seenOrder.push(id);
+        if (seenOrder.length > SEEN_COMMANDS_LIMIT) {
+          const evicted = seenOrder.shift();
+          if (evicted) seenCommands.delete(evicted);
+        }
       }
 
       // Pre-command session gate (P01): a revoked, expired or disabled

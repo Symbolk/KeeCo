@@ -320,6 +320,23 @@ describe('P06 legacy runtime commands', () => {
       )!;
       expect(result['kind']).toBe('error');
       expect(result['payload']).toMatchObject({ code: 'plugin_selection_requires_agent' });
+      socket.send(
+        command(
+          'free-plugin',
+          type,
+          {
+            requestKey: 'free-plugin',
+            capabilityMode: 'manual',
+            plugins: { collaborationPluginIds: ['plugin-one'], agentOverrides: [] },
+            input: { text: 'Use my selected plugin' }
+          },
+          { collaborationId }
+        )
+      );
+      const retry = (await socket.until((frame) => frame['correlationId'] === 'free-plugin')).at(
+        -1
+      )!;
+      expect(retry['payload']).toMatchObject({ code: 'plugin_selection_requires_agent' });
       expect(await stack.collab.listOuterRuns(collaborationId, 10)).toEqual([]);
       socket.close();
     }

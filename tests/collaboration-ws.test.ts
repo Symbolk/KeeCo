@@ -362,6 +362,36 @@ describe('legacy collaboration WebSocket compatibility', () => {
       const embedded = (frame['payload'] as Record<string, unknown>)['run'];
       if (frame['runId']) expect(embedded).toEqual(expect.any(Object));
     }
+    // The unchanged client uses requestKey as its transport command ID. An
+    // identical resend on this connection must replay the durable admission.
+    socket.send(
+      command(
+        'cmd-start-1',
+        'run.start',
+        { input: { text: 'ws compat run' }, requestKey: 'ws-start-0001' },
+        { collaborationId }
+      )
+    );
+    const replay = (
+      await socket.until(
+        (frame) => frame['kind'] === 'ack' && frame['correlationId'] === 'cmd-start-1'
+      )
+    ).at(-1)!;
+    expect((replay['payload'] as Record<string, unknown>)['runId']).toBe(payload['runId']);
+    socket.send(
+      command(
+        'cmd-start-1',
+        'run.start',
+        { input: { text: 'different request' }, requestKey: 'ws-start-0001' },
+        { collaborationId }
+      )
+    );
+    const changedPayload = (
+      await socket.until(
+        (frame) => frame['kind'] === 'error' && frame['correlationId'] === 'cmd-start-1'
+      )
+    ).at(-1)!;
+    expect(changedPayload['payload']).toMatchObject({ code: 'command_id_conflict' });
     socket.close();
   });
 
@@ -532,6 +562,17 @@ describe('legacy collaboration WebSocket compatibility', () => {
     });
     expect(String(payload['inputId'])).toBeTruthy();
     expect(String(payload['messageId'])).toBeTruthy();
+    socket.send(
+      command(
+        'cmd-msg-1',
+        'message.send',
+        { input: { text: 'use postgres' }, requestKey: 'ws-input-001-msg' },
+        { collaborationId }
+      )
+    );
+    const replay = (await socket.until((frame) => frame['correlationId'] === 'cmd-msg-1')).at(-1)!;
+    expect(replay['kind']).toBe('ack');
+    expect(replay['payload']).toEqual(payload);
     socket.close();
   });
 

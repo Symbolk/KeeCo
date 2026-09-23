@@ -3172,7 +3172,9 @@ export async function buildApp(
       registerPluginMarketLifecycle(app, {
         pool,
         authorize: async (actor, permission) => marketAuthorize(permission)(actor),
-        resolveActor: marketActor
+        resolveActor: marketActor,
+        standard: standardPlugins,
+        isOwnedReady: (resourceId) => installedMcp?.isOwnedReady(resourceId) ?? false
       });
     }
     // Skill surface — unified /api/v1 convention (scope from auth, legacy

@@ -379,14 +379,24 @@ describePg('plugin market full surface (PostgreSQL + session identity)', () => {
       );
       expect(diverged.status).toBe(409);
 
-      const catalog = await call('GET', '/api/v1/plugin-market/catalog');
+      const catalog = await call('GET', '/api/v1/plugin-market/catalog?tenantId=local');
       expect(catalog.status).toBe(200);
+      expect(
+        (await call('GET', '/api/v1/plugin-market/catalog?tenantId=other-tenant')).status
+      ).toBe(403);
       const catalogItems = catalog.body['items'] as Array<Record<string, unknown>>;
       const seededEntry = catalogItems.find(
         (doc) => (doc['product'] as Record<string, unknown>)['packageKey'] === `pkg-${runId}`
       );
       expect(seededEntry).toBeDefined();
       expect((seededEntry!['context'] as Record<string, unknown>)['kind']).toBe('enterprise');
+      expect(seededEntry!['actions']).toMatchObject([
+        {
+          code: 'install',
+          executable: false,
+          blockers: ['standard_package_binding_unavailable']
+        }
+      ]);
       const entry = await call(
         'GET',
         `/api/v1/plugin-market/catalog/entry?sourceNamespace=enterprise&packageKey=pkg-${runId}`
@@ -406,6 +416,7 @@ describePg('plugin market full surface (PostgreSQL + session identity)', () => {
       expect(plan.status).toBe(200);
       expect(String(plan.body['planRef'])).toMatch(/^plan-/);
       expect((plan.body['dependencyLocks'] as unknown[]).length).toBe(1);
+      expect(plan.body['blockers']).toEqual(['standard_package_binding_unavailable']);
       const mismatch = await call('POST', '/api/v1/plugin-market/install-previews', {
         sourceNamespace: 'enterprise',
         packageKey: `pkg-${runId}`,
@@ -448,7 +459,7 @@ describePg('plugin market full surface (PostgreSQL + session identity)', () => {
         (installable.body['data'] as Array<Record<string, unknown>>).some(
           (row) => row['packageKey'] === `pkg-${runId}`
         )
-      ).toBe(true);
+      ).toBe(false);
 
       const packages = await call('GET', '/api/v1/plugin-market/packages');
       expect(packages.status).toBe(503);

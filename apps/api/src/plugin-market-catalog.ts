@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import {
   allowedQuery,
+  assertTenantContext,
   digestOf,
   idempotencyKey,
   isDigest,
@@ -55,6 +56,7 @@ export function registerPluginMarketCatalog(
           'plugin_market_permission_denied',
           'Authentication is required.'
         );
+      assertTenantContext(request, actor.tenantId);
       if (!(await authorize(actor, permission))) throw marketFail.denied();
       return actor;
     };
@@ -393,7 +395,7 @@ export function registerPluginMarketCatalog(
         planDigest,
         releaseDigest,
         expiresAt,
-        blockers: [],
+        blockers: ['standard_package_binding_unavailable'],
         lockDigest: digestOf([lock]),
         dependencyLocks: [{ ...lock, installOrder: 1 }]
       });
@@ -437,6 +439,13 @@ function projectDisplay(
       catalogOnly: false
     },
     context: { kind: 'enterprise', admission: 'listed', installation: 'not-installed' },
-    actions: [{ code: 'install', executable: true, blockers: [], targetRef: releaseDigest }]
+    actions: [
+      {
+        code: 'install',
+        executable: false,
+        blockers: ['standard_package_binding_unavailable'],
+        targetRef: releaseDigest
+      }
+    ]
   };
 }

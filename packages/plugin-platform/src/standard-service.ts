@@ -75,6 +75,13 @@ export class StandardPluginService {
     )
       fail('unauthorized', 'Current actor is not authorized');
   }
+  async assertAction(
+    actor: StandardActor,
+    action: StandardAction,
+    target: StandardAuthorizationTarget = {}
+  ): Promise<void> {
+    return this.authorize(actor, action, target);
+  }
   private audit(
     state: StandardState,
     actor: StandardActor,
@@ -423,6 +430,37 @@ export class StandardPluginService {
       return { installation: row, control, revision: revision(state, row.packageId) };
     });
   }
+  async listRevisions(actor: StandardActor): Promise<StandardRevision[]> {
+    await this.authorize(actor, 'read');
+    return this.store.transactStandard(actor.tenantId, (state) =>
+      structuredClone(state.revisions).sort((a, b) =>
+        a.packageKey === b.packageKey
+          ? b.sequence - a.sequence
+          : a.packageKey.localeCompare(b.packageKey)
+      )
+    );
+  }
+  async listInstallations(actor: StandardActor): Promise<
+    {
+      installation: PluginInstallationRecord;
+      control: StandardControl;
+      revision: StandardRevision;
+    }[]
+  > {
+    await this.authorize(actor, 'read');
+    return this.store.transactStandard(actor.tenantId, (state) =>
+      state.installations.map((row) => {
+        const control =
+          state.controls.find((value) => value.installationId === row.id) ??
+          fail('not_found', 'Standard control not found');
+        return structuredClone({
+          installation: row,
+          control,
+          revision: revision(state, row.packageId)
+        });
+      })
+    );
+  }
   private owner(kind: 'agent-skill' | 'mcp-server'): StandardResourceOwner {
     return (
       this.options.owners?.[kind] ??
@@ -567,9 +605,10 @@ export class StandardPluginService {
   async disable(
     actor: StandardActor,
     id: string,
-    expected: number
+    expected: number,
+    reason: string | null = null
   ): Promise<PluginInstallationRecord> {
-    return this.release(actor, id, expected, 'disable');
+    return this.release(actor, id, expected, 'disable', null, reason);
   }
   async revoke(
     actor: StandardActor,
@@ -626,7 +665,7 @@ export class StandardPluginService {
       control.operationId = operationId;
       control.targetPackageId = targetPackageId;
       control.reason = reason;
-      this.audit(state, actor, `${operation}_requested`, row, { targetPackageId });
+      this.audit(state, actor, `${operation}_requested`, row, { targetPackageId, reason });
     });
     return this.finishRelease(actor, id, operationId);
   }

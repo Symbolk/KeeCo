@@ -1,7 +1,14 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import {
+  StandardPluginError,
+  type StandardActor,
+  type StandardPluginService
+} from '@keeco/plugin-platform';
+import {
   allowedQuery,
+  assertTenantContext,
+  digestOf,
   marketProblem,
   type MarketErrorCode,
   idempotencyKey,
@@ -11,24 +18,131 @@ import {
   readJsonObjectBody,
   requireString
 } from './plugin-market-shared.js';
+import {
+  standardControlDigest,
+  standardMarketPackage,
+  standardPackageId,
+  standardReleaseHandle,
+  type StandardMarketSnapshot
+} from './plugin-market-standard.js';
 
 /**
  * The plugin lifecycle surface (packages / installations / activations /
  * configurations / remote), ported from the legacy pluginruntime transport
- * plus the market-plane dual-mode branches. The runtime EXECUTION plane
- * (installation queue, activation engine, plugin configuration
- * definitions) is not composed in this profile, so those operations answer
- * the legacy nil-dependency codes exactly — 503 plugin_*_not_configured —
- * never a fabricated success. What IS locally real: the installable list
- * over admitted releases, the plan-consuming install branch (validates the
- * stored immutable plan, then refuses on the absent queue), and the remote
- * deployment bookkeeping (list / observe with the stale-fence conflict).
+ * plus the market-plane dual-mode branches. Standard MCP packages use the
+ * durable StandardPluginService and its resource owner for synchronous
+ * installation and activation. Unbound legacy market releases, timed leases,
+ * generic installation queues, and configuration definitions remain explicitly
+ * unavailable; this adapter never acknowledges a fabricated execution.
  */
 
 export interface MarketLifecycleOptions {
   pool: Pool;
   authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
+  standard?: StandardPluginService | null;
+  isOwnedReady?: (resourceId: string) => boolean;
+}
+
+function standardError(error: StandardPluginError): MarketError {
+  if (error.code === 'unauthorized') return marketFail.denied();
+  if (error.code === 'not_found') return marketFail.notFound();
+  if (error.code === 'invalid_package') return marketFail.invalid(error.message);
+  if (error.code === 'owner_unavailable' || error.code === 'asset_unavailable')
+    return new MarketError(503, 'plugin_market_unavailable', error.message);
+  if (error.code === 'activation_failed' || error.code === 'release_failed')
+    return new MarketError(503, 'plugin_activation_operation_unavailable', error.message);
+  return marketFail.conflict(error.message);
+}
+
+function standardOperation(snapshot: StandardMarketSnapshot, reused = false) {
+  const item = standardMarketPackage(snapshot, () => false);
+  return {
+    operationHandle: item.operationHandle,
+    installationHandle: item.installationHandle,
+    releaseHandle: item.evidence.releaseHandle,
+    scope: item.scope,
+    state: 'succeeded',
+    currentStep: 'succeeded',
+    progress: 100,
+    reused,
+    retryable: false,
+    attemptCount: 1,
+    evidence: { packageDigest: snapshot.revision.digest },
+    createdAt: snapshot.installation.createdAt,
+    updatedAt: snapshot.installation.updatedAt
+  };
+}
+
+const standardActor = (actor: { tenantId: string; userId: string }): StandardActor => ({
+  tenantId: actor.tenantId,
+  subjectId: actor.userId,
+  subjectKind: 'user'
+});
+
+const standardOperationHandle = (value: string): { id: string; version: number } | null => {
+  const match = /^standard:(pi_[0-9a-f-]{36}):(\d+)$/.exec(value);
+  if (!match) return null;
+  const version = Number(match[2]);
+  return Number.isSafeInteger(version) && version > 0 ? { id: match[1]!, version } : null;
+};
+
+interface StandardCommandRow extends QueryResultRow {
+  request_digest: string;
+  installation_id: string;
+  state: 'claimed' | 'succeeded' | 'failed';
+  response: Record<string, unknown> | null;
+}
+
+function replayStandardCommand(
+  row: StandardCommandRow,
+  requestDigest: string,
+  installationId: string
+): Record<string, unknown> {
+  if (row.request_digest !== requestDigest || row.installation_id !== installationId)
+    throw marketFail.conflict('The idempotency key belongs to another activation request.');
+  if (row.state === 'succeeded' && row.response) return { ...row.response, reused: true };
+  if (row.state === 'failed')
+    throw marketFail.conflict('The prior activation failed; recover it before a new request.');
+  throw marketFail.conflict('The prior activation has not settled; inspect the installation.');
+}
+
+async function existingStandardCommand(
+  pool: Pool,
+  tenantId: string,
+  key: string,
+  requestDigest: string,
+  installationId: string
+): Promise<Record<string, unknown> | null> {
+  const row = (
+    await pool.query<StandardCommandRow>(
+      `SELECT request_digest, installation_id, state, response
+       FROM plugin_market_standard_commands
+       WHERE tenant_id=$1 AND action='activate' AND idempotency_key=$2`,
+      [tenantId, key]
+    )
+  ).rows[0];
+  return row ? replayStandardCommand(row, requestDigest, installationId) : null;
+}
+
+async function claimStandardCommand(
+  pool: Pool,
+  tenantId: string,
+  key: string,
+  requestDigest: string,
+  installationId: string,
+  expectedControlVersion: number
+): Promise<Record<string, unknown> | null> {
+  const inserted = await pool.query(
+    `INSERT INTO plugin_market_standard_commands
+       (tenant_id, action, idempotency_key, request_digest, installation_id,
+        expected_control_version, state)
+     VALUES ($1, 'activate', $2, $3, $4, $5, 'claimed')
+     ON CONFLICT (tenant_id, action, idempotency_key) DO NOTHING`,
+    [tenantId, key, requestDigest, installationId, expectedControlVersion]
+  );
+  if (inserted.rowCount === 1) return null;
+  return existingStandardCommand(pool, tenantId, key, requestDigest, installationId);
 }
 
 export function registerPluginMarketLifecycle(
@@ -47,9 +161,12 @@ export function registerPluginMarketLifecycle(
     );
     scope.setErrorHandler((error, request, reply) => {
       if (error instanceof MarketError) return marketProblem(reply, request, error);
+      if (error instanceof StandardPluginError)
+        return marketProblem(reply, request, standardError(error));
       throw error;
     });
     const { pool, authorize, resolveActor } = options;
+    const isOwnedReady = options.isOwnedReady ?? (() => false);
 
     const requirePermission = async (
       request: FastifyRequest,
@@ -62,6 +179,7 @@ export function registerPluginMarketLifecycle(
           'plugin_market_permission_denied',
           'Authentication is required.'
         );
+      assertTenantContext(request, actor.tenantId);
       if (!(await authorize(actor, permission))) throw marketFail.denied();
       return actor;
     };
@@ -72,41 +190,63 @@ export function registerPluginMarketLifecycle(
     // ------------------------------------------------------------- installable
     scope.get('/api/v1/plugin-market/installable', async (request, reply) => {
       const actor = await requirePermission(request, 'agent.manage');
-      const rows = (
-        await pool.query<QueryResultRow>(
-          `SELECT DISTINCT package_key, release_json FROM plugin_market_releases
-         WHERE tenant_id = $1 ORDER BY package_key`,
-          [actor.tenantId]
-        )
-      ).rows;
+      if (!options.standard) return reply.send({ data: [] });
+      const rows = await options.standard.listRevisions(standardActor(actor));
       return reply.send({
-        data: rows.map((row) => {
-          const release = row['release_json'] as Record<string, unknown>;
-          const product = (release['product'] as Record<string, unknown>) ?? {};
-          return {
-            releaseHandle: String(row['package_key']),
-            packageKey: String(row['package_key']),
+        data: rows
+          .filter(
+            (row) =>
+              row.components.length > 0 &&
+              row.components.every((component) => component.kind === 'mcp-server')
+          )
+          .map((row) => ({
+            releaseHandle: standardReleaseHandle(row.packageId),
+            packageKey: row.packageKey,
             name:
-              typeof product['name'] === 'string' ? product['name'] : String(row['package_key']),
-            description: typeof product['summary'] === 'string' ? product['summary'] : ''
-          };
-        })
+              typeof row.originalManifest['name'] === 'string'
+                ? row.originalManifest['name']
+                : row.packageKey,
+            description:
+              typeof row.originalManifest['description'] === 'string'
+                ? row.originalManifest['description']
+                : ''
+          }))
       });
     });
 
     // ---------------------------------------------------------------- packages
-    scope.get('/api/v1/plugin-market/packages', async () => {
-      throw notConfigured(
-        'plugin_runtime_not_configured',
-        'Plugin runtime management is not configured.'
-      );
+    scope.get('/api/v1/plugin-market/packages', async (request, reply) => {
+      const actor = await requirePermission(request, 'agent.manage');
+      if (!options.standard)
+        throw notConfigured(
+          'plugin_runtime_not_configured',
+          'Plugin runtime management is not configured.'
+        );
+      const query = allowedQuery(request, ['limit']);
+      const limit = query['limit'] === undefined ? 50 : Number(query['limit']);
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
+        throw marketFail.invalid('Package list limit is invalid.');
+      const rows = await options.standard.listInstallations(standardActor(actor));
+      return reply.send({
+        data: rows
+          .filter((row) => row.installation.observedState !== 'tombstoned')
+          .slice(0, limit)
+          .map((row) => standardMarketPackage(row, isOwnedReady))
+      });
     });
 
-    scope.get('/api/v1/plugin-market/packages/detail', async () => {
-      throw notConfigured(
-        'plugin_runtime_not_configured',
-        'Plugin runtime management is not configured.'
-      );
+    scope.get('/api/v1/plugin-market/packages/detail', async (request, reply) => {
+      const actor = await requirePermission(request, 'agent.manage');
+      if (!options.standard)
+        throw notConfigured(
+          'plugin_runtime_not_configured',
+          'Plugin runtime management is not configured.'
+        );
+      const query = allowedQuery(request, ['installationHandle']);
+      const id = requireString(query['installationHandle'], 'Installation handle is required.');
+      const row = await options.standard.inspect(standardActor(actor), id);
+      if (row.installation.observedState === 'tombstoned') throw marketFail.notFound();
+      return reply.send(standardMarketPackage(row, isOwnedReady));
     });
 
     // ------------------------------------------------------------ installations
@@ -132,16 +272,39 @@ export function registerPluginMarketLifecycle(
         // nil-port branch (never a fabricated acceptance).
         throw marketFail.notConfigured();
       }
-      throw notConfigured(
-        'plugin_installation_not_configured',
-        'Plugin installation is not configured.'
-      );
+      if (!options.standard)
+        throw notConfigured(
+          'plugin_installation_not_configured',
+          'Plugin installation is not configured.'
+        );
+      const releaseHandle = requireString(body['releaseHandle'], 'Install request is invalid.');
+      const packageId = standardPackageId(releaseHandle);
+      if (!packageId) throw marketFail.notConfigured();
+      const scope = body['scope'];
+      if (!scope || typeof scope !== 'object' || Array.isArray(scope))
+        throw marketFail.invalid('Install scope is invalid.');
+      const requestedScope = scope as Record<string, unknown>;
+      if (requestedScope['kind'] !== 'tenant')
+        throw marketFail.invalid('Only tenant-scoped standard installation is supported.');
+      const key = idempotencyKey(request);
+      const installed = await options.standard.install(standardActor(actor), {
+        packageId,
+        idempotencyKey: `market:${digestOf(key)}`
+      });
+      const snapshot = await options.standard.inspect(standardActor(actor), installed.id);
+      return standardOperation(snapshot);
     });
 
     scope.get('/api/v1/plugin-market/installations/operations/detail', async (request, _reply) => {
-      await requirePermission(request, 'agent.manage');
+      const actor = await requirePermission(request, 'agent.manage');
       const query = allowedQuery(request, ['operationHandle']);
       const handle = requireString(query['operationHandle'], 'Operation handle is required.');
+      const standard = standardOperationHandle(handle);
+      if (standard && options.standard) {
+        const row = await options.standard.inspect(standardActor(actor), standard.id);
+        if (row.installation.controlVersion !== standard.version) throw marketFail.notFound();
+        return standardOperation(row);
+      }
       if (handle.startsWith('op-')) {
         // Market-plane acceptance records are created by the install queue.
         throw marketFail.notFound();
@@ -168,33 +331,172 @@ export function registerPluginMarketLifecycle(
       );
     });
 
-    scope.post('/api/v1/plugin-market/installations/retirements', async () => {
-      throw notConfigured(
-        'plugin_installation_retirement_unavailable',
-        'Plugin installation retirement is not configured.'
+    scope.post('/api/v1/plugin-market/installations/retirements', async (request, reply) => {
+      const actor = await requirePermission(request, 'agent.manage');
+      if (!options.standard)
+        throw notConfigured(
+          'plugin_installation_retirement_unavailable',
+          'Plugin installation retirement is not configured.'
+        );
+      idempotencyKey(request);
+      const body = readJsonObjectBody(request);
+      const id = requireString(body['installationHandle'], 'Installation handle is required.');
+      const digest = requireString(body['expectedControlDigest'], 'Control digest is required.');
+      const snapshot = await options.standard.inspect(standardActor(actor), id);
+      if (standardControlDigest(snapshot) !== digest)
+        throw marketFail.conflict('Installation control changed.');
+      if (snapshot.installation.observedState === 'tombstoned') throw marketFail.notFound();
+      const retired = await options.standard.revoke(
+        standardActor(actor),
+        id,
+        snapshot.installation.controlVersion,
+        'market_retirement'
       );
+      return reply.send({
+        installationHandle: id,
+        operationHandle: `standard:${id}:${retired.controlVersion}`,
+        retiredAt: retired.revokedAt,
+        reused: false
+      });
     });
 
     // -------------------------------------------------------------- activations
-    scope.post('/api/v1/plugin-market/activations', async () => {
-      throw notConfigured(
-        'plugin_activation_not_configured',
-        'Plugin activation is not configured.'
+    scope.post('/api/v1/plugin-market/activations', async (request, reply) => {
+      const actor = await requirePermission(request, 'agent.manage');
+      if (!options.standard)
+        throw notConfigured(
+          'plugin_activation_not_configured',
+          'Plugin activation is not configured.'
+        );
+      const key = idempotencyKey(request);
+      const body = readJsonObjectBody(request);
+      const id = requireString(body['installationHandle'], 'Installation handle is required.');
+      const leaseSeconds = body['requestedLeaseSeconds'];
+      if (leaseSeconds !== undefined && leaseSeconds !== 0)
+        throw notConfigured(
+          'plugin_activation_not_configured',
+          'Timed activation leases are not supported by the standard package owner.'
+        );
+      await options.standard.assertAction(standardActor(actor), 'enable', { installationId: id });
+      const requestDigest = digestOf({ installationHandle: id, requestedLeaseSeconds: 0 });
+      const replay = await existingStandardCommand(pool, actor.tenantId, key, requestDigest, id);
+      if (replay) return reply.send(replay);
+      const before = await options.standard.inspect(standardActor(actor), id);
+      if (standardMarketPackage(before, isOwnedReady).activation.status === 'unavailable')
+        throw marketFail.conflict(
+          'Installation resources are unavailable or unsettled; recovery is required.'
+        );
+      const racedReplay = await claimStandardCommand(
+        pool,
+        actor.tenantId,
+        key,
+        requestDigest,
+        id,
+        before.installation.controlVersion
       );
+      if (racedReplay) return reply.send(racedReplay);
+      try {
+        if (before.installation.observedState !== 'active') {
+          try {
+            await options.standard.enable(
+              standardActor(actor),
+              id,
+              before.installation.controlVersion
+            );
+          } catch (error) {
+            if (error instanceof StandardPluginError) throw error;
+            throw new MarketError(
+              503,
+              'plugin_activation_operation_unavailable',
+              'Plugin resource owner failed during activation; inspect and clean the installation.'
+            );
+          }
+        }
+        const settled = await options.standard.inspect(standardActor(actor), id);
+        const response = standardOperation(settled, before.installation.observedState === 'active');
+        const saved = await pool.query(
+          `UPDATE plugin_market_standard_commands
+           SET state='succeeded', response=$4::jsonb, updated_at=now()
+           WHERE tenant_id=$1 AND action='activate' AND idempotency_key=$2
+             AND request_digest=$3 AND state='claimed'`,
+          [actor.tenantId, key, requestDigest, JSON.stringify(response)]
+        );
+        if (saved.rowCount !== 1)
+          throw new MarketError(
+            503,
+            'plugin_market_unavailable',
+            'Activation settled but its command receipt could not be saved.'
+          );
+        return reply.send(response);
+      } catch (error) {
+        await pool
+          .query(
+            `UPDATE plugin_market_standard_commands
+             SET state='failed', updated_at=now()
+             WHERE tenant_id=$1 AND action='activate' AND idempotency_key=$2 AND state='claimed'`,
+            [actor.tenantId, key]
+          )
+          .catch(() => {});
+        throw error;
+      }
     });
 
-    scope.get('/api/v1/plugin-market/activations/operations/detail', async () => {
-      throw notConfigured(
-        'plugin_activation_operation_unavailable',
-        'Plugin activation operations are not configured.'
-      );
+    scope.get('/api/v1/plugin-market/activations/operations/detail', async (request, reply) => {
+      const actor = await requirePermission(request, 'agent.manage');
+      if (!options.standard)
+        throw notConfigured(
+          'plugin_activation_operation_unavailable',
+          'Plugin activation operations are not configured.'
+        );
+      const query = allowedQuery(request, ['operationHandle']);
+      const handle = requireString(query['operationHandle'], 'Operation handle is required.');
+      const standard = standardOperationHandle(handle);
+      if (!standard) throw marketFail.notFound();
+      const row = await options.standard.inspect(standardActor(actor), standard.id);
+      if (row.installation.controlVersion !== standard.version) throw marketFail.notFound();
+      return reply.send(standardOperation(row));
     });
 
-    scope.post('/api/v1/plugin-market/activations/revocations', async () => {
-      throw notConfigured(
-        'plugin_activation_operation_unavailable',
-        'Plugin activation operations are not configured.'
+    scope.post('/api/v1/plugin-market/activations/revocations', async (request, reply) => {
+      const actor = await requirePermission(request, 'agent.manage');
+      if (!options.standard)
+        throw notConfigured(
+          'plugin_activation_operation_unavailable',
+          'Plugin activation operations are not configured.'
+        );
+      const body = readJsonObjectBody(request);
+      const id = requireString(body['leaseHandle'], 'Lease handle is required.');
+      const digest = requireString(body['expectedRecordDigest'], 'Activation digest is required.');
+      const reason = requireString(body['reason'], 'Revocation reason is required.');
+      if (reason.length > 500) throw marketFail.invalid('Revocation reason is too long.');
+      const snapshot = await options.standard.inspect(standardActor(actor), id);
+      if (standardControlDigest(snapshot) !== digest)
+        throw marketFail.conflict('Activation record changed.');
+      if (
+        snapshot.installation.observedState !== 'active' &&
+        snapshot.control.phase !== 'activation_failed'
+      )
+        throw marketFail.conflict('Installation has no revocable activation.');
+      const disabled = await options.standard.disable(
+        standardActor(actor),
+        id,
+        snapshot.installation.controlVersion,
+        reason
       );
+      return reply.send({
+        leaseHandle: id,
+        operationHandle: `standard:${id}:${disabled.controlVersion}`,
+        installationHandle: id,
+        state: 'revoked',
+        reused: false,
+        controlVersion: disabled.controlVersion,
+        recordDigest: standardControlDigest(
+          await options.standard.inspect(standardActor(actor), id)
+        ),
+        issuedAt: snapshot.installation.activatedAt,
+        revokedAt: disabled.updatedAt,
+        revocationReason: reason
+      });
     });
 
     // ----------------------------------------------------------- configurations

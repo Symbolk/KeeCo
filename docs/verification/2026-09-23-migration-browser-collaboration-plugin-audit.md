@@ -11,6 +11,43 @@ The API coverage checker currently reports 537 entries: 96 `implemented-unverifi
 `partial` and 1 `explicitly-unsupported`, with 160 Node-only routes and 2 dynamically constructed
 WebSocket call sites. These figures are discovery bookkeeping, not migration completion.
 
+## Shared legacy database provenance and visibility check
+
+After the concern that existing users and models had vanished, the configured connection was
+checked without printing credentials: `config/local.yaml` resolves to
+`tlaic-dev.netbird.selfhosted:5432/tongminglaic`, with KeeCo's tables in the separate `keeco`
+schema. The test suite uses `.local/test-database.yaml` at `127.0.0.1:55432/keeco`, not the
+shared legacy database. This batch applied only forward migration `0109` to the shared `keeco`
+schema, creating a market command-receipt table and index; it did not drop, truncate or update
+`public` tables.
+
+Read-only counts on the shared database at the time of the check:
+
+| Domain       | Legacy `public` |                                    KeeCo `keeco` |                                              Source-to-target reconciliation |
+| ------------ | --------------: | -----------------------------------------------: | ---------------------------------------------------------------------------: |
+| Users        |             109 | 132 total identity rows, including test accounts | 99 migrated mappings and matching target users; 10 duplicate-source mappings |
+| Providers    |               4 |                                         23 total |                                                     all 4 legacy IDs present |
+| Models       |              37 |                                         56 total |                                                    all 37 legacy IDs present |
+| Model routes |              37 |                                         73 total |                                                    all 37 legacy IDs present |
+| Model grants |              37 |                                         40 total |                                                    all 37 legacy IDs present |
+
+The model import batch reports `completed` with all four source, selected, written and verified
+counts equal (4/37/37/37). The historical model records are in tenant `local`; the browser
+acceptance account was an isolated `tnt_*` test tenant, so its empty catalog does not indicate
+data loss. Nor do these counts prove that every legacy domain, credential, document or tenant
+membership has been migrated. Full field- and behavior-level reconciliation remains open.
+
+The unchanged client sends `tenantId` on market GET requests. The new installed-package route
+initially rejected that parameter and the real Chrome page displayed `plugin_market_invalid_request`.
+The shared market parser now accepts the hint only when it equals the authenticated actor's
+tenant; it never changes the data scope. In the same real Chrome test-account page, the error
+disappeared and the list truthfully showed no installations. A private-schema PostgreSQL test
+also covers matching and mismatching tenant hints.
+
+The live MCP acceptance created only a synthetic personal test account/package in `keeco`, then
+revoked its approval and tombstoned its installation. The account and history remain as test
+records; they are not migrated legacy data and were not silently deleted.
+
 ## Completed and exercised in this batch
 
 ### Collaboration foundation
@@ -181,6 +218,16 @@ approval and tombstoned the installation, a fresh browser load showed no availab
 
 ## Validation evidence
 
+- Standard-market bridge follow-up: private-schema PostgreSQL/API tests passed (3 focused files,
+  16 tests), including failed-owner cleanup, idempotency replay, tenant-hint denial and unbound
+  market-release refusal. The corrected installed-package page loaded in real Chrome without its
+  previous query-parameter error; the synthetic tenant correctly showed an empty list.
+- The latest complete `npm run check` passed: 302 backend files / 3438 tests, 390 frontend files /
+  2984 tests, server and client builds, lint, architecture guards, typecheck and Prettier. An
+  earlier full-suite run had one timing-sensitive failure in the unrelated automation worker
+  recovery test (`requests` observed before its model call); its exact file passed 7/7 in
+  isolation, and the later complete suite passed 3438/3438. The timing risk remains worth a
+  dedicated test-stability follow-up.
 - `npm run check`: passed.
 - Backend Vitest: 298 files passed, 2 skipped; 3426 tests passed, 26 skipped.
 - Frontend Vitest: 390 files passed; 2984 tests passed.
@@ -249,13 +296,18 @@ exercise plan selection through an actual tool result.
 ### P1 — Plugin market and standard package lifecycle are not unified
 
 The market catalog, release admission, install planning and preview surfaces exist, but
-`plugin-market` package, install, activation and configuration management deliberately answer
-bounded 503 errors because their execution plane is not composed. The standard package service
-does have a real import/install/enable/disable/revoke lifecycle.
+this follow-up now bridges standard MCP package revisions to market install, list, activation,
+revocation and retirement using the durable standard service and exact owner receipts. The
+activation idempotency key has a durable command receipt so replay after later disable cannot
+reactivate a package. Activation failure projects `unavailable` and permits cleanup. Real
+PostgreSQL tests cover this lifecycle, failure, replay and cross-tenant denial. The real Chrome
+page was verified to load the corrected list, but an active market-managed card was not yet
+exercised there.
 
-The next implementation should translate an admitted market release and immutable install plan
-into the standard package service instead of creating a second lifecycle or retaining a permanent
-503 branch.
+Generic admitted market releases still lack exact standard-package bytes/binding and are marked
+non-executable; their install plans remain blocked. Timed activation leases, generic installation
+queues, plugin configuration and standard `agent-skill` ownership remain unavailable, rather than
+being reported as successful.
 
 ### P1 — Full published-Agent worker parity
 
@@ -291,8 +343,8 @@ A deterministic local fixture or controlled source is needed for repeatable acce
    the original browser flow through a persisted real tool result, reconnect and cancellation.
 2. Prove a published Agent's complete model → MCP tool → model run on the independent worker,
    including recovery, cancellation and terminal result handling.
-3. Route plugin-market install plans into the same standard lifecycle, and add a controlled browser
-   fixture for discovery, install, activation and retirement.
+3. Bind generic market releases to verified standard package bytes, then exercise the full
+   market discovery/install/activation/retirement path with a controlled browser fixture.
 4. Add the standard `agent-skill` owner, then close the browser CSP issue independently.
 
 The broader migration remains active. In particular, S4-style migration completion cannot be

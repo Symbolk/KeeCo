@@ -98,6 +98,23 @@ async function installed(h: ReturnType<typeof setup>, source = supply()) {
   return { revision, row };
 }
 describe('standard plugin durable installation boundary', () => {
+  it('lists only the actor tenant revisions and installations with read authority', async () => {
+    const h = setup();
+    const { revision, row } = await installed(h);
+    expect((await h.service.listRevisions(actor)).map((value) => value.packageId)).toEqual([
+      revision.packageId
+    ]);
+    expect(
+      (await h.service.listInstallations(actor)).map((value) => value.installation.id)
+    ).toEqual([row.id]);
+    expect(await h.service.listRevisions({ ...actor, tenantId: 'other' })).toEqual([]);
+    expect(await h.service.listInstallations({ ...actor, tenantId: 'other' })).toEqual([]);
+    h.permission.allowed = false;
+    await expect(h.service.listRevisions(actor)).rejects.toMatchObject({ code: 'unauthorized' });
+    await expect(h.service.listInstallations(actor)).rejects.toMatchObject({
+      code: 'unauthorized'
+    });
+  });
   it('preserves absent/nonSemVer source versions and binds actual uploaded bytes without executing', async () => {
     const { owner } = ownerFixture();
     const h = setup(undefined, owner);

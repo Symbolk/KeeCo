@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import {
+  assertTenantContext,
   digestOf,
   MarketError,
   marketFail,
@@ -91,6 +92,7 @@ export function registerPluginMarketOffers(
           'plugin_market_permission_denied',
           'Authentication is required.'
         );
+      assertTenantContext(request, actor.tenantId);
       if (!(await authorize(actor, permission))) throw marketFail.denied();
       return actor;
     };

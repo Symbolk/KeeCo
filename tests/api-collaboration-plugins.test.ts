@@ -96,4 +96,21 @@ describe('collaboration plugin catalog route', () => {
       error: { code: 'collaboration_plugin_catalog_unavailable' }
     });
   });
+
+  it('reports a failed live projection as unavailable instead of an empty plugin list', async () => {
+    const app = await server({
+      async listPlugins() {
+        throw new Error('private provider failure');
+      }
+    });
+    for (const url of ['/api/v1/collaboration-plugins', '/api/runtime/v1/collaboration-plugins']) {
+      const response = await app.inject({ url });
+      expect(response.statusCode).toBe(503);
+      expect(response.json()).toMatchObject({
+        error: { code: 'collaboration_plugin_catalog_unavailable' }
+      });
+      expect(response.body).not.toContain('private provider failure');
+      expect(response.body).not.toContain('"items"');
+    }
+  });
 });

@@ -68,16 +68,28 @@ export function registerCollaborationPluginRoutes(
         }
       });
     }
-    const views = await options.catalog.listPlugins(
-      {
-        tenantId: actor.tenantId,
-        userId: actor.userId,
-        workspaceIds: [options.workspaceId],
-        includeAllScopes: false
-      },
-      200
-    );
-    return reply.send({ items: views.map(catalogItem) });
+    try {
+      const views = await options.catalog.listPlugins(
+        {
+          tenantId: actor.tenantId,
+          userId: actor.userId,
+          workspaceIds: [options.workspaceId],
+          includeAllScopes: false
+        },
+        200
+      );
+      return reply.send({ items: views.map(catalogItem) });
+    } catch {
+      // A failed live binding/approval lookup is not an empty catalog. The
+      // chooser must retry instead of telling the user no plugins exist.
+      return reply.code(503).send({
+        error: {
+          code: 'collaboration_plugin_catalog_unavailable',
+          message: 'Collaboration plugin catalog is unavailable.',
+          requestId: request.id
+        }
+      });
+    }
   };
 
   app.get('/api/v1/collaboration-plugins', list);

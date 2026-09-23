@@ -135,4 +135,27 @@ conformance.
   These are reference occurrences (one entity may be referenced many times),
   not additional entity rows. The same snapshot had 3,807 rows in `id`
   columns, 1,902 non-v7. Text and JSONB references without foreign keys are
-  still uncounted and must be mapped before shared-data cutover.
+  not covered by that foreign-key count and must be mapped before shared-data
+  cutover.
+
+## 2026-09-23 embedded-reference checkpoint
+
+The same repeatable-read, read-only inventory now compares legacy `id` values
+against non-FK text/array columns named like IDs and every JSON/JSONB column. The
+shared `config/local.yaml` target still had 119 `id` tables, 3,807 rows, and
+1,902 non-v7 rows; these contained 1,695 distinct legacy ID strings. Of 635
+candidate columns, 183 contained exact legacy-ID matches, including 20 JSON
+columns. The sum of per-column matching **rows** was 17,116; it is not a count
+of unique references or entities. This exposed otherwise undeclared links in
+`collaboration_events.payload`, `agent_runs.binding`, `identity_audit_log.payload`,
+`plugin_standard_audits.record`, `model_grants.subject_id`, and usage/archive
+records. Repeated ID strings across entity tables mean cutover mappings need
+the source table/type and context, not only the old string.
+
+This scan intentionally reports counts and column names, never ID values or
+payloads. It detects exact string equality only: IDs embedded in prose or
+URLs, non-ID-named free-text columns, binary formats, and semantic distinctions
+between KeeCo and external IDs remain outside its proof. A private-copy
+rewrite rehearsal must cover those before touching the shared schema.
+`.local/test-database.yaml` points at the separate local test database and must
+not be confused with this shared-data snapshot.

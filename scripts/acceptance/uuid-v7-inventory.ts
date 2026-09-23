@@ -11,6 +11,10 @@ import { createPool } from '@keeco/storage';
 const identifier = /^[a-z_][a-z0-9_]*$/;
 const uuidV7 = '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$';
 
+function idShapeCanBeChecked(type: string): boolean {
+  return type === 'text' || type.startsWith('character varying') || type === 'uuid';
+}
+
 async function main(): Promise<void> {
   const file = resolve(process.argv[2] ?? '.local/test-database.yaml');
   const config = await loadConfig(file);
@@ -79,12 +83,11 @@ async function main(): Promise<void> {
         throw new Error('Unexpected foreign-key identifier');
       const table = `"${schema}"."${column.table_name}"`;
       const field = `"${column.column_name}"`;
-      const textual =
-        column.data_type === 'text' || column.data_type.startsWith('character varying');
+      const textual = idShapeCanBeChecked(column.data_type);
       const result = await client.query<{ non_null: string; not_v7: string }>(
         textual
           ? `SELECT count(${field})::text AS non_null,
-                    count(*) FILTER (WHERE ${field} IS NOT NULL AND ${field} !~ $1)::text AS not_v7
+                    count(*) FILTER (WHERE ${field} IS NOT NULL AND ${field}::text !~ $1)::text AS not_v7
                FROM ${table}`
           : `SELECT count(${field})::text AS non_null,
                     count(${field})::text AS not_v7 FROM ${table}`,
@@ -106,15 +109,16 @@ async function main(): Promise<void> {
       notV7: number;
       incomingForeignKeys: number;
     }> = [];
+    const legacyIds = new Set<string>();
     for (const column of columns.rows) {
       if (!identifier.test(column.table_name)) throw new Error('Unexpected table identifier');
       const table = `"${schema}"."${column.table_name}"`;
       const result = await client.query<{ total: string; not_v7: string }>(
-        column.data_type === 'text' || column.data_type === 'character varying'
+        idShapeCanBeChecked(column.data_type)
           ? `SELECT count(*)::text AS total,
-                    count(*) FILTER (WHERE id !~ $1)::text AS not_v7 FROM ${table}`
+                    count(*) FILTER (WHERE id::text !~ $1)::text AS not_v7 FROM ${table}`
           : `SELECT count(*)::text AS total, count(*)::text AS not_v7 FROM ${table}`,
-        column.data_type === 'text' || column.data_type === 'character varying' ? [uuidV7] : []
+        idShapeCanBeChecked(column.data_type) ? [uuidV7] : []
       );
       rows.push({
         table: column.table_name,
@@ -123,6 +127,73 @@ async function main(): Promise<void> {
         notV7: Number(result.rows[0]?.not_v7 ?? 0),
         incomingForeignKeys: incoming.get(column.table_name) ?? 0
       });
+      if (Number(result.rows[0]?.not_v7 ?? 0) > 0 && idShapeCanBeChecked(column.data_type)) {
+        const identifiers = await client.query<{ id: string }>(
+          `SELECT id::text AS id FROM ${table} WHERE id::text !~ $1`,
+          [uuidV7]
+        );
+        for (const row of identifiers.rows) legacyIds.add(row.id);
+      }
+    }
+    const legacyIdValues = [...legacyIds];
+    const referenceColumns = await client.query<{
+      table_name: string;
+      column_name: string;
+      data_type: string;
+    }>(
+      `SELECT c.table_name, c.column_name, c.data_type
+         FROM information_schema.columns c
+         JOIN information_schema.tables t ON t.table_schema=c.table_schema
+           AND t.table_name=c.table_name AND t.table_type='BASE TABLE'
+        WHERE c.table_schema=$1 AND c.column_name<>'id'
+          AND (c.data_type IN ('json', 'jsonb')
+            OR (c.data_type='ARRAY' AND c.column_name ~ '(^|_)ids?$')
+            OR (c.data_type IN ('text', 'character varying')
+              AND c.column_name ~ '(^|_)ids?$'))
+        ORDER BY c.table_name, c.column_name`,
+      [schema]
+    );
+    const declaredReferences = new Set(
+      foreignKeyColumns.rows.map((column) => `${column.table_name}.${column.column_name}`)
+    );
+    const embeddedReferenceMatches: Array<{
+      table: string;
+      column: string;
+      type: string;
+      matchingRows: number;
+    }> = [];
+    for (const column of referenceColumns.rows) {
+      if (!identifier.test(column.table_name) || !identifier.test(column.column_name))
+        throw new Error('Unexpected embedded-reference identifier');
+      if (declaredReferences.has(`${column.table_name}.${column.column_name}`)) continue;
+      const table = `"${schema}"."${column.table_name}"`;
+      const field = `"${column.column_name}"`;
+      const json = column.data_type === 'json' || column.data_type === 'jsonb';
+      const array = column.data_type === 'ARRAY';
+      const result = await client.query<{ matching_rows: string }>(
+        json
+          ? `SELECT count(*)::text AS matching_rows FROM ${table}
+               WHERE ${field} IS NOT NULL AND EXISTS (
+                 SELECT 1 FROM jsonb_path_query(${field}::jsonb,
+                   '$.** ? (@.type() == "string")') AS value
+                  WHERE value #>> '{}' = ANY($1::text[]))`
+          : array
+            ? `SELECT count(*)::text AS matching_rows FROM ${table}
+                 WHERE ${field} IS NOT NULL AND EXISTS (
+                   SELECT 1 FROM unnest(${field}) AS element(value)
+                    WHERE element.value::text = ANY($1::text[]))`
+            : `SELECT count(*)::text AS matching_rows FROM ${table}
+               WHERE ${field} = ANY($1::text[])`,
+        [legacyIdValues]
+      );
+      const matchingRows = Number(result.rows[0]?.matching_rows ?? 0);
+      if (matchingRows > 0)
+        embeddedReferenceMatches.push({
+          table: column.table_name,
+          column: column.column_name,
+          type: column.data_type,
+          matchingRows
+        });
     }
     const duplicateModelSpecKeys = await client.query<{ count: string }>(
       `SELECT count(*)::text AS count FROM (
@@ -150,6 +221,25 @@ async function main(): Promise<void> {
           foreignKeyIdColumnsWithLegacyValues: foreignKeyIdColumns.filter(
             (column) => column.notV7 > 0
           ),
+          embeddedReferenceScan: {
+            uniqueLegacyIdValues: legacyIds.size,
+            candidateColumnCount:
+              referenceColumns.rows.length -
+              referenceColumns.rows.filter((column) =>
+                declaredReferences.has(`${column.table_name}.${column.column_name}`)
+              ).length,
+            // Exact scalar matches only. IDs embedded inside prose/URLs and
+            // undeclared columns without ID-like names require separate review.
+            matchingRows: embeddedReferenceMatches.reduce(
+              (total, column) => total + column.matchingRows,
+              0
+            ),
+            matchedColumnCount: embeddedReferenceMatches.length,
+            matchedJsonColumnCount: embeddedReferenceMatches.filter(
+              (column) => column.type === 'json' || column.type === 'jsonb'
+            ).length,
+            columnsWithMatches: embeddedReferenceMatches
+          },
           duplicateModelSpecKeys: Number(duplicateModelSpecKeys.rows[0]?.count ?? 0),
           tablesWithLegacyIds: rows.filter((row) => row.notV7 > 0)
         },

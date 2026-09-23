@@ -19626,7 +19626,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-offers.ts:658",
+        "locator": "apps/api/src/plugin-market-offers.ts:674",
         "route": "POST /api/v1/plugin-market/compositions/preview"
       },
       "evidence": [
@@ -21542,7 +21542,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-offers.ts:575",
+        "locator": "apps/api/src/plugin-market-offers.ts:591",
         "route": "POST /api/v1/plugin-market/selections"
       },
       "evidence": [
@@ -21676,7 +21676,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-offers.ts:563",
+        "locator": "apps/api/src/plugin-market-offers.ts:579",
         "route": "POST /api/v1/plugin-market/selections/preview"
       },
       "evidence": [

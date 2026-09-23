@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-23T01:37:15.693Z",
+  "updatedAt": "2026-09-23T03:06:28.203Z",
   "source": {
     "frontendScan": ["src/client/shared", "src/client/app", "src/client/admin"],
     "nodeScan": "apps/api/src",
@@ -4671,13 +4671,17 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-center.ts:99",
+        "locator": "apps/api/src/agent-center.ts:118",
         "route": "GET /api/self/v1/agent-center/agents"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-agent-center-list.test.ts"
         },
         {
           "kind": "acceptance",
@@ -4718,13 +4722,17 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-center.ts:107",
+        "locator": "apps/api/src/agent-center.ts:126",
         "route": "GET /api/self/v1/agent-center/agents/discover"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-agent-center-list.test.ts"
         },
         {
           "kind": "acceptance",
@@ -4859,13 +4867,17 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-center.ts:103",
+        "locator": "apps/api/src/agent-center.ts:122",
         "route": "GET /api/self/v1/agent-center/agents/mine"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/acceptance-anchors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-agent-center-list.test.ts"
         },
         {
           "kind": "acceptance",
@@ -4912,7 +4924,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-center.ts:111",
+        "locator": "apps/api/src/agent-center.ts:130",
         "route": "GET /api/self/v1/agent-center/grants"
       },
       "evidence": [
@@ -11578,6 +11590,10 @@
           "ref": "tests/api-agent-plugins.test.ts"
         },
         {
+          "kind": "test-locator",
+          "ref": "tests/published-agent-mcp-worker.pg.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch31-remaining-faces.mjs",
           "command": "KEECO_P19_PASSWORD=<dev system admin password> node scripts/acceptance/p19-live-batch31-remaining-faces.mjs --url http://127.0.0.1:4313 --email p19-batch8@keeco.local",
@@ -13287,6 +13303,10 @@
           "ref": "tests/model-publication.pg.test.ts"
         },
         {
+          "kind": "test-locator",
+          "ref": "tests/published-agent-mcp-worker.pg.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch8-agents.mjs",
           "command": "KEECO_P19_PASSWORD=<dev password> node scripts/acceptance/p19-live-batch8-agents.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -13403,6 +13423,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/native-graph-build.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/published-agent-mcp-worker.pg.test.ts"
         },
         {
           "kind": "acceptance",
@@ -14048,6 +14072,10 @@
           "ref": "tests/model-publication.pg.test.ts"
         },
         {
+          "kind": "test-locator",
+          "ref": "tests/published-agent-mcp-worker.pg.test.ts"
+        },
+        {
           "kind": "acceptance",
           "ref": "scripts/acceptance/p19-live-batch8-agents.mjs",
           "command": "KEECO_P19_PASSWORD=<dev password> node scripts/acceptance/p19-live-batch8-agents.mjs --url http://127.0.0.1:4312 --email p19-batch8@keeco.local",
@@ -14101,6 +14129,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/model-publication.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/published-agent-mcp-worker.pg.test.ts"
         },
         {
           "kind": "acceptance",
@@ -27525,7 +27557,7 @@
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:3849"
+      "locator": "apps/api/src/app.ts:3847"
     },
     {
       "method": "POST",

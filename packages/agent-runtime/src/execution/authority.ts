@@ -544,7 +544,12 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       }
     }
 
-    if (releaseModel && selected && selected.identifier !== releaseModel.modelId)
+    if (
+      releaseModel &&
+      selected &&
+      selected.identifier !== releaseModel.modelId &&
+      selected.identifier !== releaseModel.modelCatalogId
+    )
       return refuse('model_not_authorized', 'model choice is outside the installed publication');
     const model = await this.modelFact(
       principal,

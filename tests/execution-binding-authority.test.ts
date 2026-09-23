@@ -3206,6 +3206,40 @@ describe('explicit model selection admission', () => {
     expect(await fixture.store.listRuns(SCOPE, { limit: 10 })).toHaveLength(1);
   });
 
+  it('accepts the published catalog UUID selected by the existing frontend', async () => {
+    const fixture = makeAuthority({
+      release: releaseView({
+        spec: {
+          ...EMPTY_SPEC,
+          dependencyRequirements: [{ id: 'model', kind: 'model', revisionDigest: digest(10) }]
+        },
+        configuration: {
+          models: [
+            { ...VIEW_A, dependencyId: 'model', modelId: MODEL_A, revisionDigest: digest(10) }
+          ],
+          skills: [],
+          plugins: []
+        }
+      })
+    });
+    fixture.state.resolvedViews.set(VIEW_A.modelCatalogId, VIEW_A);
+    const result = await fixture.service.submit(
+      {
+        idempotencyKey: 'published-catalog-selection',
+        prompt: 'Use published model',
+        modelPreference: VIEW_A.modelCatalogId
+      },
+      {
+        principal: PRINCIPAL,
+        agent: { agentId: AGENT_IDS.agentId, installationId: AGENT_IDS.installationId }
+      }
+    );
+    expect(result).toMatchObject({
+      outcome: 'created',
+      run: { binding: { model: { modelCatalogId: VIEW_A.modelCatalogId } } }
+    });
+  });
+
   it('keeps legacy digests stable and canonicalizes server pins after JSONB key reordering', () => {
     const input = { idempotencyKey: 'model-digest-test', prompt: 'unchanged' };
     const legacy = createHash('sha256')

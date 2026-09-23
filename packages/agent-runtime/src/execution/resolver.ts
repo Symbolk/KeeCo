@@ -29,7 +29,7 @@ export function matchesModelSelection(
 ): boolean {
   return (
     !!actual &&
-    actual.identifier === selected.identifier &&
+    (actual.identifier === selected.identifier || actual.modelCatalogId === selected.identifier) &&
     (!selected.parameterProfileRevision ||
       actual.parameterProfileRevision === selected.parameterProfileRevision) &&
     (!selected.parameters ||

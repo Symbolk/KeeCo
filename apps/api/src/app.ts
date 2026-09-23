@@ -3223,11 +3223,9 @@ export async function buildApp(
         }
       });
     }
-    // Legacy agent-center self-service reads (home/market/launch surfaces):
-    // honest projection of the KeeCo authoring domain; grants stay an empty
-    // list until the legacy AaaS catalog is migrated.
-    if (agentPlatform) {
-      registerAgentCenterRoutes(app, { service: agentPlatform });
+    // Legacy agent-center reads expose only executable installed pins.
+    if (agentPlatform && agentLifecycle) {
+      registerAgentCenterRoutes(app, { service: agentPlatform, lifecycle: agentLifecycle });
     }
     // Automation uses owner-scoped persistence and the published native execution adapter.
     registerAutomationRoutes(app, {

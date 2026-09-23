@@ -151,7 +151,35 @@ independent worker resumes the MCP owner and settles a published-Agent collabora
 OpenAI-compatible HTTP fixture → real SDK `echo` tool call → second model response. The durable tool
 call is `succeeded`, the peer observed `tools/call`, the second request contains the tool receipt,
 and the outer collaboration reaches `succeeded`. This is an integration fixture, not evidence for
-a real third-party model provider or the unchanged browser's full published-Agent journey.
+a real third-party model provider.
+
+A subsequent real Chrome run used the unchanged client and a private PostgreSQL schema on
+`127.0.0.1:4311`: register a personal account, import/approve/enable an official-SDK MCP peer,
+publish and install a native Agent with database model and plugin pins, select that Agent in the
+composer, select the published catalog model, submit a new collaboration, grant the requested
+one-time tool approval, and observe the MCP result in the final answer. Refresh preserved both
+the completed plugin call and answer. The fixture is reproducible with
+`node scripts/acceptance/published-agent-browser.mjs` and removes its private schema and temporary
+artifacts on SIGINT/SIGTERM. It does not write the shared `public` or `keeco` schemas.
+
+The browser exposed two additional migration seams. The legacy Agent-center projection said
+`active` for every authored draft, while the unchanged composer lists only `enabled` Agents. It
+now lists only live installed pins and projects `enabled`; uninstalled or revoked pins are absent.
+The unchanged client submits a model catalog UUID, whereas an Agent release seals its logical
+model ID; admission now accepts that exact catalog identity while retaining the immutable route,
+provider and parameter checks. Backend regression tests cover both corrections.
+
+The legacy composer token parser still splits `@Agent Name` at the first space; selecting an
+Agent whose display name contains spaces can silently omit its structured Agent ID. The browser
+acceptance used `BrowserMCPAgent` to exercise the underlying path. This is a frontend compatibility
+gap, not proof that a spaced-name Agent executes. The default smart-entry model also cannot
+parse this deliberately minimal fixture's response; acceptance used “新建协作”.
+
+The browser also allowed a standard plugin to be selected in an otherwise free collaboration,
+but that run used the plain model and never called the plugin. This preserves the backend's
+published-Agent authority boundary; the UI should not imply that merely selecting a plugin grants
+an executable capability. The exact free-run request/entry-plan presentation still needs a
+separate compatibility check.
 
 The test exposed a genuine admission gap: the legacy MCP provider snapshot required HTTPS even
 when a separately approved standard MCP installation used loopback HTTP. Provider snapshot
@@ -241,6 +269,15 @@ to one, and the console had no errors or warnings. After the acceptance command 
 approval and tombstoned the installation, a fresh browser load showed no available plugins.
 
 ## Validation evidence
+
+- This follow-up's final `npm run check` passed: 304 backend files / 3444 tests, 390 frontend files /
+  2984 tests, lint, architecture guards, typecheck, server/client builds and Prettier. The
+  unchanged frontend contract baseline verified all three tracked files. The API coverage ledger
+  was regenerated without changing its 537-entry status counts, and its validator passed.
+- Real Chrome published-Agent flow: one-time approval was requested, the SDK MCP peer received a
+  tool call, the collaboration displayed a completed plugin invocation and the model's final
+  response, and a reload preserved both. The synthetic account, model, package and Agent existed
+  only in a random schema of `.local/test-database.yaml`.
 
 - Published-Agent/MCP worker loop and endpoint-boundary focus: 3 files, 28 tests passed in an
   isolated PostgreSQL schema and local HTTP fixtures. The subsequent full `npm run check` passed:
@@ -389,8 +426,8 @@ catalog is not evidence that the source records were deleted.
 
 ## Recommended next implementation order
 
-1. Publish a plugin-pinned Agent against an executable database-backed model route and complete
-   the original browser flow through a persisted real tool result, reconnect and cancellation.
+1. Resolve the unchanged frontend's spaced-name `@Agent` token contract without changing its
+   source, or agree an explicit frontend compatibility exception; then verify that path in Chrome.
 2. Extend the published-Agent worker integration to in-flight cancellation, owner loss and model
    or tool failure, verifying no duplicate external side effect and correct outer settlement.
 3. Bind generic market releases to verified standard package bytes, then exercise the full

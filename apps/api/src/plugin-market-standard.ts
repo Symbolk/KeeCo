@@ -110,15 +110,36 @@ export function standardMarketPackage(
   const unsettled = control.phase !== 'idle' || installation.observedState === 'failed';
   const resourcesReady =
     active &&
+    control.phase === 'idle' &&
+    control.operation === null &&
+    control.operationId === null &&
+    control.installationId === installation.id &&
+    control.tenantId === installation.tenantId &&
+    revision.packageId === installation.packageId &&
+    revision.tenantId === installation.tenantId &&
     revision.components.length > 0 &&
+    new Set(revision.components.map((component) => component.id)).size ===
+      revision.components.length &&
+    control.acquisitions.length === revision.components.length &&
     revision.components.every((component) => {
-      const acquisition = control.acquisitions.find(
-        (row) => row.componentId === component.id && !row.released && row.resourceId
+      const matching = control.acquisitions.filter((row) => row.componentId === component.id);
+      if (matching.length !== 1) return false;
+      const acquisition = matching[0]!;
+      return (
+        acquisition.key === `${installation.id}:${installation.controlVersion}:${component.id}` &&
+        acquisition.packageId === revision.packageId &&
+        acquisition.controlVersion === installation.controlVersion &&
+        !acquisition.released &&
+        !!acquisition.resourceId &&
+        isOwnedReady(acquisition.resourceId)
       );
-      return acquisition?.resourceId ? isOwnedReady(acquisition.resourceId) : false;
     });
   const activationStatus =
-    active && resourcesReady ? 'active' : active || unsettled ? 'unavailable' : 'inactive';
+    active && resourcesReady
+      ? 'active'
+      : installation.observedState === 'active' || unsettled
+        ? 'unavailable'
+        : 'inactive';
   const controlDigest = standardControlDigest(snapshot);
   const name = typeof manifest['name'] === 'string' ? manifest['name'] : revision.packageKey;
   const description = typeof manifest['description'] === 'string' ? manifest['description'] : '';
@@ -151,7 +172,7 @@ export function standardMarketPackage(
     },
     activation: {
       status: activationStatus,
-      ...(active || unsettled
+      ...(installation.observedState === 'active' || unsettled
         ? {
             leaseHandle: installation.id,
             recordDigest: controlDigest,
@@ -159,7 +180,14 @@ export function standardMarketPackage(
           }
         : {}),
       ...(activationStatus === 'unavailable'
-        ? { unavailableReason: active ? 'resource_owner_not_ready' : control.phase }
+        ? {
+            unavailableReason:
+              control.phase !== 'idle'
+                ? control.phase
+                : installation.observedState === 'failed'
+                  ? (installation.lastError ?? 'installation_failed')
+                  : 'resource_owner_not_ready'
+          }
         : {}),
       plugins: []
     },

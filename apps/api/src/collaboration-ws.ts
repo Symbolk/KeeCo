@@ -331,6 +331,7 @@ export function toLegacyRunView(
   return {
     collaborationId: run.collaborationId,
     runId: run.id,
+    message: run.prompt,
     status: approval ? 'waiting_approval' : run.status,
     collaborationMode: 'adaptive',
     presentation: {
@@ -349,7 +350,7 @@ export function toLegacyRunView(
     ...(run.model?.parameterProfileRevision
       ? { modelParameterProfileRevision: run.model.parameterProfileRevision }
       : {}),
-    goal: { id: run.id },
+    goal: { id: run.id, title: run.prompt, outcome: '', successCriteria: [] },
     steps: [],
     usage: { modelCalls: 0, toolCalls: 0, attempts: run.attemptCount },
     ...(observation ?? {}),

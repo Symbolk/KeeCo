@@ -234,6 +234,7 @@ describe('legacy collaboration REST read models', () => {
       mainThreadId: ':main',
       purpose: 'general',
       title: 'runs',
+      message: 'summarize the backlog',
       latestRunId: runId,
       triggerKind: 'interactive',
       executionMode: 'interactive'
@@ -264,6 +265,13 @@ describe('legacy collaboration REST read models', () => {
     // runFromValue() mandatory fields, one by one.
     expect(run['collaborationId']).toBe(collaborationId);
     expect(run['runId']).toBe(runId);
+    expect(run['message']).toBe('summarize the backlog');
+    expect(run['goal']).toMatchObject({
+      id: runId,
+      title: 'summarize the backlog',
+      outcome: '',
+      successCriteria: []
+    });
     expect([
       'received',
       'planning',
@@ -293,6 +301,42 @@ describe('legacy collaboration REST read models', () => {
       url: `/api/self/v1/collaboration-run?collaborationId=colb_other00&runId=${runId}`
     });
     expect(wrongCollab.statusCode).toBe(404);
+  });
+
+  it('projects the latest prompt in a multi-turn summary without replacing earlier history', async () => {
+    const server = await app();
+    const collaborationId = await seedCollaboration(server, 'first-turn title');
+    const firstRunId = await seedRun(server, collaborationId);
+    // This fixture checks the latest prompt projection, not the documented
+    // id tie-break for two Runs created in the same JavaScript millisecond.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const second = await server.inject({
+      method: 'POST',
+      url: `/api/v1/collaborations/${collaborationId}/runs`,
+      payload: { requestKey: `legacy-${collaborationId}-2`, prompt: 'second-turn message' }
+    });
+    expect(second.statusCode).toBe(202);
+    const secondRunId = (second.json() as { run: { runId: string } }).run.runId;
+
+    const summaries = await server.inject({ url: '/api/self/v1/collaboration-runs?limit=10' });
+    expect(summaries.statusCode).toBe(200);
+    expect((summaries.json() as { data: Record<string, unknown>[] }).data[0]).toMatchObject({
+      title: 'first-turn title',
+      message: 'second-turn message',
+      latestRunId: secondRunId
+    });
+
+    const state = await server.inject({
+      url: `/api/self/v1/collaboration-state?collaborationId=${collaborationId}`
+    });
+    expect(state.statusCode).toBe(200);
+    const runs = (state.json() as { runs: Array<{ runId: string; message: string }> }).runs;
+    expect(runs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ runId: firstRunId, message: 'summarize the backlog' }),
+        expect.objectContaining({ runId: secondRunId, message: 'second-turn message' })
+      ])
+    );
   });
 });
 

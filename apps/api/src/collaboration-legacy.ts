@@ -539,6 +539,7 @@ export function registerCollaborationLegacyRoutes(
         triggerId: '',
         executionMode: 'interactive',
         title: record.title,
+        message: latest.prompt,
         goal: view['goal'],
         status: latest.status,
         latestRunId: latest.id,

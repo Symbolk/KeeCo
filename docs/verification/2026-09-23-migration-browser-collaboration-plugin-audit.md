@@ -271,6 +271,28 @@ collaboration. The failed pre-fix diagnostic turn remains in this account's hist
 deleted. This verifies one basic real-provider collaboration turn, not all models or long-running
 collaboration recovery paths.
 
+A second real-account turn completed in the database, but the live browser hit the original
+client's error boundary: `visibleOfficeAgentMessage` received an undefined message and called
+`.trim()`. Refresh rendered both answers but mislabeled the second user message with the first
+turn's title. The native-to-legacy Run projection now carries the persisted prompt as `message`
+and a complete goal shape on every REST/WebSocket snapshot; the collaboration list summary also
+carries the latest Run prompt instead of leaving the client to fall back to the collaboration
+title. A two-turn API regression checks summary, history and detail separately. After rebuilding
+and restarting the local API, Chrome showed the correct second-turn user prompt. A third turn
+submitted through the same signed-in session, received a real model answer, remained on the page
+without a new render error, and restored all three distinct prompts and answers after refresh.
+This verifies ordinary multi-turn submission and history recovery, not every steering, approval,
+agent, plugin or long-running recovery path.
+
+The multi-turn batch passed its focused API/WebSocket and coverage-ledger tests, lint, typecheck,
+all 390 unchanged-client test files (2984 assertions), server/client build, Prettier and the
+read-only frontend contract baseline. A single-invocation `npm run check` did not pass: its first
+backend run exposed the expected source-locator drift until the coverage ledger was regenerated;
+the second backend run passed 3451 assertions but one A2A loopback `GetTask` test ended with
+`ECONNRESET` under full-suite load. That A2A file passed all 38 assertions when run alone. These
+results support this collaboration fix but do not erase the full-suite flake or establish a green
+single-invocation check.
+
 This browser-fix batch passed 51 focused backend tests, lint, typecheck, server/client builds,
 Prettier and the read-only three-file frontend baseline. The full backend run passed 3450 tests
 but had one timing-sensitive automation recovery failure; that unrelated file passed 7/7 when

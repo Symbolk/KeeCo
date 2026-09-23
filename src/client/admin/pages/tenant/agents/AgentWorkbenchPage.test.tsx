@@ -82,7 +82,6 @@ const workflowsQueryOptions = vi.fn();
 const pluginProjectsQueryOptions = vi.fn();
 const skillProjectsQueryOptions = vi.fn();
 let updateEditorError: Error | undefined;
-let modelRevisionsLoading = false;
 
 function useUpdateEditorDocumentMock() {
   const [isPending, setIsPending] = useState(false);
@@ -306,24 +305,6 @@ vi.mock('@tlaic/shared/hooks', () => ({
     isLoading: false,
     error: null,
     refetch: selfModelsRefetch
-  }),
-  useSelfModelRevisions: (modelCatalogId?: string) => ({
-    data: [
-      {
-        revisionDigest:
-          modelCatalogId === 'dS6n5mAGQxJ6'
-            ? `sha256:${'b'.repeat(64)}`
-            : `sha256:${'a'.repeat(64)}`,
-        ingressProtocol: 'openai.chat',
-        providerKey: 'sophnet',
-        providerId: 'sophnet',
-        routeStrategy: 'native'
-      }
-    ],
-    isLoading: modelRevisionsLoading,
-    isFetching: modelRevisionsLoading,
-    error: null,
-    refetch: vi.fn()
   }),
   useAgentPlugins: (options?: { enabled?: boolean }) => {
     pluginProjectsQueryOptions(options);
@@ -691,7 +672,6 @@ afterEach(() => {
     }
   ];
   updateEditorError = undefined;
-  modelRevisionsLoading = false;
   mutation.isPending = false;
   renameWorkflowMutation.isPending = false;
   vi.useRealTimers();
@@ -791,17 +771,12 @@ describe('AgentWorkbenchPage', () => {
     expect(screen.queryByRole('tab', { name: '导入智能体' })).toBeNull();
   }, 30_000);
 
-  it('keeps a publish deep link pending while the selected model revision is loading', async () => {
-    modelRevisionsLoading = true;
+  it('opens a publish deep link using the captured model snapshot', async () => {
     const { router } = renderWorkbench('/tenant/agent/studio?tid=tenant-1&id=project-1&publish=1');
 
     expect(await screen.findByRole('region', { name: '配置智能体' })).toBeTruthy();
-    await act(async () => {
-      await new Promise((resolve) => window.setTimeout(resolve, 50));
-    });
-
-    expect(router.state.location.search).toContain('publish=1');
-    expect(screen.queryByRole('dialog', { name: '发布智能体' })).toBeNull();
+    await waitFor(() => expect(router.state.location.search).not.toContain('publish=1'));
+    expect(screen.queryByText('所选模型缺少可用的发布快照，请重新选择模型')).toBeNull();
   });
 
   it('waits for the selected model revision before saving a new agent draft', async () => {
@@ -856,9 +831,9 @@ describe('AgentWorkbenchPage', () => {
     const agentStep = request.spec.graph.nodes.find(({ kind }) => kind === 'AgentStep');
     expect(agentStep?.kind).toBe('AgentStep');
     if (agentStep?.kind !== 'AgentStep') throw new Error('expected AgentStep');
-    expect(agentStep.config.agentStep.modelDependencyId).toBe('ds6n5magqxj6');
+    expect(agentStep.config.agentStep.modelDependencyId).toBe('dS6n5mAGQxJ6');
     expect(request.spec.dependencyRequirements).toContainEqual({
-      id: 'ds6n5magqxj6',
+      id: 'dS6n5mAGQxJ6',
       kind: 'model',
       revisionDigest: deepSeekRevisionDigest
     });
@@ -1025,9 +1000,9 @@ describe('AgentWorkbenchPage', () => {
     const modelNode = request.spec.graph.nodes.find(({ kind }) => kind === 'AgentStep');
     expect(modelNode?.kind).toBe('AgentStep');
     if (modelNode?.kind !== 'AgentStep') throw new Error('expected AgentStep');
-    expect(modelNode.config.agentStep.modelDependencyId).toBe('ds6n5magqxj6');
+    expect(modelNode.config.agentStep.modelDependencyId).toBe('dS6n5mAGQxJ6');
     expect(request.spec.dependencyRequirements).toContainEqual({
-      id: 'ds6n5magqxj6',
+      id: 'dS6n5mAGQxJ6',
       kind: 'model',
       revisionDigest: deepSeekRevisionDigest
     });

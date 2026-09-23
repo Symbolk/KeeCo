@@ -94,9 +94,9 @@ describe('reconcileConversationalModelPin', () => {
       { revisionDigest }
     );
 
-    expect(readModelDependencyId(repaired)).toBe('k8ucmde4fpqw');
+    expect(readModelDependencyId(repaired)).toBe('K8UcMDe4FpQW');
     expect(repaired.dependencyRequirements).toContainEqual({
-      id: 'k8ucmde4fpqw',
+      id: 'K8UcMDe4FpQW',
       kind: 'model',
       revisionDigest
     });
@@ -112,9 +112,9 @@ describe('conversational runtime bindings', () => {
       revisionDigest
     });
 
-    expect(readModelDependencyId(next)).toBe('realcatalogid');
+    expect(readModelDependencyId(next)).toBe('RealCatalogID');
     expect(next.dependencyRequirements).toContainEqual({
-      id: 'realcatalogid',
+      id: 'RealCatalogID',
       kind: 'model',
       revisionDigest
     });

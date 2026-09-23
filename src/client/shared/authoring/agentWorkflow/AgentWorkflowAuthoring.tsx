@@ -45,7 +45,6 @@ import {
   useRenameWorkflow,
   useUpdateWorkflowDraft,
   useUpdateWorkflowEditorDocument,
-  useSelfModelRevisions,
   useSelfModelsAuthoring,
   useSelfAgentPlugins,
   useSelfSkills,
@@ -121,9 +120,6 @@ import {
 import {
   applyConversationalModelPin,
   isConversationalTemplateGraph,
-  isUnresolvedStudioModelDependency,
-  readModelDependencyId,
-  reconcileConversationalModelPin,
   STUDIO_PENDING_MODEL_CATALOG_ID,
   STUDIO_PENDING_MODEL_ID
 } from './model/conversationalTemplate';
@@ -610,25 +606,6 @@ function AgentCreateStudio({
   );
   const [avatarUrl, setAvatarUrl] = useState(DEFAULT_AGENT_AVATARS[0].src);
   const [previewDrawerOpen, setPreviewDrawerOpen] = useState(false);
-  const selectedModelCatalogId = useMemo(() => {
-    const dependencyId = readModelDependencyId(spec);
-    if (isUnresolvedStudioModelDependency(dependencyId)) return undefined;
-    const model = (modelsQuery.data ?? []).find(
-      ({ modelCatalogId }) =>
-        modelCatalogId === dependencyId || modelCatalogId?.toLowerCase() === dependencyId
-    );
-    return model?.modelCatalogId;
-  }, [modelsQuery.data, spec]);
-  const modelRevisions = useSelfModelRevisions(selectedModelCatalogId, {
-    enabled: Boolean(selectedModelCatalogId)
-  });
-  const compatibleRevisions = useMemo(
-    () =>
-      (modelRevisions.data ?? []).filter(
-        ({ ingressProtocol }) => ingressProtocol === 'openai.chat'
-      ),
-    [modelRevisions.data]
-  );
   async function selectCreateModel(modelCatalogId?: string) {
     if (!modelCatalogId?.trim()) {
       setSpec((current) =>
@@ -659,10 +636,7 @@ function AgentCreateStudio({
     if (openPublish) {
       const blockers = collectPublishBlockers({
         spec,
-        models: modelsQuery.data ?? [],
-        hasCompatibleModelRevision: compatibleRevisions.length > 0,
-        revisionsLoading: modelRevisions.isLoading || modelRevisions.isFetching,
-        revisionsError: modelRevisions.isError
+        models: modelsQuery.data ?? []
       });
       if (blockers.length > 0) {
         void message.error(blockers[0]?.message ?? '发布前校验未通过');
@@ -672,7 +646,7 @@ function AgentCreateStudio({
     const name = spec.metadata.name.trim() || '未命名智能体';
     const goal = (spec.metadata.description ?? '').trim() || spec.instructions.system.trim() || '';
     // Soft save: persist incomplete drafts. Model / channel / AgentSpec gates belong to publish.
-    let persisted: AgentSpec = {
+    const persisted: AgentSpec = {
       ...spec,
       metadata: {
         ...spec.metadata,
@@ -687,35 +661,6 @@ function AgentCreateStudio({
         )
       }
     };
-    const dependencyId = readModelDependencyId(persisted);
-    if (!isUnresolvedStudioModelDependency(dependencyId)) {
-      const model = (modelsQuery.data ?? []).find(
-        ({ modelCatalogId }) =>
-          modelCatalogId === dependencyId || modelCatalogId?.toLowerCase() === dependencyId
-      );
-      const revision = compatibleRevisions[0];
-      if (
-        model?.modelCatalogId &&
-        model.modelId &&
-        revision &&
-        !modelRevisions.isLoading &&
-        !modelRevisions.isFetching &&
-        !modelRevisions.isError
-      ) {
-        const dependencyKey = model.modelCatalogId.trim().toLowerCase();
-        persisted = {
-          ...persisted,
-          dependencyRequirements: [
-            ...persisted.dependencyRequirements.filter(({ kind }) => kind !== 'model'),
-            {
-              id: dependencyKey,
-              kind: 'model',
-              revisionDigest: revision.revisionDigest
-            }
-          ]
-        };
-      }
-    }
     try {
       const agent = await createAgent.mutateAsync({
         name,
@@ -1000,27 +945,6 @@ function AuthoringWorkbench({
   const createWorkflowDebugSnapshot = useCreateWorkflowDebugSnapshot();
   const startConstruction = useStartAgentConstruction();
   const [spec, setSpec] = useState<AuthoringSpec>();
-  const selectedModelCatalogId = useMemo(() => {
-    if (!spec || spec.kind !== 'Agent') return undefined;
-    const dependencyId = readModelDependencyId(spec);
-    if (isUnresolvedStudioModelDependency(dependencyId)) return undefined;
-    return (
-      (modelsQuery.data ?? []).find(
-        ({ modelCatalogId }) =>
-          modelCatalogId === dependencyId || modelCatalogId?.toLowerCase() === dependencyId
-      )?.modelCatalogId ?? undefined
-    );
-  }, [modelsQuery.data, spec]);
-  const modelRevisions = useSelfModelRevisions(selectedModelCatalogId, {
-    enabled: Boolean(selectedModelCatalogId)
-  });
-  const compatibleRevisions = useMemo(
-    () =>
-      (modelRevisions.data ?? []).filter(
-        ({ ingressProtocol }) => ingressProtocol === 'openai.chat'
-      ),
-    [modelRevisions.data]
-  );
   const [avatarUrl, setAvatarUrl] = useState(() => readStoredAvatar(resourceId));
   const [editor, setEditor] = useState<EditorDocument>();
   const [draftDirty, setDraftDirty] = useState(false);
@@ -1471,11 +1395,7 @@ function AuthoringWorkbench({
   }, [conflict, draftDirty, draftQuery.data, spec, updateDraftPending]);
 
   const publishDeepLinkDependenciesLoading =
-    target.kind === 'agent' &&
-    (modelsQuery.isLoading ||
-      modelsQuery.isFetching ||
-      modelRevisions.isLoading ||
-      modelRevisions.isFetching);
+    target.kind === 'agent' && (modelsQuery.isLoading || modelsQuery.isFetching);
 
   useEffect(() => {
     if (searchParams.get('publish') !== '1' || !spec || publishDeepLinkDependenciesLoading) {
@@ -2455,7 +2375,6 @@ function AuthoringWorkbench({
     force = false
   }: SaveDraftOptions = {}): Promise<SavedDraft> {
     let specToSave = specRef.current ?? activeSpec;
-    let modelPinRepaired = false;
     let employeeTriggerRepaired = false;
     let workflowEndBindingRepaired = false;
     let workflowResourceReferencesRepaired = false;
@@ -2463,12 +2382,7 @@ function AuthoringWorkbench({
       const agentSpec = requireAgentSpec(specToSave);
       const triggerReadySpec = ensureEmployeeCallableTrigger(agentSpec);
       employeeTriggerRepaired = triggerReadySpec !== agentSpec;
-      specToSave = reconcileConversationalModelPin(
-        triggerReadySpec,
-        modelsQuery.data ?? [],
-        compatibleRevisions[0]
-      );
-      modelPinRepaired = specToSave !== triggerReadySpec;
+      specToSave = triggerReadySpec;
     } else {
       const workflowSpec = requireWorkflowSpec(specToSave);
       const endBindingRepaired = ensureEndNodesBindWorkflowOutput(workflowSpec);
@@ -2479,7 +2393,6 @@ function AuthoringWorkbench({
     if (
       !force &&
       !draftDirty &&
-      !modelPinRepaired &&
       !employeeTriggerRepaired &&
       !workflowEndBindingRepaired &&
       !workflowResourceReferencesRepaired
@@ -2595,12 +2508,7 @@ function AuthoringWorkbench({
   function firstDesignIssue() {
     const currentSpec = specRef.current ?? activeSpec;
     if (currentSpec.kind === 'Agent') {
-      const readySpec = reconcileConversationalModelPin(
-        currentSpec,
-        modelsQuery.data ?? [],
-        compatibleRevisions[0]
-      );
-      const issue = validateAgentSpecDraft(readySpec).issues.find(
+      const issue = validateAgentSpecDraft(currentSpec).issues.find(
         ({ severity }) => severity === 'error'
       );
       return issue ? { domain: 'agent' as const, issue } : undefined;
@@ -2670,19 +2578,10 @@ function AuthoringWorkbench({
   requestRuntimeActionRef.current = requestRuntimeAction;
 
   function publishReadinessBlockers(purpose: 'publish' | 'debug' | 'version' = 'publish') {
-    const currentSpec = ensureEmployeeCallableTrigger(
-      reconcileConversationalModelPin(
-        currentAgentSpec(),
-        modelsQuery.data ?? [],
-        compatibleRevisions[0]
-      )
-    );
+    const currentSpec = ensureEmployeeCallableTrigger(currentAgentSpec());
     return collectPublishBlockers({
       spec: currentSpec,
       models: modelsQuery.data ?? [],
-      hasCompatibleModelRevision: compatibleRevisions.length > 0,
-      revisionsLoading: modelRevisions.isLoading || modelRevisions.isFetching,
-      revisionsError: modelRevisions.isError,
       purpose
     });
   }

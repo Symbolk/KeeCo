@@ -349,8 +349,17 @@ export function registerPluginMarketOffers(
           [tenantId, kind, subjectId, policy.offerId, policy.revisionId, policy.digest]
         )
       ).rows[0];
-      if (!policyRow) throw marketFail.notFound();
-      const policyDocument = policyRow['document'] as {
+      const defaultDocument = defaultPolicy(kind);
+      const defaultRef = defaultDocument['ref'] as Record<string, unknown>;
+      if (
+        !policyRow &&
+        (policy.offerId !== defaultRef['policyId'] ||
+          policy.revisionId !== defaultRef['revisionId'] ||
+          policy.digest !== defaultRef['digest'])
+      ) {
+        throw marketFail.notFound();
+      }
+      const policyDocument = (policyRow?.['document'] ?? defaultDocument) as {
         slots?: Array<Record<string, unknown>>;
         conflictRules?: Array<Record<string, unknown>>;
         dependencyRules?: Array<Record<string, unknown>>;

@@ -15,8 +15,7 @@ describe('collectPublishBlockers', () => {
 
     const blockers = collectPublishBlockers({
       spec,
-      models: [],
-      hasCompatibleModelRevision: false
+      models: []
     });
 
     expect(blockers).toContainEqual({
@@ -37,8 +36,7 @@ describe('collectPublishBlockers', () => {
     });
     const blockers = collectPublishBlockers({
       spec,
-      models: [],
-      hasCompatibleModelRevision: false
+      models: []
     });
     expect(blockers.some((item) => item.code === 'model_required')).toBe(true);
   });
@@ -63,10 +61,28 @@ describe('collectPublishBlockers', () => {
           modelId: 'glm-5.2',
           displayName: 'GLM'
         } as never
-      ],
-      hasCompatibleModelRevision: true
+      ]
     });
     expect(blockers).toEqual([]);
+  });
+
+  it('rejects a model without a matching captured publication digest', () => {
+    const spec = createRunnableAssistantSpec({
+      key: 'agent-stale',
+      name: '待更新',
+      goal: '目标说明',
+      sandbox: false,
+      modelId: 'glm-5.2',
+      modelCatalogId: 'catalog-glm',
+      modelRevisionDigest: `sha256:${'b'.repeat(64)}`
+    });
+    spec.dependencyRequirements = [];
+    expect(
+      collectPublishBlockers({
+        spec,
+        models: [{ modelCatalogId: 'catalog-glm', modelId: 'glm-5.2' } as never]
+      }).map(({ code }) => code)
+    ).toContain('model_revision_missing');
   });
 
   it('does not require a model for a model-free workflow', () => {
@@ -78,8 +94,7 @@ describe('collectPublishBlockers', () => {
     });
     const blockers = collectPublishBlockers({
       spec,
-      models: [],
-      hasCompatibleModelRevision: false
+      models: []
     });
 
     expect(blockers).toEqual([]);
@@ -102,7 +117,6 @@ describe('collectPublishBlockers', () => {
     const blockers = collectPublishBlockers({
       spec,
       models: [],
-      hasCompatibleModelRevision: false,
       purpose
     });
 

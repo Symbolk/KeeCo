@@ -173,8 +173,14 @@ describePg('plugin market full surface (PostgreSQL + session identity)', () => {
           await purge.query(`DELETE FROM plugin_market_subject_bindings WHERE subject_id = $1`, [
             `agent-${runId}`
           ]);
+          await purge.query(`DELETE FROM plugin_market_subject_bindings WHERE subject_id = $1`, [
+            `none-${runId}`
+          ]);
           await purge.query(`DELETE FROM plugin_market_selections WHERE subject_id = $1`, [
             `agent-${runId}`
+          ]);
+          await purge.query(`DELETE FROM plugin_market_selections WHERE subject_id = $1`, [
+            `none-${runId}`
           ]);
           await purge.query(`DELETE FROM plugin_market_offer_revisions WHERE offer_id = $1`, [
             offerId
@@ -261,6 +267,23 @@ describePg('plugin market full surface (PostgreSQL + session identity)', () => {
       );
       expect(noPolicy.status).toBe(200);
       expect(noPolicy.body['slots']).toEqual([]);
+      const defaultPreview = await call('POST', '/api/v1/plugin-market/selections/preview', {
+        subject: { kind: 'agent', id: `none-${runId}` },
+        policy: noPolicy.body['ref'],
+        slots: []
+      });
+      expect(defaultPreview.status).toBe(200);
+      const defaultPublished = await call(
+        'POST',
+        '/api/v1/plugin-market/selections',
+        {
+          subject: { kind: 'agent', id: `none-${runId}` },
+          policy: noPolicy.body['ref'],
+          slots: []
+        },
+        { 'idempotency-key': `empty-${runId}` }
+      );
+      expect(defaultPublished.status).toBe(201);
       const policy = await call(
         'GET',
         `/api/v1/plugin-market/policies/detail?subjectKind=agent&subjectId=agent-${runId}`

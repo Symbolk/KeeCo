@@ -273,7 +273,7 @@ import {
   registerRuntimeModeRoutes,
   resolveNativeRuntimeMode
 } from './runtime-modes.js';
-import { registerAgentCenterRoutes } from './agent-center.js';
+import { executableAgentIds, registerAgentCenterRoutes } from './agent-center.js';
 import { registerAutomationRoutes } from './automations.js';
 import { registerCollaborationDefaultsRoutes } from './collaboration-defaults.js';
 import { registerUsageStatisticsRoutes } from './usage-statistics.js';
@@ -3706,6 +3706,16 @@ export async function buildApp(
               await runtimeModeReadinessFor(tenantId, userId)
             )
           : null,
+      ...(agentPlatform && agentLifecycle
+        ? {
+            resolveComposerAgents: async ({ tenantId }: { tenantId: string; userId: string }) => {
+              const executable = await executableAgentIds(agentLifecycle, tenantId);
+              return (await agentPlatform.listAgents(tenantId))
+                .filter((agent) => executable.has(agent.id))
+                .map((agent) => ({ id: agent.id, name: agent.name }));
+            }
+          }
+        : {}),
       // Connection-lifetime session revocation (P01/P06): when identity is
       // active, established collaboration sockets re-validate periodically
       // and before every command. Trusted-local (no identity) keeps the

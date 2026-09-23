@@ -191,6 +191,12 @@ the completed plugin call and answer. The fixture is reproducible with
 `node scripts/acceptance/published-agent-browser.mjs` and removes its private schema and temporary
 artifacts on SIGINT/SIGTERM. It does not write the shared `public` or `keeco` schemas.
 
+The specified shared account (`zhoupeng@tlaic.ac.cn`) was also used on the real `4310` browser
+after this adapter change. Its fifth ordinary collaboration turn returned `五轮正常` and remained
+visible after a page refresh. This confirms the existing account, model selection, WebSocket and
+history path still work; because that tenant currently has no installed Agent, it is **not** a
+browser proof for the new spaced-name mention recovery.
+
 The browser exposed two additional migration seams. The legacy Agent-center projection said
 `active` for every authored draft, while the unchanged composer lists only `enabled` Agents. It
 now lists only live installed pins and projects `enabled`; uninstalled or revoked pins are absent.
@@ -200,8 +206,12 @@ provider and parameter checks. Backend regression tests cover both corrections.
 
 The legacy composer token parser still splits `@Agent Name` at the first space; selecting an
 Agent whose display name contains spaces can silently omit its structured Agent ID. The browser
-acceptance used `BrowserMCPAgent` to exercise the underlying path. This is a frontend compatibility
-gap, not proof that a spaced-name Agent executes. The default smart-entry model also cannot
+acceptance used `BrowserMCPAgent` to exercise the underlying path. A subsequent backend compatibility
+adapter now restores a uniquely matched, currently installed Agent for a **new collaboration** only
+when `input.userText` and `input.text` prove the exact legacy truncation. Ambiguous names are rejected;
+arbitrary `@` text, existing-collaboration turns, extra composer tags and referenced-message wrappers
+are not inferred. Session-bound WebSocket tests cover recovery, mismatch and ambiguity, but the
+spaced-name path has not yet been exercised in Chrome with an installed Agent. The default smart-entry model also cannot
 parse this deliberately minimal fixture's response; acceptance used “新建协作”.
 
 The browser also allowed a standard plugin to be selected in an otherwise free collaboration,
@@ -589,8 +599,8 @@ catalog is not evidence that the source records were deleted.
 
 ## Recommended next implementation order
 
-1. Resolve the unchanged frontend's spaced-name `@Agent` token contract without changing its
-   source, or agree an explicit frontend compatibility exception; then verify that path in Chrome.
+1. Complete the unchanged frontend's spaced-name `@Agent` contract for existing-collaboration
+   turns and wrapped prompts without changing its source, then verify the installed-Agent path in Chrome.
 2. Extend the published-Agent worker integration to in-flight cancellation, owner loss and model
    or tool failure, verifying no duplicate external side effect and correct outer settlement.
 3. Bind generic market releases to verified standard package bytes, then exercise the full

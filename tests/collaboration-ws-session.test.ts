@@ -101,6 +101,7 @@ class DelayedCollaborations extends CollaborationService {
 }
 
 interface StackOptions {
+  composerAgents?: readonly { id: string; name: string }[];
   /** Session revalidation windows; small values keep tests fast. */
   intervalMs?: number;
   timeoutMs?: number;
@@ -172,7 +173,16 @@ async function makeStack(options: StackOptions = {}): Promise<Stack> {
     runLedger: runStore,
     scope: SCOPE,
     now: () => new Date(),
-    makeId
+    makeId,
+    ...(options.composerAgents
+      ? {
+          publishedAgents: {
+            async resolve(input: { agentId: string; outerPrompt: string }) {
+              return { agentId: input.agentId, prompt: input.outerPrompt, tools: ['test.echo'] };
+            }
+          }
+        }
+      : {})
   });
 
   const identityStore = new InMemoryIdentityStore();
@@ -218,6 +228,9 @@ async function makeStack(options: StackOptions = {}): Promise<Stack> {
   });
   registerCollaborationWebSockets(app, {
     service: collab,
+    ...(options.composerAgents
+      ? { resolveComposerAgents: async () => options.composerAgents! }
+      : {}),
     monitor: monitored,
     kickExecution: () => {
       void (async () => {
@@ -370,6 +383,92 @@ function command(
 }
 
 describe('collaboration ws session lifetime revocation', () => {
+  it('recovers only the original composer truncation for a unique installed spaced-name Agent', async () => {
+    const stack = await makeStack({
+      composerAgents: [{ id: 'installed-agent', name: 'Browser MCP Agent' }]
+    });
+    const socket = await openRuntime(stack, stack.cookieFor(stack.sessionToken));
+    socket.send(
+      command('spaced-mention', 'message.send', {
+        input: {
+          text: 'MCP Agent 请回复正常',
+          userText: '@Browser MCP Agent 请回复正常'
+        },
+        requestKey: 'spaced-mention-request'
+      })
+    );
+    const ack = (await socket.until((frame) => frame['correlationId'] === 'spaced-mention')).at(
+      -1
+    )!;
+    expect(ack['kind']).toBe('ack');
+    const result = ack['payload'] as { runId: string };
+    const run = (await stack.collab.getOuterRun(result.runId))!;
+    expect(run.prompt).toBe('请回复正常');
+    expect(run.branches?.map((branch) => branch.agentId)).toEqual(['installed-agent']);
+    socket.close();
+  });
+
+  it('fails closed for mismatched or ambiguous installed Agent mentions', async () => {
+    const mismatchStack = await makeStack({
+      composerAgents: [{ id: 'first', name: 'Browser MCP Agent' }]
+    });
+    const mismatchSocket = await openRuntime(
+      mismatchStack,
+      mismatchStack.cookieFor(mismatchStack.sessionToken)
+    );
+    mismatchSocket.send(
+      command('mismatched-mention', 'message.send', {
+        input: { text: 'different request', userText: '@Browser MCP Agent 请回复正常' },
+        requestKey: 'mismatched-mention-request'
+      })
+    );
+    const deniedMismatch = (
+      await mismatchSocket.until((frame) => frame['correlationId'] === 'mismatched-mention')
+    ).at(-1)!;
+    expect(deniedMismatch['kind']).toBe('error');
+    expect((deniedMismatch['payload'] as { code: string }).code).toBe('agent_selection_unresolved');
+    mismatchSocket.close();
+    const stack = await makeStack({
+      composerAgents: [
+        { id: 'first', name: 'Browser MCP Agent' },
+        { id: 'second', name: 'Browser MCP Agent' }
+      ]
+    });
+    const socket = await openRuntime(stack, stack.cookieFor(stack.sessionToken));
+    socket.send(
+      command('ambiguous-mention', 'message.send', {
+        input: { text: 'MCP Agent 请回复正常', userText: '@Browser MCP Agent 请回复正常' },
+        requestKey: 'ambiguous-mention-request'
+      })
+    );
+    const denied = (
+      await socket.until((frame) => frame['correlationId'] === 'ambiguous-mention')
+    ).at(-1)!;
+    expect(denied['kind']).toBe('error');
+    expect((denied['payload'] as { code: string }).code).toBe('agent_selection_ambiguous');
+    socket.close();
+  });
+
+  it('leaves unrelated @ text as ordinary user input', async () => {
+    const stack = await makeStack({
+      composerAgents: [{ id: 'installed-agent', name: 'Browser MCP Agent' }]
+    });
+    const socket = await openRuntime(stack, stack.cookieFor(stack.sessionToken));
+    socket.send(
+      command('unrelated-mention', 'message.send', {
+        input: { text: 'Someone 请回复正常', userText: '@Else Someone 请回复正常' },
+        requestKey: 'unrelated-mention-request'
+      })
+    );
+    const ack = (await socket.until((frame) => frame['correlationId'] === 'unrelated-mention')).at(
+      -1
+    )!;
+    expect(ack['kind']).toBe('ack');
+    const run = (await stack.collab.getOuterRun((ack['payload'] as { runId: string }).runId))!;
+    expect(run.branches).toBeNull();
+    socket.close();
+  });
+
   it('keeps a live session working and open across background rechecks', async () => {
     const stack = await makeStack({ intervalMs: 40, timeoutMs: 500 });
     const socket = await openRuntime(stack, stack.cookieFor(stack.sessionToken));

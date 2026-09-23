@@ -127,6 +127,11 @@ export interface CollaborationWebSocketOptions {
     userId: string | null;
     selection: { id: string; revision?: string };
   }) => Promise<OuterRuntimeModeBinding | null> | OuterRuntimeModeBinding | null;
+  /** Installed, executable Agent names visible to this authenticated user. */
+  resolveComposerAgents?: (input: {
+    tenantId: string;
+    userId: string;
+  }) => Promise<readonly { id: string; name: string }[]>;
   /** Deployment workspace fact paired with the authenticated tenant. */
   workspaceId?: string;
   /** Concurrent websocket connections across both endpoints; excess closed. */
@@ -772,6 +777,7 @@ export function registerCollaborationWebSockets(
     monitor,
     kickExecution,
     resolveRuntimeMode,
+    resolveComposerAgents,
     sessionRevalidation,
     workspaceId = 'default'
   } = options;
@@ -1357,7 +1363,7 @@ export function registerCollaborationWebSockets(
 
       if (type === 'run.start' || type === 'message.send') {
         const input = asRecord(payload['input']);
-        const prompt = text(input['text']).trim();
+        let prompt = text(input['text']).trim();
         if (!prompt || Array.from(prompt).length > PROMPT_MAX_CHARS) {
           rejectCommand(
             command,
@@ -1365,6 +1371,57 @@ export function registerCollaborationWebSockets(
             `input.text must be 1–${PROMPT_MAX_CHARS} characters`
           );
           return;
+        }
+        // The unchanged composer inserts `@Agent Name` but its tag parser
+        // removes only `@Agent`, then omits the structured ID. Recover this
+        // exact, provable truncation for a new collaboration only. Never infer
+        // an Agent merely from arbitrary prompt text or a stale catalog row.
+        const userText = text(input['userText']).trim();
+        const firstTag = /^@[^\s/#]+(?=\s|$)/u.exec(userText)?.[0];
+        if (
+          !collaborationId &&
+          !selectedAgents?.length &&
+          principal &&
+          resolveComposerAgents &&
+          firstTag &&
+          Array.from(userText).length <= PROMPT_MAX_CHARS
+        ) {
+          const visible = await resolveComposerAgents({
+            tenantId: principal.user.tenantId,
+            userId: principal.user.id
+          });
+          const matches = visible
+            .filter(({ name }) => {
+              const token = `@${name.trim()}`;
+              return (
+                name.includes(' ') &&
+                userText.startsWith(token) &&
+                /^\s/u.test(userText.slice(token.length))
+              );
+            })
+            .sort((left, right) => right.name.length - left.name.length);
+          const matched = matches[0];
+          if (matched && matches[1]?.name.length === matched.name.length) {
+            rejectCommand(command, 'agent_selection_ambiguous', 'Agent mention is ambiguous');
+            return;
+          }
+          if (matched) {
+            if (userText.slice(firstTag.length).trim() !== prompt) {
+              rejectCommand(
+                command,
+                'agent_selection_unresolved',
+                'Agent mention cannot be matched to the submitted prompt'
+              );
+              return;
+            }
+            const recoveredPrompt = userText.slice(matched.name.trim().length + 1).trim();
+            if (!recoveredPrompt) {
+              rejectCommand(command, 'command_invalid', 'Agent request has no prompt');
+              return;
+            }
+            selectedAgents = [matched.id];
+            prompt = recoveredPrompt;
+          }
         }
         const selectedPlugins =
           payload['plugins'] === undefined ? undefined : entryPlanPlugins(payload['plugins']);

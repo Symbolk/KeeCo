@@ -23,6 +23,24 @@ interface AgentCenterRouteOptions {
   lifecycle: AgentLifecycleService;
 }
 
+export async function executableAgentIds(
+  lifecycle: AgentLifecycleService,
+  tenantId: string
+): Promise<Set<string>> {
+  const installations = await lifecycle.listInstallations(tenantId);
+  const ids = new Set<string>();
+  for (const installation of installations) {
+    if (installation.status !== 'installed') continue;
+    try {
+      await lifecycle.resolveInstalledConfig({ tenantId, agentId: installation.agentId });
+      ids.add(installation.agentId);
+    } catch (error) {
+      if (!(error instanceof AgentPlatformError)) throw error;
+    }
+  }
+  return ids;
+}
+
 interface AgentView {
   id: string;
   tenantId: string;
@@ -96,17 +114,7 @@ export function registerAgentCenterRoutes(
     const principal = request.sessionPrincipal;
     if (!principal) return unauthorized(reply, request);
     const tenantId = principal.user.tenantId;
-    const installations = await options.lifecycle.listInstallations(tenantId);
-    const executableIds = new Set<string>();
-    for (const installation of installations) {
-      if (installation.status !== 'installed') continue;
-      try {
-        await options.lifecycle.resolveInstalledConfig({ tenantId, agentId: installation.agentId });
-        executableIds.add(installation.agentId);
-      } catch (error) {
-        if (!(error instanceof AgentPlatformError)) throw error;
-      }
-    }
+    const executableIds = await executableAgentIds(options.lifecycle, tenantId);
     const agents = (await options.service.listAgents(tenantId)).filter((agent) =>
       executableIds.has(agent.id)
     );

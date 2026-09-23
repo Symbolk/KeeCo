@@ -2,6 +2,16 @@
 
 # 2026-09-19 阶段验收账本
 
+## 2026-09-23 真实浏览器复核：Agent 图调试与发布阻断
+
+- 使用现有 Chrome 登录会话，在原 Agent 编辑页保存含 GLM-5.2 模型与 KeeCo Office builtin 绑定的草稿；普通文本预览（明确要求不读取、不创建、不修改文档且不调用工具）返回 HTTP 422。此操作未发布 Agent，也未调用 Office。
+- 根因可由原前端工厂生成的规范和后端路径同时复现：原页面创建版本化 `Start → AgentStep → Output → End` 图；`AgentDebugService.compileDebugRuntimeRevision` 经 `agentDebugExecutionModeOf` 对图返回 `agent_graph_unsupported`。API 返回结构化 422，页面只展示泛化的 “Unprocessable Entity”。回归测试 `tests/api-agent-debug-surface.test.ts` 固定真实前端规范被拒绝、无执行写入的行为。
+- 这不只是调试路由缺口：`AgentLifecycleService.resolveInstalledConfig` 和 `agentPinAuthorityOf` 也拒绝图规范；现有 `GraphRunDriver`、图计划与 `execution-binding/v2` 在底层存在，但生产图制品加载、节点适配、运行要求证明与发布准入未闭环。`compileNativeGraphBuild` 的 `runtimeSupport: not-asserted` 仅证明静态计划，不可作为可执行证明。故**不得以草稿保存、插件可选择、静态构建或发布按钮可见作为协作与插件执行验收**。
+- 继续工作的最小完整闭环是：封存并复验真实图制品及模型/插件授权 → 实现 `GraphExecutionPort` 的生产 `load/prepare/decode`（含 AgentStep/Office 工具）→ 调试和发布经同一真实执行能力证明接入持久 Run/Call/Checkpoint → 用真实页面做模型→Office→Document 效果/读取、取消、断线恢复、撤权和重启验证。不得把图悄悄降格为旧 Agent loop，也不得用假执行结果填页面。
+- 旧库用户/模型数据与本次图调试无关，未做共享数据库重写。用户已决定暂不迁移 52 条旧全局 system offer。UUID v7 全域切换仍需单独清点持久 ID、外部协议标识及引用，先做备份和隔离演练；不得为统一格式直接覆盖供应商标识、摘要或共享库历史主外键。
+
+本节是当前可复现的关键链路增量，不替代下表各域的逐模块、逐数据和真实效果验收。本次在途工作树上 `npm run check` 退出 0（后端 314/317 测试文件通过、3 跳过，3547 项通过；前端 390/390 文件、2988 项通过；构建和格式检查通过）。该门禁不证明图 Agent 已可执行。
+
 来自当前源码及验证报告的只读复核。范围为总计划 S0—S4、P00—P25、O01—O08；不是按包数计算的完成率。早期完整通过记录见 `docs/verification/2026-09-19-takeover.md`，后续修改后的最新全量检查尚未通过（见接续记录），不能据旧测试总数推出当前质量或业务迁移完整性。后续执行范围见 `2026-09-19-migration-dispatch.md`。
 
 ## 最新验收增量（13:03）

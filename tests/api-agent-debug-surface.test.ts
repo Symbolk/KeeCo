@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import {
@@ -8,6 +9,8 @@ import {
   NativeAgentBuildService,
   CandidateEvidenceService,
   InMemoryAgentPlatformStore,
+  isGraphAgentSpec,
+  parseAgentSpec,
   type AgentRecord
 } from '@keeco/agent-platform';
 import { registerAgentDebugRoutes } from '../apps/api/src/agent-debug.js';
@@ -89,6 +92,35 @@ async function mintSnapshot(server: FastifyInstance, agentId: string) {
 }
 
 describe('agent debug surface', () => {
+  it('refuses the actual client graph draft before creating an executable debug revision', async () => {
+    const clientForms = JSON.parse(
+      execFileSync(
+        process.execPath,
+        [
+          'node_modules/tsx/dist/cli.mjs',
+          '--tsconfig',
+          'src/client/tsconfig.json',
+          'tests/fixtures/agent-definition/from-client.mjs'
+        ],
+        { encoding: 'utf8' }
+      )
+    ) as Record<string, unknown>;
+    const spec = parseAgentSpec(clientForms.agent);
+    expect(isGraphAgentSpec(spec)).toBe(true);
+    const { server, agent, captured } = await harness({ spec });
+    const snapshot = await mintSnapshot(server, agent.id);
+
+    const response = await server.inject({
+      method: 'POST',
+      url: `/api/v1/agents/debug-snapshots/runtime-revisions?agentId=${agent.id}&agentAuthoringSnapshotId=${snapshot.id}`,
+      payload: {}
+    });
+
+    expect(response.statusCode).toBe(422);
+    expect(response.json().error.code).toBe('agent_graph_unsupported');
+    expect(captured).toEqual([]);
+  });
+
   it('mints a debug snapshot and replays idempotently', async () => {
     const { server, agent } = await harness();
     const first = await mintSnapshot(server, agent.id);

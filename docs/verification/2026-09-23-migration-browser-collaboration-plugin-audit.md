@@ -389,6 +389,12 @@ approval and tombstoned the installation, a fresh browser load showed no availab
 
 ## Validation evidence
 
+- Automatic-plan MCP follow-up: private-schema published-Agent/installed-MCP test passed 1/1,
+  including exact approval before the peer call and a final model answer. TypeScript, targeted
+  ESLint and Prettier passed. The full `npm run check` reached 3472 passing backend tests and one
+  failing new Office text-service test in files concurrently edited outside this follow-up;
+  it stopped before client tests/build/format. This is not a green full gate and does not change
+  the separate 2984-client-test evidence from the preceding follow-up.
 - Automatic-mode follow-up: the collaboration entry-plan/WebSocket and automation-recovery focus
   passed 91/91 tests; TypeScript, lint/architecture, client tests (390 files / 2984 tests),
   production build, the unchanged three-file frontend baseline and Prettier on the changed files
@@ -491,15 +497,28 @@ published-Agent path. The next acceptance must publish an Agent whose candidate 
 pins an active standard MCP component, then exercise model → tool → model, persistence, reconnect
 and cancellation from the original page. An empty tenant must still refuse execution truthfully.
 
+The independent-worker PostgreSQL test now goes beyond a direct Agent submission: it drafts and
+confirms an **automatic** plugin plan for the published Agent, proves the MCP peer receives no call
+before an exact collaboration approval, then completes model → MCP tool → model after approval.
+This exercises the new automatic plan against a real installed MCP resource in a private schema;
+it still does not substitute for original-page cancellation and reconnect acceptance or make a
+plugin available in the shared `local` tenant.
+The inner execution authority already intersects an installed Agent's published tool closure with
+the collaboration branch's explicit tool list before sealing its binding; the model reads that
+sealed binding, not the untrusted request list. A suspected manual-exclusion bypass was therefore
+not reproduced. The existing authority test covers an empty and a narrowed tool request, while
+the new private-schema test covers the automatic all-available case through the worker.
+
 ### P1 — Plugin market and standard package lifecycle are not unified
 
 The unchanged composer defaults to automatic capability mode and permits explicit plugin
 preferences in that mode. Its previous WebSocket adapter rejected those preferences, while an
 Agent run with no explicit preferences bypassed the immutable entry-plan closure. The adapter now
 drafts and confirms a pin-proven plan for either mode when a published Agent is selected. Manual
-mode seals exactly the requested plugins; automatic mode seals all plugins in that Agent's
-published, enabled candidate configuration, validates explicit choices against that set, and
-honors per-Agent exclusions. The confirmed run and reloaded history preserve the requested mode
+mode seals exactly the requested plugins; automatic mode seals the plugin pins in that Agent's
+published candidate configuration, validates explicit choices against that set, and honors
+per-Agent exclusions. The execution authority separately requires each installation to remain
+enabled and active at submission and tool dispatch. The confirmed run and reloaded history preserve the requested mode
 and UI selection. Without a published Agent, explicit plugin choices still fail closed; free-run
 automatic discovery is not implemented. This does not make the unmigrated legacy packages usable.
 

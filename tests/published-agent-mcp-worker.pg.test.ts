@@ -10,7 +10,11 @@ import {
   PgAgentPlatformStore
 } from '@keeco/agent-platform';
 import { PgRunStore } from '@keeco/agent-runtime';
-import { CollaborationService, PgCollaborationStore } from '@keeco/collaboration';
+import {
+  CollaborationService,
+  PgCollaborationStore,
+  approvalDecisionDigest
+} from '@keeco/collaboration';
 import { configSchema, loadConfig } from '@keeco/config';
 import { composeExecutionWorker } from '@keeco/execution-plane';
 import { createPool, migrate } from '@keeco/storage';
@@ -24,7 +28,7 @@ const pluginSchema = 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json
 const mcpSchema = 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json';
 
 describePg('published Agent + installed MCP + independent worker (PostgreSQL)', () => {
-  it('settles a collaboration after model → MCP tool → model on a recovered worker', async () => {
+  it('executes an automatically pinned Agent plugin only after approval on a recovered worker', async () => {
     const loaded = await loadConfig('.local/test-database.yaml');
     if (!loaded.database) throw new Error('Integration database is not configured');
     const schema = `agent_mcp_worker_${randomBytes(8).toString('hex')}`;
@@ -299,15 +303,62 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
         title: 'MCP worker round trip',
         ownerId: me.id
       });
-      const submitted = await collab.submitRun({
+      const principal = { subjectKind: 'user' as const, subjectId: me.id, source: 'http-session' };
+      const drafted = await collab.draftPlan({
         collaborationId: conversation.id,
         requestKey: 'agent-mcp-collaboration',
-        prompt: 'Echo from-model, then answer.',
-        agents: [agent.id],
-        principal: { subjectKind: 'user', subjectId: me.id, source: 'http-session' }
+        goal: 'Echo from-model, then answer.',
+        agentIds: [agent.id],
+        capabilityMode: 'auto',
+        plugins: { collaborationPluginIds: [], agentOverrides: [] },
+        permissionMode: 'always_ask',
+        principal
       });
-      expect(submitted.outcome, JSON.stringify(submitted)).toBe('created');
-      if (submitted.outcome !== 'created') throw new Error('Collaboration submission refused');
+      expect(drafted.outcome, JSON.stringify(drafted)).toBe('drafted');
+      if (drafted.outcome !== 'drafted') throw new Error('Collaboration plan refused');
+      expect(drafted.plan.content['pluginCapabilities']).toMatchObject([
+        { id: plugin.pluginKey, digest: configuration.plugins[0].providerRevisionDigest }
+      ]);
+      const submitted = await collab.confirmPlan(
+        conversation.id,
+        {
+          planId: drafted.plan.planId,
+          planRevision: drafted.plan.planRevision,
+          digest: drafted.plan.digest
+        },
+        principal
+      );
+      expect(submitted.outcome, JSON.stringify(submitted)).toBe('confirmed');
+      if (submitted.outcome !== 'confirmed') throw new Error('Collaboration confirmation refused');
+      expect(submitted.run.branches?.[0]?.tools).toContain(`plugin.${plugin.pluginKey}`);
+      let waiting;
+      for (let pass = 0; pass < 12; pass++) {
+        await worker.runOnce();
+        const current = await collab.reconcile(submitted.run.id);
+        if (current?.waiting?.nativeCall) {
+          waiting = current;
+          break;
+        }
+      }
+      expect(waiting?.status).toBe('waiting_input');
+      expect(peer.calls).toHaveLength(0);
+      if (!waiting?.waiting?.interactionId) throw new Error('Native approval was not projected');
+      const interactionId = waiting.waiting.interactionId;
+      const decisionKey = 'approve';
+      const decision = await collab.decideApproval(submitted.run.id, {
+        authorId: me.id,
+        approved: true,
+        interactionId,
+        expectedVersion: waiting.version,
+        decisionKey,
+        decisionDigest: approvalDecisionDigest({
+          runId: submitted.run.id,
+          interactionId,
+          expectedVersion: waiting.version,
+          decisionKey
+        })
+      });
+      expect(decision.outcome).toBe('accepted');
       for (let pass = 0; pass < 12; pass++) {
         await worker.runOnce();
         const current = await collab.reconcile(submitted.run.id);
@@ -315,6 +366,10 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
       }
       const settled = await collab.getOuterRun(submitted.run.id);
       expect(settled?.status).toBe('succeeded');
+      const innerRun = settled?.innerRunId ? await runs.getRun(settled.innerRunId) : null;
+      expect(innerRun?.binding?.tools.map((tool) => tool.capability)).toEqual([
+        `plugin.${plugin.pluginKey}`
+      ]);
       const innerCalls = settled?.innerRunId ? await runs.listCalls(settled.innerRunId) : [];
       expect(innerCalls.find((call) => call.kind === 'tool')?.status).toBe('succeeded');
       expect(peer.calls).toContainEqual({ name: 'echo', arguments: { value: 'from-model' } });

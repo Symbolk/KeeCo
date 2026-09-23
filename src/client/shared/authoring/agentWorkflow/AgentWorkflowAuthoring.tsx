@@ -549,9 +549,10 @@ async function resolveConversationalModelPin(
     ({ modelCatalogId }) => modelCatalogId.trim().toLowerCase() === normalizedCatalogId
   );
   if (!model) throw new Error('所选模型已不在当前授权范围内');
-  const revisions = await selfModelsApi.listRevisions(model.modelCatalogId);
-  const revision = revisions.data.find(({ ingressProtocol }) => ingressProtocol === 'openai.chat');
-  if (!revision) throw new Error('该模型没有可用于对话调试的 OpenAI Chat 通道');
+  const revision = await selfModelsApi.capturePublicationRevision(model.modelCatalogId);
+  if (revision.ingressProtocol !== 'openai.chat') {
+    throw new Error('该模型没有可用于对话调试的 OpenAI Chat 通道');
+  }
   return {
     model,
     pin: {
@@ -2228,11 +2229,10 @@ function AuthoringWorkbench({
       return next;
     });
     try {
-      const revisions = await selfModelsApi.listRevisions(model.modelCatalogId);
-      const compatibleRevision = revisions.data.find(
-        ({ ingressProtocol }) => ingressProtocol === 'openai.chat'
+      const compatibleRevision = await selfModelsApi.capturePublicationRevision(
+        model.modelCatalogId
       );
-      if (!compatibleRevision) {
+      if (compatibleRevision.ingressProtocol !== 'openai.chat') {
         throw new Error('该模型没有可用于工作流的 OpenAI Chat 通道');
       }
       const currentSpec = currentWorkflowSpec();

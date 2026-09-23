@@ -299,6 +299,7 @@ export function registerModelCatalogRoutes(
       return reply.code(201).send({
         modelId: revision.modelId,
         catalogId: revision.catalogId,
+        ingressProtocol: revision.ingressProtocol,
         revisionDigest: revision.revisionDigest,
         routeRevisionDigest: revision.routeRevisionDigest,
         policyDigest: revision.policyDigest

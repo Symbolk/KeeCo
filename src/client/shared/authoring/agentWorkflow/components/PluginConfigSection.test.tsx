@@ -97,6 +97,19 @@ const unsupportedHTTPPlugin: AgentPluginView = {
   protocol: 'http'
 };
 
+const officePlugin: AgentPluginView = {
+  ...tenantPlugin,
+  installationHandle: 'office-installation',
+  packageKey: 'keeco-office',
+  packageVersion: '1.1.0',
+  displayName: 'KeeCo Office',
+  componentKey: 'office',
+  componentKind: 'builtin',
+  pluginKey: 'keeco-office',
+  operations: ['create', 'inspect'],
+  protocol: 'builtin'
+};
+
 const existingSkill: TenantSkillView = {
   id: 'tenant-summary-skill',
   tenantId: 'tenant-1',
@@ -248,6 +261,42 @@ describe('PluginConfigSection', () => {
     fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
     expect(screen.getByText('天气查询 · weather')).toBeTruthy();
     expect(screen.queryByText('天气查询 · weather-http')).toBeNull();
+  });
+
+  it('selects an installed builtin Office component with its exact release pins', () => {
+    const onChange = renderSection(vi.fn(), [], undefined, undefined, [
+      tenantPlugin,
+      officePlugin,
+      unsupportedHTTPPlugin
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
+    expect(screen.getByText('KeeCo Office · office')).toBeTruthy();
+    expect(screen.queryByText('天气查询 · weather-http')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /KeeCo Office/ }));
+
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pluginBindings: expect.arrayContaining([
+          expect.objectContaining({
+            pluginDependencyId: 'keeco-office',
+            operations: ['create', 'inspect']
+          })
+        ]),
+        dependencyRequirements: expect.arrayContaining([
+          {
+            id: 'keeco-office',
+            kind: 'plugin',
+            revisionDigest: officePlugin.definitionRevisionDigest
+          },
+          {
+            id: 'office-installation',
+            kind: 'plugin',
+            revisionDigest: officePlugin.projectionDigest
+          }
+        ])
+      })
+    );
   });
 
   it('selects KeeCoMem through its exact package projection and component contract', () => {

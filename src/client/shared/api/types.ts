@@ -1079,12 +1079,12 @@ export interface PluginView {
   projectionDigest: string;
   policyReceiptDigest: string;
   componentKey: string;
-  componentKind: 'mcp_server' | 'http_toolset';
+  componentKind: 'builtin' | 'mcp_server' | 'http_toolset';
   pluginKey: string;
   definitionRevisionDigest: string;
   interfaceSchemaDigest: string;
   operations: string[];
-  protocol: 'http' | 'mcp';
+  protocol: 'builtin' | 'http' | 'mcp';
 }
 
 export interface CreateTenantSkillRequest {
@@ -2443,7 +2443,7 @@ export interface CreateGrantRequest {
 
 // ---- Modelhub: self authorized models ----
 
-/** Lightweight picker projection for Agent/Workflow authoring (`view=authoring`). */
+/** Authorized execution-model projection normalized for Agent/Workflow authoring. */
 export interface AuthorizedModelAuthoringView {
   modelCatalogId: string;
   modelId: string;

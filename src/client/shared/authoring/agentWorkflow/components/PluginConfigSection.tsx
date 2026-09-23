@@ -298,7 +298,10 @@ export function PluginConfigSection({
   const skillIds = useMemo(() => selectedPluginIds(spec, 'skill'), [spec]);
   const allPluginProjects = useMemo(() => plugins.map(pluginResource), [plugins]);
   const pluginProjects = useMemo(
-    () => allPluginProjects.filter((item) => item.plugin?.protocol === 'mcp'),
+    () =>
+      allPluginProjects.filter(
+        (item) => item.plugin?.protocol === 'mcp' || item.plugin?.protocol === 'builtin'
+      ),
     [allPluginProjects]
   );
   const skillProjects = useMemo(() => skills.map(skillResource), [skills]);

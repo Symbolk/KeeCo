@@ -415,6 +415,7 @@ describePg('personal model publication revisions', () => {
     const capture = () => app.inject({ method: 'POST', url: captureUrl, headers, payload: {} });
     const captured = await capture();
     expect(captured.statusCode, captured.body).toBe(201);
+    expect(captured.json().ingressProtocol).toBe('openai.chat');
     const revisionDigest = captured.json().revisionDigest as string;
     expect(captured.body).not.toContain('fixture-secret');
     expect(captured.body).not.toContain('baseUrl');

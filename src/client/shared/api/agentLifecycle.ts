@@ -462,11 +462,11 @@ export interface AgentPluginView {
   projectionDigest: string;
   policyReceiptDigest: string;
   componentKey: string;
-  componentKind: 'mcp_server' | 'http_toolset';
+  componentKind: 'builtin' | 'mcp_server' | 'http_toolset';
   definitionRevisionDigest: string;
   interfaceSchemaDigest: string;
   operations: string[];
-  protocol: 'mcp' | 'http';
+  protocol: 'builtin' | 'mcp' | 'http';
 }
 
 export interface PluginResolution {

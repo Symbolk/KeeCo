@@ -695,6 +695,7 @@ afterEach(() => {
   mutation.isPending = false;
   renameWorkflowMutation.isPending = false;
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -805,12 +806,15 @@ describe('AgentWorkbenchPage', () => {
 
   it('waits for the selected model revision before saving a new agent draft', async () => {
     const deepSeekRevisionDigest = `sha256:${'b'.repeat(64)}`;
-    let resolveRevisions:
-      ((value: Awaited<ReturnType<typeof selfModelsApi.listRevisions>>) => void) | undefined;
-    vi.spyOn(selfModelsApi, 'listRevisions').mockReturnValue(
-      new Promise<Awaited<ReturnType<typeof selfModelsApi.listRevisions>>>((resolve) => {
-        resolveRevisions = resolve;
-      })
+    let resolveRevision:
+      | ((value: Awaited<ReturnType<typeof selfModelsApi.capturePublicationRevision>>) => void)
+      | undefined;
+    vi.spyOn(selfModelsApi, 'capturePublicationRevision').mockReturnValue(
+      new Promise<Awaited<ReturnType<typeof selfModelsApi.capturePublicationRevision>>>(
+        (resolve) => {
+          resolveRevision = resolve;
+        }
+      )
     );
     mutation.mutateAsync.mockImplementationOnce(async (variables: unknown) => {
       const request = variables as { name: string; spec: AgentSpec };
@@ -829,21 +833,13 @@ describe('AgentWorkbenchPage', () => {
     );
     expect(mutation.mutateAsync).not.toHaveBeenCalled();
 
-    resolveRevisions?.({
-      data: [
-        {
-          modelId: 'deepseek/deepseek-v4-flash',
-          modelCatalogId: 'dS6n5mAGQxJ6',
-          providerId: 'deepseek',
-          providerRouteId: 'deepseek-native',
-          providerKey: 'deepseek',
-          upstreamModelId: 'deepseek-v4-flash',
-          ingressProtocol: 'openai.chat',
-          upstreamProtocol: 'openai.chat',
-          routeStrategy: 'native',
-          revisionDigest: deepSeekRevisionDigest
-        }
-      ]
+    resolveRevision?.({
+      modelId: 'deepseek/deepseek-v4-flash',
+      catalogId: 'dS6n5mAGQxJ6',
+      ingressProtocol: 'openai.chat',
+      revisionDigest: deepSeekRevisionDigest,
+      routeRevisionDigest: `sha256:${'c'.repeat(64)}`,
+      policyDigest: `sha256:${'d'.repeat(64)}`
     });
 
     await waitFor(() =>
@@ -993,21 +989,13 @@ describe('AgentWorkbenchPage', () => {
   it('keeps the shared conversation model and saved AgentStep pin in sync', async () => {
     const deepSeekRevisionDigest = `sha256:${'b'.repeat(64)}`;
     draftQueryResult.data = buildDraftData(structuredClone(conversationalSpec));
-    vi.spyOn(selfModelsApi, 'listRevisions').mockResolvedValue({
-      data: [
-        {
-          modelId: 'deepseek/deepseek-v4-flash',
-          modelCatalogId: 'dS6n5mAGQxJ6',
-          providerId: 'deepseek',
-          providerRouteId: 'deepseek-native',
-          providerKey: 'deepseek',
-          upstreamModelId: 'deepseek-v4-flash',
-          ingressProtocol: 'openai.chat',
-          upstreamProtocol: 'openai.chat',
-          routeStrategy: 'native',
-          revisionDigest: deepSeekRevisionDigest
-        }
-      ]
+    vi.spyOn(selfModelsApi, 'capturePublicationRevision').mockResolvedValue({
+      modelId: 'deepseek/deepseek-v4-flash',
+      catalogId: 'dS6n5mAGQxJ6',
+      ingressProtocol: 'openai.chat',
+      revisionDigest: deepSeekRevisionDigest,
+      routeRevisionDigest: `sha256:${'c'.repeat(64)}`,
+      policyDigest: `sha256:${'d'.repeat(64)}`
     });
     mutation.mutateAsync.mockImplementationOnce(async (variables: unknown) => {
       const request = variables as { spec: AgentSpec };

@@ -6,6 +6,7 @@ import type { Task } from '@a2a-js/sdk';
 import { ClientFactory, JsonRpcTransportFactory } from '@a2a-js/sdk/client';
 import type { Client } from '@a2a-js/sdk/client';
 import { JsonRpcTransportError } from '@a2a-js/sdk/errors';
+import { isEntityId } from '@keeco/ids';
 import {
   AgentRunService,
   InMemoryRunStore,
@@ -596,6 +597,8 @@ describe('P25b inbound: SendMessage over real HTTP', () => {
       serviceParameters
     });
     const task = result as Task;
+    expect(isEntityId(task.id)).toBe(true);
+    expect(isEntityId(task.contextId)).toBe(true);
     expect(task.status?.state).toBe(TaskState.TASK_STATE_COMPLETED);
     expect(task.history?.[0]?.parts?.[0]?.content?.$case).toBe('text');
     if (task.history?.[0]?.parts?.[0]?.content?.$case === 'text') {

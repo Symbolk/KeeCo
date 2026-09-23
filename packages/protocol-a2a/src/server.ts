@@ -33,12 +33,12 @@ import type {
 } from '@a2a-js/sdk';
 import { Role, TaskState } from '@a2a-js/sdk';
 import type { AgentRunService, EventsPage, RunRecord, RunStore } from '@keeco/agent-runtime';
+import { newEntityId } from '@keeco/ids';
 import type { A2AAuthorizationPort, A2ATransportPrincipal } from './authz.js';
 import { isA2ATransportPrincipal } from './authz.js';
 import type { A2ACardSource, A2APublishedAgent } from './card.js';
 import { agentEndpointUrl, projectAgentCard } from './card.js';
 import {
-  externalId,
   inboundRequestDigest,
   isTerminalRunStatus,
   peerKeyOf,
@@ -131,10 +131,7 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
     this.agent = agent;
     this.admission = admission;
     this.now = deps.config.now ?? (() => new Date());
-    this.makeId =
-      deps.config.makeId ??
-      ((prefix, seed) =>
-        externalId(prefix, seed, `${Math.random().toString(36)}${Date.now().toString(36)}`));
+    this.makeId = deps.config.makeId ?? (() => newEntityId());
   }
 
   async getAgentCard(): Promise<AgentCard> {

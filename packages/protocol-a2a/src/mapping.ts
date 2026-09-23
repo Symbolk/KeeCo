@@ -181,10 +181,6 @@ export function scopeKeyOf(principal: {
     .join('/');
 }
 
-export function externalId(prefix: 'a2atask' | 'a2actx', seed: string, random: string): string {
-  return `${prefix}_${sha256Hex(`${seed}\n${random}`).slice(0, 24)}`;
-}
-
 /**
  * Text part constructor: the SDK Part interface requires metadata/filename/
  * mediaType keys to be present (they are `| undefined` or string in the

@@ -575,10 +575,18 @@ standard packages. Directly opening `/tenant/plugins` without the route's `tid` 
 unchanged client without a selected tenant; normal navigation adds `tid` and shows the installed
 package. This deep-link limitation remains open under the unchanged-frontend constraint.
 
-Generic admitted market releases still lack exact standard-package bytes/binding and are marked
-non-executable; their install plans remain blocked. Timed activation leases, generic installation
-queues, plugin configuration and standard `agent-skill` ownership remain unavailable, rather than
-being reported as successful.
+An admitted enterprise release can now explicitly carry `standardPackage: { packageId, digest }`.
+Admission checks the exact same-tenant, same-key standard revision and permits only MCP-only
+components; catalog reads verify the binding again rather than trusting stored display JSON.
+The unchanged market detail page's preview and plan submission now install through the durable
+standard service, checking current release, exact package digest, plan expiry, tenant scope and
+idempotency. A private-schema PostgreSQL test exercises successful installation, replay,
+cross-tenant and digest rejection, release-ID collision rollback, and stale-plan denial. This
+does **not** make existing unbound entries installable: their previews still have
+`standard_package_binding_unavailable`. No legacy `system` offer was migrated. A controlled
+browser fixture for this new market-managed path and a user-facing package admission workflow
+are still pending. Timed activation leases, generic installation queues, plugin configuration
+and standard `agent-skill` ownership remain unavailable, rather than being reported as successful.
 
 ### P1 — Published-Agent worker failure and cancellation parity
 
@@ -656,8 +664,9 @@ catalog is not evidence that the source records were deleted.
 2. Extend the published-Agent worker integration from verified graceful rotation and settled
    failures to abrupt owner loss and in-flight cancellation, checking the exact external side-effect
    receipt and outer settlement under those races.
-3. Bind generic market releases to verified standard package bytes, then exercise the full
-   market discovery/install/activation/retirement path with a controlled browser fixture.
+3. Exercise the explicit market-to-standard binding through full browser
+   discovery/install/activation/retirement with a controlled fixture, then add a user-facing
+   admission workflow without changing the pinned client.
 4. Add the standard `agent-skill` owner, then close the browser CSP issue independently.
 
 The broader migration remains active. In particular, S4-style migration completion cannot be

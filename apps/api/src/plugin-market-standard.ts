@@ -1,4 +1,8 @@
-import type { PluginInstallationRecord } from '@keeco/plugin-platform';
+import type {
+  PluginInstallationRecord,
+  StandardPluginService,
+  StandardActor
+} from '@keeco/plugin-platform';
 import type { StandardControl, StandardRevision } from '@keeco/plugin-platform';
 import { digestOf } from './plugin-market-shared.js';
 
@@ -9,6 +13,70 @@ export interface StandardMarketSnapshot {
 }
 
 export const standardReleaseHandle = (packageId: string): string => `standard:${packageId}`;
+
+export interface StandardMarketBinding {
+  packageId: string;
+  digest: string;
+}
+
+export function standardMarketBinding(release: unknown): StandardMarketBinding | null {
+  if (!release || typeof release !== 'object' || Array.isArray(release)) return null;
+  const value = (release as Record<string, unknown>)['standardPackage'];
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const binding = value as Record<string, unknown>;
+  if (
+    typeof binding['packageId'] !== 'string' ||
+    !/^pp_[0-9a-f-]{36}$/.test(binding['packageId']) ||
+    typeof binding['digest'] !== 'string' ||
+    !/^sha256:[0-9a-f]{64}$/.test(binding['digest'])
+  )
+    return null;
+  return { packageId: binding['packageId'], digest: binding['digest'] };
+}
+
+export function boundStandardRevision(
+  release: unknown,
+  packageKey: string,
+  revisions: StandardRevision[]
+): StandardRevision | null {
+  const binding = standardMarketBinding(release);
+  if (!binding) return null;
+  const version = (release as Record<string, unknown>)['version'];
+  return (
+    revisions.find(
+      (revision) =>
+        revision.packageId === binding.packageId &&
+        revision.digest === binding.digest &&
+        revision.packageKey === packageKey &&
+        (typeof version !== 'string' || revision.originalVersion === version) &&
+        revision.components.length > 0 &&
+        revision.components.every((component) => component.kind === 'mcp-server')
+    ) ?? null
+  );
+}
+
+export const standardMarketActor = (actor: {
+  tenantId: string;
+  userId: string;
+}): StandardActor => ({
+  tenantId: actor.tenantId,
+  subjectId: actor.userId,
+  subjectKind: 'user'
+});
+
+export async function boundStandardPackage(
+  standard: StandardPluginService | null | undefined,
+  actor: { tenantId: string; userId: string },
+  release: unknown,
+  packageKey: string
+): Promise<StandardRevision | null> {
+  if (!standard || !standardMarketBinding(release)) return null;
+  return boundStandardRevision(
+    release,
+    packageKey,
+    await standard.listRevisions(standardMarketActor(actor))
+  );
+}
 
 export function standardPackageId(handle: string): string | null {
   return /^standard:pp_[0-9a-f-]{36}$/.test(handle) ? handle.slice('standard:'.length) : null;

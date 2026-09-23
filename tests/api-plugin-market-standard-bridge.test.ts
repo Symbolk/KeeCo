@@ -19,6 +19,7 @@ import {
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { registerPluginMarketLifecycle } from '../apps/api/src/plugin-market-lifecycle.js';
+import { registerPluginMarketCatalog } from '../apps/api/src/plugin-market-catalog.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -249,6 +250,170 @@ const databaseConfig = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('standard package market bridge (PostgreSQL)', () => {
+  it('admits only an exact same-tenant standard revision and installs from its preview', async () => {
+    const fileConfig = await loadConfig(databaseConfig);
+    if (!fileConfig.database) throw new Error('Integration database is not configured');
+    const schema = `market_bound_${randomBytes(8).toString('hex')}`;
+    const pool = createPool({ ...fileConfig.database, schema }, () => {});
+    cleanup.push(() => pool.end());
+    cleanup.push(() => pool.query(`DROP SCHEMA "${schema}" CASCADE`));
+    await migrate(pool, resolve('migrations'), schema);
+    const standard = new StandardPluginService(new PgPluginPlatformStore(pool), {
+      artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+      authority: { authorize: async () => true }
+    });
+    const actor = { tenantId: `bound-${randomBytes(5).toString('hex')}`, userId: 'operator' };
+    const other = { tenantId: `other-${randomBytes(5).toString('hex')}`, userId: 'operator' };
+    const identity = (value: typeof actor) => ({
+      tenantId: value.tenantId,
+      subjectId: value.userId,
+      subjectKind: 'user' as const
+    });
+    const revision = await standard.importPackage(
+      identity(actor),
+      supply(`probe-${actor.tenantId}`),
+      'import-bound'
+    );
+    const foreign = await standard.importPackage(
+      identity(other),
+      supply(`probe-${other.tenantId}`),
+      'import-other'
+    );
+    const app = Fastify();
+    cleanup.push(() => app.close());
+    const options = {
+      pool,
+      standard,
+      authorize: async () => true,
+      resolveActor: () => actor
+    };
+    registerPluginMarketCatalog(app, options);
+    registerPluginMarketLifecycle(app, options);
+    await app.ready();
+    const call = (method: 'GET' | 'POST', url: string, payload?: unknown, key?: string) =>
+      app.inject({
+        method,
+        url,
+        ...(payload === undefined
+          ? {}
+          : {
+              payload: JSON.stringify(payload),
+              headers: {
+                'content-type': 'application/json',
+                ...(key ? { 'Idempotency-Key': key } : {})
+              }
+            })
+      });
+    const release = (packageId: string, digest: string) => ({
+      schemaVersion: 'tlaic.plugin.release/v1',
+      product: { packageKey: revision.packageKey, name: 'Bound probe' },
+      standardPackage: { packageId, digest }
+    });
+    const rejectedForeign = await call(
+      'POST',
+      '/api/v1/plugin-market/imports',
+      { release: release(foreign.packageId, foreign.digest), admit: true },
+      'foreign'
+    );
+    expect(rejectedForeign.statusCode).toBe(400);
+    const rejectedDigest = await call(
+      'POST',
+      '/api/v1/plugin-market/imports',
+      { release: release(revision.packageId, `sha256:${'0'.repeat(64)}`), admit: true },
+      'digest'
+    );
+    expect(rejectedDigest.statusCode).toBe(400);
+    const admitted = await call(
+      'POST',
+      '/api/v1/plugin-market/imports',
+      {
+        release: release(revision.packageId, revision.digest),
+        releaseId: 'bound-release',
+        admit: true
+      },
+      'bound'
+    );
+    expect(admitted.statusCode).toBe(200);
+    const conflicting = await call(
+      'POST',
+      '/api/v1/plugin-market/imports',
+      {
+        release: {
+          ...release(revision.packageId, revision.digest),
+          product: { packageKey: revision.packageKey, name: 'Changed name' }
+        },
+        releaseId: 'bound-release',
+        admit: true
+      },
+      'bound-collision'
+    );
+    expect(conflicting.statusCode).toBe(409);
+    expect(
+      (
+        await pool.query(
+          'SELECT count(*)::int AS count FROM plugin_market_imports WHERE tenant_id=$1',
+          [actor.tenantId]
+        )
+      ).rows[0]?.count
+    ).toBe(1);
+    const entryUrl = `/api/v1/plugin-market/catalog/entry?sourceNamespace=enterprise&packageKey=${revision.packageKey}`;
+    const entry = (await call('GET', entryUrl)).json().document;
+    expect(entry.release.catalogOnly).toBe(false);
+    expect(entry.actions).toMatchObject([{ code: 'install', executable: true, blockers: [] }]);
+    const previewInput = {
+      sourceNamespace: 'enterprise',
+      packageKey: revision.packageKey,
+      releaseDigest: admitted.json().releaseDigest
+    };
+    const preview = await call('POST', '/api/v1/plugin-market/install-previews', previewInput);
+    expect(preview.statusCode).toBe(200);
+    expect(preview.json().blockers).toEqual([]);
+    const request = {
+      planRef: preview.json().planRef,
+      planDigest: preview.json().planDigest,
+      scope: { kind: 'tenant' }
+    };
+    const installed = await call(
+      'POST',
+      '/api/v1/plugin-market/installations',
+      request,
+      'install-bound'
+    );
+    expect(installed.statusCode).toBe(200);
+    expect(installed.json()).toMatchObject({
+      state: 'succeeded',
+      evidence: { packageDigest: revision.digest }
+    });
+    const replay = await call(
+      'POST',
+      '/api/v1/plugin-market/installations',
+      request,
+      'install-bound'
+    );
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json().installationHandle).toBe(installed.json().installationHandle);
+    expect(
+      (await pool.query('SELECT count(*)::int AS count FROM plugin_installations')).rows[0]?.count
+    ).toBe(1);
+    expect(
+      (
+        await call(
+          'POST',
+          '/api/v1/plugin-market/installations',
+          { ...request, planDigest: `sha256:${'0'.repeat(64)}` },
+          'wrong-plan'
+        )
+      ).statusCode
+    ).toBe(409);
+    await pool.query(
+      "UPDATE plugin_market_install_plans SET expires_at=now()-interval '1 second' WHERE tenant_id=$1 AND plan_ref=$2",
+      [actor.tenantId, request.planRef]
+    );
+    expect(
+      (await call('POST', '/api/v1/plugin-market/installations', request, 'expired')).statusCode
+    ).toBe(409);
+  });
+
   it('persists market operations through the standard platform tables', async () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');

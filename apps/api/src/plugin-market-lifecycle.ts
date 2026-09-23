@@ -19,7 +19,9 @@ import {
   requireString
 } from './plugin-market-shared.js';
 import {
+  boundStandardPackage,
   standardControlDigest,
+  standardMarketActor,
   standardMarketPackage,
   standardPackageId,
   standardReleaseHandle,
@@ -254,12 +256,13 @@ export function registerPluginMarketLifecycle(
       const actor = await requirePermission(request, 'agent.manage');
       const body = readJsonObjectBody(request);
       if (typeof body['planRef'] === 'string' && body['planRef'] !== '') {
-        idempotencyKey(request);
+        const key = idempotencyKey(request);
         const planDigest = requireString(body['planDigest'], 'Install request is invalid.');
         const planRef = requireString(body['planRef'], 'Install request is invalid.');
         const plan = (
           await pool.query<QueryResultRow>(
-            `SELECT plan_digest, release_digest FROM plugin_market_install_plans
+            `SELECT plan_digest, release_digest, source_namespace, package_key,
+                    expires_at, dependency_locks FROM plugin_market_install_plans
            WHERE tenant_id = $1 AND plan_ref = $2`,
             [actor.tenantId, planRef]
           )
@@ -268,9 +271,57 @@ export function registerPluginMarketLifecycle(
         if (plan['plan_digest'] !== planDigest) {
           throw marketFail.conflict('The install plan digest does not match.');
         }
-        // The installation queue is not composed in this profile: the legacy
-        // nil-port branch (never a fabricated acceptance).
-        throw marketFail.notConfigured();
+        const current = (
+          await pool.query<QueryResultRow>(
+            `SELECT c.release_digest, r.release_json FROM plugin_market_catalog_entries c
+             LEFT JOIN plugin_market_releases r ON r.tenant_id=c.tenant_id
+               AND r.source_namespace=c.source_namespace AND r.package_key=c.package_key
+               AND r.release_id=c.release_id AND r.release_digest=c.release_digest
+             WHERE c.tenant_id=$1 AND c.source_namespace=$2 AND c.package_key=$3`,
+            [actor.tenantId, plan['source_namespace'], plan['package_key']]
+          )
+        ).rows[0];
+        if (!current || current['release_digest'] !== plan['release_digest'])
+          throw marketFail.conflict('The catalog release changed after preview.');
+        if (!options.standard) throw marketFail.notConfigured();
+        const revision = await boundStandardPackage(
+          options.standard,
+          actor,
+          current['release_json'],
+          String(plan['package_key'])
+        );
+        if (!revision) throw marketFail.notConfigured();
+        const expectedPlanDigest = digestOf({
+          releaseDigest: plan['release_digest'],
+          entry: { sourceNamespace: plan['source_namespace'], packageKey: plan['package_key'] },
+          standardPackage: { packageId: revision.packageId, digest: revision.digest }
+        });
+        const locks = plan['dependency_locks'];
+        const lock = Array.isArray(locks)
+          ? (locks[0] as Record<string, unknown> | undefined)
+          : undefined;
+        if (
+          expectedPlanDigest !== planDigest ||
+          lock?.['standardPackageId'] !== revision.packageId ||
+          lock['standardPackageDigest'] !== revision.digest
+        )
+          throw marketFail.conflict('The install plan binding changed.');
+        if (new Date(String(plan['expires_at'])).getTime() <= Date.now())
+          throw marketFail.conflict('The install plan expired.');
+        const requestedScope = body['scope'];
+        if (
+          !requestedScope ||
+          typeof requestedScope !== 'object' ||
+          Array.isArray(requestedScope) ||
+          (requestedScope as Record<string, unknown>)['kind'] !== 'tenant'
+        )
+          throw marketFail.invalid('Only tenant-scoped standard installation is supported.');
+        const installed = await options.standard.install(standardMarketActor(actor), {
+          packageId: revision.packageId,
+          idempotencyKey: `market-plan:${digestOf(key)}`
+        });
+        const snapshot = await options.standard.inspect(standardMarketActor(actor), installed.id);
+        return standardOperation(snapshot);
       }
       if (!options.standard)
         throw notConfigured(

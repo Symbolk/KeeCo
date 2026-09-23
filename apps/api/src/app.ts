@@ -3162,6 +3162,7 @@ export async function buildApp(
       };
       registerPluginMarketCatalog(app, {
         pool,
+        standard: standardPlugins,
         authorize: async (actor, permission) => marketAuthorize(permission)(actor),
         resolveActor: marketActor
       });

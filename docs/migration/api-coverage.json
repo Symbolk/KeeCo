@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-23T04:48:15.386Z",
+  "updatedAt": "2026-09-23T08:20:37.478Z",
   "source": {
     "frontendScan": ["src/client/shared", "src/client/app", "src/client/admin"],
     "nodeScan": "apps/api/src",
@@ -11356,7 +11356,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:521",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:572",
         "route": "GET /api/self/v1/plugin/configurations"
       },
       "evidence": [
@@ -11401,7 +11401,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:524",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:575",
         "route": "POST /api/self/v1/plugin/configurations"
       },
       "evidence": [
@@ -11446,7 +11446,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:533",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:584",
         "route": "POST /api/self/v1/plugin/configurations/delete"
       },
       "evidence": [
@@ -11491,7 +11491,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:530",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:581",
         "route": "POST /api/self/v1/plugin/configurations/disable"
       },
       "evidence": [
@@ -11536,7 +11536,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:527",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:578",
         "route": "POST /api/self/v1/plugin/configurations/validate"
       },
       "evidence": [
@@ -18985,7 +18985,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:364",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:415",
         "route": "POST /api/v1/plugin-market/activations"
       },
       "evidence": [
@@ -19086,7 +19086,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:444",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:495",
         "route": "GET /api/v1/plugin-market/activations/operations/detail"
       },
       "evidence": [
@@ -19143,7 +19143,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:460",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:511",
         "route": "POST /api/v1/plugin-market/activations/revocations"
       },
       "evidence": [
@@ -19204,7 +19204,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:625",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:676",
         "route": "POST /api/v1/plugin-market/bundle-imports"
       },
       "evidence": [
@@ -19251,7 +19251,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-catalog.ts:96",
+        "locator": "apps/api/src/plugin-market-catalog.ts:133",
         "route": "GET /api/v1/plugin-market/catalog"
       },
       "evidence": [
@@ -19338,13 +19338,17 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-catalog.ts:157",
+        "locator": "apps/api/src/plugin-market-catalog.ts:213",
         "route": "GET /api/v1/plugin-market/catalog/entry"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-plugin-market-full.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-standard-bridge.test.ts"
         },
         {
           "kind": "acceptance",
@@ -19425,7 +19429,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:612",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:663",
         "route": "POST /api/v1/plugin-market/change-previews"
       },
       "evidence": [
@@ -19492,7 +19496,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-catalog.ts:180",
+        "locator": "apps/api/src/plugin-market-catalog.ts:247",
         "route": "GET /api/v1/plugin-market/community/search"
       },
       "evidence": [
@@ -19626,7 +19630,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:506",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:557",
         "route": "GET /api/v1/plugin-market/configurations"
       },
       "evidence": [
@@ -19671,7 +19675,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:509",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:560",
         "route": "POST /api/v1/plugin-market/configurations"
       },
       "evidence": [
@@ -19716,7 +19720,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:518",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:569",
         "route": "POST /api/v1/plugin-market/configurations/delete"
       },
       "evidence": [
@@ -19761,7 +19765,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:515",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:566",
         "route": "POST /api/v1/plugin-market/configurations/disable"
       },
       "evidence": [
@@ -19806,7 +19810,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:512",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:563",
         "route": "POST /api/v1/plugin-market/configurations/validate"
       },
       "evidence": [
@@ -19851,7 +19855,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-catalog.ts:255",
+        "locator": "apps/api/src/plugin-market-catalog.ts:322",
         "route": "GET /api/v1/plugin-market/contracts"
       },
       "evidence": [
@@ -19938,7 +19942,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-catalog.ts:264",
+        "locator": "apps/api/src/plugin-market-catalog.ts:331",
         "route": "GET /api/v1/plugin-market/contracts/detail"
       },
       "evidence": [
@@ -20025,7 +20029,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-catalog.ts:188",
+        "locator": "apps/api/src/plugin-market-catalog.ts:255",
         "route": "GET /api/v1/plugin-market/hub-intents"
       },
       "evidence": [
@@ -20112,13 +20116,17 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-catalog.ts:274",
+        "locator": "apps/api/src/plugin-market-catalog.ts:341",
         "route": "POST /api/v1/plugin-market/imports"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-plugin-market-full.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-standard-bridge.test.ts"
         },
         {
           "kind": "acceptance",
@@ -20159,13 +20167,17 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-catalog.ts:400",
+        "locator": "apps/api/src/plugin-market-catalog.ts:500",
         "route": "POST /api/v1/plugin-market/install-previews"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-plugin-market-full.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-plugin-market-standard-bridge.test.ts"
         },
         {
           "kind": "acceptance",
@@ -20246,7 +20258,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:191",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:193",
         "route": "GET /api/v1/plugin-market/installable"
       },
       "evidence": [
@@ -20353,7 +20365,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:253",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:255",
         "route": "POST /api/v1/plugin-market/installations"
       },
       "evidence": [
@@ -20454,7 +20466,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:319",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:370",
         "route": "POST /api/v1/plugin-market/installations/operations/{action}"
       },
       "evidence": [
@@ -20501,7 +20513,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:298",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:349",
         "route": "GET /api/v1/plugin-market/installations/operations/detail"
       },
       "evidence": [
@@ -20598,7 +20610,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:327",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:378",
         "route": "GET /api/v1/plugin-market/installations/operations/events"
       },
       "evidence": [
@@ -20655,7 +20667,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:334",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:385",
         "route": "POST /api/v1/plugin-market/installations/retirements"
       },
       "evidence": [
@@ -20890,7 +20902,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:218",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:220",
         "route": "GET /api/v1/plugin-market/packages"
       },
       "evidence": [
@@ -20991,7 +21003,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:238",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:240",
         "route": "GET /api/v1/plugin-market/packages/detail"
       },
       "evidence": [
@@ -21139,7 +21151,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:566",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:617",
         "route": "POST /api/v1/plugin-market/remote-bindings"
       },
       "evidence": [
@@ -21246,7 +21258,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:538",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:589",
         "route": "GET /api/v1/plugin-market/remote-deployments"
       },
       "evidence": [
@@ -21353,7 +21365,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:578",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:629",
         "route": "POST /api/v1/plugin-market/remote-deployments/observe"
       },
       "evidence": [
@@ -21420,7 +21432,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:618",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:669",
         "route": "POST /api/v1/plugin-market/rollback-previews"
       },
       "evidence": [
@@ -21842,7 +21854,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market-lifecycle.ts:605",
+        "locator": "apps/api/src/plugin-market-lifecycle.ts:656",
         "route": "POST /api/v1/plugin-market/uninstalls"
       },
       "evidence": [
@@ -27557,7 +27569,7 @@
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:3848"
+      "locator": "apps/api/src/app.ts:3859"
     },
     {
       "method": "POST",

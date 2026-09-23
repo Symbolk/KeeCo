@@ -258,7 +258,8 @@ function allowedActions(status: OuterStatus): string[] {
  */
 export function toLegacyRunView(
   run: OuterRunRecord,
-  observation?: CollaborationRunObservation | null
+  observation?: CollaborationRunObservation | null,
+  answer?: string
 ): Record<string, unknown> {
   const presentation = PRESENTATION_BY_STATUS[run.status];
   const waiting = run.waiting;
@@ -354,12 +355,27 @@ export function toLegacyRunView(
     ...(observation ?? {}),
     ...(run.branches ? { agents: run.branches.map((branch) => branch.agentId) } : {}),
     ...(run.failure ? { failure: run.failure } : {}),
+    ...(answer ? { result: { answer } } : {}),
     ...(waiting ? { waitingInput: waiting } : {}),
     ...(approval ? { approvalRequest: approval } : {}),
     ...(inputRequests ? { inputRequests } : {}),
     createdAt: run.createdAt.toISOString(),
     updatedAt: run.updatedAt.toISOString()
   };
+}
+
+/** Read the durable inner-run answer for both live and history projections. */
+export async function projectedLegacyRunView(
+  service: CollaborationService,
+  run: OuterRunRecord
+): Promise<Record<string, unknown>> {
+  const [observation, outcome] = await Promise.all([
+    service.runObservations(run.id),
+    run.status === 'succeeded' || run.status === 'partial'
+      ? service.projectChannelOutcome(run.id)
+      : Promise.resolve(null)
+  ]);
+  return toLegacyRunView(run, observation, outcome?.answer);
 }
 
 // ---------------------------------------------------------------------------
@@ -1013,7 +1029,7 @@ export function registerCollaborationWebSockets(
       if (runId) {
         const run = await service.getOuterRun(runId);
         if (run && run.collaborationId === event.collaborationId)
-          payload['run'] = toLegacyRunView(run, await service.runObservations(run.id));
+          payload['run'] = await projectedLegacyRunView(service, run);
       }
       const sent = sendEnvelope({
         version: 1,
@@ -1336,10 +1352,10 @@ export function registerCollaborationWebSockets(
           return;
         }
         if (!collaborationId) {
-          if (type !== 'run.start') {
-            rejectCommand(command, 'command_invalid', 'collaboration scope required');
-            return;
-          }
+          // The unchanged frontend opens a new workspace with message.send;
+          // run.start and message.send share the same session-bound, idempotent
+          // first-turn admission. Existing scoped message.send still answers a
+          // waiting_input run below.
           const requestedPurpose = text(payload['purpose']).trim();
           if (
             requestedPurpose &&
@@ -1487,7 +1503,7 @@ export function registerCollaborationWebSockets(
         ack(command, {
           collaborationId,
           runId: submitted.run.id,
-          run: toLegacyRunView(submitted.run, await service.runObservations(submitted.run.id))
+          run: await projectedLegacyRunView(service, submitted.run)
         });
         return;
       }
@@ -1515,7 +1531,7 @@ export function registerCollaborationWebSockets(
           return;
         }
         kick();
-        const view = toLegacyRunView(outcome.run, await service.runObservations(outcome.run.id));
+        const view = await projectedLegacyRunView(service, outcome.run);
         ack(command, {
           collaborationId,
           runId,

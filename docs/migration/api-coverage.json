@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-23T00:25:07.785Z",
+  "updatedAt": "2026-09-23T01:37:15.693Z",
   "source": {
     "frontendScan": ["src/client/shared", "src/client/app", "src/client/admin"],
     "nodeScan": "apps/api/src",
@@ -6607,7 +6607,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/collaboration-ws.ts:910",
+        "locator": "apps/api/src/collaboration-ws.ts:926",
         "route": "GET /api/self/v1/collaboration-runtime-channel"
       },
       "evidence": [

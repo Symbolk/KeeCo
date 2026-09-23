@@ -286,11 +286,26 @@ function catalogContract(
         'gpt-4-legacy'
       );
       expect(byLegacy.model.id).toBe(seeded.modelId);
+      const byCatalogId = await resolveAuthorizedModel(
+        h.store,
+        policy,
+        { tenantId: 't1', userId: 'user-a' },
+        seeded.modelId
+      );
+      expect(byCatalogId.model.id).toBe(seeded.modelId);
       await expect(
         resolveAuthorizedModel(h.store, policy, { tenantId: 't1', userId: 'user-a' }, 'missing')
       ).rejects.toMatchObject({ code: 'modelhub_not_found' });
       await expect(
         resolveAuthorizedModel(h.store, policy, { tenantId: 't2', userId: 'user-a' }, 'gpt-pro')
+      ).rejects.toMatchObject({ code: 'modelhub_not_found' });
+      await expect(
+        resolveAuthorizedModel(
+          h.store,
+          policy,
+          { tenantId: 't2', userId: 'user-a' },
+          seeded.modelId
+        )
       ).rejects.toMatchObject({ code: 'modelhub_not_found' });
     });
 
@@ -374,6 +389,9 @@ function catalogContract(
       const principalB = { tenantId: 't1', userId: 'user-b' };
       await expect(
         resolveAuthorizedModel(h.store, policy, principalB, 'private-pro')
+      ).rejects.toMatchObject({ code: 'model_not_authorized' });
+      await expect(
+        resolveAuthorizedModel(h.store, policy, principalB, ownModel.id)
       ).rejects.toMatchObject({ code: 'model_not_authorized' });
       const grant = await h.service.createGrant(ADMIN_T1, {
         modelCatalogId: ownModel.id,

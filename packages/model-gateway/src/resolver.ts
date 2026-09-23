@@ -63,7 +63,13 @@ export async function resolveAuthorizedModel(
   principal: ModelPrincipal,
   identifier: string
 ): Promise<AuthorizedModelBinding> {
-  const matches = await store.findModelsByIdentifier(principal.tenantId, identifier);
+  // The existing frontend submits the catalog UUID from /models/available,
+  // while older callers submit model_id or a legacy alias. An exact catalog
+  // identity takes precedence so a coincidental alias cannot redirect it.
+  const exact = await store.getModel(principal.tenantId, identifier);
+  const matches = exact
+    ? [exact]
+    : await store.findModelsByIdentifier(principal.tenantId, identifier);
   const enabled = matches.filter((model) => model.status === 'enabled');
   if (enabled.length === 0)
     throw new CatalogError('modelhub_not_found', 404, `model ${identifier} not found`);

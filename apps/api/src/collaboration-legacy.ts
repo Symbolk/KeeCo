@@ -7,7 +7,7 @@ import type {
   ParticipantRecord
 } from '@keeco/collaboration';
 import type { SessionGuard, SessionPrincipal } from './session-auth.js';
-import { toLegacyRunView } from './collaboration-ws.js';
+import { projectedLegacyRunView, toLegacyRunView } from './collaboration-ws.js';
 
 /**
  * Legacy frontend REST read models under /api/self/v1 (P06 step 1): the
@@ -588,7 +588,7 @@ export function registerCollaborationLegacyRoutes(
       executionMode: 'interactive',
       runs: await Promise.all(
         page.map(async (run) => ({
-          ...toLegacyRunView(run, await service.runObservations(run.id)),
+          ...(await projectedLegacyRunView(service, run)),
           message: run.prompt
         }))
       ),
@@ -629,6 +629,6 @@ export function registerCollaborationLegacyRoutes(
       name: 'collaboration.legacy.run_read',
       message: `Legacy collaboration run read model served (${collaborationId})`
     });
-    return toLegacyRunView(run, await service.runObservations(run.id));
+    return projectedLegacyRunView(service, run);
   });
 }

@@ -76,6 +76,8 @@
 
 - Channel：`GET /api/self/v1/collaboration-channel` 按子协议升级，服务端推送 `CollaborationEventView` 帧（服务端合成 `actor:{type:'service',id:'keeco'}` 与 `eventId`）；`afterSequence` 续传沿用 SSE 端点同源的"快照 head 订阅 → 回放 → 缓冲去重"次序，回放每页 100 条。
 - Runtime：`GET /api/self/v1/collaboration-runtime-channel` 全双工信封（version/kind/id/scope/correlationId），连接即发 `connection.ready`；`collaboration.subscribe/unsubscribe`、`connection.resume`（`replay.started` → 回放 → `replay.completed {lastSequence}` → ack `{accepted, results}`）、`run.start`/`message.send`、`run.cancel/pause/continue/interrupt/resume/retry`；命令 id 复用 → `command_id_conflict`，未知 → `command_unknown`；`run.start` 回执内嵌满足旧客户端 `runFromValue()` 必填字段的 run view（presentation/usage/allowedActions 投影），`message.send` 命中 waiting_input 时返回旧 `CollaborationInputReceipt` 形状；run 事件信封内嵌当前 run view。
+- 无 `collaborationId` 的首轮 `run.start` 与 `message.send`（原前端首页使用后者）共用会话主体绑定的确定性协作 ID 与 requestKey 幂等创建；有作用域的 `message.send` 仍优先对当前 `waiting_input` 作答。首轮创建成功必须落库，不能仅保留页面的乐观消息。
+- 运行成功后的旧前端 run view 在 `result.answer` 投影内层运行账本的持久输出，WS 事件与 REST 历史使用同一投影；单有 `run.succeeded` 状态而没有结果，聊天页不会显示回复。
 - 心跳 20s Ping；ack/error 与回放共用同一发送串行链（ack 不越过其确认的事件）；命令回执后 fire-and-forget 派发，慢模型不阻塞命令管道。
 - P06（2026-09-22）已补齐全部识别命令，无 `command_unsupported` 残留：
   - `input.provide` / `approval.decide`：等待记录持久化 `interactionId` 与 `expectedVersion`（= 提问时的 run version，任何状态变更都会使其失效），错误映射 `input_expected_run_mismatch` / `approval_decision_mismatch`；审批决定校验服务端签发的 decisionKey/decisionDigest（`approvalDecisionDigest`，绑定 run/interaction/version/动作），伪造摘要拒绝。run view 同步投影 `inputRequests` / `approvalRequest`（含 approve/reject 动作与摘要）。

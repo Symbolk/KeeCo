@@ -19,6 +19,7 @@ import {
 import { createPlatformRuntime, type PlatformRuntime } from '../apps/api/src/runtime.js';
 import {
   RUNTIME_PROTOCOL,
+  projectedLegacyRunView,
   registerCollaborationWebSockets,
   toLegacyRunView
 } from '../apps/api/src/collaboration-ws.js';
@@ -222,48 +223,69 @@ async function makeRun(collab: CollaborationService, collaborationId: string, ke
 }
 
 describe('P06 legacy runtime commands', () => {
-  it('creates a durable collaboration for a first run without a scope', async () => {
-    const stack = await makeStack();
-    const first = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
-    await first.next();
-    first.send(
-      command('first-run-key', 'run.start', {
-        requestKey: 'first-run-key',
-        purpose: 'general',
-        input: { text: 'Create the collaboration with this first run' }
-      })
-    );
-    const admitted = (await first.until((frame) => frame['correlationId'] === 'first-run-key')).at(
-      -1
-    )!;
-    expect(admitted['kind']).toBe('ack');
-    const payload = admitted['payload'] as Record<string, unknown>;
-    const collaborationId = String(payload['collaborationId']);
-    expect(collaborationId).toMatch(/^colb_[0-9a-f]{24}$/);
-    expect((await stack.collab.getCollaboration(collaborationId))?.title).toBe(
-      'Create the collaboration with this first r…'
-    );
-    expect(await stack.collab.listOuterRuns(collaborationId, 10)).toHaveLength(1);
-    first.close();
+  it.each(['run.start', 'message.send'])(
+    'creates a durable collaboration for a first %s without a scope',
+    async (type) => {
+      const stack = await makeStack();
+      const first = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
+      await first.next();
+      first.send(
+        command('first-run-key', type, {
+          requestKey: 'first-run-key',
+          purpose: 'general',
+          input: { text: 'Create the collaboration with this first run' }
+        })
+      );
+      const admitted = (
+        await first.until((frame) => frame['correlationId'] === 'first-run-key')
+      ).at(-1)!;
+      expect(admitted['kind']).toBe('ack');
+      const payload = admitted['payload'] as Record<string, unknown>;
+      const collaborationId = String(payload['collaborationId']);
+      expect(collaborationId).toMatch(/^colb_[0-9a-f]{24}$/);
+      expect((await stack.collab.getCollaboration(collaborationId))?.title).toBe(
+        'Create the collaboration with this first r…'
+      );
+      expect(await stack.collab.listOuterRuns(collaborationId, 10)).toHaveLength(1);
+      first.close();
 
-    const retry = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
-    await retry.next();
-    retry.send(
-      command('first-run-key', 'run.start', {
-        requestKey: 'first-run-key',
-        purpose: 'general',
-        input: { text: 'Create the collaboration with this first run' }
-      })
-    );
-    const replayed = (await retry.until((frame) => frame['correlationId'] === 'first-run-key')).at(
-      -1
-    )!;
-    expect(replayed['kind']).toBe('ack');
-    expect((replayed['payload'] as Record<string, unknown>)['collaborationId']).toBe(
-      collaborationId
-    );
-    expect(await stack.collab.listOuterRuns(collaborationId, 10)).toHaveLength(1);
-    retry.close();
+      const retry = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
+      await retry.next();
+      retry.send(
+        command('first-run-key', type, {
+          requestKey: 'first-run-key',
+          purpose: 'general',
+          input: { text: 'Create the collaboration with this first run' }
+        })
+      );
+      const replayed = (
+        await retry.until((frame) => frame['correlationId'] === 'first-run-key')
+      ).at(-1)!;
+      expect(replayed['kind']).toBe('ack');
+      expect((replayed['payload'] as Record<string, unknown>)['collaborationId']).toBe(
+        collaborationId
+      );
+      expect(await stack.collab.listOuterRuns(collaborationId, 10)).toHaveLength(1);
+      retry.close();
+    }
+  );
+
+  it('projects the durable model answer into the legacy run result', async () => {
+    const stack = await makeStack();
+    const collaborationId = await makeCollaboration(stack.collab);
+    const submitted = await stack.collab.submitRun({
+      collaborationId,
+      requestKey: 'legacy-answer',
+      prompt: 'Show the answer'
+    });
+    expect(submitted.outcome).toBe('created');
+    if (submitted.outcome !== 'created') return;
+    await stack.runs.dispatchAll();
+    const settled = await stack.collab.reconcile(submitted.run.id);
+    expect(settled?.status).toBe('succeeded');
+    const inner = await stack.runStore.getRun(settled!.innerRunId!);
+    const projected = await projectedLegacyRunView(stack.collab, settled!);
+    expect(projected['result']).toEqual({ answer: inner?.output });
   });
 
   it('persists an available runtime mode as a semantic run binding', async () => {

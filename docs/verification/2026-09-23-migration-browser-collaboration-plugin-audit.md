@@ -143,6 +143,21 @@ result, then revokes the installation and verifies that capability discovery dis
 authority test proves that the real package installation is sealed under a synthetic component
 capability and that policy/provider revision drift refuses dispatch.
 
+A private-schema PostgreSQL integration now follows the complete production path in one test:
+authenticated API registration, standard MCP import/install/approval/enable, Agent-facing plugin
+projection, database model publication, native candidate build, exact package provider resolution,
+validation, admission, release, installation and configuration closure. After the API closes, an
+independent worker resumes the MCP owner and settles a published-Agent collaboration via a local
+OpenAI-compatible HTTP fixture → real SDK `echo` tool call → second model response. The durable tool
+call is `succeeded`, the peer observed `tools/call`, the second request contains the tool receipt,
+and the outer collaboration reaches `succeeded`. This is an integration fixture, not evidence for
+a real third-party model provider or the unchanged browser's full published-Agent journey.
+
+The test exposed a genuine admission gap: the legacy MCP provider snapshot required HTTPS even
+when a separately approved standard MCP installation used loopback HTTP. Provider snapshot
+validation now permits only literal loopback `127.0.0.1` or `::1` over HTTP; public HTTP and URL
+credentials remain rejected. The approval and endpoint policy are still checked independently.
+
 ### Collaboration plugin selection and published-Agent admission
 
 The collaboration plugin catalog is no longer a placeholder. The canonical
@@ -227,6 +242,11 @@ approval and tombstoned the installation, a fresh browser load showed no availab
 
 ## Validation evidence
 
+- Published-Agent/MCP worker loop and endpoint-boundary focus: 3 files, 28 tests passed in an
+  isolated PostgreSQL schema and local HTTP fixtures. The subsequent full `npm run check` passed:
+  303 backend files / 3442 tests (3 files / 32 tests skipped), 390 frontend files / 2984 tests,
+  lint, architecture guards, typecheck, server/client builds and Prettier. The three unchanged
+  frontend contract files also passed the read-only baseline check.
 - Standard-market bridge follow-up: private-schema PostgreSQL/API tests passed (3 focused files,
   16 tests), including failed-owner cleanup, idempotency replay, tenant-hint denial and unbound
   market-release refusal. The corrected installed-package page loaded in real Chrome without its
@@ -324,13 +344,14 @@ non-executable; their install plans remain blocked. Timed activation leases, gen
 queues, plugin configuration and standard `agent-skill` ownership remain unavailable, rather than
 being reported as successful.
 
-### P1 — Full published-Agent worker parity
+### P1 — Published-Agent worker failure and cancellation parity
 
 The independent worker now assembles an `InstalledMcpOwner`, resumes released or expired leases,
-and projects the same dynamic standard MCP component capability as the API. The private-schema
-test proves ownership transfer and cleanup. A published Agent's complete model → MCP tool → model
-run has not yet been exercised on the worker, including sealed instruction/tool parity and
-terminal result handling; that acceptance remains open.
+and projects the same dynamic standard MCP component capability as the API. The new private-schema
+test proves a published Agent's complete model → MCP tool → model success path, including sealed
+model/tool configuration and terminal collaboration settlement. Cancellation during an in-flight
+MCP call, owner loss and failed model/tool branches in that same published-Agent path remain open;
+the test does not establish all worker failure semantics.
 
 ### P1 — Standard `agent-skill` resource ownership
 
@@ -370,8 +391,8 @@ catalog is not evidence that the source records were deleted.
 
 1. Publish a plugin-pinned Agent against an executable database-backed model route and complete
    the original browser flow through a persisted real tool result, reconnect and cancellation.
-2. Prove a published Agent's complete model → MCP tool → model run on the independent worker,
-   including recovery, cancellation and terminal result handling.
+2. Extend the published-Agent worker integration to in-flight cancellation, owner loss and model
+   or tool failure, verifying no duplicate external side effect and correct outer settlement.
 3. Bind generic market releases to verified standard package bytes, then exercise the full
    market discovery/install/activation/retirement path with a controlled browser fixture.
 4. Add the standard `agent-skill` owner, then close the browser CSP issue independently.

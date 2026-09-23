@@ -148,7 +148,7 @@ export function providerProtocolAllowed(kind: ProviderKind, protocol: ProviderPr
   }
 }
 
-/** Legacy validPluginEndpoint: https, host, no user info / fragment / query. */
+/** HTTPS by default; explicitly approved loopback MCP endpoints may use HTTP. */
 function isValidPluginEndpoint(value: string): boolean {
   let parsed: URL;
   try {
@@ -157,7 +157,8 @@ function isValidPluginEndpoint(value: string): boolean {
     return false;
   }
   return (
-    parsed.protocol === 'https:' &&
+    (parsed.protocol === 'https:' ||
+      (parsed.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(parsed.hostname))) &&
     parsed.hostname !== '' &&
     parsed.username === '' &&
     parsed.password === '' &&

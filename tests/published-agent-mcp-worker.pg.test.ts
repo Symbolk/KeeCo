@@ -1,0 +1,334 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+import {
+  AgentLifecycleService,
+  CandidateConfigurationService,
+  PgAgentPlatformStore
+} from '@keeco/agent-platform';
+import { PgRunStore } from '@keeco/agent-runtime';
+import { CollaborationService, PgCollaborationStore } from '@keeco/collaboration';
+import { configSchema, loadConfig } from '@keeco/config';
+import { composeExecutionWorker } from '@keeco/execution-plane';
+import { createPool, migrate } from '@keeco/storage';
+import { describe, expect, it } from 'vitest';
+import { buildApp } from '../apps/api/src/app.js';
+import { publishedAgentResolverOf } from '../apps/api/src/collaboration-agents.js';
+import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
+
+const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const pluginSchema = 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json';
+const mcpSchema = 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json';
+
+describePg('published Agent + installed MCP + independent worker (PostgreSQL)', () => {
+  it('settles a collaboration after model → MCP tool → model on a recovered worker', async () => {
+    const loaded = await loadConfig('.local/test-database.yaml');
+    if (!loaded.database) throw new Error('Integration database is not configured');
+    const schema = `agent_mcp_worker_${randomBytes(8).toString('hex')}`;
+    const database = { ...loaded.database, schema };
+    const pool = createPool(database, () => undefined);
+    const artifactDir = mkdtempSync(resolve(tmpdir(), 'keeco-agent-mcp-'));
+    const peer = await loopbackPeer();
+    const modelRequests: Record<string, unknown>[] = [];
+    const modelServer = createServer(async (request, response) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(Buffer.from(chunk));
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
+      modelRequests.push(body);
+      const toolReply = (body['messages'] as { role: string; content: string }[] | undefined)?.find(
+        (message) => message.role === 'tool'
+      );
+      if (modelRequests.length > 1 && !toolReply?.content.includes('from-model')) {
+        response.writeHead(500, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ error: 'MCP result did not reach the model' }));
+        return;
+      }
+      const tool = (body['tools'] as { function: { name: string } }[] | undefined)?.[0];
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(
+        JSON.stringify({
+          choices: [
+            modelRequests.length === 1
+              ? {
+                  finish_reason: 'tool_calls',
+                  message: {
+                    role: 'assistant',
+                    content: null,
+                    tool_calls: [
+                      {
+                        id: 'call_mcp_echo',
+                        type: 'function',
+                        function: {
+                          name: tool?.function.name,
+                          arguments: JSON.stringify({
+                            operation: 'echo',
+                            arguments: { value: 'from-model' }
+                          })
+                        }
+                      }
+                    ]
+                  }
+                }
+              : {
+                  finish_reason: 'stop',
+                  message: { role: 'assistant', content: 'MCP round trip complete.' }
+                }
+          ],
+          usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 }
+        })
+      );
+    });
+    let api: Awaited<ReturnType<typeof buildApp>> | undefined;
+    let worker: Awaited<ReturnType<typeof composeExecutionWorker>> | undefined;
+    try {
+      await migrate(pool, resolve('migrations'), schema);
+      await new Promise<void>((done) => modelServer.listen(0, '127.0.0.1', done));
+      const baseUrl = `http://127.0.0.1:${(modelServer.address() as AddressInfo).port}/v1`;
+      const config = configSchema.parse({
+        database,
+        artifacts: { directory: artifactDir },
+        secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' },
+        logging: { level: 'silent' }
+      });
+      api = await buildApp(config);
+      const call = async (
+        method: 'GET' | 'POST',
+        url: string,
+        cookie: string,
+        payload?: Record<string, unknown>
+      ) => {
+        const result = await api!.app.inject({
+          method,
+          url,
+          headers: { cookie },
+          ...(payload === undefined ? {} : { payload })
+        });
+        expect(result.statusCode, `${method} ${url}: ${result.body}`).toBeLessThan(300);
+        return result.json();
+      };
+      const registered = await api.app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/register',
+        payload: {
+          email: 'agent-mcp-worker@example.test',
+          password: 'agent-mcp-worker-password-123'
+        }
+      });
+      expect(registered.statusCode, registered.body).toBe(201);
+      const rawCookie = registered.headers['set-cookie'];
+      const cookie = (Array.isArray(rawCookie) ? rawCookie[0] : rawCookie)?.split(';')[0];
+      if (!cookie) throw new Error('Registration did not create a session');
+      const me = await call('GET', '/api/v1/me', cookie);
+      const imported = await call('POST', '/api/v1/standard-plugins/imports', cookie, {
+        idempotencyKey: 'agent-mcp-import',
+        files: [
+          {
+            path: 'plugin.json',
+            contentBase64: Buffer.from(
+              JSON.stringify({ $schema: pluginSchema, name: 'agent-mcp-probe', version: '1.0.0' })
+            ).toString('base64')
+          },
+          {
+            path: 'mcp.json',
+            contentBase64: Buffer.from(
+              JSON.stringify({
+                $schema: mcpSchema,
+                mcpServers: { remote: { type: 'streamable-http', url: peer.url } }
+              })
+            ).toString('base64')
+          }
+        ]
+      });
+      const installation = await call('POST', '/api/v1/standard-plugins/installations', cookie, {
+        packageId: imported.revision.packageId,
+        idempotencyKey: 'agent-mcp-install'
+      });
+      await call('POST', '/api/v1/mcp/approvals', cookie, {
+        installationId: installation.id,
+        componentId: 'mcp:remote',
+        packageDigest: imported.revision.digest,
+        expectedRevision: null,
+        url: peer.url,
+        addresses: ['127.0.0.1'],
+        allowPrivateNetwork: true,
+        tools: ['whoami', 'echo'],
+        headers: {}
+      });
+      await call(
+        'POST',
+        `/api/v1/standard-plugins/installations/${installation.id}/enable`,
+        cookie,
+        {
+          expectedControlVersion: installation.controlVersion
+        }
+      );
+      const [plugin] = (await call('GET', '/api/self/v1/plugins', cookie)).data;
+      expect(plugin.operations).toContain('echo');
+
+      const provider = (
+        await call('POST', '/api/v1/model-providers?scope=own', cookie, {
+          providerKey: 'worker-loopback',
+          name: 'Worker loopback',
+          baseUrl,
+          apiKey: 'fixture-model-secret'
+        })
+      ).data;
+      const model = (
+        await call('POST', '/api/v1/models?scope=own', cookie, {
+          providerId: provider.id,
+          modelId: 'agent-mcp-model',
+          upstreamModelId: 'agent-mcp-upstream',
+          displayName: 'Agent MCP model'
+        })
+      ).data;
+      const modelRevision = await call(
+        'POST',
+        `/api/v1/models/${model.id}/publication-revisions`,
+        cookie,
+        {}
+      );
+      const agent = await call('POST', '/api/v1/agents', cookie, {
+        name: 'Agent MCP worker',
+        spec: {
+          apiVersion: 'agent.tlaic.io/v1alpha1',
+          kind: 'Agent',
+          metadata: { key: 'agent-mcp-worker', name: 'Agent MCP worker' },
+          instructions: { system: 'Use the echo tool before answering.' },
+          executionRequirements: {
+            networkPolicy: 'isolated',
+            deploymentTarget: 'platform',
+            sandboxProvider: ''
+          },
+          dependencyRequirements: [
+            { id: 'chat', kind: 'model', revisionDigest: modelRevision.revisionDigest },
+            {
+              id: plugin.pluginKey,
+              kind: 'plugin',
+              revisionDigest: plugin.definitionRevisionDigest
+            }
+          ],
+          pluginBindings: [
+            { id: 'binding-echo', pluginDependencyId: plugin.pluginKey, operations: ['echo'] }
+          ],
+          graph: { nodes: [], controlEdges: [] },
+          triggerContract: { triggers: [{ id: 'chat', kind: 'conversation' }] }
+        }
+      });
+      const construction = await call(
+        'POST',
+        `/api/v1/agents/construction-runs?agentId=${agent.id}`,
+        cookie,
+        {
+          expectedDraftVersion: 1,
+          idempotencyKey: 'agent-mcp-build',
+          source: { kind: 'native', version: 'native/v1', native: {} }
+        }
+      );
+      const candidateId = construction.candidateId as string;
+      await call(
+        'POST',
+        `/api/v1/agents/candidates/plugin-resolutions?agentId=${agent.id}&candidateId=${candidateId}`,
+        cookie,
+        {
+          selections: [
+            {
+              bindingId: 'binding-echo',
+              package: {
+                installationHandle: plugin.installationHandle,
+                projectionDigest: plugin.projectionDigest,
+                componentKey: plugin.componentKey,
+                definitionRevisionDigest: plugin.definitionRevisionDigest
+              }
+            }
+          ]
+        }
+      );
+      const base = `/api/v1/agents/candidates`;
+      const validation = await call(
+        'POST',
+        `${base}/validations?agentId=${agent.id}&candidateId=${candidateId}`,
+        cookie,
+        {}
+      );
+      expect(validation.every((row: { result: string }) => row.result === 'passed')).toBe(true);
+      const admitted = await call(
+        'POST',
+        `${base}/admission-decisions?agentId=${agent.id}&candidateId=${candidateId}`,
+        cookie,
+        {}
+      );
+      const release = await call('POST', `/api/v1/agents/releases?agentId=${agent.id}`, cookie, {
+        revisionId: admitted.revision.id,
+        channel: 'stable'
+      });
+      await call('POST', '/api/v1/agent-installations', cookie, {
+        agentId: agent.id,
+        releaseId: release.id
+      });
+      const configuration = await call(
+        'POST',
+        `${base}/configuration-resolution?agentId=${agent.id}&candidateId=${candidateId}`,
+        cookie,
+        {}
+      );
+      expect(configuration.plugins).toHaveLength(1);
+      expect(configuration.models).toHaveLength(1);
+
+      await api.app.close();
+      api = undefined;
+      worker = await composeExecutionWorker({ config });
+      await worker.runOnce(); // recover the API-owned MCP binding before run admission
+      const collaborationStore = new PgCollaborationStore(pool);
+      const runs = new PgRunStore(pool);
+      const collab = new CollaborationService({
+        store: collaborationStore,
+        runs: worker.service,
+        runLedger: runs,
+        scope: { tenantId: me.tenantId, workspaceId: config.runtime.workspaceId },
+        publishedAgents: publishedAgentResolverOf(
+          new AgentLifecycleService(new PgAgentPlatformStore(pool)),
+          new CandidateConfigurationService(new PgAgentPlatformStore(pool))
+        )
+      });
+      const conversation = await collab.createCollaboration({
+        kind: 'group',
+        purpose: 'general',
+        title: 'MCP worker round trip',
+        ownerId: me.id
+      });
+      const submitted = await collab.submitRun({
+        collaborationId: conversation.id,
+        requestKey: 'agent-mcp-collaboration',
+        prompt: 'Echo from-model, then answer.',
+        agents: [agent.id],
+        principal: { subjectKind: 'user', subjectId: me.id, source: 'http-session' }
+      });
+      expect(submitted.outcome, JSON.stringify(submitted)).toBe('created');
+      if (submitted.outcome !== 'created') throw new Error('Collaboration submission refused');
+      for (let pass = 0; pass < 12; pass++) {
+        await worker.runOnce();
+        const current = await collab.reconcile(submitted.run.id);
+        if (current && ['succeeded', 'failed', 'cancelled'].includes(current.status)) break;
+      }
+      const settled = await collab.getOuterRun(submitted.run.id);
+      expect(settled?.status).toBe('succeeded');
+      const innerCalls = settled?.innerRunId ? await runs.listCalls(settled.innerRunId) : [];
+      expect(innerCalls.find((call) => call.kind === 'tool')?.status).toBe('succeeded');
+      expect(peer.calls).toContainEqual({ name: 'echo', arguments: { value: 'from-model' } });
+      expect(modelRequests).toHaveLength(2);
+      expect(JSON.stringify(modelRequests[1]?.['messages'])).toContain('from-model');
+    } finally {
+      await worker?.close();
+      await api?.app.close();
+      await peer.close();
+      modelServer.closeAllConnections();
+      await new Promise<void>((done) => modelServer.close(() => done()));
+      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await pool.end();
+      rmSync(artifactDir, { recursive: true, force: true });
+    }
+  }, 120_000);
+});

@@ -13,6 +13,7 @@ import {
   newPluginDefinition,
   newPluginProviderRevision,
   newPluginResolution,
+  normalizeMcpProviderSnapshot,
   pluginResolutionDigest,
   type AgentPlatformStore,
   type McpProviderSnapshot,
@@ -46,6 +47,30 @@ const MCP: McpProviderSnapshot = {
   discoverySchemaDigest: dg('2'),
   allowedMethods: ['fetch', 'search']
 };
+
+describe('MCP provider endpoint boundary', () => {
+  it('accepts approved loopback HTTP without accepting public HTTP or URL credentials', () => {
+    expect(
+      normalizeMcpProviderSnapshot({ ...MCP, endpoint: 'http://127.0.0.1:4311/mcp' }, 'mcp', [
+        'fetch',
+        'search'
+      ])?.endpoint
+    ).toBe('http://127.0.0.1:4311/mcp');
+    expect(() =>
+      normalizeMcpProviderSnapshot({ ...MCP, endpoint: 'http://example.com/mcp' }, 'mcp', [
+        'fetch',
+        'search'
+      ])
+    ).toThrow();
+    expect(() =>
+      normalizeMcpProviderSnapshot(
+        { ...MCP, endpoint: 'http://user:pass@127.0.0.1:4311/mcp' },
+        'mcp',
+        ['fetch', 'search']
+      )
+    ).toThrow();
+  });
+});
 
 function definition(): PluginDefinitionRecord {
   return newPluginDefinition({

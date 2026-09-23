@@ -351,13 +351,20 @@ export function registerPluginMarketOffers(
       ).rows[0];
       const defaultDocument = defaultPolicy(kind);
       const defaultRef = defaultDocument['ref'] as Record<string, unknown>;
-      if (
-        !policyRow &&
-        (policy.offerId !== defaultRef['policyId'] ||
-          policy.revisionId !== defaultRef['revisionId'] ||
-          policy.digest !== defaultRef['digest'])
-      ) {
-        throw marketFail.notFound();
+      if (!policyRow) {
+        const matchesDefault =
+          policy.offerId === defaultRef['policyId'] &&
+          policy.revisionId === defaultRef['revisionId'] &&
+          policy.digest === defaultRef['digest'];
+        if (!matchesDefault) throw marketFail.notFound();
+        const storedPolicy = (
+          await pool.query<QueryResultRow>(
+            `SELECT 1 FROM plugin_market_policies
+             WHERE tenant_id = $1 AND subject_kind = $2 AND subject_id = $3 LIMIT 1`,
+            [tenantId, kind, subjectId]
+          )
+        ).rows[0];
+        if (storedPolicy) throw marketFail.notFound();
       }
       const policyDocument = (policyRow?.['document'] ?? defaultDocument) as {
         slots?: Array<Record<string, unknown>>;

@@ -290,6 +290,12 @@ describePg('plugin market full surface (PostgreSQL + session identity)', () => {
       );
       expect(policy.status).toBe(200);
       expect((policy.body['slots'] as unknown[]).length).toBe(1);
+      const bypass = await call('POST', '/api/v1/plugin-market/selections/preview', {
+        subject: { kind: 'agent', id: `agent-${runId}` },
+        policy: noPolicy.body['ref'],
+        slots: []
+      });
+      expect(bypass.status).toBe(404);
 
       const preview = await call('POST', '/api/v1/plugin-market/selections/preview', {
         subject: { kind: 'agent', id: `agent-${runId}` },

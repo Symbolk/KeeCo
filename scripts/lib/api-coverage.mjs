@@ -1527,7 +1527,15 @@ export function mergeLedger({
         status = old.status;
         statusReason = old.statusReason ?? statusReason;
       }
-      gaps = dedupe([...gaps, ...(old.gaps ?? [])]);
+      // A method mismatch is a discovery fact, not a manual annotation. If
+      // the matching route was added later, keeping the old generated gap
+      // would falsely report a missing implementation forever.
+      gaps = dedupe([
+        ...gaps,
+        ...(old.gaps ?? []).filter(
+          (gap) => !/^node registers [A-Z/]+ but frontend uses [A-Z]+$/.test(gap)
+        )
+      ]);
       notes = old.notes ?? notes;
       reviewOverrides = old.reviewOverrides ?? null;
       evidence = [
@@ -1535,7 +1543,12 @@ export function mergeLedger({
         ...(old.evidence ?? []).filter((item) => item.kind === 'acceptance')
       ];
       for (const flag of old.needsReview ?? [])
-        if (!needsReview.includes(flag) && flag !== 'literal-context') needsReview.push(flag);
+        if (
+          !needsReview.includes(flag) &&
+          flag !== 'literal-context' &&
+          flag !== 'node-method-mismatch'
+        )
+          needsReview.push(flag);
       queryTemplate = old.queryTemplate ?? queryTemplate;
     }
     // an acceptance binds to the verified implementation: when fresh discovery

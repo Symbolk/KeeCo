@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-09-23T11:11:10.795Z",
+  "updatedAt": "2026-09-23T13:21:44.410Z",
   "source": {
     "frontendScan": ["src/client/shared", "src/client/app", "src/client/admin"],
     "nodeScan": "apps/api/src",
@@ -3001,7 +3001,7 @@
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["literal-context", "node-method-mismatch", "acceptance-stale"],
+      "needsReview": ["literal-context", "acceptance-stale"],
       "notes": "acceptance invalidated 2026-09-22 (node apps/api/src/gateway.ts:167 → apps/api/src/gateway.ts:178); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "node-method-mismatch"]
@@ -6054,7 +6054,7 @@
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["literal-context", "node-method-mismatch", "acceptance-stale"],
+      "needsReview": ["literal-context", "acceptance-stale"],
       "notes": "acceptance invalidated 2026-09-22 (node apps/api/src/residual.ts:125 → apps/api/src/residual.ts:144); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "node-method-mismatch"]
@@ -6292,8 +6292,8 @@
       ],
       "status": "implemented-unverified",
       "statusReason": null,
-      "gaps": ["node registers GET but frontend uses POST"],
-      "needsReview": ["node-method-mismatch"],
+      "gaps": [],
+      "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -6924,7 +6924,7 @@
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["node-method-mismatch", "acceptance-stale"],
+      "needsReview": ["acceptance-stale"],
       "notes": "acceptance invalidated 2026-09-22 (node apps/api/src/residual.ts:155 → apps/api/src/residual.ts:174); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["node-method-mismatch"]
@@ -7067,7 +7067,7 @@
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["node-method-mismatch", "acceptance-stale"],
+      "needsReview": ["acceptance-stale"],
       "notes": "acceptance invalidated 2026-09-22 (node apps/api/src/collaboration-legacy.ts:292 → apps/api/src/collaboration-legacy.ts:294); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["node-method-mismatch"]
@@ -10359,7 +10359,7 @@
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
-      "needsReview": ["node-method-mismatch", "acceptance-stale"],
+      "needsReview": ["acceptance-stale"],
       "notes": "acceptance invalidated 2026-09-22 (node apps/api/src/residual.ts:326 → apps/api/src/residual.ts:348); historical acceptance evidence retained, re-verify before accepting again",
       "reviewOverrides": {
         "resolvedFlags": ["node-method-mismatch"]
@@ -10835,7 +10835,7 @@
       "status": "partial",
       "statusReason": "Historical wire/error acceptance does not establish a completed business operation.",
       "gaps": ["business-effect-acceptance-required"],
-      "needsReview": ["literal-context", "node-method-mismatch"],
+      "needsReview": ["literal-context"],
       "notes": null,
       "reviewOverrides": {
         "resolvedFlags": ["literal-context", "node-method-mismatch"]

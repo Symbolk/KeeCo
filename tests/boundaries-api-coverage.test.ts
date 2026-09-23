@@ -297,6 +297,35 @@ describe('api coverage ledger', () => {
     );
   });
 
+  it('recomputes method mismatches when the missing route is implemented', async () => {
+    const s = await setup();
+    await appendFile(
+      join(s.root, 'apps/api/src/auth.ts'),
+      "app.delete('/api/public/v1/logout', async () => ({}));\n"
+    );
+    const frontend = await discoverFrontend(s.root);
+    const priorNode = await discoverNodeRoutes(s.root);
+    const previous = mergeLedger({
+      fresh: buildLedger({ frontend, node: priorNode, evidenceIndex: s.evidenceIndex })
+    });
+    const logout = entryByKey(previous.entries, 'GET /api/public/v1/logout');
+    expect(logout.needsReview).toContain('node-method-mismatch');
+    expect(logout.gaps).toContain('node registers DELETE but frontend uses GET');
+    logout.gaps.push('manual: response behavior remains unverified');
+    await appendFile(
+      join(s.root, 'apps/api/src/auth.ts'),
+      "app.get('/api/public/v1/logout', async () => ({}));\n"
+    );
+    const node = await discoverNodeRoutes(s.root);
+    const fresh = buildLedger({ frontend, node, evidenceIndex: s.evidenceIndex });
+    const merged = mergeLedger({ fresh, previous });
+    const repaired = entryByKey(merged.entries, 'GET /api/public/v1/logout');
+    expect(repaired.node?.route).toBe('GET /api/public/v1/logout');
+    expect(repaired.needsReview).not.toContain('node-method-mismatch');
+    expect(repaired.gaps).not.toContain('node registers DELETE but frontend uses GET');
+    expect(repaired.gaps).toContain('manual: response behavior remains unverified');
+  });
+
   it('seeds carry cited status opinions and the summary forbids auto-close', async () => {
     const s = await setup();
     const merged = mergeLedger({

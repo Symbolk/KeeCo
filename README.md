@@ -137,6 +137,8 @@ npm start
 
 所有表都创建在独立的 `keeco` schema（`database.schema`，默认即它）。因此可以直接**复用已有系统共用的数据库**：连接串指向同一库、同一凭据即可，public 中已有表不受任何影响，同名表也不会冲突。复用旧项目数据库时，把其真实连接串粘贴进 gitignored 的 config/local.yaml（注释里已留占位模板），再运行 `npm run cli -- db migrate --config config/local.yaml`；凭据不进入源码、日志或文档。
 
+已有 KeeCo schema 若尚未到 UUID v7 数据切换阶段，可用 `npm run cli -- db migrate --through 0112 --config config/local.yaml` 只执行到指定版本的连续迁移。迁移器仍核对所有已应用文件的校验和，且不会跳过中间版本；`0113/0114` 会改写历史数字主键，普通迁移在已有 schema 上保持拒绝，必须等备份、停写和完整演练后再单独安排切换。
+
 ```sh
 docker compose -f deploy/compose.yaml --profile platform up --build -d
 ```

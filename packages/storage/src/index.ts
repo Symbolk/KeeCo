@@ -61,7 +61,7 @@ export async function migrate(
   pool: pg.Pool,
   directory: string,
   schema: string = 'keeco',
-  options: { allowUuidV7DataRewrite?: boolean } = {}
+  options: { allowUuidV7DataRewrite?: boolean; throughVersion?: string } = {}
 ): Promise<string[]> {
   const names = (await readdir(directory))
     .filter((name) => /^\d{4}_[a-z0-9_]+\.sql$/.test(name))
@@ -75,6 +75,17 @@ export async function migrate(
       return { name, sql, checksum: createHash('sha256').update(sql).digest('hex') };
     })
   );
+  const throughVersion = options.throughVersion;
+  if (
+    throughVersion !== undefined &&
+    (!/^\d{4}$/.test(throughVersion) ||
+      !migrations.some(({ name }) => name.startsWith(`${throughVersion}_`)))
+  )
+    throw new Error('Migration throughVersion must name an existing four-digit version');
+  const selected =
+    throughVersion === undefined
+      ? migrations
+      : migrations.filter(({ name }) => name.slice(0, 4) <= throughVersion);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -103,13 +114,15 @@ export async function migrate(
     }
     const existing = new Set(applied.rows.map((row) => row.name));
     const lastApplied = applied.rows.at(-1)?.name;
+    if (throughVersion !== undefined && lastApplied && lastApplied.slice(0, 4) > throughVersion)
+      throw new Error('Migration head is newer than the requested throughVersion');
     // The UUID v7 numeric-PK migrations rewrite existing rows. Never let an
     // ordinary migration invocation do that on an established schema before
     // the all-domain cutover has a verified backup and stopped writers.
     if (
       existing.size > 0 &&
       !options.allowUuidV7DataRewrite &&
-      migrations.some(
+      selected.some(
         ({ name }) => (name.startsWith('0113_') || name.startsWith('0114_')) && !existing.has(name)
       )
     ) {
@@ -118,7 +131,7 @@ export async function migrate(
       );
     }
     const executed: string[] = [];
-    for (const migration of migrations) {
+    for (const migration of selected) {
       if (existing.has(migration.name)) continue;
       if (lastApplied && migration.name < lastApplied)
         throw new Error('Cannot insert a historical migration');

@@ -6,7 +6,6 @@ import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { isEntityId } from '@keeco/ids';
 import { createPool, migrate } from '@keeco/storage';
-import { migrateBaselineBefore } from './helpers/migration-baseline.js';
 
 const DATABASE = resolve('.local/test-database.yaml');
 const describePg = existsSync(DATABASE) ? describe : describe.skip;
@@ -21,7 +20,23 @@ describePg('UUID v7 numeric-ID migration with retained rows', () => {
     schemaName = `uuid_rows_${randomBytes(5).toString('hex')}`;
     pool = createPool({ ...fileConfig.database, schema: schemaName, maxConnections: 2 }, () => {});
     try {
-      await migrateBaselineBefore(pool, '0113', schemaName);
+      await expect(
+        migrate(pool, resolve('migrations'), schemaName, { throughVersion: '011x' })
+      ).rejects.toThrow('existing four-digit version');
+      await expect(
+        migrate(pool, resolve('migrations'), schemaName, { throughVersion: '9999' })
+      ).rejects.toThrow('existing four-digit version');
+      await migrate(pool, resolve('migrations'), schemaName, { throughVersion: '0109' });
+      expect(
+        await migrate(pool, resolve('migrations'), schemaName, { throughVersion: '0112' })
+      ).toEqual([
+        '0110_uuid_v7_account_provisioning.sql',
+        '0111_collaboration_initial_request_ids.sql',
+        '0112_uuid_v7_short_id_constraints.sql'
+      ]);
+      await expect(
+        migrate(pool, resolve('migrations'), schemaName, { throughVersion: '0111' })
+      ).rejects.toThrow('newer than the requested throughVersion');
       await pool.query(
         `INSERT INTO usage_outbox (event, attempts, last_error)
          VALUES ('{"requestId":"preserve-me"}', 2, 'temporary outage')`

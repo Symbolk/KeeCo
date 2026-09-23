@@ -16,7 +16,7 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help') || args.length === 0) {
     console.log(
-      'KeeCo CLI\n  doctor [--config file]\n  monitor [--config file]\n  db migrate [--config file]\n  db migrate-identity [--apply] [--source-schema public] [--config file]  (legacy users → identity; dry-run by default)\n  db restore-legacy-passwords [--apply] [--source-schema public] [--config file]  (repair forced-reset hashes from legacy users; dry-run by default)\n  runs list|show|events [--config file]  (ledger observation; runs --help)\n  users list|create|reset-password [--config file]  (identity bootstrap; users --help)\n  worker [--once] [--trusted-local] [--config file]  (independent execution worker; SIGINT/SIGTERM drains)\n  acp serve|connect [--config file]  (ACP stdio agent / isolated peer; acp --help)\n  secrets generate-key  (print a fresh base64 master key for the secrets.masterKey setting)'
+      'KeeCo CLI\n  doctor [--config file]\n  monitor [--config file]\n  db migrate [--through NNNN] [--config file]  (apply a safe migration prefix without later data rewrites)\n  db migrate-identity [--apply] [--source-schema public] [--config file]  (legacy users → identity; dry-run by default)\n  db restore-legacy-passwords [--apply] [--source-schema public] [--config file]  (repair forced-reset hashes from legacy users; dry-run by default)\n  runs list|show|events [--config file]  (ledger observation; runs --help)\n  users list|create|reset-password [--config file]  (identity bootstrap; users --help)\n  worker [--once] [--trusted-local] [--config file]  (independent execution worker; SIGINT/SIGTERM drains)\n  acp serve|connect [--config file]  (ACP stdio agent / isolated peer; acp --help)\n  secrets generate-key  (print a fresh base64 master key for the secrets.masterKey setting)'
     );
     return;
   }
@@ -61,11 +61,21 @@ async function main() {
   }
   if (args[0] === 'db' && args[1] === 'migrate') {
     if (!config.database) throw new Error('Configure database in YAML before migrating');
+    const throughIndex = args.indexOf('--through');
+    if (throughIndex !== args.lastIndexOf('--through'))
+      throw new Error('Specify --through only once');
+    const throughVersion = throughIndex < 0 ? undefined : args[throughIndex + 1];
+    if (throughIndex >= 0 && (!throughVersion || throughVersion.startsWith('--')))
+      throw new Error('--through requires a migration version');
     const pool = createPool(config.database, () => console.error('Database connection lost'));
     try {
       console.log(
         JSON.stringify(
-          { applied: await migrate(pool, resolve('migrations'), config.database.schema) },
+          {
+            applied: await migrate(pool, resolve('migrations'), config.database.schema, {
+              ...(throughVersion ? { throughVersion } : {})
+            })
+          },
           null,
           2
         )

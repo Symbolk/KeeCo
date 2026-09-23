@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import {
   assertEditorDocument,
   assertVersion,
@@ -36,10 +37,10 @@ import {
   type WorkflowRevisionRecord
 } from './types.js';
 
-const newWorkflowId = () => `wf_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-const newWorkflowDraftId = () => `wdr_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-const newWorkflowEditorId = () => `wed_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-const newWorkflowRevisionId = () => `wrev_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+const newWorkflowId = () => newEntityId();
+const newWorkflowDraftId = () => newEntityId();
+const newWorkflowEditorId = () => newEntityId();
+const newWorkflowRevisionId = () => newEntityId();
 
 // Legacy Rename hygiene: ≤256 runes, no control characters.
 // eslint-disable-next-line no-control-regex -- intentional: workflow name hygiene rejects control chars

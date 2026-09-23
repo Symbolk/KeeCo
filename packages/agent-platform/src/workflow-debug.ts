@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { AgentPlatformError } from './types.js';
 import { DIGEST_PATTERN } from './spec.js';
 import type { WorkflowSpec } from './workflow-spec.js';
@@ -17,8 +18,7 @@ export const WORKFLOW_DEBUG_TTL_MS = 24 * 3_600_000;
 export const WORKFLOW_DEBUG_MANUAL_TRIGGER_ID = 'workflow-debug-manual';
 export const WORKFLOW_DEBUG_REVISION_SCHEMA = 'workflow-debug-runtime-revision.tlaic.io/v1';
 
-export const newWorkflowDebugRevisionId = () =>
-  `wdbg_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+export const newWorkflowDebugRevisionId = () => newEntityId();
 
 export interface WorkflowDebugTrigger {
   readonly triggerId: string;

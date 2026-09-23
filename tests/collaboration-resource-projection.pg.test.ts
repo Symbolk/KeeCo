@@ -127,7 +127,7 @@ describePg('resource projection from production Office receipts', () => {
         owner.tenantId,
         owner.userId,
         'resource-projection',
-        ['create', 'inspect', 'export']
+        ['create', 'inspect', 'export', 'propose']
       );
       const created = await built.app.inject({
         method: 'POST',
@@ -471,6 +471,99 @@ describePg('resource projection from production Office receipts', () => {
         [cid, owner.userId]
       );
       expect((await reconcile([exportRun])).statusCode).toBe(200);
+      // A model-origin Office proposal is visible for human review in the real
+      // collaboration, but it cannot alter the Document revision on its own.
+      const beforeProposal = await built.app.inject({
+        method: 'POST',
+        url: `${officePath}/inspect`,
+        headers: owner.headers,
+        payload: { input: { documentId: first.source.id } }
+      });
+      expect(beforeProposal.statusCode, beforeProposal.body).toBe(200);
+      expect(beforeProposal.json().version).toBe(2);
+      operation = {
+        operation: 'propose',
+        arguments: {
+          documentId: first.source.id,
+          baseVersion: 2,
+          baseDigest: beforeProposal.json().digest,
+          commands: [{ type: 'setNotes', slideId, text: 'Collaboration reviewed note' }]
+        }
+      };
+      const proposalRun = await start('collaborative-office-proposal');
+      await terminal(proposalRun);
+      const proposalCalls = await pool.query(
+        `SELECT c.status,c.input FROM agent_calls c
+         JOIN collaboration_runs r ON r.inner_run_id=c.run_id
+         WHERE r.id=$1 AND c.kind='tool'`,
+        [proposalRun]
+      );
+      expect(proposalCalls.rows).toHaveLength(1);
+      expect(proposalCalls.rows[0]).toMatchObject({
+        status: 'succeeded',
+        input: {
+          operation: 'propose',
+          arguments: { documentId: first.source.id, baseVersion: 2 }
+        }
+      });
+      expect(modelRequests).toBe(8);
+      const unchanged = await built.app.inject({
+        method: 'POST',
+        url: `${officePath}/inspect`,
+        headers: owner.headers,
+        payload: { input: { documentId: first.source.id } }
+      });
+      expect(unchanged.statusCode, unchanged.body).toBe(200);
+      expect(unchanged.json().version).toBe(2);
+      expect(unchanged.json().digest).toBe(beforeProposal.json().digest);
+      const listed = await built.app.inject({
+        method: 'POST',
+        url: `${officePath}/listproposals`,
+        headers: owner.headers,
+        payload: { input: { documentId: first.source.id } }
+      });
+      expect(listed.statusCode, listed.body).toBe(200);
+      const pending = listed
+        .json()
+        .proposals.find((value: { status: string }) => value.status === 'pending') as
+        { proposalId: string; proposalDigest: string } | undefined;
+      expect(pending).toBeDefined();
+      const approved = await built.app.inject({
+        method: 'POST',
+        url: `${officePath}/confirm`,
+        headers: { ...owner.headers, 'idempotency-key': 'human-collaboration-approval' },
+        payload: {
+          input: {
+            documentId: first.source.id,
+            proposalId: pending!.proposalId,
+            proposalDigest: pending!.proposalDigest
+          }
+        }
+      });
+      expect(approved.statusCode, approved.body).toBe(200);
+      expect(approved.json()).toMatchObject({ version: 3, result: { status: 'committed' } });
+      const afterApproval = await built.app.inject({
+        method: 'POST',
+        url: `${officePath}/inspect`,
+        headers: owner.headers,
+        payload: { input: { documentId: first.source.id } }
+      });
+      expect(afterApproval.statusCode, afterApproval.body).toBe(200);
+      expect(afterApproval.json().version).toBe(3);
+      expect(afterApproval.json().result.inspect.slides[0].notes).toBe(
+        'Collaboration reviewed note'
+      );
+      operation = { operation: 'inspect', arguments: { documentId: first.source.id } };
+      const reviewedRun = await start('inspect-approved-office-revision');
+      await terminal(reviewedRun);
+      expect(modelRequests).toBe(10);
+      expect((await reconcile([reviewedRun])).statusCode).toBe(200);
+      expect((await resources())[0]).toMatchObject({
+        title: 'Final human title',
+        status: 'reviewing',
+        source: { version: 3 },
+        runId: reviewedRun
+      });
       await enqueue(exportRun);
       await pool.query(
         "UPDATE collaboration_resource_projection_jobs SET available_at=now()+interval '1 hour'"

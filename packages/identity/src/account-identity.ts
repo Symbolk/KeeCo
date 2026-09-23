@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { Pool, PoolClient } from 'pg';
 import {
   hashPassword,
@@ -238,7 +239,7 @@ export class AccountIdentityService {
     metadata: { ip: string | null; userAgent: string | null; rememberMe?: boolean | undefined }
   ): Promise<AccountLogin> {
     const token = `acs_${newSessionToken()}`;
-    const id = `as_${randomUUID()}`;
+    const id = newEntityId();
     const rememberMe = metadata.rememberMe === true;
     const expiresAt = new Date(
       Date.now() + (rememberMe ? this.options.rememberMeTtlMs : this.options.sessionTtlMs)
@@ -344,9 +345,9 @@ export class AccountIdentityService {
       const account = await readAuthenticatedAccount(this.pool, source);
       if (!account) throw new AccountIdentityError('account_unavailable');
       const user = await new PgIdentityStore(this.pool).createPersonalAccount({
-        tenantId: `tnt_${randomUUID()}`,
+        tenantId: newEntityId(),
         tenantName: account.display_name,
-        userId: `usr_${randomUUID()}`,
+        userId: newEntityId(),
         email: account.email,
         displayName: account.display_name,
         passwordHash: `unusable:account:${randomUUID()}`,

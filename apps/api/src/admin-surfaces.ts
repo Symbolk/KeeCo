@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import type { IdentityService } from '@keeco/identity';
@@ -241,7 +241,7 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
       return reply
         .code(400)
         .send({ error: { code: 'invalid_request', message: 'name is required.' } });
-    const id = `team_${randomUUID().slice(0, 10)}`;
+    const id = newEntityId();
     const inserted = (
       await pool.query<QueryResultRow>(
         `INSERT INTO teams (id, tenant_id, name, description, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING *`,

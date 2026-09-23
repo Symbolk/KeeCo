@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import {
@@ -189,7 +189,7 @@ export function registerAgentDebugRoutes(
           'trigger kind does not match the admissible trigger'
         );
 
-      const executionId = `aexec_${randomUUID().slice(0, 16)}`;
+      const executionId = newEntityId();
       await pool.query(
         `INSERT INTO agent_executions
            (id, tenant_id, agent_id, runtime_revision_id, runtime_revision_digest,

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import {
   AGENT_DEBUG_DEFAULT_TTL_MS,
   agentDebugExecutionModeOf,
@@ -28,7 +28,7 @@ import { AgentPlatformError } from './types.js';
  * runtime adapter picks it up, exactly like the production admission plane.
  */
 
-export const newAgentSnapshotId = () => `asnap_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+export const newAgentSnapshotId = () => newEntityId();
 
 const MIN_TTL_SECONDS = 60;
 const MAX_TTL_SECONDS = 7 * 24 * 3600;

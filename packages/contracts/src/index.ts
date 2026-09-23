@@ -54,14 +54,18 @@ export const errorSchema = z.object({
 
 // ---- Agent runtime wire contracts (browser-safe; no Node/Cordis/DB references) ----
 
+const uuidV7Pattern = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const entityIdWithLegacy = (legacy: RegExp) =>
+  z.string().refine((value) => uuidV7Pattern.test(value) || legacy.test(value));
+
 /** Stable resource identity: opaque strings, no OS/path meaning. */
 export const resourceIdsSchema = z.strictObject({
   tenantId: z.string().min(1).max(128),
   workspaceId: z.string().min(1).max(128),
-  runId: z.string().regex(/^run_[A-Za-z0-9]{8,64}$/),
-  taskId: z.string().regex(/^task_[A-Za-z0-9]{8,64}$/),
-  callId: z.string().regex(/^call_[A-Za-z0-9]{8,64}$/),
-  attemptId: z.string().regex(/^att_[A-Za-z0-9]{8,64}$/)
+  runId: entityIdWithLegacy(/^run_[A-Za-z0-9]{8,64}$/),
+  taskId: entityIdWithLegacy(/^task_[A-Za-z0-9]{8,64}$/),
+  callId: entityIdWithLegacy(/^call_[A-Za-z0-9]{8,64}$/),
+  attemptId: entityIdWithLegacy(/^att_[A-Za-z0-9]{8,64}$/)
 });
 
 export const runStatusSchema = z.enum([
@@ -242,10 +246,10 @@ export type ExecutionReceipt = z.infer<typeof executionReceiptSchema>;
 // ---- Collaboration wire contracts (coordination above the run ledger) ----
 
 export const collaborationIdsSchema = z.strictObject({
-  collaborationId: z.string().regex(/^colb_[A-Za-z0-9_]{8,64}$/),
-  participantId: z.string().regex(/^prt_[A-Za-z0-9_]{8,64}$/),
-  messageId: z.string().regex(/^msg_[A-Za-z0-9_]{8,64}$/),
-  outerRunId: z.string().regex(/^crun_[A-Za-z0-9_]{8,64}$/)
+  collaborationId: entityIdWithLegacy(/^colb_[A-Za-z0-9_]{8,64}$/),
+  participantId: entityIdWithLegacy(/^prt_[A-Za-z0-9_]{8,64}$/),
+  messageId: entityIdWithLegacy(/^msg_[A-Za-z0-9_]{8,64}$/),
+  outerRunId: entityIdWithLegacy(/^crun_[A-Za-z0-9_]{8,64}$/)
 });
 
 export const collaborationKindSchema = z.enum(['personal', 'group', 'task']);

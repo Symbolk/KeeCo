@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { PoolClient } from 'pg';
 
 export class PersonalSpaceBusyError extends Error {
@@ -116,7 +116,7 @@ export async function purgePersonalBusinessData(
   const traceKeys = [...new Set(traces.rows.map((row) => row.archive_key))];
   const stagingIds = artifacts.rows.map((row) => row.id);
   const deletion: PersonalSpaceDeletion = {
-    id: `del_${randomUUID().replaceAll('-', '')}`,
+    id: newEntityId(),
     status:
       artifactKeys.length || traceKeys.length || stagingIds.length ? 'pending_bytes' : 'completed'
   };

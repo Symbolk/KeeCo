@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { StandardPluginError } from '@keeco/plugin-platform';
@@ -67,7 +67,7 @@ export class McpInputDecisionRegistry implements McpInputDecisionPort {
   ): ReturnType<McpInputDecisionPort['decide']> {
     if (input.signal.aborted || this.pending.size >= this.maxPending)
       return Promise.resolve({ nonce: input.nonce, action: 'decline' });
-    const requestId = `mcpreq_${randomUUID()}`;
+    const requestId = newEntityId();
     return new Promise((resolve) => {
       const parked: ParkedDecision = {
         view: {

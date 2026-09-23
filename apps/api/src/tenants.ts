@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
+import { newEntityId } from '@keeco/ids';
 
 /**
  * Tenant management — the center surface for tenant lifecycle (create,
@@ -47,7 +48,8 @@ function tenantWire(row: QueryResultRow): Record<string, unknown> {
 
 function quotaWire(row: QueryResultRow): Record<string, unknown> {
   return {
-    id: `quota_${row['tenant_id']}`,
+    // tenant_quotas is keyed by tenant_id; it has no separate entity ID.
+    id: row['tenant_id'],
     tenantId: row['tenant_id'],
     maxUsers: Number(row['max_users']),
     maxInstances: Number(row['max_instances']),
@@ -128,7 +130,7 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
         .code(400)
         .send({ error: { code: 'invalid_request', message: 'name is required.' } });
     }
-    const id = `tnt_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const id = newEntityId();
     const inserted = (
       await pool.query<QueryResultRow>(
         `INSERT INTO identity_tenants (id, name) VALUES ($1, $2) RETURNING *`,

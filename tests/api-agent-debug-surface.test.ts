@@ -92,7 +92,7 @@ describe('agent debug surface', () => {
   it('mints a debug snapshot and replays idempotently', async () => {
     const { server, agent } = await harness();
     const first = await mintSnapshot(server, agent.id);
-    expect(first.id).toMatch(/^asnap_/);
+    expect(first.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect(first.authorityDigest).toBe(first.behaviorDigest);
 
     const replay = await server.inject({
@@ -121,7 +121,7 @@ describe('agent debug surface', () => {
       expiresAt: string;
       agentAuthoringSnapshotId: string;
     };
-    expect(revision.id).toMatch(/^adbg_/);
+    expect(revision.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect(revision.revisionDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(revision.executionMode).toBe('sandbox');
     expect(revision.memoryConfigured).toBe(false);
@@ -186,7 +186,7 @@ describe('agent debug surface', () => {
       agentPlanDigest: string;
       created: boolean;
     };
-    expect(body.executionId).toMatch(/^aexec_/);
+    expect(body.executionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect(body.agentDebugRuntimeRevisionId).toBe(revision.id);
     expect(body.runtimeRevisionDigest).toBe(revision.revisionDigest);
     expect(body.agentPlanDigest).toMatch(/^sha256:[0-9a-f]{64}$/);

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { Pool } from 'pg';
 import { hashPassword } from './password.js';
 
@@ -227,7 +228,7 @@ export class OrgSyncService {
         );
         let teamId = mapping.rows[0]?.team_id;
         if (!teamId) {
-          teamId = `team_${randomUUID().replaceAll('-', '')}`;
+          teamId = newEntityId();
           await client.query(
             'INSERT INTO teams (id,tenant_id,name,created_by) VALUES ($1,$2,$3,$4)',
             [teamId, input.tenantId, department.name, input.actorId]
@@ -273,7 +274,7 @@ export class OrgSyncService {
             )
           ).rows[0];
         if (!account) {
-          account = { id: `usr_${randomUUID().replaceAll('-', '')}` };
+          account = { id: newEntityId() };
           await client.query(
             `INSERT INTO identity_users (id,tenant_id,email,display_name,status,roles,password_hash,created_at,updated_at) VALUES ($1,$2,$3,$4,'active','["member"]',$5,now(),now())`,
             [account.id, input.tenantId, email, user.name, unusablePassword]
@@ -327,7 +328,7 @@ export class OrgSyncService {
             summary.membershipsRemoved++;
           }
       }
-      const runId = `orgsync_${randomUUID().replaceAll('-', '')}`;
+      const runId = newEntityId();
       const result = {
         runId,
         source: input.provider,

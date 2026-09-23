@@ -50,7 +50,7 @@ describePg('agent conversations self surface (PostgreSQL)', () => {
     });
     expect(created.statusCode).toBe(201);
     const conversationId = created.json().id as string;
-    expect(conversationId).toMatch(/^conv_/);
+    expect(conversationId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
 
     const listed = await app.inject({
       method: 'POST',

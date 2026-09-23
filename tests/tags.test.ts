@@ -104,7 +104,7 @@ describe('create as legacy merge-upsert', () => {
     const { deps } = makeFixture();
     const service = new TagsService(deps());
     const created = await service.create(MANAGER, createCommand({ label: 'Vision' }));
-    expect(created.id).toMatch(/^[A-Za-z0-9]{12}$/);
+    expect(created.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect(created.usageCount).toBe(0);
   });
 

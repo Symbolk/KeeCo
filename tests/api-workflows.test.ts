@@ -530,7 +530,7 @@ describePg('workflow authoring wiring (PostgreSQL)', () => {
       runtimeRevisionDigest: string;
       created: boolean;
     };
-    expect(body.executionId).toMatch(/^wexec_/);
+    expect(body.executionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect(body.workflowDebugRuntimeRevisionId).toBe(revision.id);
     expect(body.runtimeRevisionDigest).toBe(revision.revisionDigest);
     expect(body.created).toBe(true);

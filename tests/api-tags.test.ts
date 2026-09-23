@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { isEntityId } from '@keeco/ids';
 import Fastify, { type FastifyInstance } from 'fastify';
 import {
   InMemoryTagStore,
@@ -221,8 +222,8 @@ describe('POST /api/v1/tags (create), update, delete', () => {
       payload: { label: '  Vision ', badge: 'HOT', type: 'feature' }
     });
     expect(response.statusCode).toBe(201);
+    expect(isEntityId(response.json().id)).toBe(true);
     expect(response.json()).toMatchObject({
-      id: 'AAAAAAAAAAAA',
       label: 'Vision',
       badge: 'HOT',
       type: 'feature',

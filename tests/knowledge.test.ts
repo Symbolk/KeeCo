@@ -53,7 +53,7 @@ function contractSuite(
         config: {},
         engineConfig: {}
       });
-      expect(shared.id).toMatch(/^[A-Za-z0-9]{12}$/);
+      expect(shared.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
       expect(shared).toMatchObject({
         status: 'ready',
         enabled: true,

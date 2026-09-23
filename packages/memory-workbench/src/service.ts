@@ -4,7 +4,8 @@
  * durable store, plugin health aggregation, AGFS-scoped plugin proxying and
  * the push protocol with attempt reconciliation.
  */
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { CallGate } from './admission.js';
 import {
   MemoryWorkbenchError,
@@ -21,13 +22,8 @@ import {
   validMemoryAdapterId
 } from './catalog.js';
 
-/** Legacy shared id.NewString shape: 12 alphanumeric characters. */
 function newAttemptId(): string {
-  return randomBytes(9)
-    .toString('base64url')
-    .replace(/[^A-Za-z0-9]/g, '')
-    .slice(0, 12)
-    .padEnd(12, '0');
+  return newEntityId();
 }
 
 function invalid(message: string): MemoryWorkbenchError {

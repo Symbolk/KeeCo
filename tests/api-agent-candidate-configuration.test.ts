@@ -217,7 +217,7 @@ describe('candidate configuration route contract', () => {
     });
     expect(resolved.statusCode).toBe(201);
     const view = resolved.json() as Record<string, unknown>;
-    expect(view['id']).toMatch(/^ccfg_/);
+    expect(view['id']).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect(view['agentId']).toBe(agentId);
     expect(view['candidateId']).toBe(candidateId);
     expect(view['artifactRevisionId']).toBe('arev-1');

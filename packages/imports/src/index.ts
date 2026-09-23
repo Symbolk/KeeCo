@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { Pool, QueryResultRow } from 'pg';
 import { z } from 'zod';
 import type { SideEffect } from '@keeco/contracts';
@@ -196,7 +197,7 @@ export class InMemoryImportStore implements ImportStore {
     report: ImportReport;
     now: Date;
   }): Promise<ImportRecord> {
-    const id = input.id ?? `imp_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+    const id = input.id ?? newEntityId();
     for (const existing of this.records.values()) {
       if (
         existing.source === input.manifest.source &&
@@ -289,7 +290,7 @@ export class PgImportStore implements ImportStore {
     report: ImportReport;
     now: Date;
   }): Promise<ImportRecord> {
-    const id = input.id ?? `imp_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+    const id = input.id ?? newEntityId();
     const result = await this.pool.query<ImportRow>(
       `INSERT INTO agent_import_records (id, source, name, version, manifest_digest, status, report, created_at, updated_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $8)

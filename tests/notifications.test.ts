@@ -56,7 +56,7 @@ function contractSuite(
     it('creates, lists newest-first, and counts ALL unread beyond the page', async () => {
       const { service, owner } = await make();
       const first = await service.create(input(owner, { title: 'n1' }));
-      expect(first.id).toMatch(/^[A-Za-z0-9]{12}$/);
+      expect(first.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
       expect(first.readAt).toBeNull();
       await service.create(input(owner, { title: 'n2' }));
       await service.create(input(owner, { title: 'n3' }));

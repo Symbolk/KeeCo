@@ -1,3 +1,4 @@
+import { newEntityId } from '@keeco/ids';
 import type { UsageEventInput } from './types.js';
 import type { UsageOutboxEntry, UsageOutboxStore } from './outbox.js';
 
@@ -6,12 +7,10 @@ import type { UsageOutboxEntry, UsageOutboxStore } from './outbox.js';
  * events on restart — the PG store is the durable acceptance boundary.
  */
 export class InMemoryUsageOutboxStore implements UsageOutboxStore {
-  private seq = 0;
   private readonly entries = new Map<string, UsageOutboxEntry>();
 
   async enqueue(event: UsageEventInput, now: string): Promise<void> {
-    this.seq += 1;
-    const id = `outbox_${this.seq}`;
+    const id = newEntityId();
     this.entries.set(id, {
       id,
       event,

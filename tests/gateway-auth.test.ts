@@ -28,7 +28,7 @@ describe('gateway bearer authentication', () => {
     const { access, token } = await fixture({ endpoints: ['chat'] });
     const principal = await access.authenticate(`Bearer ${token}`);
     expect(principal).toMatchObject({ kind: 'gateway_key', tenantId: 't1' });
-    expect(principal.keyId.startsWith('gk_')).toBe(true);
+    expect(principal.keyId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
   });
 
   it('rejects missing, malformed, wrong and revoked tokens as indistinguishable 401s', async () => {

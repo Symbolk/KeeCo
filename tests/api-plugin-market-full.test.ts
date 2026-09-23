@@ -512,7 +512,7 @@ describePg('plugin market full surface (PostgreSQL + session identity)', () => {
         releaseDigest: imported.body['releaseDigest']
       });
       expect(plan.status).toBe(200);
-      expect(String(plan.body['planRef'])).toMatch(/^plan-/);
+      expect(String(plan.body['planRef'])).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
       expect((plan.body['dependencyLocks'] as unknown[]).length).toBe(1);
       expect(plan.body['blockers']).toEqual(['standard_package_binding_unavailable']);
       const mismatch = await call('POST', '/api/v1/plugin-market/install-previews', {

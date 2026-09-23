@@ -61,7 +61,7 @@ describe('collaboration API', () => {
     });
     expect(created.statusCode).toBe(201);
     const { collaboration } = created.json() as { collaboration: { collaborationId: string } };
-    expect(collaboration.collaborationId).toMatch(/^colb_[A-Za-z0-9]{8,64}$/);
+    expect(collaboration.collaborationId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
 
     const listed = await server.inject({ url: '/api/v1/collaborations' });
     expect(listed.statusCode).toBe(200);

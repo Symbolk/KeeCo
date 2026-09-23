@@ -107,7 +107,7 @@ function contractSuite(label: string, make: () => Promise<Harness>): void {
         PRODUCER,
         command(agent.id, candidate.id)
       );
-      expect(evidence.id).toMatch(/^evd_/);
+      expect(evidence.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
       expect(evidence.suite).toBe('suite-smoke');
       expect(evidence.executor).toBe(PRODUCER.id);
       expect(evidence.result).toBe('passed');

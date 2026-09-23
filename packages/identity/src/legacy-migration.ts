@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { Pool } from 'pg';
 import { hashPassword, newSessionToken } from './password.js';
 import { normalizeEmail } from './store.js';
@@ -103,7 +104,7 @@ export function isPbkdf2Record(hash: string): boolean {
   return salt.length >= 8 && key.length >= 16;
 }
 
-const makeId = (prefix: string) => `${prefix}_${randomBytes(12).toString('hex')}`;
+const makeId = (_prefix: string) => newEntityId();
 
 export async function migrateLegacyIdentity(
   pool: Pool,

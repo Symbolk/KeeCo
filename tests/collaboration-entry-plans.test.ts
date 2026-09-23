@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
+import { newEntityId } from '@keeco/ids';
 import {
   AgentRunService,
   ExecutionBindingAuthority,
@@ -53,8 +54,7 @@ async function makeStack(
     ? new CollaborationContextService(handle.collab, { allowTrustedLocal: true })
     : undefined;
   const clockMs = { value: BASE_MS };
-  let idSeq = 0;
-  const makeId = (prefix: string) => `${prefix}_${(idSeq++).toString(36).padStart(8, '0')}`;
+  const makeId = () => newEntityId();
   const targets = [new LocalTrustedTarget(new EchoModelAdapter(), builtinTestCapabilities())];
   const authority = model
     ? new ExecutionBindingAuthority({
@@ -1005,7 +1005,7 @@ function planContract(
       // An empty collaboration compacts without emitting malformed frames.
       const empty = await collab.compactContext(collaboration.id);
       if (empty.outcome !== 'compacted') throw new Error('expected compacted');
-      expect(empty.cycleId).toMatch(/^cmp_[0-9a-f]{32}$/);
+      expect(empty.cycleId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
       expect(empty.dropped).toEqual({ conversationTurns: 0, observations: 0 });
       const emptyEvents = (await collab.listEvents(collaboration.id, 0, 50)).events.filter(
         (event) => event.type === 'lifecycle.event'
@@ -1087,7 +1087,8 @@ function planContract(
         expectedVersion: asked.run.version
       });
       expect(exact.outcome).toBe('accepted');
-      if (exact.outcome === 'accepted') expect(exact.messageId).toMatch(/^msg_/);
+      if (exact.outcome === 'accepted')
+        expect(exact.messageId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     });
   });
 }

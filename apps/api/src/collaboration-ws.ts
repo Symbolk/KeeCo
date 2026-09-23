@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { runSubmitSchema } from '@keeco/contracts';
 const modelParameterRequestSchema = runSubmitSchema.pick({
   thinkingEffort: true,
@@ -1039,7 +1040,7 @@ export function registerCollaborationWebSockets(
           version: 1,
           kind: 'ack',
           type: 'command.accepted',
-          id: `ack_${randomUUID()}`,
+          id: newEntityId(),
           scope: command.scope,
           ...(command.collaborationId ? { collaborationId: command.collaborationId } : {}),
           ...(runId ? { runId } : {}),
@@ -1061,7 +1062,7 @@ export function registerCollaborationWebSockets(
           version: 1,
           kind: 'error',
           type: 'command.rejected',
-          id: `err_${randomUUID()}`,
+          id: newEntityId(),
           scope: command?.scope ?? 'connection',
           ...(command?.collaborationId ? { collaborationId: command.collaborationId } : {}),
           ...(command ? { correlationId: command.id } : {}),
@@ -1103,7 +1104,7 @@ export function registerCollaborationWebSockets(
           version: 1,
           kind: 'event',
           type: 'replay.completed',
-          id: `rpc_${randomUUID()}`,
+          id: newEntityId(),
           scope: 'connection',
           sentAt: nowIso(),
           payload: { lastSequence }
@@ -1352,7 +1353,7 @@ export function registerCollaborationWebSockets(
           version: 1,
           kind: 'event',
           type: 'replay.started',
-          id: `rps_${randomUUID()}`,
+          id: newEntityId(),
           scope: 'connection',
           sentAt: nowIso(),
           payload: { count: subs.length }
@@ -1511,15 +1512,15 @@ export function registerCollaborationWebSockets(
           const identity = principal
             ? `${principal.user.tenantId}:${principal.user.id}`
             : `trusted-local:${actorId}`;
-          const implicitId = `colb_${createHash('sha256')
+          const requestDigest = createHash('sha256')
             .update(`${identity}:${text(payload['requestKey']).trim() || id}`)
-            .digest('hex')
-            .slice(0, 24)}`;
+            .digest('hex');
+          const legacyId = `colb_${requestDigest.slice(0, 24)}`;
           const characters = Array.from(prompt);
           const title = characters.length > 42 ? `${characters.slice(0, 42).join('')}…` : prompt;
-          const ensured = await service.ensureCollaboration(
+          const ensured = await service.ensureImplicitCollaboration(
             {
-              collaborationId: implicitId,
+              collaborationId: newEntityId(),
               kind: 'group',
               purpose:
                 requestedPurpose === 'conversion' || requestedPurpose === 'automation'
@@ -1528,6 +1529,8 @@ export function registerCollaborationWebSockets(
               title,
               ownerId: actorId
             },
+            requestDigest,
+            legacyId,
             principal ? { tenantId: principal.user.tenantId, workspaceId } : undefined
           );
           collaborationId = ensured.record.id;
@@ -2336,11 +2339,11 @@ export function registerCollaborationWebSockets(
       version: 1,
       kind: 'event',
       type: 'connection.ready',
-      id: `ready_${randomUUID()}`,
+      id: newEntityId(),
       scope: 'connection',
       sentAt: nowIso(),
       payload: {
-        connectionId: `conn_${randomUUID()}`,
+        connectionId: newEntityId(),
         protocol: RUNTIME_PROTOCOL,
         heartbeatSeconds: 20
       }

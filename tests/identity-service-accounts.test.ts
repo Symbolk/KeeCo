@@ -135,7 +135,7 @@ describe('service account governance (C1)', () => {
       scopes: ['models.read', 'models.write'],
       endpointScope: ['chat']
     });
-    expect(created.id).toMatch(/^[A-Za-z0-9]{12}$/);
+    expect(created.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect(world.audit.entries).toHaveLength(1);
     expect(world.audit.entries[0]).toMatchObject({
       tenantId: TENANT,
@@ -346,8 +346,8 @@ describe('service account §4 read port (round 2)', () => {
     const world = await makeWorld();
     const first = await world.accounts.create(manager, baseInput);
     const second = await world.accounts.create(manager, { ...baseInput, name: 'Another' });
-    expect(first.id).toMatch(/^[A-Za-z0-9]{12}$/);
-    expect(second.id).toMatch(/^[A-Za-z0-9]{12}$/);
+    expect(first.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
+    expect(second.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect(first.id).not.toBe(second.id);
   });
 

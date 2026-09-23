@@ -66,7 +66,7 @@ describe('self-service registration endpoint (in-memory)', () => {
     const body = response.json();
     expect(body.activeSurface).toBe('app');
     expect(body.requiresSelection).toBe(false);
-    expect(body.tenantId).toMatch(/^tnt_/);
+    expect(body.tenantId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect(body.candidates).toEqual([
       { tenantId: body.tenantId, tenantName: body.tenantId, role: 'tenant_admin', surface: 'app' }
     ]);
@@ -154,7 +154,7 @@ describePg('self-service registration (PostgreSQL)', () => {
       userAgent: null
     });
     if (!result.ok) throw new Error(`registration failed: ${result.code}`);
-    expect(result.user.tenantId).toMatch(/^tnt_/);
+    expect(result.user.tenantId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect(result.user.roles).toEqual(['tenant_admin']);
 
     const tenant = await pool.query<{ kind: string; status: string }>(

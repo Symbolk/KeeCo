@@ -256,7 +256,7 @@ function contractSuite(label: string, make: () => Promise<Harness>): void {
         agentId: agent.id,
         candidateId: candidate.id
       });
-      expect(resolved.id).toMatch(/^ccfg_/);
+      expect(resolved.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
       expect(resolved.candidateDigest).toBe(candidate.candidateDigest);
       expect(resolved.artifactRevisionId).toBe(artifact.id);
       expect(resolved.artifactRevisionDigest).toBe(artifact.revisionDigest);

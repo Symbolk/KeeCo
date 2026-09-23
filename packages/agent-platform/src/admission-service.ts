@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { AGENT_ADMISSION_POLICY, admissionDigest as hash } from './admission-proof.js';
 import { AgentPlatformError, type AgentRecord } from './types.js';
 import type { AgentPlatformStore } from './store.js';
@@ -81,7 +81,7 @@ export class AgentAdmissionService {
       policy: AGENT_ADMISSION_POLICY,
       candidate: candidate.candidateDigest,
       // A fresh evaluation is distinct from a previously revoked approval.
-      evaluationId: randomUUID()
+      evaluationId: newEntityId()
     });
     const evidence: ValidationEvidenceRecord[] = [];
     const run = async (suite: string, check: () => Promise<unknown>, unavailable = false) => {

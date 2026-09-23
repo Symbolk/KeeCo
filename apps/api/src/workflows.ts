@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import {
@@ -876,7 +876,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
           'trigger kind does not match the admissible trigger'
         );
 
-      const executionId = `wexec_${randomUUID().slice(0, 16)}`;
+      const executionId = newEntityId();
       await pool.query(
         `INSERT INTO workflow_executions
            (id, tenant_id, workflow_id, runtime_authority, runtime_revision_id,

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { Pool, PoolClient } from 'pg';
 import { purgePersonalSpaceInTransaction } from './pg.js';
 
@@ -131,7 +132,7 @@ export async function closeAccountInTransaction(
       [shared.tenantId, accountId, shared.contextId]
     );
   }
-  const id = `acl_${randomUUID().replaceAll('-', '')}`;
+  const id = newEntityId();
   await client.query('INSERT INTO identity_account_closures(id,account_id) VALUES ($1,$2)', [
     id,
     accountId

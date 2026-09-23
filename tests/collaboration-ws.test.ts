@@ -11,6 +11,7 @@ import {
   type ModelClient
 } from '@keeco/agent-runtime';
 import { CollaborationService, InMemoryCollaborationStore } from '@keeco/collaboration';
+import { newEntityId } from '@keeco/ids';
 import { createPlatformRuntime, type PlatformRuntime } from '../apps/api/src/runtime.js';
 import {
   CHANNEL_PROTOCOL,
@@ -46,8 +47,7 @@ afterEach(async () => {
 
 async function makeStack(model: ModelClient = new EchoModelAdapter()): Promise<Stack> {
   const runtime = await createPlatformRuntime(64);
-  let idSeq = 0;
-  const makeId = (prefix: string) => `${prefix}_ws${(idSeq++).toString(36).padStart(6, '0')}`;
+  const makeId = () => newEntityId();
   const runStore = new InMemoryRunStore();
   const runs = new AgentRunService({
     store: runStore,
@@ -286,7 +286,7 @@ describe('legacy collaboration WebSocket compatibility', () => {
       scope: 'connection'
     });
     expect(ready['payload']).toEqual({
-      connectionId: expect.stringMatching(/^conn_/) as unknown,
+      connectionId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-7/) as unknown,
       protocol: RUNTIME_PROTOCOL,
       heartbeatSeconds: 20
     });
@@ -334,7 +334,7 @@ describe('legacy collaboration WebSocket compatibility', () => {
     const startAck = runFrames.at(-1)!;
     const payload = startAck['payload'] as Record<string, unknown>;
     expect(payload['collaborationId']).toBe(collaborationId);
-    expect(String(payload['runId'])).toMatch(/^crun_/);
+    expect(String(payload['runId'])).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     // The ack run snapshot satisfies the legacy client's mandatory fields.
     const run = payload['run'] as Record<string, unknown>;
     expect(run['status']).toBe('running');

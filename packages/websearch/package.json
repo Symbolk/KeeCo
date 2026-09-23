@@ -13,6 +13,7 @@
     "dist"
   ],
   "dependencies": {
+    "@keeco/ids": "0.1.0",
     "@keeco/contracts": "0.1.0",
     "@keeco/usage": "0.1.0",
     "cordis": "4.0.0-rc.10",

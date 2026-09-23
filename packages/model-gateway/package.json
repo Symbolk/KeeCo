@@ -15,6 +15,7 @@
   "dependencies": {
     "@keeco/agent-runtime": "0.1.0",
     "@keeco/contracts": "0.1.0",
+    "@keeco/ids": "0.1.0",
     "@keeco/quota": "0.1.0",
     "@keeco/secrets": "0.1.0",
     "@keeco/usage": "0.1.0",

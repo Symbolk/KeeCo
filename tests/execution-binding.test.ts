@@ -496,9 +496,9 @@ describe('dispatch executes the claimed target (Codex round-2 defect 1)', () => 
     expect(invocation.principal.subjectId).toBe(PRINCIPAL.subject.id);
     expect(invocation.principal.subjectKind).toBe('user');
     expect(invocation.principal.tenantId).toBe('local');
-    expect(invocation.attemptId).toMatch(/^att_/);
+    expect(invocation.attemptId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect(invocation.runId).toBe(submitted.run.id);
-    expect(invocation.callId).toMatch(/^call_/);
+    expect(invocation.callId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect(invocation.bindingDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
   });
 });

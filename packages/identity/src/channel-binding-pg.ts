@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { Pool, QueryResultRow } from 'pg';
 import {
   type EnterpriseChannelProvider,
@@ -40,7 +40,7 @@ LIMIT 1`;
 
 /** Legacy newExternalIdentityID-style row id; the unique pair is (provider, open_id). */
 function newBindingId(): string {
-  return `channel-ext-${randomBytes(12).toString('hex')}`;
+  return newEntityId();
 }
 
 function mapRow(row: QueryResultRow): ExternalIdentityBinding {

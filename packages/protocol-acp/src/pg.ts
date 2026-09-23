@@ -1,4 +1,5 @@
 import type { Pool, QueryResultRow } from 'pg';
+import { newEntityId } from '@keeco/ids';
 import type {
   AcpConnectionRecord,
   AcpPermissionOptionView,
@@ -480,7 +481,7 @@ export class PgAcpProtocolStore implements AcpProtocolStore {
           input.scope.ownerSubjectKind,
           input.scope.ownerSubjectId,
           [...OPEN_TURN_STATES],
-          `acpt_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`,
+          newEntityId(),
           input.role,
           input.connectionId,
           input.idempotencyKey,
@@ -663,7 +664,7 @@ export class PgAcpProtocolStore implements AcpProtocolStore {
     options: readonly AcpPermissionOptionView[];
     now: Date;
   }): Promise<AcpPermissionRequestRecord> {
-    const requestId = `acpp_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
+    const requestId = newEntityId();
     const result = await this.pool.query(
       `INSERT INTO ${this.table('acp_permission_requests')}
          (request_id, role, connection_id, peer_id, session_id, turn_id,

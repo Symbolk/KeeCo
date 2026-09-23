@@ -55,7 +55,7 @@ describe('memory REST wiring', () => {
       enabled: true,
       config: { engine: 'embedded' }
     });
-    expect(record.id).toMatch(/^[A-Za-z0-9]{12}$/);
+    expect(record.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect(typeof record.createdAt).toBe('string');
 
     const list = await app.inject({ url: '/api/v1/memory' });

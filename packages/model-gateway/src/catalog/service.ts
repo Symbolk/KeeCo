@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { ProviderProbe, DiscoveredModel } from '../discovery.js';
 import type { ProviderCredentialResolver, CredentialStatus } from '../credentials.js';
 import type { ModelAccessPolicy, ModelPrincipal } from '../resolver.js';
@@ -183,7 +183,7 @@ export class ModelCatalogService {
       );
     const ownerUserId = scopeOwner(actor, requiredScope(actor));
     const created = await this.store.createProvider({
-      id: randomUUID(),
+      id: newEntityId(),
       tenantId: actor.tenantId,
       providerKey: input.providerKey,
       name: input.name,
@@ -301,7 +301,7 @@ export class ModelCatalogService {
         `provider ${input.providerId} not found in this scope`
       );
     const created = await this.store.createModel({
-      id: randomUUID(),
+      id: newEntityId(),
       tenantId: actor.tenantId,
       providerId: input.providerId,
       ownerUserId,
@@ -511,7 +511,7 @@ export class ModelCatalogService {
     if (!model)
       throw new CatalogError('modelhub_not_found', 404, `model ${input.modelCatalogId} not found`);
     const created = await this.store.createGrant({
-      id: randomUUID(),
+      id: newEntityId(),
       tenantId: actor.tenantId,
       modelCatalogId: input.modelCatalogId,
       scope: input.scope,

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { Plugin } from 'cordis';
 import type { IdentityService } from '@keeco/identity';
 import type { AgentLifecycleService } from '@keeco/agent-platform';
@@ -759,7 +759,7 @@ export function defineSecretsBoxPeerCredentials(deps: SecretsBoxPeerCredentialsD
         workspaceId: scope.workspaceId,
         peerId: input.peerId
       });
-      const credentialRef = current?.credentialRef ?? `a2apeercred_${randomUUID()}`;
+      const credentialRef = current?.credentialRef ?? newEntityId();
       const nextRevision = (current?.revision ?? 0) + 1;
       const now = input.now ?? new Date();
       const stored = await vault.setCredential({

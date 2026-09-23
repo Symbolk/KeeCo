@@ -317,7 +317,7 @@ describe('E2E: agent conversion through the real collaboration and catalog', () 
     const job = created.json();
     expect(job.status).toBe('waiting_product');
     expect(job.agentId).toBe(stack.constructionAgentId);
-    expect(job.grantId).toMatch(/^ins_/);
+    expect(job.grantId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
 
     // The real collaboration now has a purpose-conversion run with an inner id.
     const run = await stack.collaboration.getOuterRun(job.runId);
@@ -350,7 +350,7 @@ describe('E2E: agent conversion through the real collaboration and catalog', () 
       job.id
     );
     expect(completed.status).toBe('completed');
-    expect(completed.productId).toMatch(/^agt_/);
+    expect(completed.productId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect(completed.productRevision).toBe('draft:1');
     expect(completed.writeReceipt.operationId).toBe(`conversion-write:${job.id}`);
     expect(completed.writeReceipt.idempotencyKey).toBe(`conversion:${job.id}`);

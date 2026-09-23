@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 
@@ -166,7 +166,7 @@ export function registerOpsRoutes(app: FastifyInstance, options: OpsRouteOptions
         .code(400)
         .send({ error: { code: 'invalid_request', message: 'action is required.' } });
     }
-    const id = `opsact_${randomUUID().slice(0, 12)}`;
+    const id = newEntityId();
     const resourceId = String(body['resourceId'] ?? '').trim();
     await pool
       .query(

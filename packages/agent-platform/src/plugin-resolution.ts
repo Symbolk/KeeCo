@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { AgentPlatformError } from './types.js';
 
 /**
@@ -21,10 +22,9 @@ export const PLUGIN_DEFINITION_SCHEMA_V1 = 'plugin-definition.tlaic.io/v1';
 export const PLUGIN_PROVIDER_SCHEMA_V2 = 'plugin-provider.tlaic.io/v2';
 export const PLUGIN_RESOLUTION_SCHEMA_V2 = 'plugin-resolution.tlaic.io/v2';
 
-export const newPluginDefinitionId = () => `pdef_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-export const newPluginProviderRevisionId = () =>
-  `pprv_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-export const newPluginResolutionId = () => `pres_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+export const newPluginDefinitionId = () => newEntityId();
+export const newPluginProviderRevisionId = () => newEntityId();
+export const newPluginResolutionId = () => newEntityId();
 
 export const PROVIDER_KINDS = ['platform', 'package', 'skill', 'agent'] as const;
 export type ProviderKind = (typeof PROVIDER_KINDS)[number];

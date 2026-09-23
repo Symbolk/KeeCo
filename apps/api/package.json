@@ -20,6 +20,7 @@
     "@keeco/document": "0.1.0",
     "@keeco/execution-plane": "0.1.0",
     "@keeco/identity": "0.1.0",
+    "@keeco/ids": "0.1.0",
     "@keeco/imports": "0.1.0",
     "@keeco/knowledge": "0.1.0",
     "@keeco/matter": "0.1.0",

@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import {
   NotificationError,
   type CreateNotification,
@@ -14,18 +14,9 @@ import type { NotificationStore } from './store.js';
  * the legacy active-owner guard on Create does not apply here.
  */
 
-const ID_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-
-/** Legacy gen_short_id(): 12 alphanumeric characters, rejection-sampled. */
+/** Persistent notification IDs are UUID v7; old short IDs remain readable. */
 export function newNotificationId(): string {
-  let id = '';
-  while (id.length < 12) {
-    for (const byte of randomBytes(16)) {
-      if (byte < 248) id += ID_ALPHABET[byte % 62];
-      if (id.length === 12) break;
-    }
-  }
-  return id;
+  return newEntityId();
 }
 
 interface StoredNotification {

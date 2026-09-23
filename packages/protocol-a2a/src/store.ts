@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type {
   A2AInboundIntentRecord,
   A2AObservationCursorRecord,
@@ -211,8 +211,8 @@ export interface A2AProtocolStore {
   close(): Promise<void>;
 }
 
-function recordId(prefix: string): string {
-  return `${prefix}_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+function recordId(_prefix: string): string {
+  return newEntityId();
 }
 
 /**

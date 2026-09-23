@@ -108,6 +108,14 @@ describePg('round 22 resource-authorization PostgreSQL rehearsal', () => {
         for (const id of ['0050', '0055']) {
           await client.query(await readFile(await migrationFile(id), 'utf8'));
         }
+        // The historical baseline accepts only 12-character service-account IDs.
+        // Exercise current writers with the forward-compatible 0112 constraint.
+        await client.query(`
+          ALTER TABLE identity_service_accounts DROP CONSTRAINT identity_service_accounts_id_check;
+          ALTER TABLE identity_service_accounts ADD CONSTRAINT identity_service_accounts_id_check
+            CHECK (id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+              OR id ~ '^[A-Za-z0-9]{12}$');
+        `);
       } finally {
         client.release();
       }

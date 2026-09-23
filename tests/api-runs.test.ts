@@ -59,7 +59,7 @@ describe('run API', () => {
     expect(submitted.statusCode).toBe(202);
     const body = submitted.json() as SubmitResponse;
     expect(body.outcome).toBe('created');
-    expect(body.run.runId).toMatch(/^run_[A-Za-z0-9]{8,64}$/);
+    expect(body.run.runId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect(body.run.leaseGeneration).toBe(1);
     // The deterministic echo model answers without any provider; the
     // background pump drives the loop to completion after the durable accept.

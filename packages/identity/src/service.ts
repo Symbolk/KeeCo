@@ -1,5 +1,5 @@
 import { PersonalSpaceBusyError, type PersonalSpaceDeletion } from './personal-space-purge.js';
-import { randomBytes } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import {
   hashPassword,
   newSessionToken,
@@ -104,8 +104,7 @@ export class IdentityService {
     this.throttle = options.throttle;
     this.legacyPasswordPepper = options.legacyPasswordPepper;
     this.now = options.now ?? (() => new Date());
-    this.makeId =
-      options.makeId ?? ((prefix: string) => `${prefix}_${randomBytes(12).toString('hex')}`);
+    this.makeId = options.makeId ?? (() => newEntityId());
   }
 
   /** Create a user (CLI bootstrap / admin flows). Throws DuplicateEmailError. */

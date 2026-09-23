@@ -4,6 +4,7 @@ import type {
   StandardActor
 } from '@keeco/plugin-platform';
 import type { StandardControl, StandardRevision } from '@keeco/plugin-platform';
+import { isEntityId } from '@keeco/ids';
 import { digestOf } from './plugin-market-shared.js';
 
 export interface StandardMarketSnapshot {
@@ -19,6 +20,10 @@ export interface StandardMarketBinding {
   digest: string;
 }
 
+/** Read-only compatibility for package IDs minted before the UUID v7 transition. */
+const isStandardPackageId = (value: string): boolean =>
+  isEntityId(value) || /^pp_[0-9a-f-]{36}$/.test(value);
+
 export function standardMarketBinding(release: unknown): StandardMarketBinding | null {
   if (!release || typeof release !== 'object' || Array.isArray(release)) return null;
   const value = (release as Record<string, unknown>)['standardPackage'];
@@ -26,7 +31,7 @@ export function standardMarketBinding(release: unknown): StandardMarketBinding |
   const binding = value as Record<string, unknown>;
   if (
     typeof binding['packageId'] !== 'string' ||
-    !/^pp_[0-9a-f-]{36}$/.test(binding['packageId']) ||
+    !isStandardPackageId(binding['packageId']) ||
     typeof binding['digest'] !== 'string' ||
     !/^sha256:[0-9a-f]{64}$/.test(binding['digest'])
   )
@@ -79,7 +84,9 @@ export async function boundStandardPackage(
 }
 
 export function standardPackageId(handle: string): string | null {
-  return /^standard:pp_[0-9a-f-]{36}$/.test(handle) ? handle.slice('standard:'.length) : null;
+  if (!handle.startsWith('standard:')) return null;
+  const packageId = handle.slice('standard:'.length);
+  return isStandardPackageId(packageId) ? packageId : null;
 }
 
 export function standardControlDigest(snapshot: StandardMarketSnapshot): string {

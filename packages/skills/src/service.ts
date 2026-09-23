@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import {
   canonicalSkillManifest,
   digestPattern,
@@ -17,7 +17,7 @@ import type {
 } from './types.js';
 import type { SkillStore } from './store.js';
 
-const newId = (prefix: string) => `${prefix}_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+const newId = (_prefix: string) => newEntityId();
 
 const DRAFT_SOURCE_REF_PATTERN = /^(experience|conversion):/;
 const MAX_DRAFT_SOURCE_REF = 160;

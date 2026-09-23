@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { Pool, QueryResultRow } from 'pg';
 import type {
   GrantRecord,
@@ -333,7 +333,7 @@ export class PgModelCatalogStore implements ModelCatalogStore {
           updated_at=now()
        RETURNING ${ROUTE_COLUMNS}`,
       [
-        randomUUID(),
+        newEntityId(),
         input.tenantId,
         input.modelCatalogId,
         input.providerId,
@@ -384,7 +384,7 @@ export class PgModelCatalogStore implements ModelCatalogStore {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'manual', now(), now())
        RETURNING ${ROUTE_COLUMNS}`,
       [
-        randomUUID(),
+        newEntityId(),
         input.tenantId,
         input.modelCatalogId,
         input.providerId,
@@ -484,7 +484,7 @@ export class PgModelCatalogStore implements ModelCatalogStore {
        RETURNING id, tenant_id, provider_id, actor_user_id, protocol, status, endpoint_path,
           endpoint_exists, status_code, latency_ms, upstream_request_id, failure_kind, created_at`,
       [
-        randomUUID(),
+        newEntityId(),
         input.tenantId,
         input.providerId,
         input.actorUserId,

@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { AgentPlatformError } from './types.js';
 import { isGraphAgentSpec } from './graph-definition/index.js';
 import { DIGEST_PATTERN } from './spec.js';
@@ -33,7 +34,7 @@ export const AGENT_DEBUG_MEMORY_OPERATIONS = [
   'commit_session'
 ] as const;
 
-export const newAgentDebugRevisionId = () => `adbg_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+export const newAgentDebugRevisionId = () => newEntityId();
 
 export interface AgentDebugTrigger {
   readonly triggerId: string;

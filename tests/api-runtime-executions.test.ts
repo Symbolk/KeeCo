@@ -57,7 +57,7 @@ describePg('workflow executions surface (PostgreSQL)', () => {
     });
     expect(started.statusCode).toBe(201);
     const executionId = started.json().id as string;
-    expect(executionId).toMatch(/^wexec_/);
+    expect(executionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
 
     const listed = await app.inject({ url: '/api/runtime/v1/executions' });
     expect(listed.statusCode).toBe(200);

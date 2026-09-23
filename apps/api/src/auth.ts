@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { MonitorService } from '@keeco/monitor';
+import { isEntityId } from '@keeco/ids';
 import {
   changePasswordRequestSchema,
   loginRequestSchema,
@@ -564,7 +565,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
   // The unguessable receipt remains usable after its owner's session is erased.
   app.get('/api/v1/account/deletion-status', async (request, reply) => {
     const id = (request.query as { id?: string }).id ?? '';
-    if (!/^del_[a-f0-9]{32}$/.test(id))
+    if (!isEntityId(id) && !/^del_[a-f0-9]{32}$/.test(id))
       return reply.code(404).send({ error: 'Deletion receipt not found' });
     const deletion = await options.cleanup?.status(id);
     if (!deletion) return reply.code(404).send({ error: 'Deletion receipt not found' });
@@ -573,7 +574,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
 
   app.get('/api/v1/account/closure-status', async (request, reply) => {
     const id = (request.query as { id?: string }).id ?? '';
-    if (!/^acl_[a-f0-9]{32}$/.test(id))
+    if (!isEntityId(id) && !/^acl_[a-f0-9]{32}$/.test(id))
       return reply.code(404).send({ error: 'Closure receipt not found' });
     const closure = await options.accounts?.closureStatus(id);
     if (!closure) return reply.code(404).send({ error: 'Closure receipt not found' });

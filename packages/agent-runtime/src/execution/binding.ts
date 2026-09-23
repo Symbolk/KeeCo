@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { assertBoundGraph, modelForBoundCall, type BoundGraph } from './graph-binding.js';
 import type { RunBudget } from '@keeco/contracts';
 import {
@@ -557,7 +558,7 @@ export function bindingClosureDigest(binding: Omit<ExecutionBinding, 'closureDig
 }
 
 export function newBindingId(): string {
-  return `bnd_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+  return newEntityId();
 }
 
 /**

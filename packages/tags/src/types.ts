@@ -1,3 +1,5 @@
+import { newEntityId } from '@keeco/ids';
+
 /**
  * Global tag domain types (P21a), ported from the legacy Go
  * `tags/domain/tag.go`. Tags are platform-global, case-insensitively
@@ -84,16 +86,8 @@ export class TagsError extends Error {
   }
 }
 
-/** Legacy random id: 12 alphanumerics (schema CHECK ^[A-Za-z0-9]{12}$). */
-const TAG_ID_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-
-export function newTagId(randomBytes: (length: number) => Uint8Array): string {
-  const bytes = randomBytes(12);
-  let id = '';
-  for (const byte of bytes) {
-    id += TAG_ID_ALPHABET[byte % TAG_ID_ALPHABET.length];
-  }
-  return id;
+export function newTagId(_randomBytes: (length: number) => Uint8Array): string {
+  return newEntityId();
 }
 
 export function tagLabelKey(label: string): string {

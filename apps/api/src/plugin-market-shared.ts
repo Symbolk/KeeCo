@@ -1,4 +1,5 @@
-import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 /**
@@ -129,7 +130,7 @@ function sortValue(value: unknown): unknown {
 }
 
 export const digestOf = (value: unknown): string => `sha256:${sha256Hex(canonicalJson(value))}`;
-export const newId = (prefix: string): string => `${prefix}-${randomUUID()}`;
+export const newId = (_prefix: string): string => newEntityId();
 export const isDigest = (value: string): boolean => /^sha256:[0-9a-f]{64}$/.test(value);
 
 // ---------------------------------------------------------------------------

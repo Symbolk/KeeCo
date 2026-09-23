@@ -1,4 +1,5 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { hashGatewayToken } from './hashing.js';
 import {
   CURRENT_HASH_SCHEME,
@@ -338,7 +339,7 @@ export class GovernedGatewayKeyService {
       const now = this.now().toISOString();
       const purpose = command.purpose ?? 'general';
       const record: GatewayApiKeyRecord = {
-        id: `gk_${randomUUID()}`,
+        id: newEntityId(),
         tenantId: actor.tenantId,
         // Attribution: the grant's owner, never the acting principal.
         userId: grant.ownerUserId,
@@ -444,7 +445,7 @@ export class GovernedGatewayKeyService {
       const deadline = new Date(now.getTime() + hours * 3_600_000);
       const token = generateToken();
       const purpose: GatewayKeyPurpose = 'general';
-      const successorId = `gk_${randomUUID()}`;
+      const successorId = newEntityId();
       const rotated = await this.transactor.within(async (tx) => {
         // Round 20 FK ordering: gateway_api_keys_replacement_key_id_fkey is
         // immediate, so the successor row must EXIST before the old key's

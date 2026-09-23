@@ -123,6 +123,13 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
         await client.query(`SET search_path TO "${schemaName}"`);
         await client.query(await readFile(await migrationFile('0040'), 'utf8'));
         await client.query(await readFile(await migrationFile('0041'), 'utf8'));
+        // Match the forward-compatible ID constraint used by current writers.
+        await client.query(`
+          ALTER TABLE identity_service_accounts DROP CONSTRAINT identity_service_accounts_id_check;
+          ALTER TABLE identity_service_accounts ADD CONSTRAINT identity_service_accounts_id_check
+            CHECK (id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+              OR id ~ '^[A-Za-z0-9]{12}$');
+        `);
       } finally {
         client.release();
       }

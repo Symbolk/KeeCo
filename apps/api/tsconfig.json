@@ -35,6 +35,9 @@
       "path": "../../packages/identity"
     },
     {
+      "path": "../../packages/ids"
+    },
+    {
       "path": "../../packages/knowledge"
     },
     {

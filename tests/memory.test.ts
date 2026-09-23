@@ -38,7 +38,7 @@ function contractSuite(label: string, make: () => Promise<{ service: MemoryServi
       });
       expect(first.scope).toBe('tenant');
       expect(first.enabled).toBe(true);
-      expect(first.id).toMatch(/^[A-Za-z0-9]{12}$/);
+      expect(first.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
       const second = await service.create(tenant, {
         name: 'beta',
         description: 'd',

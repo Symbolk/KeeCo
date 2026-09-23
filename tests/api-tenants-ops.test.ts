@@ -57,7 +57,7 @@ describePg('tenants + ops center surfaces (PostgreSQL)', () => {
     });
     expect(created.statusCode).toBe(201);
     const tenantId = created.json().id as string;
-    expect(tenantId).toMatch(/^tnt_/);
+    expect(tenantId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     // D7: the center-surface creation path always lands organization tenants.
     expect(created.json().kind).toBe('organization');
 

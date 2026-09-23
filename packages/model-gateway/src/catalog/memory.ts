@@ -1,3 +1,4 @@
+import { newEntityId } from '@keeco/ids';
 import type {
   GrantRecord,
   ModelPreferenceRecord,
@@ -253,7 +254,7 @@ export class InMemoryModelCatalogStore implements ModelCatalogStore {
       ...input,
       complianceTags: [...input.complianceTags],
       protocolCapabilities: clone(input.protocolCapabilities),
-      id: `route_${Math.random().toString(36).slice(2, 12)}`,
+      id: newEntityId(),
       routeKind: 'catalog_default',
       createdAt: now,
       updatedAt: now
@@ -289,7 +290,7 @@ export class InMemoryModelCatalogStore implements ModelCatalogStore {
       ...input,
       complianceTags: [...input.complianceTags],
       protocolCapabilities: clone(input.protocolCapabilities),
-      id: `route_${Math.random().toString(36).slice(2, 12)}`,
+      id: newEntityId(),
       routeKind: 'manual',
       createdAt: now,
       updatedAt: now
@@ -363,7 +364,7 @@ export class InMemoryModelCatalogStore implements ModelCatalogStore {
   ): Promise<ProtocolCheckRecord> {
     const record: ProtocolCheckRecord = {
       ...input,
-      id: `check_${Math.random().toString(36).slice(2, 12)}`,
+      id: newEntityId(),
       createdAt: new Date()
     };
     this.checks.push(record);

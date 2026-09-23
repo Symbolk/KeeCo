@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { PluginInstallationRecord, PluginScopeKind } from './types.js';
 import type {
   StandardActor,
@@ -90,7 +91,7 @@ export class StandardPluginService {
     detail: Record<string, unknown> = {}
   ): void {
     state.audits.push({
-      id: randomUUID(),
+      id: newEntityId(),
       tenantId: actor.tenantId,
       actorId: actor.subjectId,
       actorKind: actor.subjectKind,
@@ -144,7 +145,7 @@ export class StandardPluginService {
         return old;
       }
       const created = {
-        id: randomUUID(),
+        id: newEntityId(),
         tenantId: actor.tenantId,
         idempotencyKey,
         digest: supply.digest,
@@ -219,7 +220,7 @@ export class StandardPluginService {
             .sort((a, b) => b.sequence - a.sequence)[0];
           if ((head?.digest ?? null) !== expectedHeadDigest)
             fail('conflict', 'Package head changed; review and supply its explicit digest');
-          const packageId = `pp_${randomUUID()}`;
+          const packageId = newEntityId();
           result = {
             packageId,
             tenantId: actor.tenantId,
@@ -385,7 +386,7 @@ export class StandardPluginService {
       }
       const now = this.now().toISOString();
       const row: PluginInstallationRecord = {
-        id: `pi_${randomUUID()}`,
+        id: newEntityId(),
         tenantId: actor.tenantId,
         packageId: target.packageId,
         scopeKind,
@@ -498,7 +499,7 @@ export class StandardPluginService {
     await this.checkAssets(actor, snapshot.revision.assets);
     for (const component of snapshot.revision.components) this.owner(component.kind);
     await this.authorize(actor, 'enable', { installationId: id });
-    const operationId = randomUUID();
+    const operationId = newEntityId();
     await this.store.transactStandard(actor.tenantId, (state) => {
       const { row, control } = installation(state, id);
       cas(row, expectedControlVersion);
@@ -645,7 +646,7 @@ export class StandardPluginService {
       installationId: id,
       ...(targetPackageId ? { targetPackageId } : {})
     });
-    const operationId = randomUUID();
+    const operationId = newEntityId();
     await this.store.transactStandard(actor.tenantId, (state) => {
       const { row, control } = installation(state, id);
       cas(row, expected);

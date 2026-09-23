@@ -27,7 +27,7 @@ import {
   ModelPublicationRevisionService,
   PgModelPublicationRevisionStore
 } from '@keeco/model-gateway';
-import { createHash, randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { createServer } from 'node:http';
 import type { IncomingMessage } from 'node:http';
 import { existsSync } from 'node:fs';
@@ -1785,8 +1785,7 @@ export async function buildApp(
   // collaboration binding surfaces. Database-backed only; without a pool the
   // routes stay unmounted (honest 404), like the legacy module.
   const matterIdClock = (): Date => new Date();
-  const matterIds = (prefix: string): string =>
-    `${prefix}_${createHash('sha256').update(`${prefix}:${matterIdClock().toISOString()}:${Math.random()}`).digest('hex').slice(0, 24)}`;
+  const matterIds = (_prefix: string): string => newEntityId();
   const matter = pool
     ? new MatterService({
         store: PgMatterStore.forPool(pool),
@@ -1804,7 +1803,7 @@ export async function buildApp(
             redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]']
           },
     logController: new LogController({ disableRequestLogging: true }),
-    genReqId: () => randomUUID(),
+    genReqId: () => newEntityId(),
     requestIdHeader: false,
     bodyLimit: 65536,
     // Every long-lived surface owns an explicit preClose hook (SSE, WebSocket,

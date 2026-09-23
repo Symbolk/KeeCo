@@ -1,4 +1,5 @@
 import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
+import { newEntityId } from '@keeco/ids';
 import { checkAttemptBudget, checkCallBudget } from '../domain/state.js';
 import type {
   AttemptRecord,
@@ -516,7 +517,7 @@ export class InMemoryRunStore implements RunStore {
         }
         const target = selected ?? null;
         const attempt: AttemptRecord = {
-          id: `att_${entry.id}_${Math.random().toString(36).slice(2, 10)}`,
+          id: newEntityId(),
           callId: call.id,
           runId: run.id,
           generation: run.leaseGeneration,

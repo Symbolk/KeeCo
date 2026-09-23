@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { GraphRunDriver, hasGraphDriverState, type GraphExecutionPort } from './graph/run.js';
 import type { ExecutionReceipt, RunBudget, RunSubmit, SideEffect } from '@keeco/contracts';
 import { runBudgetSchema, toolApprovalModeSchema } from '@keeco/contracts';
@@ -292,14 +293,13 @@ export class AgentRunService {
     this.scopeValue = options.scope;
     this.principalScope = options.principalScope ?? false;
     this.skipUnserviceable = options.skipUnserviceable ?? false;
-    this.workerId = options.workerId ?? `worker-${randomUUID().slice(0, 8)}`;
+    this.workerId = options.workerId ?? newEntityId();
     this.leaseTtlMs = options.leaseTtlMs ?? 120_000;
     this.maxConcurrentAttempts = Math.max(1, Math.floor(options.maxConcurrentAttempts ?? 1));
     this.leaseRenewIntervalMs =
       options.leaseRenewIntervalMs ?? Math.max(500, Math.floor(this.leaseTtlMs / 3));
     this.now = options.now ?? (() => new Date());
-    this.makeId =
-      options.makeId ?? ((prefix) => `${prefix}_${randomUUID().replace(/-/g, '').slice(0, 24)}`);
+    this.makeId = options.makeId ?? (() => newEntityId());
     this.onObservation = options.onObservation ?? (() => undefined);
     this.defaultBudget = options.defaultBudget ?? DEFAULT_BUDGET;
     this.admission = options.admission ?? runDeclaredToolsAdmissionPolicy();

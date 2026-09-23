@@ -5,6 +5,7 @@ import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
+import { newEntityId } from '@keeco/ids';
 import {
   DuplicateEmailError,
   IdentityService,
@@ -27,7 +28,6 @@ interface StackHandle {
 }
 
 function makeService(handle: StackHandle, clockMs: { value: number }, maxAttempts = 3) {
-  let idSeq = 0;
   return new IdentityService({
     store: handle.store,
     tenantId: 'tenant-a',
@@ -35,7 +35,7 @@ function makeService(handle: StackHandle, clockMs: { value: number }, maxAttempt
     rememberMeTtlMs: 3_600_000,
     throttle: new LoginThrottle({ maxAttempts, lockoutMs: 900_000, now: () => clockMs.value }),
     now: () => new Date(clockMs.value),
-    makeId: (prefix) => `${prefix}_${(idSeq++).toString(36).padStart(8, '0')}`
+    makeId: () => newEntityId()
   });
 }
 
@@ -65,7 +65,7 @@ function identityContract(
         displayName: 'Alice',
         password: 'correct-horse-battery'
       });
-      expect(user.id).toMatch(/^usr_/);
+      expect(user.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
       expect(user.email).toBe('alice@example.com');
       expect(user.roles).toEqual(['member']);
       expect(user.status).toBe('active');

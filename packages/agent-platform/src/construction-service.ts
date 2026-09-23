@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { adapterForKind, type SourceAdapter } from './construction-sources.js';
 import {
   artifactSupplyChainPending,
@@ -748,7 +749,7 @@ export class ConstructionService {
     }
     const now = this.now();
     const revisionBase = {
-      id: `arev_${randomUUID().replace(/-/g, '').slice(0, 23)}`,
+      id: newEntityId(),
       tenantId: execution.run.tenantId,
       agentId: execution.run.agentId,
       sourceKind: execution.input.source.kind as 'git' | 'oci',

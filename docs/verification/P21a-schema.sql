@@ -150,7 +150,7 @@ CREATE INDEX branding_audit_log_resource_time_idx
 -- ---------------------------------------------------------------------------
 
 CREATE TABLE global_tags (
-  id text PRIMARY KEY CHECK (id ~ '^[A-Za-z0-9]{12}$'),
+  id text PRIMARY KEY CHECK (id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' OR id ~ '^[A-Za-z0-9]{12}$'),
   label text NOT NULL CHECK (btrim(label) <> '' AND length(label) <= 100),
   -- lower(trim(label)), maintained by the store on every label write (the
   -- code-side tagLabelKey); UNIQUE adjudicates create/update conflicts as

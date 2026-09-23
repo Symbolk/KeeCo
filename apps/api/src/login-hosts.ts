@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
+import { newEntityId } from '@keeco/ids';
 import { SecretsBox } from '@keeco/secrets';
 
 /**
@@ -165,7 +166,7 @@ export function registerLoginHostRoutes(
     }
     const isDefault = body['isDefault'] === true;
     const smtpPassword = typeof body['smtpPassword'] === 'string' ? body['smtpPassword'] : '';
-    const id = `host_${hostname.replace(/[^a-z0-9]/g, '_').slice(0, 40)}`;
+    const id = newEntityId();
     const existing = (
       await pool.query<QueryResultRow>(`SELECT id FROM platform_login_hosts WHERE hostname = $1`, [
         hostname

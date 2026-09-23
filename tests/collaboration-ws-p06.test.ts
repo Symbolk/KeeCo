@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { newEntityId } from '@keeco/ids';
 import Fastify, { type FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
 import WebSocket from 'ws';
@@ -60,8 +61,7 @@ async function makeStack(
   executeOnKick = true
 ): Promise<Stack> {
   const runtime = await createPlatformRuntime(64);
-  let idSeq = 0;
-  const makeId = (prefix: string) => `${prefix}_p6${(idSeq++).toString(36).padStart(6, '0')}`;
+  const makeId = () => newEntityId();
   const runStore = new InMemoryRunStore();
   const store = new InMemoryCollaborationStore();
   const context = withContext
@@ -267,7 +267,7 @@ describe('P06 legacy runtime commands', () => {
       expect(admitted['kind']).toBe('ack');
       const payload = admitted['payload'] as Record<string, unknown>;
       const collaborationId = String(payload['collaborationId']);
-      expect(collaborationId).toMatch(/^colb_[0-9a-f]{24}$/);
+      expect(collaborationId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
       expect((await stack.collab.getCollaboration(collaborationId))?.title).toBe(
         'Create the collaboration with this first r…'
       );
@@ -382,7 +382,7 @@ describe('P06 legacy runtime commands', () => {
     });
     const [run] = await stack.collab.listOuterRuns(collaborationId, 10);
     expect(run?.branches?.[0]?.tools).toEqual(['test.echo', plugin.capability]);
-    expect(run?.requestKey).toMatch(/^plan-confirm:plan_.*:r1$/);
+    expect(run?.requestKey).toMatch(/^plan-confirm:[0-9a-f-]{36}:r1$/);
     expect(await projectedLegacyRunView(stack.collab, run!)).toMatchObject({
       capabilityMode: 'manual',
       plugins: selection.plugins
@@ -507,7 +507,7 @@ describe('P06 legacy runtime commands', () => {
       run: { capabilityMode: 'auto', plugins: selection, requestedPlugins: selection }
     });
     const [run] = await stack.collab.listOuterRuns(collaborationId, 10);
-    expect(run?.requestKey).toMatch(/^plan-confirm:plan_.*:r1$/);
+    expect(run?.requestKey).toMatch(/^plan-confirm:[0-9a-f-]{36}:r1$/);
     expect(run?.branches?.[0]?.tools).toEqual([
       'test.echo',
       'plugin.plugin-one',
@@ -1179,7 +1179,7 @@ describe('P06 legacy runtime commands', () => {
       targetRunId: run.id
     });
     const steeredPayload = steered['payload'] as Record<string, unknown>;
-    expect(String(steeredPayload['inputId'])).toMatch(/^msg_/);
+    expect(String(steeredPayload['inputId'])).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect((await stack.collab.getOuterRun(run.id))?.waiting).toBeNull();
 
     // steer without a waiting target → input_not_steerable.
@@ -1465,7 +1465,7 @@ describe('P06 legacy runtime commands', () => {
       collaborationId,
       memoryStatus: 'unavailable'
     });
-    expect(String(ackPayload['cycleId'])).toMatch(/^cmp_[0-9a-f]{32}$/);
+    expect(String(ackPayload['cycleId'])).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
 
     const lifecycle = frames.filter((frame) => frame['type'] === 'lifecycle.event');
     const stages = lifecycle.map(

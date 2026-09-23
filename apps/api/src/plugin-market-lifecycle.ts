@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
+import { isEntityId } from '@keeco/ids';
 import {
   StandardPluginError,
   type StandardActor,
@@ -83,8 +84,9 @@ const standardActor = (actor: { tenantId: string; userId: string }): StandardAct
 });
 
 const standardOperationHandle = (value: string): { id: string; version: number } | null => {
-  const match = /^standard:(pi_[0-9a-f-]{36}):(\d+)$/.exec(value);
+  const match = /^standard:([0-9a-f-]{36}|pi_[0-9a-f-]{36}):(\d+)$/.exec(value);
   if (!match) return null;
+  if (!isEntityId(match[1]) && !/^pi_[0-9a-f-]{36}$/.test(match[1]!)) return null;
   const version = Number(match[2]);
   return Number.isSafeInteger(version) && version > 0 ? { id: match[1]!, version } : null;
 };

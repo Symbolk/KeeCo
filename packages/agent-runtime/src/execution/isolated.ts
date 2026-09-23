@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -594,7 +594,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
     command: ExecutionCommand,
     timeoutMs: number
   ): Promise<CallResponse> {
-    const id = `sbx_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    const id = newEntityId();
     const line = `${JSON.stringify({
       id,
       capabilityId: command.capabilityId,

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 
@@ -71,7 +71,7 @@ export function registerAgentConvRoutes(
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
     const body = (request.body ?? {}) as Record<string, unknown>;
-    const id = `conv_${randomUUID().slice(0, 16)}`;
+    const id = newEntityId();
     const inserted = (
       await pool.query<QueryResultRow>(
         `INSERT INTO agent_conversations (id, tenant_id, user_id, agent_id, agent_name, model_id, model_name, title)
@@ -163,7 +163,7 @@ export function registerAgentConvRoutes(
       return reply
         .code(404)
         .send({ error: { code: 'not_found', message: 'Conversation not found.' } });
-    const msgId = `msg_${randomUUID().slice(0, 16)}`;
+    const msgId = newEntityId();
     const content = String(body['content'] ?? '');
     const inserted = (
       await pool.query<QueryResultRow>(
@@ -237,12 +237,12 @@ export function registerAgentConvRoutes(
         .code(400)
         .send({ error: { code: 'invalid_request', message: 'baseModelName is required.' } });
     }
-    const id = `spec_${baseName.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 40)}`;
+    const id = newEntityId();
     const inserted = (
       await pool.query<QueryResultRow>(
         `INSERT INTO model_specs (id, tenant_id, vendor, publisher, official_name, base_model_name, display_name, context_window, max_output)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-       ON CONFLICT (id) DO UPDATE SET updated_at = now()
+       ON CONFLICT (tenant_id, base_model_name) DO UPDATE SET updated_at = now()
        RETURNING *`,
         [
           id,

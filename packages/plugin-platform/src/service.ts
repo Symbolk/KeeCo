@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { PluginActivationHandle, PluginActivator } from './activation.js';
 import { lockDependencies } from './dependencies.js';
 import type { PluginPlatformStore } from './port.js';
@@ -75,6 +75,45 @@ export class PluginPlatformService {
     this.now = options.now ?? (() => new Date());
   }
 
+  /** A persisted active row alone does not prove this process owns its resources. */
+  isOwnedActive(id: string): boolean {
+    return this.handles.has(id);
+  }
+
+  /** Reassemble a previously active installation after process restart. */
+  async resumeActive(tenantId: string, id: string): Promise<PluginInstallationRecord> {
+    const installation = await this.requireInstallation(tenantId, id);
+    if (
+      installation.desiredState !== 'enabled' ||
+      installation.observedState !== 'active' ||
+      installation.revokedAt !== null
+    ) {
+      throw new PluginPlatformError('plugin_invalid_state', 'installation is not active');
+    }
+    if (this.handles.has(id)) return installation;
+    const pkg = await this.requirePackage(tenantId, installation.packageId);
+    if (pkg.trust !== 'trusted' || pkg.status !== 'available' || !this.activator) {
+      throw new PluginPlatformError(
+        'plugin_activation_failed',
+        'active installation cannot be reassembled in this process'
+      );
+    }
+    try {
+      this.handles.set(id, await this.activator.activate(pkg, installation));
+    } catch (error) {
+      await this.store.updateInstallation(tenantId, id, installation.controlVersion, {
+        observedState: 'failed',
+        lastError: error instanceof Error ? error.name : 'activation_error',
+        updatedAt: this.now().toISOString()
+      });
+      throw new PluginPlatformError(
+        'plugin_activation_failed',
+        'active installation reassembly failed; installation is marked failed'
+      );
+    }
+    return installation;
+  }
+
   /** Import metadata. No code runs, no bytes are fetched (P13 owns bytes). */
   async registerPackage(input: RegisterPackageInput): Promise<PluginPackageRecord> {
     if (input.sourceNamespace === 'agent-plugins')
@@ -94,7 +133,7 @@ export class PluginPlatformService {
       );
     }
     const record: PluginPackageRecord = {
-      id: `pp_${randomUUID()}`,
+      id: newEntityId(),
       tenantId: input.tenantId,
       sourceNamespace: input.sourceNamespace,
       packageKey: input.packageKey,
@@ -169,7 +208,7 @@ export class PluginPlatformService {
 
     const now = this.now().toISOString();
     const record: PluginInstallationRecord = {
-      id: `pi_${randomUUID()}`,
+      id: newEntityId(),
       tenantId: input.tenantId,
       packageId: pkg.id,
       scopeKind: input.scopeKind,
@@ -203,7 +242,8 @@ export class PluginPlatformService {
     if (installation.observedState === 'tombstoned') {
       throw new PluginPlatformError('plugin_invalid_state', 'installation was uninstalled');
     }
-    if (installation.observedState === 'active') return installation; // already on
+    if (installation.observedState === 'active')
+      return this.activator ? this.resumeActive(tenantId, id) : installation;
     const pkg = await this.requirePackage(tenantId, installation.packageId);
     if (pkg.trust !== 'trusted') {
       throw new PluginPlatformError(

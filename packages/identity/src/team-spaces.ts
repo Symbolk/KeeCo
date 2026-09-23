@@ -1,4 +1,5 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { Pool, PoolClient } from 'pg';
 import {
   authenticationAudit,
@@ -68,7 +69,7 @@ export class TeamSpaceService {
     name = name.trim();
     if (!name || name.length > 128) throw new TeamSpaceError('invalid_team_input');
     return this.within(sourceUserId, async (client, account) => {
-      const id = `team_${randomUUID()}`;
+      const id = newEntityId();
       await client.query("INSERT INTO identity_tenants(id,name,kind) VALUES ($1,$2,'team')", [
         id,
         name
@@ -108,7 +109,7 @@ export class TeamSpaceService {
       await this.team(client, teamId);
       const owner = await this.member(client, account.account_id, teamId, true);
       const token = randomBytes(32).toString('base64url');
-      const id = `tinv_${randomUUID()}`;
+      const id = newEntityId();
       const expiresAt = new Date(Date.now() + expiresInHours * 3_600_000).toISOString();
       await client.query(
         `INSERT INTO identity_team_invitations(id,tenant_id,token_hash,created_by,expires_at)
@@ -370,7 +371,7 @@ export class TeamSpaceService {
       [teamId, account.email]
     );
     if (conflict.rowCount) throw new TeamSpaceError('identity_conflict');
-    const id = `usr_${randomUUID()}`;
+    const id = newEntityId();
     await client.query(
       'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES ($1,$2,$3)',
       [id, account.account_id, teamId]

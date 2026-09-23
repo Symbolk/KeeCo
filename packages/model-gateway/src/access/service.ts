@@ -1,4 +1,5 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { GatewayApiKeyStore } from './port.js';
 import { hashGatewayToken, isPlausibleToken, lookupDigests, schemeMatches } from './hashing.js';
 import {
@@ -130,7 +131,7 @@ export class GatewayKeyService {
       const now = this.now().toISOString();
       const purpose = input.purpose ?? 'general';
       const record: GatewayApiKeyRecord = {
-        id: `gk_${randomUUID()}`,
+        id: newEntityId(),
         tenantId: input.tenantId,
         userId: input.userId ?? null,
         name: input.name,

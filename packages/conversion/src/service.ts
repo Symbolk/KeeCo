@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { authoringPluginKey } from './authoring.js';
 import { CONSTRUCTION_PROMPT_MAX_RUNES, constructionPrompt } from './brief.js';
 import { experienceConstructionPrompt, experiencePrompt, isValidExperience } from './experience.js';
@@ -136,8 +136,8 @@ export class ConversionService {
     this.receipts = deps.receipts;
     this.products = deps.products;
     this.now = deps.now ?? (() => new Date());
-    this.newId = deps.newId ?? (() => randomUUID());
-    this.instanceId = deps.instanceId ?? `conversion-${randomUUID()}`;
+    this.newId = deps.newId ?? (() => newEntityId());
+    this.instanceId = deps.instanceId ?? newEntityId();
     this.sweepIntervalMs = deps.sweepIntervalMs ?? 2000;
     this.leaseTtlMs = deps.leaseTtlMs ?? 30_000;
     this.sweepBatch = deps.sweepBatch ?? 8;

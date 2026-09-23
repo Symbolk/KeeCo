@@ -2,7 +2,7 @@ import {
   registerAgentExecutionRoutes,
   type AgentExecutionRoutesOptions
 } from './native-agent-executions.js';
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 
@@ -89,7 +89,7 @@ export function registerRuntimeExecRoutes(
         .code(400)
         .send({ error: { code: 'invalid_request', message: 'workflowId is required.' } });
     }
-    const id = `wexec_${randomUUID().slice(0, 16)}`;
+    const id = newEntityId();
     const inserted = (
       await pool.query<QueryResultRow>(
         `INSERT INTO workflow_executions (id, tenant_id, workflow_id, created_by)

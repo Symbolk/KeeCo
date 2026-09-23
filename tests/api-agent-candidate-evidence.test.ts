@@ -110,7 +110,7 @@ describe('candidate evidence route contract', () => {
     const values = response.json() as Record<string, unknown>[];
     expect(values).toHaveLength(1);
     const evidence = values[0]!;
-    expect(evidence['id']).toMatch(/^evd_/);
+    expect(evidence['id']).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect(evidence['agentId']).toBe(agentId);
     expect(evidence['candidateId']).toBe(candidateId);
     expect(evidence['suite']).toBe('suite-smoke');

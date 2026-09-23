@@ -1,4 +1,5 @@
 import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
+import { newEntityId } from '@keeco/ids';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { checkAttemptBudget, checkCallBudget, isTerminalRun } from '../domain/state.js';
 import type {
@@ -737,7 +738,7 @@ export class PgRunStore implements RunStore {
           continue;
         }
         const target = selected ?? null;
-        const attemptId = `att_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`;
+        const attemptId = newEntityId();
         const leaseExpiresAt = new Date(input.now.getTime() + input.leaseTtlMs);
         const attempt = (
           await client.query<AttemptRow>(

@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { isIP } from 'node:net';
 import type {
   StandardActor,
@@ -134,7 +135,7 @@ async function raceAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
  * This class binds them durably and refuses whenever any of them cannot be re-verified.
  */
 export class InstalledMcpOwner implements StandardResourceOwner {
-  readonly ownerId = randomUUID();
+  readonly ownerId = newEntityId();
   private readonly live = new Map<string, LiveBinding>();
   private closed = false;
   private readonly closeTimeoutMs: number;

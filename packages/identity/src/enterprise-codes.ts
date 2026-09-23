@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { normalizeEmail } from './store.js';
 import {
@@ -98,8 +99,7 @@ export class EnterpriseCodeService {
   constructor(options: EnterpriseCodeServiceOptions) {
     this.pool = options.pool;
     this.now = options.now ?? (() => new Date());
-    this.makeId =
-      options.makeId ?? ((prefix: string) => `${prefix}_${randomBytes(12).toString('hex')}`);
+    this.makeId = options.makeId ?? (() => newEntityId());
   }
 
   /**

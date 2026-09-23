@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { Service, type Context, type Plugin } from 'cordis';
 import { z } from 'zod';
 import type { MonitorSnapshot, RuntimeEvent } from '@keeco/contracts';
@@ -18,7 +18,7 @@ export type MonitorConfig = z.infer<typeof monitorConfigSchema>;
 
 /** Diagnostic ring only. Never use this cache for execution recovery or accounting. */
 export class MonitorService extends Service {
-  readonly instanceId = randomUUID();
+  readonly instanceId = newEntityId();
   private sequence = 0n;
   private events: RuntimeEvent[] = [];
   private listeners = new Set<() => void>();

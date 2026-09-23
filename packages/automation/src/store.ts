@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { Pool, PoolClient } from 'pg';
 import { nextOccurrence, normalizeSchedule } from './schedule.js';
 import {
@@ -84,7 +84,7 @@ const conflict = () =>
   );
 const boundedLimit = (value: number) =>
   Number.isFinite(value) ? Math.min(200, Math.max(1, Math.floor(value))) : 50;
-const id = (prefix: string) => `${prefix}_${randomUUID().replaceAll('-', '')}`;
+const id = (_prefix: string) => newEntityId();
 
 /** PostgreSQL is the only work authority. No in-memory timers or queues own occurrences. */
 export class PgAutomationStore {

@@ -1,3 +1,4 @@
+import { newEntityId } from '@keeco/ids';
 import type {
   AcpConnectionRecord,
   AcpPermissionOptionView,
@@ -205,7 +206,6 @@ export class InMemoryAcpProtocolStore implements AcpProtocolStore {
   private readonly permissionRequests = new Map<string, AcpPermissionRequestRecord>();
   private readonly turnIdsBySession = new Map<string, string[]>();
   private readonly pendingPermissionsByConnection = new Map<string, Set<string>>();
-  private seq = 0;
   private queue: Promise<unknown> = Promise.resolve();
 
   private transaction<T>(work: () => Promise<T> | T): Promise<T> {
@@ -214,9 +214,8 @@ export class InMemoryAcpProtocolStore implements AcpProtocolStore {
     return run;
   }
 
-  private nextId(prefix: string): string {
-    this.seq += 1;
-    return `${prefix}-${this.seq.toString(36).padStart(6, '0')}${Math.random().toString(36).slice(2, 8)}`;
+  private nextId(_prefix: string): string {
+    return newEntityId();
   }
 
   async openConnection(input: {

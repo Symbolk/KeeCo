@@ -6,6 +6,7 @@ import type {
   CollaborationService,
   ParticipantRecord
 } from '@keeco/collaboration';
+import { roleAllowed } from '@keeco/collaboration';
 import type { SessionGuard, SessionPrincipal } from './session-auth.js';
 import { projectedLegacyRunView, toLegacyRunView } from './collaboration-ws.js';
 
@@ -153,8 +154,33 @@ export function registerCollaborationLegacyRoutes(
     if (!principal) return true;
     const member = await service.membership(collaborationId, 'human', principal.user.id);
     const record = await service.getCollaboration(collaborationId);
-    if (member?.status === 'active' && record?.tenantId === principal.user.tenantId) return true;
+    if (
+      member?.status === 'active' &&
+      record?.tenantId === principal.user.tenantId &&
+      record.workspaceId === (options.workspaceId ?? 'default')
+    )
+      return true;
     await flatError(reply, request, 403, 'forbidden', 'not a participant of this collaboration');
+    return false;
+  };
+
+  const participantManagerOrForbidden = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    principal: SessionPrincipal | null,
+    collaborationId: string
+  ): Promise<boolean> => {
+    if (!principal) return true;
+    const record = await service.getCollaboration(collaborationId);
+    const member = await service.membership(collaborationId, 'human', principal.user.id);
+    if (
+      record?.tenantId === principal.user.tenantId &&
+      record.workspaceId === (options.workspaceId ?? 'default') &&
+      member &&
+      roleAllowed(member.role, 'participant.add')
+    )
+      return true;
+    await flatError(reply, request, 403, 'forbidden', 'not allowed to manage collaborators');
     return false;
   };
 
@@ -316,6 +342,8 @@ export function registerCollaborationLegacyRoutes(
       );
     if (!(await service.getCollaboration(collaborationId)))
       return flatError(reply, request, 404, 'collaboration_not_found', 'no such collaboration');
+    if (!(await participantManagerOrForbidden(request, reply, principal, collaborationId)))
+      return reply;
     const actorType: 'human' | 'agent' | 'service' = 'human';
     const actorId = principal ? principal.user.id : '';
     const result = await service.addParticipant({
@@ -338,7 +366,8 @@ export function registerCollaborationLegacyRoutes(
     return reply.code(201).send({ collaborator: toCollaboratorView(result.participant) });
   });
 
-  // POST /api/self/v1/collaborators/join → the session user joins as contributor
+  // POST /api/self/v1/collaborators/join → return an existing invitation;
+  // knowledge of a collaboration ID must not create a new membership.
   app.post('/api/self/v1/collaborators/join', async (request, reply) => {
     const principal = await principalOf(request, reply);
     if (guard && !principal) return reply;
@@ -346,16 +375,27 @@ export function registerCollaborationLegacyRoutes(
     const collaborationId = text(body['collaborationId']);
     if (!collaborationId)
       return flatError(reply, request, 400, 'invalid_request', 'collaborationId is required');
-    if (!(await service.getCollaboration(collaborationId)))
+    const record = await service.getCollaboration(collaborationId);
+    if (!record)
       return flatError(reply, request, 404, 'collaboration_not_found', 'no such collaboration');
+    if (principal) {
+      const member = await service.membership(collaborationId, 'human', principal.user.id);
+      if (
+        record.tenantId !== principal.user.tenantId ||
+        record.workspaceId !== (options.workspaceId ?? 'default') ||
+        !member
+      )
+        return flatError(reply, request, 403, 'forbidden', 'no invitation to this collaboration');
+      return reply.code(200).send({ collaborator: toCollaboratorView(member) });
+    }
     const result = await service.addParticipant({
       collaborationId,
       principalType: 'human',
-      principalId: principal ? principal.user.id : '',
+      principalId: '',
       role: 'contributor',
       participantScope: 'collaboration',
       actorType: 'human',
-      actorId: principal ? principal.user.id : ''
+      actorId: ''
     });
     if (result.outcome === 'rejected')
       return flatError(reply, request, 403, 'participant_refused', result.reason);
@@ -380,6 +420,8 @@ export function registerCollaborationLegacyRoutes(
       );
     if (!(await service.getCollaboration(collaborationId)))
       return flatError(reply, request, 404, 'collaboration_not_found', 'no such collaboration');
+    if (!(await participantManagerOrForbidden(request, reply, principal, collaborationId)))
+      return reply;
     const removed = await service.removeParticipant({
       collaborationId,
       principalType: principalType === 'agent' ? 'agent' : 'human',

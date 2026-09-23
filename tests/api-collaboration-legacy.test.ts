@@ -442,6 +442,135 @@ describe('legacy read models with an active session guard', () => {
     });
     expect((outsiderList.json() as { data: unknown[] }).data).toHaveLength(0);
   });
+
+  it('does not let a known collaboration ID grant or revoke membership', async () => {
+    const { server, collab } = await guardedApp();
+    const created = await collab.createCollaboration({
+      kind: 'group',
+      purpose: 'general',
+      title: 'private',
+      ownerId: 'user-1'
+    });
+    const headers = { 'x-test-user': 'user-2' };
+    const join = await server.inject({
+      method: 'POST',
+      url: '/api/self/v1/collaborators/join',
+      headers,
+      payload: { collaborationId: created.id }
+    });
+    const add = await server.inject({
+      method: 'POST',
+      url: '/api/self/v1/collaborators',
+      headers,
+      payload: {
+        collaborationId: created.id,
+        principalType: 'human',
+        principalId: 'user-2',
+        role: 'owner'
+      }
+    });
+    const remove = await server.inject({
+      method: 'POST',
+      url: '/api/self/v1/collaborators/remove',
+      headers,
+      payload: { collaborationId: created.id, principalType: 'human', principalId: 'user-1' }
+    });
+
+    for (const response of [join, add, remove]) {
+      expect(response.statusCode).toBe(403);
+      expect(response.json().error.code).toBe('forbidden');
+    }
+    expect(await collab.membership(created.id, 'human', 'user-2')).toBeNull();
+    expect((await collab.membership(created.id, 'human', 'user-1'))?.status).toBe('active');
+  });
+
+  it('keeps the legacy read and membership writes inside the configured workspace', async () => {
+    const { server, collab } = await guardedApp();
+    const created = await collab.createCollaboration(
+      { kind: 'group', purpose: 'general', title: 'other workspace', ownerId: 'user-1' },
+      { tenantId: SCOPE.tenantId, workspaceId: 'ws-2' }
+    );
+    const headers = { 'x-test-user': 'user-1' };
+    const read = await server.inject({
+      url: `/api/self/v1/collaboration?collaborationId=${created.id}`,
+      headers
+    });
+    const add = await server.inject({
+      method: 'POST',
+      url: '/api/self/v1/collaborators',
+      headers,
+      payload: {
+        collaborationId: created.id,
+        principalType: 'human',
+        principalId: 'user-2',
+        role: 'contributor'
+      }
+    });
+
+    expect(read.statusCode).toBe(403);
+    expect(add.statusCode).toBe(403);
+    expect(await collab.membership(created.id, 'human', 'user-2')).toBeNull();
+  });
+
+  it('returns only an existing invitation without changing its role', async () => {
+    const { server, collab } = await guardedApp();
+    const created = await collab.createCollaboration({
+      kind: 'group',
+      purpose: 'general',
+      title: 'invitation',
+      ownerId: 'user-1'
+    });
+    await collab.addParticipant({
+      collaborationId: created.id,
+      principalType: 'human',
+      principalId: 'user-2',
+      role: 'reviewer',
+      participantScope: 'collaboration',
+      actorType: 'human',
+      actorId: 'user-1'
+    });
+    const join = await server.inject({
+      method: 'POST',
+      url: '/api/self/v1/collaborators/join',
+      headers: { 'x-test-user': 'user-2' },
+      payload: { collaborationId: created.id }
+    });
+
+    expect(join.statusCode).toBe(200);
+    expect(join.json().collaborator).toMatchObject({
+      principal: { type: 'human', id: 'user-2' },
+      role: 'reviewer',
+      status: 'invited'
+    });
+    expect((await collab.membership(created.id, 'human', 'user-2'))?.role).toBe('reviewer');
+    const unauthorizedAdd = await server.inject({
+      method: 'POST',
+      url: '/api/self/v1/collaborators',
+      headers: { 'x-test-user': 'user-2' },
+      payload: {
+        collaborationId: created.id,
+        principalType: 'human',
+        principalId: 'user-3',
+        role: 'contributor'
+      }
+    });
+    expect(unauthorizedAdd.statusCode).toBe(403);
+    expect(await collab.membership(created.id, 'human', 'user-3')).toBeNull();
+
+    const ownerAdd = await server.inject({
+      method: 'POST',
+      url: '/api/self/v1/collaborators',
+      headers: { 'x-test-user': 'user-1' },
+      payload: {
+        collaborationId: created.id,
+        principalType: 'human',
+        principalId: 'user-3',
+        role: 'contributor'
+      }
+    });
+    expect(ownerAdd.statusCode).toBe(201);
+    expect((await collab.membership(created.id, 'human', 'user-3'))?.status).toBe('invited');
+  });
 });
 
 describe('legacy collaboration rename (P19 batch 24)', () => {

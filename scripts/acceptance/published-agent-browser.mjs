@@ -159,6 +159,8 @@ async function main() {
       ...loaded,
       database,
       server: { host: '127.0.0.1', port },
+      // Cookies ignore TCP ports. Isolate this disposable account from 4310.
+      identity: { ...loaded.identity, cookieName: `keeco_${schema}` },
       artifacts: { directory: artifactDir },
       secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' },
       logging: { level: 'silent' }

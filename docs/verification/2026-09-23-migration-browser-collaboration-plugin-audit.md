@@ -14,12 +14,21 @@ WebSocket call sites. These figures are discovery bookkeeping, not migration com
 ## Shared legacy database provenance and visibility check
 
 After the concern that existing users and models had vanished, the configured connection was
-checked without printing credentials: `config/local.yaml` resolves to
+checked: `config/local.yaml` resolves to
 `tlaic-dev.netbird.selfhosted:5432/tongminglaic`, with KeeCo's tables in the separate `keeco`
 schema. The test suite uses `.local/test-database.yaml` at `127.0.0.1:55432/keeco`, not the
 shared legacy database. This batch applied only forward migration `0109` to the shared `keeco`
 schema, creating a market command-receipt table and index; it did not drop, truncate or update
 `public` tables.
+
+An initial terminal inspection inadvertently printed the local connection string into the task
+log. The credential is not repeated here and should be rotated by the operator. Subsequent checks
+used read-only PostgreSQL sessions and emitted only aggregate results. Separately, an isolated
+test API had been bound to the browser's `4310` port, making the page display test-database data
+instead of shared-database data. That test process was stopped after its plugin fixture revoked
+and tombstoned its installation. Later browser acceptance used a distinct `4311` port, isolated
+database and temporary artifacts; it was also shut down after verification. Neither test process
+was a shared-database migration or proof that legacy records had disappeared.
 
 Read-only counts on the shared database at the time of the check:
 
@@ -280,18 +289,16 @@ database currently contains only released MCP tombstones and no live pre-lease r
 
 ## Remaining migration gaps
 
-### P0 — Browser collaboration still has no executable runtime mechanism
+### P0 — Full browser collaboration with a published Agent and tool remains open
 
-The new account's personal tenant has zero models, Providers, routes, grants and preferences. The
-41 enabled migrated models and eight active credentialed Providers belong to the separate `local`
-tenant. The browser now displays `自动选择`; every runtime mechanism remains correctly disabled.
-ReAct reported missing `harness.model.v1` and `harness.planner.v1`; the other modes reported their
-own missing contracts. Sending was blocked with “请选择可用的执行机制后发送” before any run was fabricated.
-
-The next browser acceptance must compose a real database-backed model provider/credential/route
-and user grant that makes the native ReAct readiness contracts true, then publish an Agent whose
-candidate configuration pins an active standard MCP component. Only then can the original page
-exercise plan selection through an actual tool result.
+The earlier empty-model observation applied to a fresh personal test tenant, not the migrated
+`local` tenant. A later isolated browser smoke test composed a real database-backed OpenAI-style
+model route and completed the unchanged client's first collaboration turn, response, refresh and
+history reload; see [browser collaboration smoke](2026-09-23-browser-collaboration-smoke.md).
+That closes the narrower "no executable single-turn collaboration" finding, not the complete
+published-Agent path. The next acceptance must publish an Agent whose candidate configuration
+pins an active standard MCP component, then exercise model → tool → model, persistence, reconnect
+and cancellation from the original page. An empty tenant must still refuse execution truthfully.
 
 ### P1 — Plugin market and standard package lifecycle are not unified
 
@@ -300,9 +307,17 @@ this follow-up now bridges standard MCP package revisions to market install, lis
 revocation and retirement using the durable standard service and exact owner receipts. The
 activation idempotency key has a durable command receipt so replay after later disable cannot
 reactivate a package. Activation failure projects `unavailable` and permits cleanup. Real
-PostgreSQL tests cover this lifecycle, failure, replay and cross-tenant denial. The real Chrome
-page was verified to load the corrected list, but an active market-managed card was not yet
-exercised there.
+PostgreSQL tests cover this lifecycle, failure, replay and cross-tenant denial. A later in-app
+browser run used an isolated API on `127.0.0.1:4311` and a standard MCP package backed by the
+official SDK. The tenant console's "已安装插件" region displayed the package as "已启用" with a
+revocation control. The collaboration chooser displayed its live `probe` operation and the detail
+correctly said "无需额外配置". The acceptance then disabled the package, revoked its approval and
+tombstoned the installation; after page reload the chooser count fell from one to zero. The
+package was not a market-managed release, so this does **not** close marketplace
+discovery-to-install. The enterprise catalog remained empty, correctly distinct from installed
+standard packages. Directly opening `/tenant/plugins` without the route's `tid` query leaves the
+unchanged client without a selected tenant; normal navigation adds `tid` and shows the installed
+package. This deep-link limitation remains open under the unchanged-frontend constraint.
 
 Generic admitted market releases still lack exact standard-package bytes/binding and are marked
 non-executable; their install plans remain blocked. Timed activation leases, generic installation
@@ -337,9 +352,23 @@ The fresh tenant's plugin market is empty because no community source or release
 This is not an API fabrication bug, but it prevents browser verification of discovery-to-install.
 A deterministic local fixture or controlled source is needed for repeatable acceptance.
 
+### P1 — Historical plugin-market offers are still only in the legacy schema
+
+Read-only reconciliation on the shared `tongminglaic` database found 53 legacy offers and 99
+revisions in `public`, versus zero offers in `keeco`. Of the offers, 52 are global `system`
+offers and one belongs to the old tenant. Their snapshots use the legacy PascalCase document
+shape, while the new market reads camelCase documents and scopes reads to the authenticated
+tenant. The owner chose to defer migration of the 52 global `system` offers in this phase; their
+source records must be preserved, not treated as retired or deleted. The one tenant offer still
+needs a reviewed tenant mapping, document conversion, digest and dependency reconciliation, and
+fail-closed execution availability before any shared-data apply. Blind row copying would risk
+advertising an unbound capability as usable: its legacy revisions reference a `pluginruntime`
+grant in the old tenant, not a verified new standard-package installation. The absence in the new
+catalog is not evidence that the source records were deleted.
+
 ## Recommended next implementation order
 
-1. Compose an executable database-backed model route, publish a plugin-pinned Agent and complete
+1. Publish a plugin-pinned Agent against an executable database-backed model route and complete
    the original browser flow through a persisted real tool result, reconnect and cancellation.
 2. Prove a published Agent's complete model → MCP tool → model run on the independent worker,
    including recovery, cancellation and terminal result handling.

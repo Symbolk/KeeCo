@@ -823,6 +823,7 @@ export function registerCollaborationWebSockets(
     const record = await service.getCollaboration(collaborationId);
     return (
       record?.tenantId === principal.user.tenantId &&
+      record.workspaceId === workspaceId &&
       (await service.membership(collaborationId, 'human', principal.user.id))?.status === 'active'
     );
   };

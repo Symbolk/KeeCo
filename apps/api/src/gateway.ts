@@ -1,5 +1,6 @@
 import { securityPolicyRefusal, type GatewaySecurityPolicyService } from '@keeco/model-gateway';
 import { TLSSocket } from 'node:tls';
+import { newEntityId } from '@keeco/ids';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { GatewayKeyService } from '@keeco/model-gateway';
 
@@ -168,7 +169,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
           }
         });
       return reply.send({
-        id: `chatcmpl_${Date.now().toString(36)}`,
+        id: newEntityId(),
         object: 'chat.completion',
         created: Math.floor(Date.now() / 1000),
         model,

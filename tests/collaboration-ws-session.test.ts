@@ -228,6 +228,7 @@ async function makeStack(options: StackOptions = {}): Promise<Stack> {
   });
   registerCollaborationWebSockets(app, {
     service: collab,
+    workspaceId: SCOPE.workspaceId,
     ...(options.composerAgents
       ? { resolveComposerAgents: async () => options.composerAgents! }
       : {}),
@@ -962,6 +963,48 @@ describe('collaboration ws session lifetime revocation', () => {
     await stack.identity.logout(stack.sessionToken);
     const closed = await Promise.race([socket.closed, sleep(2_000).then(() => null)]);
     expect(closed).toMatchObject({ code: 1008, reason: 'session revoked' });
+  });
+
+  it('does not expose another workspace to the same tenant member on either socket', async () => {
+    const stack = await makeStack();
+    const foreign = await stack.collab.createCollaboration(
+      {
+        kind: 'group',
+        purpose: 'general',
+        title: 'another workspace',
+        ownerId: stack.userId
+      },
+      { tenantId: SCOPE.tenantId, workspaceId: 'ws-2' }
+    );
+    const cookie = stack.cookieFor(stack.sessionToken);
+    const channel = connect(
+      stack.url(`${CHANNEL_PATH}?collaborationId=${foreign.id}&afterSequence=0`),
+      CHANNEL_PROTOCOL,
+      cookie
+    );
+    expect(await Promise.race([channel.closed, sleep(2_000).then(() => null)])).toMatchObject({
+      code: 1008,
+      reason: 'collaboration not found'
+    });
+
+    const runtime = await openRuntime(stack, cookie);
+    runtime.send(
+      command(
+        'cross-workspace',
+        'collaboration.subscribe',
+        { afterSequence: 0 },
+        {
+          collaborationId: foreign.id
+        }
+      )
+    );
+    const denied = (
+      await runtime.until((frame) => frame['correlationId'] === 'cross-workspace')
+    ).at(-1)!;
+    expect(denied['kind']).toBe('error');
+    expect((denied['payload'] as { code: string }).code).toBe('collaboration_not_found');
+    expect(stack.collabStore.liveSubscriptions).toBe(0);
+    runtime.close();
   });
 
   it('leaves no late subscription when the channel socket dies during setup', async () => {

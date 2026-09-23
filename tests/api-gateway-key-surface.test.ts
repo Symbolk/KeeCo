@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
+import { isEntityId } from '@keeco/ids';
 import { registerGatewayRoutes } from '../apps/api/src/gateway.js';
+import { registerSelfGatewayRoutes } from '../apps/api/src/self-gateway.js';
 
 /**
  * API-key gateway surface (P19 batch 25): the OpenAI-compatible inference
@@ -101,6 +103,7 @@ describe('API-key gateway surface', () => {
       payload: { model: 'keeco/test', messages: [{ role: 'user', content: 'hi' }] }
     });
     expect(ok.statusCode).toBe(200);
+    expect(isEntityId(ok.json().id)).toBe(true);
     expect(ok.json()).toMatchObject({
       object: 'chat.completion',
       model: 'keeco/test',
@@ -114,6 +117,16 @@ describe('API-key gateway surface', () => {
       usage: { prompt_tokens: 3, completion_tokens: 4, total_tokens: 7 }
     });
     expect(calls).toHaveLength(1);
+
+    const repeated = await server.inject({
+      method: 'POST',
+      url: '/api/gateway/v1/chat/completions',
+      headers: { authorization: 'Bearer gk_valid' },
+      payload: { model: 'keeco/test', messages: [{ role: 'user', content: 'hi' }] }
+    });
+    expect(repeated.statusCode).toBe(200);
+    expect(isEntityId(repeated.json().id)).toBe(true);
+    expect(repeated.json().id).not.toBe(ok.json().id);
 
     const noModel = await server.inject({
       method: 'POST',
@@ -175,5 +188,35 @@ describe('API-key gateway surface', () => {
 
     const anthropicV1 = await server.inject({ url: '/api/gateway/anthropic/v1', headers: authz });
     expect(anthropicV1.statusCode).toBe(404);
+  });
+});
+
+describe('session gateway completion IDs', () => {
+  it('mints unprefixed UUID v7 IDs for separate responses', async () => {
+    const server = Fastify({ logger: false });
+    cleanup.push(() => server.close());
+    registerSelfGatewayRoutes(server, {
+      pool: null as never,
+      keys: null,
+      modelCall: async () => ({ content: 'reply' }),
+      listAuthorizedModels: async () => [],
+      resolveActor: () => ({ tenantId: 'tenant-a', userId: 'user-a' })
+    });
+    const body = { model: 'model-a', messages: [{ role: 'user', content: 'hi' }] };
+    const first = await server.inject({
+      method: 'POST',
+      url: '/api/self/v1/gateway/chat/completions',
+      payload: body
+    });
+    const second = await server.inject({
+      method: 'POST',
+      url: '/api/self/v1/gateway/chat/completions',
+      payload: body
+    });
+    expect(first.statusCode).toBe(200);
+    expect(second.statusCode).toBe(200);
+    expect(isEntityId(first.json().id)).toBe(true);
+    expect(isEntityId(second.json().id)).toBe(true);
+    expect(second.json().id).not.toBe(first.json().id);
   });
 });

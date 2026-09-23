@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
+import { newEntityId } from '@keeco/ids';
 import {
   securityPolicyRefusal,
   type GatewaySecurityPolicyService,
@@ -235,7 +236,7 @@ export function registerSelfGatewayRoutes(
           }
         });
       return reply.send({
-        id: `chatcmpl_${Date.now().toString(36)}`,
+        id: newEntityId(),
         object: 'chat.completion',
         created: Math.floor(Date.now() / 1000),
         model,

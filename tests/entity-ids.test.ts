@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { isEntityId, newEntityId } from '@keeco/ids';
+import { EchoModelAdapter } from '@keeco/agent-runtime';
 
 describe('KeeCo entity IDs', () => {
   it('generates canonical, unprefixed UUID v7 values without collisions', () => {
@@ -19,5 +20,20 @@ describe('KeeCo entity IDs', () => {
     expect(isEntityId(newEntityId().toUpperCase())).toBe(false);
     expect(isEntityId('sha256:' + '0'.repeat(64))).toBe(false);
     expect(isEntityId(null)).toBe(false);
+  });
+
+  it('uses distinct UUID v7 tool-call IDs even for adjacent echo calls', async () => {
+    const model = new EchoModelAdapter();
+    const request = {
+      transcript: [{ role: 'user' as const, content: '[use-tool] hello' }],
+      tools: [{ id: 'test.echo' }]
+    };
+    const first = await model.generate(request);
+    const second = await model.generate(request);
+    const firstId = first.toolCalls[0]?.id;
+    const secondId = second.toolCalls[0]?.id;
+    expect(isEntityId(firstId)).toBe(true);
+    expect(isEntityId(secondId)).toBe(true);
+    expect(secondId).not.toBe(firstId);
   });
 });

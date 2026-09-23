@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { isEntityId, newEntityId } from '@keeco/ids';
 import type { ModelClient, ModelGenerateRequest } from '@keeco/agent-runtime';
 import {
   createDispatchModelClient,
@@ -10,6 +10,13 @@ import {
 } from '@keeco/model-gateway';
 import type { QuotaGuard } from '@keeco/quota';
 import type { UsageMeter } from '@keeco/usage';
+
+/** Preserve historical metering keys on replay; new KeeCo request IDs are UUID v7. */
+export function governedModelRequestId(request: ModelGenerateRequest): string {
+  const attemptId = request.invocation?.attemptId;
+  if (!attemptId) return newEntityId();
+  return isEntityId(attemptId) ? attemptId : `attempt:${attemptId}`;
+}
 
 /** Shared API/worker execution policy: authorize, limit, meter and trace each call. */
 export function createGovernedDispatchModelClient(
@@ -51,9 +58,7 @@ export function createGovernedDispatchModelClient(
             principal: ModelPrincipal,
             request: ModelGenerateRequest
           ) => {
-            const requestId = request.invocation
-              ? `attempt:${request.invocation.attemptId}`
-              : `api:${randomUUID()}`;
+            const requestId = governedModelRequestId(request);
             let client: ModelClient = inner;
             if (usageMeter) {
               client = createMeteredModelClient(client, usageMeter, {

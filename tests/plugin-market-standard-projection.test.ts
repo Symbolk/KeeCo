@@ -117,6 +117,7 @@ describe('standard package market projection', () => {
       installation: { ...snapshot.installation, desiredState: 'disabled' }
     });
     expect(projected.activation.status).toBe('unavailable');
+    expect(projected.activation.unavailableReason).toBe('installation_state_drift');
     expect(projected.activation.leaseHandle).toBe(snapshot.installation.id);
   });
 

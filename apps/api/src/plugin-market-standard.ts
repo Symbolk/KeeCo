@@ -113,6 +113,7 @@ export function standardMarketPackage(
     control.phase === 'idle' &&
     control.operation === null &&
     control.operationId === null &&
+    control.targetPackageId === null &&
     control.installationId === installation.id &&
     control.tenantId === installation.tenantId &&
     revision.packageId === installation.packageId &&
@@ -186,7 +187,9 @@ export function standardMarketPackage(
                 ? control.phase
                 : installation.observedState === 'failed'
                   ? (installation.lastError ?? 'installation_failed')
-                  : 'resource_owner_not_ready'
+                  : !active
+                    ? 'installation_state_drift'
+                    : 'resource_owner_not_ready'
           }
         : {}),
       plugins: []

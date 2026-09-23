@@ -1363,6 +1363,7 @@ export function registerCollaborationWebSockets(
 
       if (type === 'run.start' || type === 'message.send') {
         const input = asRecord(payload['input']);
+        const submittedIntoExistingCollaboration = Boolean(collaborationId);
         let prompt = text(input['text']).trim();
         if (!prompt || Array.from(prompt).length > PROMPT_MAX_CHARS) {
           rejectCommand(
@@ -1373,19 +1374,21 @@ export function registerCollaborationWebSockets(
           return;
         }
         // The unchanged composer inserts `@Agent Name` but its tag parser
-        // removes only `@Agent`, then omits the structured ID. Recover this
-        // exact, provable truncation for a new collaboration only. Never infer
-        // an Agent merely from arbitrary prompt text or a stale catalog row.
-        const userText = text(input['userText']).trim();
-        const firstTag = /^@[^\s/#]+(?=\s|$)/u.exec(userText)?.[0];
-        if (
-          !collaborationId &&
-          !selectedAgents?.length &&
-          principal &&
-          resolveComposerAgents &&
-          firstTag &&
-          Array.from(userText).length <= PROMPT_MAX_CHARS
-        ) {
+        // removes only `@Agent`, then omits the structured ID. Recover only
+        // that provable truncation against the live installed-Agent catalog.
+        // Existing message.send may answer waiting_input: recover only after
+        // that path has had first claim on the message.
+        const recoverComposerAgent = async (): Promise<boolean> => {
+          const userText = text(input['userText']).trim();
+          const firstTag = /^@[^\s/#]+(?=\s|$)/u.exec(userText)?.[0];
+          if (
+            selectedAgents?.length ||
+            !principal ||
+            !resolveComposerAgents ||
+            !firstTag ||
+            Array.from(userText).length > PROMPT_MAX_CHARS
+          )
+            return true;
           const visible = await resolveComposerAgents({
             tenantId: principal.user.tenantId,
             userId: principal.user.id
@@ -1403,7 +1406,7 @@ export function registerCollaborationWebSockets(
           const matched = matches[0];
           if (matched && matches[1]?.name.length === matched.name.length) {
             rejectCommand(command, 'agent_selection_ambiguous', 'Agent mention is ambiguous');
-            return;
+            return false;
           }
           if (matched) {
             if (userText.slice(firstTag.length).trim() !== prompt) {
@@ -1412,17 +1415,19 @@ export function registerCollaborationWebSockets(
                 'agent_selection_unresolved',
                 'Agent mention cannot be matched to the submitted prompt'
               );
-              return;
+              return false;
             }
             const recoveredPrompt = userText.slice(matched.name.trim().length + 1).trim();
             if (!recoveredPrompt) {
               rejectCommand(command, 'command_invalid', 'Agent request has no prompt');
-              return;
+              return false;
             }
             selectedAgents = [matched.id];
             prompt = recoveredPrompt;
           }
-        }
+          return true;
+        };
+        if (!submittedIntoExistingCollaboration && !(await recoverComposerAgent())) return;
         const selectedPlugins =
           payload['plugins'] === undefined ? undefined : entryPlanPlugins(payload['plugins']);
         const capabilityMode = payload['capabilityMode'];
@@ -1564,6 +1569,7 @@ export function registerCollaborationWebSockets(
             }
           }
         }
+        if (submittedIntoExistingCollaboration && !(await recoverComposerAgent())) return;
         if (pluginsRequested && !selectedAgents?.length) {
           rejectCommand(
             command,

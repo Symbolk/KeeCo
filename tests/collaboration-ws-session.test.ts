@@ -408,6 +408,85 @@ describe('collaboration ws session lifetime revocation', () => {
     socket.close();
   });
 
+  it.each(['run.start', 'message.send'])(
+    'recovers a spaced-name Agent in an existing collaboration via %s',
+    async (type) => {
+      const stack = await makeStack({
+        composerAgents: [{ id: 'installed-agent', name: 'Browser MCP Agent' }]
+      });
+      const collaborationId = (
+        await stack.collab.createCollaboration({
+          kind: 'group',
+          purpose: 'general',
+          title: 'Existing workspace',
+          ownerId: stack.userId
+        })
+      ).id;
+      const socket = await openRuntime(stack, stack.cookieFor(stack.sessionToken));
+      socket.send(
+        command(
+          `existing-${type}`,
+          type,
+          {
+            input: { text: 'MCP Agent 请回复正常', userText: '@Browser MCP Agent 请回复正常' },
+            requestKey: `existing-${type}-request`
+          },
+          { collaborationId }
+        )
+      );
+      const ack = (await socket.until((frame) => frame['correlationId'] === `existing-${type}`)).at(
+        -1
+      )!;
+      expect(ack['kind']).toBe('ack');
+      const run = (await stack.collab.getOuterRun((ack['payload'] as { runId: string }).runId))!;
+      expect(run.prompt).toBe('请回复正常');
+      expect(run.branches?.map((branch) => branch.agentId)).toEqual(['installed-agent']);
+      socket.close();
+    }
+  );
+
+  it('answers waiting input without reinterpreting a spaced-name mention as a new Agent run', async () => {
+    const stack = await makeStack({
+      composerAgents: [{ id: 'installed-agent', name: 'Browser MCP Agent' }]
+    });
+    const collaborationId = (
+      await stack.collab.createCollaboration({
+        kind: 'group',
+        purpose: 'general',
+        title: 'Waiting workspace',
+        ownerId: stack.userId
+      })
+    ).id;
+    const submitted = await stack.collab.submitRun({
+      collaborationId,
+      requestKey: 'waiting-before-mention',
+      prompt: 'Need clarification'
+    });
+    if (submitted.outcome !== 'created') throw new Error('expected submitted run');
+    expect(await stack.collab.askInput(submitted.run.id, 'Which destination?')).toMatchObject({
+      outcome: 'accepted'
+    });
+    const socket = await openRuntime(stack, stack.cookieFor(stack.sessionToken));
+    socket.send(
+      command(
+        'waiting-mention',
+        'message.send',
+        {
+          input: { text: 'MCP Agent PostgreSQL', userText: '@Browser MCP Agent PostgreSQL' },
+          requestKey: 'waiting-mention-request'
+        },
+        { collaborationId }
+      )
+    );
+    const ack = (await socket.until((frame) => frame['correlationId'] === 'waiting-mention')).at(
+      -1
+    )!;
+    expect(ack['kind']).toBe('ack');
+    expect(ack['payload']).toMatchObject({ sourceRunId: submitted.run.id, status: 'applied' });
+    expect(await stack.collab.listOuterRuns(collaborationId, 10)).toHaveLength(1);
+    socket.close();
+  });
+
   it('fails closed for mismatched or ambiguous installed Agent mentions', async () => {
     const mismatchStack = await makeStack({
       composerAgents: [{ id: 'first', name: 'Browser MCP Agent' }]

@@ -64,6 +64,17 @@ the 52 global system offers that the user explicitly deferred. None can be label
 merely by copying catalog rows: package bytes, provider bindings, grants and approvals must be
 reconciled before activation.
 
+A further read-only check of the shared database found that all 11 legacy package heads resolve
+to their own `ready` revision. Each revision has a 423–583-byte manifest, a syntactically valid
+SHA-256 manifest digest and source digest, and the same structural shape: `schemaVersion`,
+`providerKind`, and an `mcp` descriptor with endpoint, transport, server identity, authorization
+policy reference, discovery digest and allowed-method fields. These are legacy descriptors, not
+the standard package artifacts or live resource/approval proofs required by the new importer.
+The `local` tenant has zero rows in KeeCo's `plugin_packages`, `plugin_standard_revisions`, and
+`plugin_installations`; the sole legacy runtime installation remains `installed_disabled`.
+Manifest presence and digest syntax do not establish source-byte integrity, endpoint reachability,
+current authorization, or permission to activate. No shared plugin row was changed by this check.
+
 The unchanged client sends `tenantId` on market GET requests. The new installed-package route
 initially rejected that parameter and the real Chrome page displayed `plugin_market_invalid_request`.
 The shared market parser now accepts the hint only when it equals the authenticated actor's

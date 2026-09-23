@@ -85,7 +85,8 @@ function innerRun(): RunRecord {
 }
 
 async function build(
-  overrides: Partial<CollaborationRunPluginRouteOptions> = {}
+  overrides: Partial<CollaborationRunPluginRouteOptions> = {},
+  memberStatus: 'active' | 'invited' = 'active'
 ): Promise<ReturnType<typeof Fastify>> {
   const app = Fastify({ logger: false });
   apps.push(app);
@@ -100,7 +101,7 @@ async function build(
         : null,
     getOuterRun: async (id: string) => (id === 'run-1' ? outerRun() : null),
     membership: async (_collaborationId: string, _kind: 'human', userId: string) =>
-      userId === 'user-1' ? { id: 'participant-1' } : null
+      userId === 'user-1' ? { id: 'participant-1', status: memberStatus } : null
   } as unknown as Pick<CollaborationService, 'getCollaboration' | 'getOuterRun' | 'membership'>;
   registerCollaborationRunPluginRoutes(app, {
     service,
@@ -175,6 +176,32 @@ describe('collaboration run plugin projection', () => {
         requestId: expect.any(String)
       }
     });
+  });
+
+  it('hides sealed plugins and revision state from invited participants', async () => {
+    const app = await build({}, 'invited');
+    const read = await app.inject({
+      method: 'GET',
+      url: '/api/v1/collaboration-runs/plugins?collaborationId=collaboration-1&runId=run-1'
+    });
+    const revise = await app.inject({
+      method: 'POST',
+      url: '/api/v1/collaboration-runs/plugins/revisions',
+      payload: {
+        collaborationId: 'collaboration-1',
+        runId: 'run-1',
+        stepId: 'research-agent',
+        expectedRevision: 3,
+        revisionToken: 'sha256:closure',
+        attachPluginIds: [],
+        detachPluginIds: ['acme.search']
+      }
+    });
+
+    expect(read.statusCode).toBe(404);
+    expect(read.json().error.code).toBe('collaboration_run_not_found');
+    expect(revise.statusCode).toBe(404);
+    expect(revise.json().error.code).toBe('collaboration_run_not_found');
   });
 
   it('rejects post-start mutation because the execution closure is immutable', async () => {

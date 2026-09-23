@@ -137,7 +137,7 @@ export function registerCollaborationRunPluginRoutes(
       !collaboration ||
       collaboration.tenantId !== actor.tenantId ||
       collaboration.workspaceId !== options.workspaceId ||
-      !member
+      member?.status !== 'active'
     ) {
       fail(reply, 404, 'collaboration_run_not_found', 'Collaboration run not found.');
       return null;

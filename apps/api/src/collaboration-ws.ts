@@ -370,20 +370,20 @@ export async function projectedLegacyRunView(
   service: CollaborationService,
   run: OuterRunRecord
 ): Promise<Record<string, unknown>> {
-  const [observation, outcome, selectedPlugins] = await Promise.all([
+  const [observation, outcome, pluginAdmission] = await Promise.all([
     service.runObservations(run.id),
     run.status === 'succeeded' || run.status === 'partial'
       ? service.projectChannelOutcome(run.id)
       : Promise.resolve(null),
-    service.confirmedPluginSelection(run)
+    service.confirmedPluginAdmission(run)
   ]);
   return {
     ...toLegacyRunView(run, observation, outcome?.answer),
-    ...(selectedPlugins
+    ...(pluginAdmission
       ? {
-          plugins: selectedPlugins,
-          requestedPlugins: selectedPlugins,
-          capabilityMode: 'manual'
+          plugins: pluginAdmission.selection,
+          requestedPlugins: pluginAdmission.selection,
+          capabilityMode: pluginAdmission.capabilityMode
         }
       : {})
   };
@@ -1382,17 +1382,16 @@ export function registerCollaborationWebSockets(
             (entry) => entry.addPluginIds.length || entry.excludePluginIds.length
           )
         );
-        // Explicit plugin choices require an immutable, pin-proven Agent plan.
-        // Automatic capability selection is not a plan selection: accepting
-        // those choices through submitRun would silently discard them.
-        if (!collaborationId && pluginsRequested && capabilityMode !== 'manual') {
+        if (pluginsRequested && !capabilityMode) {
           rejectCommand(
             command,
-            'plugin_selection_requires_manual_mode',
-            'explicit plugin selection requires manual capability mode'
+            'plugin_selection_requires_capability_mode',
+            'explicit plugin selection requires a capability mode'
           );
           return;
         }
+        // Explicit plugin choices require an immutable, pin-proven Agent plan
+        // in either mode. Auto mode additionally seals every available pin.
         if (!collaborationId && pluginsRequested && !selectedAgents?.length) {
           rejectCommand(
             command,
@@ -1451,11 +1450,11 @@ export function registerCollaborationWebSockets(
           const waiting = active.find((run) => run.status === 'waiting_input');
           if (waiting) {
             if (selectedPlugins) {
-              const admitted = await service.confirmedPluginSelection(waiting);
+              const admitted = await service.confirmedPluginAdmission(waiting);
               if (
                 (admitted &&
-                  (JSON.stringify(selectedPlugins) !== JSON.stringify(admitted) ||
-                    capabilityMode !== 'manual')) ||
+                  (JSON.stringify(selectedPlugins) !== JSON.stringify(admitted.selection) ||
+                    capabilityMode !== admitted.capabilityMode)) ||
                 (!admitted && pluginsRequested)
               ) {
                 rejectCommand(
@@ -1508,14 +1507,6 @@ export function registerCollaborationWebSockets(
             }
           }
         }
-        if (pluginsRequested && capabilityMode !== 'manual') {
-          rejectCommand(
-            command,
-            'plugin_selection_requires_manual_mode',
-            'explicit plugin selection requires manual capability mode'
-          );
-          return;
-        }
         if (pluginsRequested && !selectedAgents?.length) {
           rejectCommand(
             command,
@@ -1525,13 +1516,14 @@ export function registerCollaborationWebSockets(
           return;
         }
         const requestKey = text(payload['requestKey']).trim() || id;
-        if (capabilityMode === 'manual' && selectedAgents?.length) {
+        if (selectedAgents?.length && (capabilityMode === 'manual' || capabilityMode === 'auto')) {
           const drafted = await service.draftPlan({
             collaborationId,
             requestKey,
             goal: prompt,
             agentIds: selectedAgents,
             plugins: selectedPlugins ?? { collaborationPluginIds: [], agentOverrides: [] },
+            capabilityMode,
             ...(contextPolicy ? { contextPolicy } : {}),
             ...(runtimeMode ? { runtimeMode } : {}),
             ...(approvalMode ? { permissionMode: approvalMode } : {}),
@@ -2022,6 +2014,9 @@ export function registerCollaborationWebSockets(
             payload['plugins'] === undefined ? undefined : entryPlanPlugins(payload['plugins']);
           if (
             selectedPlugins === null ||
+            (payload['capabilityMode'] !== undefined &&
+              payload['capabilityMode'] !== 'auto' &&
+              payload['capabilityMode'] !== 'manual') ||
             (payload['thinkingEffort'] !== undefined &&
               !['low', 'standard', 'high'].includes(String(payload['thinkingEffort']))) ||
             (payload['speedPreference'] !== undefined &&
@@ -2079,6 +2074,9 @@ export function registerCollaborationWebSockets(
                 }
               : {}),
             ...(selectedPlugins ? { plugins: selectedPlugins } : {}),
+            ...(payload['capabilityMode'] === 'auto' || payload['capabilityMode'] === 'manual'
+              ? { capabilityMode: payload['capabilityMode'] }
+              : {}),
             requestKey,
             goal,
             ...(expected ? { expected } : {}),

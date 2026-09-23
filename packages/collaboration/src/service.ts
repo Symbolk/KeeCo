@@ -1984,6 +1984,7 @@ export class CollaborationService {
       collaborationPluginIds: string[];
       agentOverrides: { agentId: string; addPluginIds: string[]; excludePluginIds: string[] }[];
     };
+    capabilityMode?: 'auto' | 'manual';
     permissionMode?: 'always_ask' | 'on_demand' | 'full_access';
     modelPreference?: string;
     runtimeMode?: OuterRunRecord['runtimeMode'];
@@ -2013,6 +2014,7 @@ export class CollaborationService {
         : {}),
       ...(input.permissionMode ? { permissionInput: input.permissionMode } : {}),
       ...(input.plugins ? { pluginInputs: input.plugins } : {}),
+      ...(input.capabilityMode === 'auto' ? { capabilityMode: 'auto' } : {}),
       collaborationId: input.collaborationId,
       goal: input.goal,
       expected: input.expected ?? null,
@@ -2173,13 +2175,17 @@ export class CollaborationService {
     const selectedPluginBindings: PlanAgentPluginBindings[] = [];
     const pluginCapabilities = new Map<string, { id: string; revision: string; digest: string }>();
     for (const [agentId, binding] of publishedBindings) {
-      const effective = new Set(pluginIds);
-      const override = pluginSelection.agentOverrides.find((entry) => entry.agentId === agentId);
-      for (const id of override?.addPluginIds ?? []) effective.add(id);
-      for (const id of override?.excludePluginIds ?? []) effective.delete(id);
       const available = new Map(
         (binding.plugins ?? []).map((plugin) => [plugin.pluginKey, plugin] as const)
       );
+      const effective = new Set(input.capabilityMode === 'auto' ? available.keys() : pluginIds);
+      const override = pluginSelection.agentOverrides.find((entry) => entry.agentId === agentId);
+      for (const id of [...pluginIds, ...(override?.addPluginIds ?? [])]) {
+        if (!available.has(id))
+          return { outcome: 'rejected', reason: `plan-plugin-unavailable:${id}` };
+        effective.add(id);
+      }
+      for (const id of override?.excludePluginIds ?? []) effective.delete(id);
       const selected: BranchPluginBinding[] = [];
       for (const id of [...effective].sort()) {
         const plugin = available.get(id);
@@ -2249,6 +2255,7 @@ export class CollaborationService {
       contextPolicy: input.contextPolicy ?? 'smart',
       participants,
       plugins: pluginSelection,
+      capabilityMode: input.capabilityMode ?? 'manual',
       pluginCapabilities: [...pluginCapabilities.values()].sort((a, b) => a.id.localeCompare(b.id)),
       pluginBindings: selectedPluginBindings,
       knowledgeGrants: input.knowledgeGrants ?? [],
@@ -2307,10 +2314,13 @@ export class CollaborationService {
     return { outcome: 'found', plan };
   }
 
-  /** UI-safe selection from the immutable plan that admitted this exact run. */
-  async confirmedPluginSelection(run: OuterRunRecord): Promise<{
-    collaborationPluginIds: string[];
-    agentOverrides: { agentId: string; addPluginIds: string[]; excludePluginIds: string[] }[];
+  /** UI-safe selection and mode from the immutable plan that admitted this exact run. */
+  async confirmedPluginAdmission(run: OuterRunRecord): Promise<{
+    selection: {
+      collaborationPluginIds: string[];
+      agentOverrides: { agentId: string; addPluginIds: string[]; excludePluginIds: string[] }[];
+    };
+    capabilityMode: 'auto' | 'manual';
   } | null> {
     const match = /^plan-confirm:(.+):r([1-9]\d*)$/.exec(run.requestKey);
     if (!match) return null;
@@ -2348,13 +2358,18 @@ export class CollaborationService {
       };
     });
     if (overrides.some((item) => !item)) return null;
+    const mode = plan.content['capabilityMode'];
+    if (mode !== undefined && mode !== 'auto' && mode !== 'manual') return null;
     return {
-      collaborationPluginIds: [...value['collaborationPluginIds']] as string[],
-      agentOverrides: overrides as {
-        agentId: string;
-        addPluginIds: string[];
-        excludePluginIds: string[];
-      }[]
+      selection: {
+        collaborationPluginIds: [...value['collaborationPluginIds']] as string[],
+        agentOverrides: overrides as {
+          agentId: string;
+          addPluginIds: string[];
+          excludePluginIds: string[];
+        }[]
+      },
+      capabilityMode: mode === 'auto' ? 'auto' : 'manual'
     };
   }
 
@@ -2421,6 +2436,9 @@ export class CollaborationService {
           }>;
         }
       | undefined;
+    const capabilityMode = plan.content['capabilityMode'] ?? 'manual';
+    if (capabilityMode !== 'auto' && capabilityMode !== 'manual')
+      return { outcome: 'rejected', reason: 'plan-plugins-invalid' };
     const preferences = plan.content['preferences'] as
       | {
           modelPreference?: string;
@@ -2532,9 +2550,13 @@ export class CollaborationService {
       const override = overrides.find((candidate) => candidate.agentId === entry.agentId);
       for (const id of override?.addPluginIds ?? []) effective.add(String(id));
       for (const id of override?.excludePluginIds ?? []) effective.delete(String(id));
+      const actual = new Set(entry.plugins.map((plugin) => plugin.pluginKey));
       if (
-        entry.plugins.length !== effective.size ||
-        entry.plugins.some((plugin) => !effective.has(plugin.pluginKey))
+        actual.size !== entry.plugins.length ||
+        (capabilityMode === 'manual'
+          ? actual.size !== effective.size || [...actual].some((id) => !effective.has(id))
+          : [...effective].some((id) => !actual.has(id)) ||
+            (override?.excludePluginIds ?? []).some((id) => actual.has(String(id))))
       )
         return { outcome: 'rejected', reason: 'plan-plugins-invalid' };
       for (const plugin of entry.plugins) {

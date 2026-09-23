@@ -848,6 +848,91 @@ function planContract(
       });
     });
 
+    it('auto mode seals published plugins while honoring per-Agent exclusions', async () => {
+      const handle = await make();
+      const plugin = (key: string) => ({
+        pluginKey: key,
+        capability: `plugin.${key}`,
+        definitionRevisionDigest: `sha256:${'1'.repeat(64)}`,
+        providerRevisionId: `provider-${key}`,
+        providerRevisionDigest: `sha256:${'2'.repeat(64)}`,
+        providerKind: 'package' as const,
+        providerProtocol: 'mcp' as const,
+        sourceId: `source-${key}`,
+        sourceRevisionId: `source-revision-${key}`,
+        sourceRevisionDigest: `sha256:${'4'.repeat(64)}`,
+        interfaceSchemaDigest: `sha256:${'5'.repeat(64)}`,
+        policyDigest: `sha256:${'6'.repeat(64)}`,
+        allowedOperations: ['search.query']
+      });
+      const { collab } = await makeStack(handle, {
+        async resolve({ agentId, outerPrompt }) {
+          return {
+            agentId,
+            prompt: outerPrompt,
+            tools: ['plugin.plugin-one', 'plugin.plugin-two'],
+            plugins: [plugin('plugin-one'), plugin('plugin-two')],
+            pin: {
+              installationId: 'inst-auto',
+              installationVersion: 1,
+              releaseId: 'release-auto',
+              revisionId: 'revision-auto',
+              revisionDigest: `sha256:${'7'.repeat(64)}`
+            }
+          };
+        }
+      });
+      const col = await collab.createCollaboration({
+        kind: 'group',
+        purpose: 'general',
+        title: 'Automatic plugins',
+        ownerId: 'user-1'
+      });
+      const draft = await collab.draftPlan({
+        collaborationId: col.id,
+        requestKey: 'auto-plugins',
+        goal: 'Use available plugins',
+        agentIds: ['agent-auto'],
+        capabilityMode: 'auto',
+        plugins: {
+          collaborationPluginIds: ['plugin-one'],
+          agentOverrides: [
+            { agentId: 'agent-auto', addPluginIds: [], excludePluginIds: ['plugin-one'] }
+          ]
+        }
+      });
+      if (draft.outcome !== 'drafted') throw new Error(JSON.stringify(draft));
+      expect(draft.plan.content['pluginCapabilities']).toEqual([
+        {
+          id: 'plugin-two',
+          revision: 'provider-plugin-two',
+          digest: `sha256:${'2'.repeat(64)}`
+        }
+      ]);
+      const confirmed = await collab.confirmPlan(col.id, refOf(draft.plan));
+      if (confirmed.outcome !== 'confirmed') throw new Error(JSON.stringify(confirmed));
+      expect(confirmed.run.branches?.[0]?.tools).toEqual(['plugin.plugin-two']);
+      expect(await collab.confirmedPluginAdmission(confirmed.run)).toMatchObject({
+        capabilityMode: 'auto',
+        selection: draft.plan.content['plugins']
+      });
+
+      const implicit = await collab.draftPlan({
+        collaborationId: col.id,
+        requestKey: 'auto-plugins-implicit',
+        goal: 'Use published plugins without a manual selection',
+        agentIds: ['agent-auto'],
+        capabilityMode: 'auto'
+      });
+      if (implicit.outcome !== 'drafted') throw new Error(JSON.stringify(implicit));
+      const implicitRun = await collab.confirmPlan(col.id, refOf(implicit.plan));
+      if (implicitRun.outcome !== 'confirmed') throw new Error(JSON.stringify(implicitRun));
+      expect(implicitRun.run.branches?.[0]?.tools).toEqual([
+        'plugin.plugin-one',
+        'plugin.plugin-two'
+      ]);
+    });
+
     it('does not accept unconsumed plan selections or a modified stored plan', async () => {
       const handle = await make();
       const { collab } = await makeStack(handle);

@@ -398,7 +398,7 @@ describe('P06 legacy runtime commands', () => {
     socket.close();
   });
 
-  it('refuses auto-mode plugin choices instead of pretending they were applied', async () => {
+  it('refuses auto-mode plugin choices without a published Agent', async () => {
     const stack = await makeStack();
     const collaborationId = await makeCollaboration(stack.collab);
     const socket = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
@@ -419,8 +419,100 @@ describe('P06 legacy runtime commands', () => {
       -1
     )!;
     expect(result['kind']).toBe('error');
-    expect(result['payload']).toMatchObject({ code: 'plugin_selection_requires_manual_mode' });
+    expect(result['payload']).toMatchObject({ code: 'plugin_selection_requires_agent' });
     expect(await stack.collab.listOuterRuns(collaborationId, 10)).toEqual([]);
+    socket.close();
+  });
+
+  it('does not discard explicit plugins when the capability mode is omitted', async () => {
+    const stack = await makeStack();
+    const collaborationId = await makeCollaboration(stack.collab);
+    const socket = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
+    await socket.next();
+    socket.send(
+      command(
+        'plugin-no-mode',
+        'message.send',
+        {
+          agentId: 'agent-plugin',
+          plugins: { collaborationPluginIds: ['plugin-one'], agentOverrides: [] },
+          input: { text: 'Do not silently omit this plugin' }
+        },
+        { collaborationId }
+      )
+    );
+    const result = (await socket.until((frame) => frame['correlationId'] === 'plugin-no-mode')).at(
+      -1
+    )!;
+    expect(result['kind']).toBe('error');
+    expect(result['payload']).toMatchObject({ code: 'plugin_selection_requires_capability_mode' });
+    expect(await stack.collab.listOuterRuns(collaborationId, 10)).toEqual([]);
+    socket.close();
+  });
+
+  it('auto mode admits selected and other published Agent plugins through a pinned plan', async () => {
+    const plugin = (key: string) => ({
+      pluginKey: key,
+      capability: `plugin.${key}`,
+      definitionRevisionDigest: `sha256:${'1'.repeat(64)}`,
+      providerRevisionId: `provider-${key}`,
+      providerRevisionDigest: `sha256:${'2'.repeat(64)}`,
+      providerKind: 'package' as const,
+      providerProtocol: 'mcp' as const,
+      sourceId: `source-${key}`,
+      sourceRevisionId: `source-revision-${key}`,
+      sourceRevisionDigest: `sha256:${'4'.repeat(64)}`,
+      interfaceSchemaDigest: `sha256:${'5'.repeat(64)}`,
+      policyDigest: `sha256:${'6'.repeat(64)}`,
+      allowedOperations: ['search.query']
+    });
+    const stack = await makeStack(new EchoModelAdapter(), false, {
+      async resolve({ agentId, outerPrompt }) {
+        return {
+          agentId,
+          prompt: outerPrompt,
+          tools: ['test.echo', 'plugin.plugin-one', 'plugin.plugin-two'],
+          plugins: [plugin('plugin-one'), plugin('plugin-two')],
+          pin: {
+            installationId: 'inst-auto',
+            installationVersion: 1,
+            releaseId: 'release-auto',
+            revisionId: 'revision-auto',
+            revisionDigest: `sha256:${'7'.repeat(64)}`
+          }
+        };
+      }
+    });
+    const collaborationId = await makeCollaboration(stack.collab);
+    const socket = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
+    await socket.next();
+    const selection = { collaborationPluginIds: ['plugin-one'], agentOverrides: [] };
+    socket.send(
+      command(
+        'auto-agent',
+        'message.send',
+        {
+          requestKey: 'auto-agent',
+          agentId: 'agent-auto',
+          capabilityMode: 'auto',
+          plugins: selection,
+          input: { text: 'Use available capabilities' }
+        },
+        { collaborationId }
+      )
+    );
+    const result = (await socket.until((frame) => frame['correlationId'] === 'auto-agent')).at(-1)!;
+    expect(result['kind']).toBe('ack');
+    expect(result['payload']).toMatchObject({
+      run: { capabilityMode: 'auto', plugins: selection, requestedPlugins: selection }
+    });
+    const [run] = await stack.collab.listOuterRuns(collaborationId, 10);
+    expect(run?.requestKey).toMatch(/^plan-confirm:plan_.*:r1$/);
+    expect(run?.branches?.[0]?.tools).toEqual([
+      'test.echo',
+      'plugin.plugin-one',
+      'plugin.plugin-two'
+    ]);
     socket.close();
   });
 

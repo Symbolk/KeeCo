@@ -232,10 +232,10 @@ its UI-safe requested plugin combination and manual mode. WebSocket tests cover 
 a second Chrome run after restarting the fixture confirmed that refresh now retains “插件，当前 1 项”
 alongside the completed call and answer.
 
-Auto mode with explicit plugin choices is still refused because its UI promises both selected and
-other available capabilities, while the current entry-plan selection deliberately narrows to an
-exact set. The existing `@Agent Name` parser gap for names with spaces also remains in the unchanged
-frontend. Neither limitation is hidden by reporting a successful plugin execution.
+The automatic-mode gap was addressed in the later follow-up below: with a published Agent, its
+available plugins are now sealed in the entry plan alongside explicit choices. This earlier Chrome
+run verified the manual path only. The existing `@Agent Name` parser gap for names with spaces
+remains in the unchanged frontend, and no shared-tenant Agent/plugin availability is implied.
 
 The follow-up on the shared `4310` application used the migrated
 `zhoupeng@tlaic.ac.cn` account, not the isolated fixture. Login succeeded and the personal center
@@ -389,6 +389,21 @@ approval and tombstoned the installation, a fresh browser load showed no availab
 
 ## Validation evidence
 
+- Automatic-mode follow-up: the collaboration entry-plan/WebSocket and automation-recovery focus
+  passed 91/91 tests; TypeScript, lint/architecture, client tests (390 files / 2984 tests),
+  production build, the unchanged three-file frontend baseline and Prettier on the changed files
+  passed. Two full `npm run check` attempts did **not** pass: the first had one previously observed
+  automation recovery race (3455 backend tests passed), which was stabilized by waiting for the
+  durable terminal state; the second had one Office ZIP worker failure (3456 backend tests
+  passed), and that Office file passed 6/6 immediately in isolation. Office/Document files were
+  being edited concurrently outside this follow-up and are not included in its commit. This is
+  not evidence of a green single-invocation full gate.
+- After the supervised `4310` service loaded the new build, real Chrome remained signed in as
+  `zhoupeng@tlaic.ac.cn`. A fourth collaboration turn returned the requested “四轮正常”; reloading
+  the page retained all four distinct prompts and replies. The same account's automatic plugin
+  chooser still displayed “暂无可用插件”, so this browser check is collaboration persistence evidence,
+  not shared-tenant plugin execution evidence.
+
 - This follow-up's final `npm run check` passed: 304 backend files / 3444 tests, 390 frontend files /
   2984 tests, lint, architecture guards, typecheck, server/client builds and Prettier. The
   unchanged frontend contract baseline verified all three tracked files. The API coverage ledger
@@ -477,6 +492,16 @@ pins an active standard MCP component, then exercise model → tool → model, p
 and cancellation from the original page. An empty tenant must still refuse execution truthfully.
 
 ### P1 — Plugin market and standard package lifecycle are not unified
+
+The unchanged composer defaults to automatic capability mode and permits explicit plugin
+preferences in that mode. Its previous WebSocket adapter rejected those preferences, while an
+Agent run with no explicit preferences bypassed the immutable entry-plan closure. The adapter now
+drafts and confirms a pin-proven plan for either mode when a published Agent is selected. Manual
+mode seals exactly the requested plugins; automatic mode seals all plugins in that Agent's
+published, enabled candidate configuration, validates explicit choices against that set, and
+honors per-Agent exclusions. The confirmed run and reloaded history preserve the requested mode
+and UI selection. Without a published Agent, explicit plugin choices still fail closed; free-run
+automatic discovery is not implemented. This does not make the unmigrated legacy packages usable.
 
 The market catalog, release admission, install planning and preview surfaces exist, but
 this follow-up now bridges standard MCP package revisions to market install, list, activation,

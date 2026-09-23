@@ -274,7 +274,10 @@ describePg('native Agent build (PostgreSQL)', () => {
     );
     const before = (await db.pool.query("SELECT * FROM agent_artifact_revisions WHERE id='legacy'"))
       .rows[0];
-    await migrate(db.pool, resolve('migrations'), db.config.schema);
+    // This test owns a disposable schema and intentionally rehearses a data-rewriting upgrade.
+    await migrate(db.pool, resolve('migrations'), db.config.schema, {
+      allowUuidV7DataRewrite: true
+    });
     const after = (await db.pool.query("SELECT * FROM agent_artifact_revisions WHERE id='legacy'"))
       .rows[0];
     expect(after).toEqual({ ...before, native_bundle: null });

@@ -350,7 +350,8 @@ describePg('native graph construction (isolated PostgreSQL)', () => {
     const h = await seed(store, sourceOf(historic('declaration')));
     const old = await h.builder.build(actor, h.input);
     const before = (await pool.query('SELECT * FROM agent_artifact_revisions')).rows;
-    await migrate(pool, resolve('migrations'), config.schema);
+    // This test owns a disposable schema and intentionally rehearses a data-rewriting upgrade.
+    await migrate(pool, resolve('migrations'), config.schema, { allowUuidV7DataRewrite: true });
     expect((await pool.query('SELECT * FROM agent_artifact_revisions')).rows).toEqual(before);
     const source = graphSpec();
     source.instructions.system = 'x'.repeat(1_100_000);

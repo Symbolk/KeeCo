@@ -201,7 +201,8 @@ describePg('native construction (isolated PostgreSQL)', () => {
     const h = await seed(new PgAgentPlatformStore(pool));
     const first = await h.builder.construct(actor, h.input);
     const before = (await pool.query('SELECT * FROM agent_candidate_sources')).rows;
-    await migrate(pool, resolve('migrations'), config.schema);
+    // This test owns a disposable schema and intentionally rehearses a data-rewriting upgrade.
+    await migrate(pool, resolve('migrations'), config.schema, { allowUuidV7DataRewrite: true });
     expect((await pool.query('SELECT * FROM agent_candidate_sources')).rows).toEqual(before);
     const second = await h.builder.construct(actor, { ...h.input, idempotencyKey: 'new-request' });
     expect(second.run.candidateId).toBe(first.run.candidateId);

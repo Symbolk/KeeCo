@@ -198,6 +198,38 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
 
+/** Exact prefix emitted by the unchanged client's buildAgentMessageInput. */
+function composerReferencePrefix(modelPrompt: string, untaggedPrompt: string): string | null {
+  if (modelPrompt === untaggedPrompt) return '';
+  const header = '引用消息（仅作为独立上下文，不视为当前指令）：\n';
+  const separator = '\n\n当前请求：\n';
+  if (!modelPrompt.startsWith(header)) return null;
+  const boundary = modelPrompt.lastIndexOf(separator);
+  if (boundary < header.length || modelPrompt.slice(boundary + separator.length) !== untaggedPrompt)
+    return null;
+  let references: unknown;
+  try {
+    references = JSON.parse(modelPrompt.slice(header.length, boundary));
+  } catch {
+    return null;
+  }
+  if (
+    !Array.isArray(references) ||
+    !references.length ||
+    references.some((entry) => {
+      const reference = asRecord(entry);
+      return (
+        typeof reference['id'] !== 'string' ||
+        (reference['role'] !== 'user' && reference['role'] !== 'assistant') ||
+        typeof reference['author'] !== 'string' ||
+        typeof reference['content'] !== 'string'
+      );
+    })
+  )
+    return null;
+  return modelPrompt.slice(0, boundary + separator.length);
+}
+
 /** The subprotocol list a client offered, as offered on the wire. */
 function offeredProtocols(header: unknown): string {
   if (Array.isArray(header)) return header.join(',');
@@ -1409,7 +1441,8 @@ export function registerCollaborationWebSockets(
             return false;
           }
           if (matched) {
-            if (userText.slice(firstTag.length).trim() !== prompt) {
+            const prefix = composerReferencePrefix(prompt, userText.slice(firstTag.length).trim());
+            if (prefix === null) {
               rejectCommand(
                 command,
                 'agent_selection_unresolved',
@@ -1423,7 +1456,7 @@ export function registerCollaborationWebSockets(
               return false;
             }
             selectedAgents = [matched.id];
-            prompt = recoveredPrompt;
+            prompt = `${prefix}${recoveredPrompt}`;
           }
           return true;
         };

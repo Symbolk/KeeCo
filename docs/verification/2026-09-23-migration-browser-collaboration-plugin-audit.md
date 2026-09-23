@@ -212,9 +212,10 @@ collaboration only when `input.userText` and `input.text` prove the exact legacy
 existing collaboration, `waiting_input` retains priority: its answer does not start a new Agent
 Run. Ambiguous names and mismatched submitted text are rejected; unrelated `@` text is not inferred.
 Session-bound WebSocket tests cover new and existing `run.start` / `message.send`, waiting answers,
-mismatch and ambiguity. Extra composer tags and referenced-message wrappers remain outside this
-strict recovery path, and the spaced-name path has not yet been exercised in Chrome with an
-installed Agent. The default smart-entry model also cannot parse this deliberately minimal
+mismatch and ambiguity. The unchanged client's exact JSON reference-message wrapper is preserved
+while the Agent-name fragment is removed; malformed wrappers fail closed. Extra composer tags remain
+outside this strict recovery path, and the spaced-name path has not yet been exercised in Chrome
+with an installed Agent. The default smart-entry model also cannot parse this deliberately minimal
 fixture's response; acceptance used “新建协作”.
 
 The browser also allowed a standard plugin to be selected in an otherwise free collaboration,
@@ -602,8 +603,8 @@ catalog is not evidence that the source records were deleted.
 
 ## Recommended next implementation order
 
-1. Complete the unchanged frontend's spaced-name `@Agent` contract for wrapped prompts without
-   changing its source, then verify the installed-Agent path in Chrome.
+1. Verify the spaced-name installed-Agent path in Chrome with an isolated live package/Agent,
+   and evaluate the remaining extra-composer-tag combinations without changing the client source.
 2. Extend the published-Agent worker integration to in-flight cancellation, owner loss and model
    or tool failure, verifying no duplicate external side effect and correct outer settlement.
 3. Bind generic market releases to verified standard package bytes, then exercise the full

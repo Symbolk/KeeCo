@@ -6619,7 +6619,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/collaboration-ws.ts:943",
+        "locator": "apps/api/src/collaboration-ws.ts:975",
         "route": "GET /api/self/v1/collaboration-runtime-channel"
       },
       "evidence": [

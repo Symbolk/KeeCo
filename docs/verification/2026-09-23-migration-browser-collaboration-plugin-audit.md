@@ -52,6 +52,18 @@ tenant-scope model grants retain the legacy tenant identifier in `subject_id` wh
 so this did not cause the browser's model failure, but row-count equality alone did not expose it.
 Do not rewrite those grant subjects without a reviewed source-to-target tenant mapping.
 
+Read-only Agent/plugin inventory further separates historical records from executable capacity.
+Legacy `public.agents` has 9 rows, all soft-deleted; its 8 non-deleted Agent grants are all
+disabled, while 18 release rows remain historical. KeeCo `local` has 14 Agent rows and 5 release
+rows but no Agent installations or Agent-center grants, matching the signed-in account's empty
+usable-Agent market. Legacy plugin packages contain 10 active and 1 archived package with 11
+package revisions; KeeCo's 14 package rows belong to isolated `tnt_*` test tenants, not `local`,
+and `local` has no plugin definitions or installations. The sole legacy runtime plugin installation
+is `installed_disabled`. The 10 active legacy packages are a separate migration workstream from
+the 52 global system offers that the user explicitly deferred. None can be labelled executable
+merely by copying catalog rows: package bytes, provider bindings, grants and approvals must be
+reconciled before activation.
+
 The unchanged client sends `tenantId` on market GET requests. The new installed-package route
 initially rejected that parameter and the real Chrome page displayed `plugin_market_invalid_request`.
 The shared market parser now accepts the hint only when it equals the authenticated actor's

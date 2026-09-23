@@ -9,6 +9,7 @@ import type {
 import type { ReviewScope } from '../../packages/office/src/review-scope.js';
 import { ComputeHost } from '../../packages/office/src/worker-host.js';
 import { createPresentation } from '../../packages/office-kernel/src/create.js';
+import { DocxFormatEngine } from '../../packages/office/src/docx-format.js';
 import { PNG } from 'pngjs';
 
 const actor: DocumentActor = { tenantId: 'tenant', userId: 'alice' };
@@ -102,9 +103,19 @@ describe('16 operations over the Document authority', () => {
     expect(digest).toBeTypeOf('string');
     const caps = (await service.invoke(actor, 'capabilities', '{}', '')) as {
       formats: Record<string, { available: boolean }>;
+      formatCapabilities: Array<{ format: string; commands?: string[] }>;
+      themes: Record<string, unknown>;
+      layouts: string[];
     };
     expect(caps.formats.pptx!.available).toBe(true);
-    expect(caps.formats.docx!.available).toBe(false);
+    expect(caps.formats.docx!.available).toBe(true);
+    expect(caps.formats.markdown!.available).toBe(true);
+    expect(caps.formatCapabilities.find((entry) => entry.format === 'markdown')?.commands).toEqual([
+      'patchSourceRange',
+      'replaceSourceText'
+    ]);
+    expect(caps.themes).toHaveProperty('business');
+    expect(caps.layouts).toContain('cover');
   });
 
   test('create/open replay is idempotent through the store receipt', async () => {
@@ -586,6 +597,198 @@ describe('installation authorization and actor boundaries', () => {
           installationAuthorizer: undefined as never
         })
     ).toThrow(/installation authorizer/);
+  });
+});
+
+describe('Word operations over the Document authority', () => {
+  test('creates, edits, searches, composes, renders and exports a Word document', async () => {
+    const { service, attachments } = makeService();
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'docx', title: 'Quarterly Word', theme: 'blank' }),
+      'word-create'
+    )) as {
+      documentId: string;
+      version: number;
+      digest: string;
+      metadata: { blocks: Array<{ blockId: string; text: string }> };
+    };
+    expect(created.metadata.blocks[0]?.text).toBe('Quarterly Word');
+    const id = created.metadata.blocks[0]!.blockId;
+    const saved = (await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        commands: [{ type: 'setTextBody', blockId: id, text: 'Edited Word' }]
+      }),
+      'word-edit'
+    )) as { version: number; metadata: { blocks: Array<{ text: string }> } };
+    expect(saved.version).toBe(2);
+    expect(saved.metadata.blocks[0]?.text).toBe('Edited Word');
+    const searched = (await service.invoke(
+      actor,
+      'inspect',
+      JSON.stringify({
+        documentId: created.documentId,
+        textSearch: 'Edited',
+        target: { blockId: id }
+      }),
+      ''
+    )) as { metadata: { textSearch: { matchCount: number } } };
+    expect(searched.metadata.textSearch.matchCount).toBe(1);
+    const composed = (await service.invoke(
+      actor,
+      'compose',
+      JSON.stringify({
+        documentId: created.documentId,
+        plan: {
+          kind: 'docx',
+          title: 'Final',
+          replaceExisting: true,
+          blocks: [{ type: 'paragraph', text: 'Approved text' }]
+        }
+      }),
+      'word-compose'
+    )) as { metadata: { blocks: Array<{ text: string }> } };
+    expect(composed.metadata.blocks.some((block) => block.text === 'Approved text')).toBe(true);
+    const rendered = (await service.invoke(
+      actor,
+      'render',
+      JSON.stringify({ documentId: created.documentId }),
+      ''
+    )) as { metadata: { kind: string }; preview?: unknown };
+    expect(rendered.metadata.kind).toBe('docx');
+    expect(rendered.preview).toBeUndefined();
+    const exported = (await service.invoke(
+      actor,
+      'export',
+      JSON.stringify({ documentId: created.documentId }),
+      'word-export'
+    )) as { attachmentId: string; mediaType: string };
+    expect(exported.mediaType).toContain('wordprocessingml.document');
+    expect(attachments.published.get(exported.attachmentId)).toBeDefined();
+  });
+
+  test('imports a Word attachment and enforces paragraph-scoped proposals', async () => {
+    const { service, attachments } = makeService();
+    const original = new DocxFormatEngine().create('Imported Word', 'blank').document;
+    await attachments.publish(actor, 'word-source', 'original.docx', original);
+    const opened = (await service.invoke(
+      actor,
+      'open',
+      JSON.stringify({ attachmentId: 'word-source' }),
+      'word-open'
+    )) as {
+      documentId: string;
+      version: number;
+      digest: string;
+      metadata: { blocks: Array<{ blockId: string }> };
+    };
+    const blockId = opened.metadata.blocks[0]!.blockId;
+    const scope: ReviewScope = {
+      documentId: opened.documentId,
+      version: opened.version,
+      digest: opened.digest,
+      format: 'docx',
+      blockId
+    };
+    const context = humanContext({ reviews: [scope] });
+    await expect(
+      service.invokeWithContext(
+        context,
+        'propose',
+        JSON.stringify({
+          documentId: opened.documentId,
+          commands: [{ type: 'setPageLayout', pageLayout: { pageSize: 'Letter' } }]
+        }),
+        'word-scope-denied'
+      )
+    ).rejects.toMatchObject({ code: 'review_scope_denied' });
+    const proposed = (await service.invokeWithContext(
+      context,
+      'propose',
+      JSON.stringify({
+        documentId: opened.documentId,
+        commands: [{ type: 'setTextBody', blockId, text: 'Reviewed Word' }]
+      }),
+      'word-scope-propose'
+    )) as { proposalId: string; reviewScopes: ReviewScope[] };
+    expect(proposed.reviewScopes).toMatchObject([{ blockId }]);
+    const confirmed = (await service.invoke(
+      actor,
+      'confirm',
+      JSON.stringify({ documentId: opened.documentId, proposalId: proposed.proposalId }),
+      'word-confirm'
+    )) as { version: number; metadata: { blocks: Array<{ text: string }> } };
+    expect(confirmed.version).toBe(2);
+    expect(confirmed.metadata.blocks[0]?.text).toBe('Reviewed Word');
+  });
+
+  test('keeps remaining Word commands in a partial-confirm continuation', async () => {
+    const { service } = makeService();
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ format: 'docx', title: 'Partial Word', theme: 'blank' }),
+      'word-partial-create'
+    )) as {
+      documentId: string;
+      version: number;
+      digest: string;
+      metadata: { blocks: Array<{ blockId: string }> };
+    };
+    const blockId = created.metadata.blocks[0]!.blockId;
+    const proposal = (await service.invoke(
+      actor,
+      'propose',
+      JSON.stringify({
+        documentId: created.documentId,
+        commands: [
+          { type: 'setTextBody', blockId, text: 'First accepted' },
+          { type: 'setParagraphStyle', blockId, align: 'center' }
+        ]
+      }),
+      'word-partial-propose'
+    )) as { proposalId: string; proposalDigest: string };
+    const partial = (await service.invoke(
+      actor,
+      'confirm',
+      JSON.stringify({
+        documentId: created.documentId,
+        proposalId: proposal.proposalId,
+        proposalDigest: proposal.proposalDigest,
+        baseVersion: created.version,
+        baseDigest: created.digest,
+        acceptedCommandIndexes: [0]
+      }),
+      'word-partial-accept'
+    )) as {
+      version: number;
+      continuationProposalId: string;
+      metadata: { blocks: Array<{ text: string; format: { align?: string } }> };
+    };
+    expect(partial.version).toBe(2);
+    expect(partial.metadata.blocks[0]?.text).toBe('First accepted');
+    expect(partial.metadata.blocks[0]?.format.align).not.toBe('center');
+    const completed = (await service.invoke(
+      actor,
+      'confirm',
+      JSON.stringify({
+        documentId: created.documentId,
+        proposalId: partial.continuationProposalId
+      }),
+      'word-partial-finish'
+    )) as {
+      version: number;
+      metadata: { blocks: Array<{ text: string; format: { align?: string } }> };
+    };
+    expect(completed.version).toBe(3);
+    expect(completed.metadata.blocks[0]).toMatchObject({
+      text: 'First accepted',
+      format: { align: 'center' }
+    });
   });
 });
 

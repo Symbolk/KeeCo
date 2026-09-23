@@ -179,7 +179,7 @@ export class CandidatePluginResolutionService {
       tenantId: actor.tenantId,
       id: this.ids.providerRevision(),
       definition,
-      kind: 'package',
+      kind: source.providerKind ?? 'package',
       protocol: source.protocol,
       sourceId: source.installationHandle,
       sourceRevisionId: source.componentKey,

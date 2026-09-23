@@ -349,13 +349,20 @@ import { registerAgentConstructionRoutes } from './agent-construction.js';
 import { registerAgentRuntimePackageRoutes } from './agent-runtime-package.js';
 import { registerAgentPluginRoutes } from './agent-plugins.js';
 import { StandardMcpPluginCatalog } from './standard-mcp-catalog.js';
+import { FirstPartyOfficeCatalog } from './first-party-office-catalog.js';
 import { registerAgentPluginResolutionRoutes } from './agent-plugin-resolutions.js';
 import { registerAgentCandidateConfigurationRoutes } from './agent-candidate-configuration.js';
 import { registerAgentCandidateEvidenceRoutes } from './agent-candidate-evidence.js';
 import { registerAgentNativeBuildRoutes } from './agent-native-build.js';
 import { registerAgentInstallationConfigurationRoutes } from './agent-installation-configuration.js';
 import { registerWorkflowRoutes } from './workflows.js';
-import { CordisPluginActivator } from './plugin-activator.js';
+import { CordisPluginActivator, firstPartyOfficeModule } from './plugin-activator.js';
+import {
+  OFFICE_PACKAGE_DIGEST,
+  OFFICE_PACKAGE_KEY,
+  OFFICE_PACKAGE_NAMESPACE,
+  OFFICE_PACKAGE_VERSION
+} from './first-party-office-package.js';
 import {
   createPluginTarget,
   registerOrReplaceTrustedPluginExecutor,
@@ -752,9 +759,15 @@ export async function buildApp(
   // database-backed only, same honesty rule. Trusted packages assemble
   // through the official Cordis Context (allow-listed modules only); tests
   // may inject an activator explicitly.
+  let officeRuntime: ReturnType<typeof createOfficePluginExecutor> | null = null;
   const pluginPlatform = pool
     ? new PluginPlatformService(new PgPluginPlatformStore(pool), {
-        activator: options.pluginActivator ?? new CordisPluginActivator(runtime.context)
+        activator:
+          options.pluginActivator ??
+          new CordisPluginActivator(runtime.context, {
+            [`${OFFICE_PACKAGE_NAMESPACE}/${OFFICE_PACKAGE_KEY}@${OFFICE_PACKAGE_VERSION}`]:
+              firstPartyOfficeModule(() => officeRuntime !== null)
+          })
       })
     : null;
   // Artifact storage (P13): metadata rows in PostgreSQL plus content-addressed
@@ -1149,7 +1162,6 @@ export async function buildApp(
   // plus the frontend plugin-tool HTTP path. Requires the Document store and
   // the artifact plane; without either the HTTP invoker stays null (503).
   let officeComputeHost: ComputeHost | null = null;
-  let officeRuntime: ReturnType<typeof createOfficePluginExecutor> | null = null;
   if (documentStore !== null && documentAttachments !== null) {
     officeComputeHost = new ComputeHost();
     officeRuntime = createOfficePluginExecutor({
@@ -1160,14 +1172,77 @@ export async function buildApp(
     });
     registerOrReplaceTrustedPluginExecutor(officeRuntime.executor);
   }
+  // Recover only the exact compiled first-party Office release. A persisted
+  // active row is never shown to Agents until its Cordis scope is owned here.
+  if (pool && pluginPlatform && officeRuntime) {
+    const existingOffice = await pool.query<{ tenant_id: string; id: string }>(
+      `SELECT i.tenant_id, i.id FROM plugin_installations i
+       JOIN plugin_packages p ON p.id = i.package_id AND p.tenant_id = i.tenant_id
+       WHERE p.source_namespace = $1 AND p.package_key = $2 AND p.version = $3
+         AND p.digest = $4 AND p.trust = 'trusted' AND p.status = 'available'
+         AND i.desired_state = 'enabled' AND i.observed_state = 'active'
+         AND i.revoked_at IS NULL`,
+      [OFFICE_PACKAGE_NAMESPACE, OFFICE_PACKAGE_KEY, OFFICE_PACKAGE_VERSION, OFFICE_PACKAGE_DIGEST]
+    );
+    for (const row of existingOffice.rows) {
+      try {
+        await pluginPlatform.resumeActive(row.tenant_id, row.id);
+      } catch {
+        monitor.record({
+          layer: 'L3',
+          level: 'error',
+          component: 'plugin-platform',
+          name: 'office.resume_failed',
+          message: `Office installation ${row.id} failed to resume`
+        });
+      }
+    }
+  }
+  const agentPluginCatalog =
+    pluginPlatform && officeRuntime
+      ? new FirstPartyOfficeCatalog(pluginPlatform, officeRuntime.executor, standardMcpCatalog)
+      : standardMcpCatalog;
+  const installFirstPartyOffice = async (tenantId: string) => {
+    if (!pluginPlatform || !officeRuntime || !tenantId.trim())
+      throw new Error('Office installation requires the live Document executor and database');
+    const packages = await pluginPlatform.listPackages(tenantId);
+    const existing = packages.find(
+      (item) =>
+        item.sourceNamespace === OFFICE_PACKAGE_NAMESPACE &&
+        item.packageKey === OFFICE_PACKAGE_KEY &&
+        item.version === OFFICE_PACKAGE_VERSION
+    );
+    if (existing && (existing.digest !== OFFICE_PACKAGE_DIGEST || existing.trust !== 'trusted'))
+      throw new Error('Existing Office package does not match the compiled first-party release');
+    const pkg =
+      existing ??
+      (await pluginPlatform.registerPackage({
+        tenantId,
+        sourceNamespace: OFFICE_PACKAGE_NAMESPACE,
+        packageKey: OFFICE_PACKAGE_KEY,
+        version: OFFICE_PACKAGE_VERSION,
+        digest: OFFICE_PACKAGE_DIGEST,
+        kind: 'tool',
+        trust: 'trusted',
+        manifest: { name: 'KeeCo Office', description: 'Document-backed Office tools' }
+      }));
+    const installed = await pluginPlatform.install({
+      tenantId,
+      packageId: pkg.id,
+      scopeKind: 'tenant',
+      idempotencyKey: `first-party-office:${tenantId}:${OFFICE_PACKAGE_VERSION}`
+    });
+    const installation = installed.installation;
+    return pluginPlatform.enable(tenantId, installation.id, installation.controlVersion);
+  };
   // Candidate plugin resolution: standard MCP package selections are resolved
   // and re-bound through the same live projection used by the catalog. Stale
   // projection/policy/resource facts fail closed before an immutable candidate
   // provider revision is accepted.
   const pluginResolutions = agentPlatformStore
     ? new CandidatePluginResolutionService(agentPlatformStore, {
-        packageSources: standardMcpCatalog,
-        binder: standardMcpCatalog
+        packageSources: agentPluginCatalog,
+        binder: agentPluginCatalog
       })
     : null;
   // Model pins resolve against durable non-secret snapshots and live access.
@@ -2171,6 +2246,7 @@ export async function buildApp(
       releaseOwner('automation-fiber', () => automationFiber?.dispose()),
       releaseOwner('usage-metering', () => nonModelUsage?.close()),
       releaseOwner('installed-mcp', () => installedMcp?.close()),
+      releaseOwner('plugin-platform', () => pluginPlatform?.close()),
       releaseOwner('office-runtime', async () => {
         if (officeRuntime) unregisterTrustedPluginExecutorInstance(officeRuntime.executor);
         await officeRuntime?.close();
@@ -3544,7 +3620,7 @@ export async function buildApp(
     // invisible, so selection never promises a plugin this process cannot call.
     if (agentPlatformStore) {
       registerAgentPluginRoutes(app, {
-        catalog: standardMcpCatalog,
+        catalog: agentPluginCatalog,
         resolveActor: async (request) => {
           const principal = request.sessionPrincipal;
           if (!principal) throw new Error('Agent plugin route reached without a session principal');
@@ -3557,7 +3633,7 @@ export async function buildApp(
       });
     }
     registerCollaborationPluginRoutes(app, {
-      catalog: standardMcpCatalog,
+      catalog: agentPluginCatalog,
       workspaceId: config.runtime.workspaceId,
       resolveActor: (request) => {
         const principal = request.sessionPrincipal;
@@ -3947,7 +4023,7 @@ export async function buildApp(
       name: 'platform.ready',
       message: 'KeeCo foundation initialized'
     });
-    return { app, monitor, runtime, mcpInputDecisions };
+    return { app, monitor, runtime, mcpInputDecisions, installFirstPartyOffice };
   } catch (error) {
     await app.close();
     throw error;

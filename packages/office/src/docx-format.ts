@@ -1,0 +1,2277 @@
+import { createHash } from 'node:crypto';
+import { posix } from 'node:path';
+import {
+  OfficeError,
+  applyBytePatches,
+  attr,
+  directChildren,
+  escapeXmlText,
+  parseXml,
+  walkElements,
+  zipFromParts,
+  type XmlElement
+} from '@keeco/office-kernel';
+import { OoxmlPackage } from './ooxml-package.js';
+
+const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const WORD14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
+const DC = 'http://purl.org/dc/elements/1.1/';
+const WORD_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const PACKAGE_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
+const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types';
+const STYLES_REL = `${WORD_REL}/styles`;
+
+interface DocxResult {
+  document: Uint8Array;
+  metadata: Record<string, unknown>;
+}
+
+function child(parent: XmlElement, name: string): XmlElement | undefined {
+  return directChildren(parent, WORD, name)[0];
+}
+
+function attribute(element: XmlElement, name: string): string {
+  return attr(element, name, WORD) ?? '';
+}
+
+function nodeText(element: XmlElement): string {
+  let value = '';
+  for (const node of element.children) {
+    if (node.kind === 'text') value += node.text;
+    else if (node.kind === 'element') value += nodeText(node);
+  }
+  return value;
+}
+
+function wordText(element: XmlElement): string {
+  if (element.ns === WORD) {
+    if (element.localName === 't') return nodeText(element);
+    if (element.localName === 'tab') return '\t';
+    if (element.localName === 'br' || element.localName === 'cr') return '\n';
+  }
+  let value = '';
+  for (const node of element.children) if (node.kind === 'element') value += wordText(node);
+  return value;
+}
+
+function editableParagraph(paragraph: XmlElement): boolean {
+  for (const node of paragraph.children) {
+    if (node.kind !== 'element') continue;
+    if (node.ns !== WORD) return false;
+    if (['pPr', 'bookmarkStart', 'bookmarkEnd'].includes(node.localName)) continue;
+    if (node.localName !== 'r') return false;
+    for (const part of node.children) {
+      if (part.kind !== 'element') continue;
+      if (part.ns !== WORD || !['rPr', 't', 'tab', 'br'].includes(part.localName)) return false;
+      if (part.localName === 'br' && !['', 'textWrapping'].includes(attribute(part, 'type')))
+        return false;
+    }
+  }
+  return true;
+}
+
+function paragraphsUnder(element: XmlElement): XmlElement[] {
+  const found: XmlElement[] = [];
+  walkElements(element, (node) => {
+    if (node.ns === WORD && node.localName === 'p') found.push(node);
+  });
+  return found;
+}
+
+function paragraphIDs(
+  root: XmlElement,
+  body: XmlElement,
+  documentPart: Uint8Array
+): Map<XmlElement, string> {
+  const paragraphs = paragraphsUnder(body);
+  const used = new Set<string>();
+  for (const paragraph of paragraphs) {
+    const id = (attr(paragraph, 'paraId', WORD14) ?? '').toUpperCase();
+    if (/^[0-9A-F]{8}$/.test(id) && id !== '00000000') used.add(id);
+  }
+  const ids = new Map<XmlElement, string>();
+  const seen = new Set<string>();
+  const allocated = root.attrs.some((item) => item.rawName === 'xmlns:w14');
+  const seed = createHash('sha256').update(documentPart).digest('hex');
+  for (const [index, paragraph] of paragraphs.entries()) {
+    let id = (attr(paragraph, 'paraId', WORD14) ?? '').toUpperCase();
+    if (!/^[0-9A-F]{8}$/.test(id) || id === '00000000' || seen.has(id)) {
+      for (let attempt = 0; ; attempt += 1) {
+        id = allocated
+          ? createHash('sha256')
+              .update(`${seed}:${index}:${attempt}`)
+              .digest('hex')
+              .slice(0, 8)
+              .toUpperCase()
+          : (index + attempt + 1).toString(16).padStart(8, '0').toUpperCase();
+        if (id !== '00000000' && !used.has(id)) break;
+      }
+      used.add(id);
+    }
+    seen.add(id);
+    ids.set(paragraph, `p${Number.parseInt(id, 16)}`);
+  }
+  return ids;
+}
+
+function runFormat(run: XmlElement): Record<string, unknown> {
+  const props = child(run, 'rPr');
+  if (!props) return {};
+  const format: Record<string, unknown> = {};
+  for (const [key, name] of [
+    ['bold', 'b'],
+    ['italic', 'i'],
+    ['underline', 'u']
+  ] as const) {
+    const element = child(props, name);
+    if (element) format[key] = !['0', 'false', 'off', 'none'].includes(attribute(element, 'val'));
+  }
+  const size = child(props, 'sz');
+  if (size) {
+    const halfPoints = Number(attribute(size, 'val'));
+    if (Number.isFinite(halfPoints)) format['fontSizePt'] = halfPoints / 2;
+  }
+  const color = child(props, 'color');
+  if (color && /^[0-9a-fA-F]{6}$/.test(attribute(color, 'val')))
+    format['textColor'] = `#${attribute(color, 'val')}`;
+  const fonts = child(props, 'rFonts');
+  if (fonts) {
+    if (attribute(fonts, 'ascii')) format['fontLatin'] = attribute(fonts, 'ascii');
+    if (attribute(fonts, 'eastAsia')) format['fontEa'] = attribute(fonts, 'eastAsia');
+  }
+  return format;
+}
+
+function paragraphFormat(properties: XmlElement | undefined): Record<string, unknown> {
+  if (!properties) return {};
+  const format: Record<string, unknown> = {};
+  const alignment = child(properties, 'jc');
+  if (alignment) {
+    const value = attribute(alignment, 'val');
+    if (value) format['align'] = value === 'both' ? 'justify' : value;
+  }
+  const spacing = child(properties, 'spacing');
+  if (spacing) {
+    const line = Number(attribute(spacing, 'line'));
+    const before = Number(attribute(spacing, 'before'));
+    const after = Number(attribute(spacing, 'after'));
+    if (Number.isFinite(line) && line > 0) format['lineSpacingPercent'] = (line / 240) * 100;
+    if (Number.isFinite(before) && attribute(spacing, 'before') !== '')
+      format['spaceBeforePt'] = before / 20;
+    if (Number.isFinite(after) && attribute(spacing, 'after') !== '')
+      format['spaceAfterPt'] = after / 20;
+  }
+  const indent = child(properties, 'ind');
+  if (indent) {
+    const chars = Number(attribute(indent, 'firstLineChars'));
+    if (Number.isFinite(chars) && attribute(indent, 'firstLineChars') !== '')
+      format['firstLineChars'] = chars / 100;
+  }
+  const outline = child(properties, 'outlineLvl');
+  if (outline) {
+    const level = Number(attribute(outline, 'val'));
+    if (Number.isInteger(level) && level >= 0 && level <= 9) format['outlineLevel'] = level;
+  }
+  return format;
+}
+
+function stylePart(archive: OoxmlPackage): string | undefined {
+  let part = 'word/styles.xml';
+  if (archive.has('word/_rels/document.xml.rels')) {
+    const relations = parseXml(archive.part('word/_rels/document.xml.rels'));
+    for (const relation of directChildren(relations, PACKAGE_REL, 'Relationship')) {
+      const type = attr(relation, 'Type') ?? '';
+      if (!type.endsWith('/styles') || attr(relation, 'TargetMode') === 'External') continue;
+      const target = attr(relation, 'Target') ?? '';
+      if (target === '' || target.includes('\\')) continue;
+      const resolved = target.startsWith('/')
+        ? posix.normalize(target.slice(1))
+        : posix.normalize(posix.join('word', target));
+      if (resolved === '..' || resolved.startsWith('../')) continue;
+      part = resolved;
+      break;
+    }
+  }
+  return archive.has(part) ? part : undefined;
+}
+
+function styleViews(
+  archive: OoxmlPackage,
+  blocks: Array<Record<string, unknown>>
+): Array<Record<string, unknown>> {
+  const part = stylePart(archive);
+  if (!part) return [];
+  const root = parseXml(archive.part(part));
+  if (root.ns !== WORD || root.localName !== 'styles') return [];
+  const definitions = new Map<string, XmlElement>();
+  let defaultID = 'Normal';
+  for (const style of directChildren(root, WORD, 'style')) {
+    if (attribute(style, 'type') !== 'paragraph') continue;
+    const id = attribute(style, 'styleId');
+    if (!id) continue;
+    definitions.set(id, style);
+    if (attribute(style, 'default') === '1') defaultID = id;
+  }
+  const properties = (element: XmlElement): Record<string, unknown> => {
+    return { ...paragraphFormat(child(element, 'pPr')), ...runFormat(element) };
+  };
+  const defaults: Record<string, unknown> = {};
+  const docDefaults = child(root, 'docDefaults');
+  if (docDefaults) {
+    for (const group of docDefaults.children)
+      if (group.kind === 'element') Object.assign(defaults, properties(group));
+  }
+  const resolve = (id: string, seen = new Set<string>()): Record<string, unknown> => {
+    const definition = definitions.get(id);
+    if (!definition || seen.has(id) || seen.size > 64) return { ...defaults };
+    seen.add(id);
+    const base = child(definition, 'basedOn');
+    const inherited = base ? resolve(attribute(base, 'val'), seen) : { ...defaults };
+    return { ...inherited, ...properties(definition) };
+  };
+  const catalog = [...definitions].map(([id, style]) => ({
+    id,
+    name: attribute(child(style, 'name') ?? style, 'val') || id,
+    format: resolve(id),
+    default: id === defaultID
+  }));
+  for (const block of blocks) {
+    if (block['type'] === 'table') continue;
+    const id = (block['style'] as string) || defaultID;
+    block['style'] = id;
+    block['format'] = { ...resolve(id), ...(block['format'] as Record<string, unknown>) };
+    const level = (block['format'] as Record<string, unknown>)['outlineLevel'];
+    if (level !== undefined) block['outlineLevel'] = level;
+  }
+  return catalog;
+}
+
+function paragraphView(
+  paragraph: XmlElement,
+  id: string,
+  type: 'paragraph' | 'cell'
+): Record<string, unknown> {
+  const text = wordText(paragraph);
+  const props = child(paragraph, 'pPr');
+  const style = props ? child(props, 'pStyle') : undefined;
+  const runs = directChildren(paragraph, WORD, 'r')
+    .map((run) => ({ text: wordText(run), format: runFormat(run) }))
+    .filter((run) => run.text !== '');
+  const firstRun = directChildren(paragraph, WORD, 'r')[0];
+  const editable = editableParagraph(paragraph);
+  const format = { ...paragraphFormat(props), ...(firstRun ? runFormat(firstRun) : {}) };
+  const pageBreak = props ? child(props, 'pageBreakBefore') : undefined;
+  return {
+    blockId: id,
+    type,
+    text: [...text].length > 65_536 ? `${[...text].slice(0, 65_536).join('')}…` : text,
+    style: style ? attribute(style, 'val') : '',
+    editable,
+    truncated: [...text].length > 65_536,
+    format,
+    ...(format['outlineLevel'] === undefined ? {} : { outlineLevel: format['outlineLevel'] }),
+    ...(pageBreak
+      ? { pageBreakBefore: !['0', 'false', 'off'].includes(attribute(pageBreak, 'val')) }
+      : {}),
+    ...(editable ? { runs } : {})
+  };
+}
+
+function pageLayout(body: XmlElement): Record<string, unknown> {
+  const view: Record<string, unknown> = {
+    pageSize: 'A4',
+    orientation: 'portrait',
+    widthPt: 595.3,
+    heightPt: 841.9,
+    marginTopPt: 72,
+    marginBottomPt: 72,
+    marginLeftPt: 90,
+    marginRightPt: 90
+  };
+  const section = child(body, 'sectPr');
+  if (!section) return view;
+  const size = child(section, 'pgSz');
+  if (size) {
+    const width = Number(attribute(size, 'w'));
+    const height = Number(attribute(size, 'h'));
+    if (width > 0 && height > 0) {
+      view['widthPt'] = width / 20;
+      view['heightPt'] = height / 20;
+      if (width > height) view['orientation'] = 'landscape';
+      if (Math.min(width, height) === 12_240 && Math.max(width, height) === 15_840)
+        view['pageSize'] = 'Letter';
+      else if (Math.min(width, height) !== 11_906 || Math.max(width, height) !== 16_838)
+        view['pageSize'] = 'custom';
+    }
+  }
+  const margins = child(section, 'pgMar');
+  if (margins) {
+    for (const [key, name] of [
+      ['marginTopPt', 'top'],
+      ['marginBottomPt', 'bottom'],
+      ['marginLeftPt', 'left'],
+      ['marginRightPt', 'right']
+    ] as const) {
+      const value = Number(attribute(margins, name));
+      if (Number.isFinite(value) && attribute(margins, name) !== '') view[key] = value / 20;
+    }
+  }
+  return view;
+}
+
+function paragraphXml(text: string, style: string, index: number): string {
+  const properties = style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : '';
+  const run =
+    text === '' ? '' : `<w:r><w:t xml:space="preserve">${escapeXmlText(text)}</w:t></w:r>`;
+  return `<w:p w14:paraId="${index.toString(16).padStart(8, '0').toUpperCase()}">${properties}${run}</w:p>`;
+}
+
+function starterParagraphs(title: string, template: string): Array<[string, string]> {
+  const paragraphs: Array<[string, string]> = [['Title', title]];
+  if (template === 'report') {
+    for (const heading of ['一、背景与目标', '二、主要进展', '三、风险与问题', '四、下一步计划']) {
+      paragraphs.push(['Heading1', heading], ['', '']);
+    }
+  } else if (template === 'minutes') {
+    paragraphs.push(['Normal', '会议时间：'], ['Normal', '会议地点：'], ['Normal', '参会人员：']);
+    for (const heading of ['一、议题与讨论', '二、决议事项', '三、行动项与责任人']) {
+      paragraphs.push(['Heading1', heading], ['', '']);
+    }
+  }
+  return paragraphs;
+}
+
+function starterStyles(): string {
+  const names = ['Normal', 'Title', 'Heading1', 'Heading2', 'Heading3'];
+  const halfPoints: Record<string, number> = {
+    Normal: 21,
+    Title: 56,
+    Heading1: 40,
+    Heading2: 32,
+    Heading3: 28
+  };
+  return (
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<w:styles xmlns:w="${WORD}">` +
+    names
+      .map(
+        (name) =>
+          `<w:style w:type="paragraph" w:styleId="${name}"${name === 'Normal' ? ' w:default="1"' : ''}>` +
+          `<w:name w:val="${name}"/>${name === 'Normal' ? '' : '<w:basedOn w:val="Normal"/>'}` +
+          `<w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="160"/>` +
+          (name.startsWith('Heading')
+            ? `<w:outlineLvl w:val="${Number(name.slice(-1)) - 1}"/>`
+            : '') +
+          `</w:pPr><w:rPr><w:sz w:val="${halfPoints[name]}"/>` +
+          (name === 'Normal' ? '<w:rFonts w:eastAsia="宋体"/>' : '<w:b w:val="1"/>') +
+          '</w:rPr></w:style>'
+      )
+      .join('') +
+    '</w:styles>'
+  );
+}
+
+function builtInStyle(name: string, prefix: string): string {
+  const sizes: Record<string, number> = {
+    Normal: 21,
+    Title: 56,
+    Heading1: 40,
+    Heading2: 32,
+    Heading3: 28,
+    Heading4: 26,
+    Heading5: 24,
+    Heading6: 22,
+    Quote: 24,
+    ListParagraph: 24,
+    Caption: 20
+  };
+  const size = sizes[name];
+  if (!size) throw new OfficeError('operationInvalid', `Word style ${name} is not defined.`);
+  const element = (local: string): string => xmlName(prefix, local);
+  const heading = /^Heading[1-6]$/.test(name);
+  const outline = heading
+    ? `<${element('outlineLvl')} w:val="${Number(name.slice(-1)) - 1}"/>`
+    : '';
+  const indent =
+    name === 'ListParagraph' || name === 'Quote'
+      ? `<${element('ind')} w:left="720"${name === 'Quote' ? ' w:right="720"' : ''}/>`
+      : '';
+  const fonts = name === 'Normal' ? `<${element('rFonts')} w:eastAsia="宋体"/>` : '';
+  const bold =
+    name !== 'Normal' && name !== 'ListParagraph' && name !== 'Caption'
+      ? `<${element('b')} w:val="1"/>`
+      : '';
+  const italic = name === 'Quote' ? `<${element('i')} w:val="1"/>` : '';
+  const color = name === 'Normal' ? '000000' : name === 'Quote' ? '5E7288' : '';
+  return (
+    `<${element('style')} w:type="paragraph" w:styleId="${name}"${name === 'Normal' ? ' w:default="1"' : ''}>` +
+    `<${element('name')} w:val="${name}"/>` +
+    (name === 'Normal' ? '' : `<${element('basedOn')} w:val="Normal"/>`) +
+    `<${element('next')} w:val="Normal"/><${element('qFormat')}/>` +
+    `<${element('pPr')}><${element('spacing')} w:after="160"/>${indent}${outline}</${element('pPr')}>` +
+    `<${element('rPr')}>${fonts}${bold}${italic}` +
+    (color ? `<${element('color')} w:val="${color}"/>` : '') +
+    `<${element('sz')} w:val="${size}"/><${element('szCs')} w:val="${size}"/></${element('rPr')}>` +
+    `</${element('style')}>`
+  );
+}
+
+function appendXmlChild(part: Uint8Array, root: XmlElement, markup: string): Uint8Array {
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  if (part[root.openEnd - 2] === 47)
+    return applyBytePatches(part, [
+      {
+        start: root.openEnd - 2,
+        end: root.openEnd,
+        bytes: encode(`>${markup}</${root.rawName}>`)
+      }
+    ]);
+  return applyBytePatches(part, [
+    { start: root.closeStart, end: root.closeStart, bytes: encode(markup) }
+  ]);
+}
+
+function ensureDocxStyles(content: Uint8Array, requested: string[]): Uint8Array {
+  if (requested.length === 0) return content;
+  const archive = new OoxmlPackage(content);
+  let partName = 'word/styles.xml';
+  let relationFound = false;
+  let relationsPart: Uint8Array | undefined;
+  if (archive.has('word/_rels/document.xml.rels')) {
+    relationsPart = archive.part('word/_rels/document.xml.rels');
+    const relations = parseXml(relationsPart);
+    if (relations.ns !== PACKAGE_REL || relations.localName !== 'Relationships')
+      throw new OfficeError('packageInvalid', 'Word relationships are invalid.');
+    for (const relation of directChildren(relations, PACKAGE_REL, 'Relationship')) {
+      if (attr(relation, 'Type') !== STYLES_REL) continue;
+      const target = attr(relation, 'Target') ?? '';
+      if (
+        relationFound ||
+        attr(relation, 'TargetMode') === 'External' ||
+        target === '' ||
+        /[\\:?#]/.test(target)
+      )
+        throw new OfficeError('packageInvalid', 'Word styles relationship is unsafe.');
+      relationFound = true;
+      partName = target.startsWith('/')
+        ? posix.normalize(target.slice(1))
+        : posix.normalize(posix.join('word', target));
+      if (partName === '..' || partName.startsWith('../') || !archive.has(partName))
+        throw new OfficeError('packageInvalid', 'Word styles part is missing or unsafe.');
+    }
+  }
+  let stylesPart: Uint8Array;
+  if (archive.has(partName)) {
+    stylesPart = archive.part(partName);
+    let root = parseXml(stylesPart);
+    if (root.ns !== WORD || root.localName !== 'styles')
+      throw new OfficeError('packageInvalid', 'Word styles root is invalid.');
+    const namespace = root.attrs.find((item) => item.rawName === 'xmlns:w');
+    if (namespace && namespace.value !== WORD)
+      throw new OfficeError('packageInvalid', 'Word style namespace is invalid.');
+    if (!namespace) {
+      const offset = insertionOffset(stylesPart, root);
+      stylesPart = applyBytePatches(stylesPart, [
+        {
+          start: offset,
+          end: offset,
+          bytes: new TextEncoder().encode(` xmlns:w="${WORD}"`)
+        }
+      ]);
+      root = parseXml(stylesPart);
+    }
+    const existing = new Set(
+      directChildren(root, WORD, 'style').map((style) => attribute(style, 'styleId'))
+    );
+    const missing = new Set(requested.filter((name) => !existing.has(name)));
+    if (missing.size > 0 && !existing.has('Normal')) missing.add('Normal');
+    if (missing.size > 0) {
+      const definitions = [...missing]
+        .sort((left, right) =>
+          left === 'Normal' ? -1 : right === 'Normal' ? 1 : left.localeCompare(right)
+        )
+        .map((name) => builtInStyle(name, root.prefix))
+        .join('');
+      stylesPart = appendXmlChild(stylesPart, root, definitions);
+    }
+  } else {
+    const names = new Set([...requested, 'Normal']);
+    const definitions = [...names]
+      .sort((left, right) =>
+        left === 'Normal' ? -1 : right === 'Normal' ? 1 : left.localeCompare(right)
+      )
+      .map((name) => builtInStyle(name, 'w'))
+      .join('');
+    stylesPart = new TextEncoder().encode(`<w:styles xmlns:w="${WORD}">${definitions}</w:styles>`);
+  }
+  if (!archive.has('[Content_Types].xml'))
+    throw new OfficeError('packageInvalid', 'Word content types part is missing.');
+  let typesPart = archive.part('[Content_Types].xml');
+  const types = parseXml(typesPart);
+  if (types.ns !== CONTENT_TYPES || types.localName !== 'Types')
+    throw new OfficeError('packageInvalid', 'Word content types root is invalid.');
+  const hasOverride = directChildren(types, CONTENT_TYPES, 'Override').some(
+    (override) => attr(override, 'PartName') === `/${partName}`
+  );
+  if (!hasOverride)
+    typesPart = appendXmlChild(
+      typesPart,
+      types,
+      `<${xmlName(types.prefix, 'Override')} PartName="/${partName}" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>`
+    );
+  if (!relationsPart)
+    relationsPart = new TextEncoder().encode(`<Relationships xmlns="${PACKAGE_REL}"/>`);
+  if (!relationFound) {
+    const relations = parseXml(relationsPart);
+    const used = new Set(
+      directChildren(relations, PACKAGE_REL, 'Relationship').map((relation) => attr(relation, 'Id'))
+    );
+    let index = 1;
+    while (used.has(`rIdOfficeStyles${index}`)) index += 1;
+    relationsPart = appendXmlChild(
+      relationsPart,
+      relations,
+      `<${xmlName(relations.prefix, 'Relationship')} Id="rIdOfficeStyles${index}" Type="${STYLES_REL}" Target="${posix.relative('word', partName)}"/>`
+    );
+  }
+  return archive.replaceParts({
+    [partName]: stylesPart,
+    '[Content_Types].xml': typesPart,
+    'word/_rels/document.xml.rels': relationsPart
+  });
+}
+
+function packDocx(title: string, template: string): Uint8Array {
+  const encoder = new TextEncoder();
+  const paragraphs = starterParagraphs(title, template)
+    .map(([style, text], index) => paragraphXml(text, style, index + 1))
+    .join('');
+  const document =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<w:document xmlns:w="${WORD}" xmlns:w14="${WORD14}"><w:body>${paragraphs}` +
+    '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>' +
+    '<w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800"/></w:sectPr>' +
+    '</w:body></w:document>';
+  const contentTypes =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+    '<Default Extension="xml" ContentType="application/xml"/>' +
+    '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+    '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
+    '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>' +
+    '</Types>';
+  const rootRelations =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<Relationships xmlns="${PACKAGE_REL}">` +
+    `<Relationship Id="rId1" Type="${WORD_REL}/officeDocument" Target="word/document.xml"/>` +
+    '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>' +
+    '</Relationships>';
+  const documentRelations =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<Relationships xmlns="${PACKAGE_REL}">` +
+    `<Relationship Id="rIdOfficeStyles1" Type="${WORD_REL}/styles" Target="styles.xml"/>` +
+    '</Relationships>';
+  const core =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"' +
+    ` xmlns:dc="${DC}"><dc:title>${escapeXmlText(title)}</dc:title></cp:coreProperties>`;
+  return zipFromParts({
+    '[Content_Types].xml': encoder.encode(contentTypes),
+    '_rels/.rels': encoder.encode(rootRelations),
+    'docProps/core.xml': encoder.encode(core),
+    'word/document.xml': encoder.encode(document),
+    'word/styles.xml': encoder.encode(starterStyles()),
+    'word/_rels/document.xml.rels': encoder.encode(documentRelations)
+  });
+}
+
+function validWordText(text: string): boolean {
+  if ([...text].length > 65_536) return false;
+  for (const symbol of text) {
+    const code = symbol.codePointAt(0)!;
+    if (
+      (code < 32 && code !== 9 && code !== 10) ||
+      (code >= 0xd800 && code <= 0xdfff) ||
+      code === 0xfffe ||
+      code === 0xffff
+    )
+      return false;
+  }
+  return true;
+}
+
+interface TextCommand {
+  type: 'setTextBody' | 'replaceTextRange';
+  blockId: string;
+  text: string;
+  start?: number;
+  count?: number;
+}
+
+interface BulkCommand {
+  type: 'replaceAllText';
+  find: string;
+  replacement: string;
+  expectedMatches: number;
+  blockIds?: string[];
+}
+
+interface InsertParagraphCommand {
+  type: 'insertParagraph';
+  afterBlockId?: string;
+  style?: string;
+  text: string;
+}
+
+interface DeleteParagraphCommand {
+  type: 'deleteParagraph';
+  blockId: string;
+}
+
+interface InsertTableCommand {
+  type: 'insertTable';
+  afterBlockId?: string;
+  rows: number;
+  columns: number;
+}
+
+interface PageLayoutCommand {
+  type: 'setPageLayout';
+  pageLayout: {
+    pageSize?: 'A4' | 'Letter';
+    orientation?: 'portrait' | 'landscape';
+    marginTopPt?: number;
+    marginBottomPt?: number;
+    marginLeftPt?: number;
+    marginRightPt?: number;
+  };
+}
+
+interface RunStyleFields {
+  fontLatin?: string;
+  fontEa?: string;
+  fontSizePt?: number;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  textColor?: string;
+}
+
+interface ParagraphStyleCommand extends RunStyleFields {
+  type: 'setParagraphStyle';
+  blockId: string;
+  style?: string;
+  align?: 'left' | 'center' | 'right' | 'justify';
+  lineSpacingPercent?: number;
+  spaceBeforePt?: number;
+  spaceAfterPt?: number;
+  firstLineChars?: number;
+}
+
+interface RunStyleCommand extends RunStyleFields {
+  type: 'setRunStyle';
+  blockId: string;
+  start?: number;
+  count?: number;
+}
+
+type WordCommand =
+  | TextCommand
+  | BulkCommand
+  | InsertParagraphCommand
+  | DeleteParagraphCommand
+  | InsertTableCommand
+  | PageLayoutCommand
+  | ParagraphStyleCommand
+  | RunStyleCommand;
+
+function validParagraphId(value: unknown): value is string {
+  return typeof value === 'string' && /^p[1-9]\d{0,9}$/.test(value);
+}
+
+const RUN_STYLE_FIELDS = [
+  'fontLatin',
+  'fontEa',
+  'fontSizePt',
+  'bold',
+  'italic',
+  'underline',
+  'textColor'
+] as const;
+
+function validRunStyleFields(command: Record<string, unknown>): boolean {
+  if (!RUN_STYLE_FIELDS.some((field) => command[field] !== undefined)) return false;
+  for (const field of ['fontLatin', 'fontEa']) {
+    const value = command[field];
+    if (
+      value !== undefined &&
+      (typeof value !== 'string' || !/^[^"'<>\r\n\t]{1,64}$/u.test(value) || !validWordText(value))
+    )
+      return false;
+  }
+  for (const field of ['bold', 'italic', 'underline'])
+    if (command[field] !== undefined && typeof command[field] !== 'boolean') return false;
+  const size = command['fontSizePt'];
+  if (
+    size !== undefined &&
+    (typeof size !== 'number' ||
+      !Number.isFinite(size) ||
+      size < 1 ||
+      size > 400 ||
+      !Number.isInteger(size * 2))
+  )
+    return false;
+  const color = command['textColor'];
+  return color === undefined || (typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color));
+}
+
+function textCommands(raw: unknown): WordCommand[] {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 100)
+    throw new OfficeError('operationInvalid', 'Word commands must be a bounded array.');
+  const parsed: WordCommand[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item))
+      throw new OfficeError('operationInvalid', 'Word command is invalid.');
+    const command = item as Record<string, unknown>;
+    if (command['type'] === 'replaceAllText') {
+      const blockIds = command['blockIds'];
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'find', 'replacement', 'expectedMatches', 'blockIds'].includes(key)
+        ) ||
+        typeof command['find'] !== 'string' ||
+        command['find'] === '' ||
+        [...command['find']].length > 256 ||
+        !validWordText(command['find']) ||
+        typeof command['replacement'] !== 'string' ||
+        !validWordText(command['replacement']) ||
+        !Number.isInteger(command['expectedMatches']) ||
+        (command['expectedMatches'] as number) < 1 ||
+        (command['expectedMatches'] as number) > 10_000 ||
+        (blockIds !== undefined &&
+          (!Array.isArray(blockIds) ||
+            blockIds.length > 1_000 ||
+            blockIds.some((id) => typeof id !== 'string' || !/^p[1-9]\d{0,9}$/.test(id)) ||
+            new Set(blockIds).size !== blockIds.length))
+      )
+        throw new OfficeError('operationInvalid', 'Word bulk replacement has invalid fields.');
+      parsed.push(command as unknown as BulkCommand);
+      continue;
+    }
+    if (command['type'] === 'insertParagraph') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'afterBlockId', 'style', 'text'].includes(key)
+        ) ||
+        (command['afterBlockId'] !== undefined &&
+          command['afterBlockId'] !== '' &&
+          !validParagraphId(command['afterBlockId'])) ||
+        (command['style'] !== undefined &&
+          (typeof command['style'] !== 'string' ||
+            command['style'] === '' ||
+            [...command['style']].length > 120 ||
+            !validWordText(command['style']))) ||
+        typeof command['text'] !== 'string' ||
+        !validWordText(command['text'])
+      )
+        throw new OfficeError('operationInvalid', 'Word paragraph insertion is invalid.');
+      parsed.push(command as unknown as InsertParagraphCommand);
+      continue;
+    }
+    if (command['type'] === 'deleteParagraph') {
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId'].includes(key)) ||
+        !validParagraphId(command['blockId'])
+      )
+        throw new OfficeError('operationInvalid', 'Word paragraph deletion is invalid.');
+      parsed.push(command as unknown as DeleteParagraphCommand);
+      continue;
+    }
+    if (command['type'] === 'insertTable') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'afterBlockId', 'rows', 'columns'].includes(key)
+        ) ||
+        (command['afterBlockId'] !== undefined &&
+          command['afterBlockId'] !== '' &&
+          !validParagraphId(command['afterBlockId'])) ||
+        !Number.isInteger(command['rows']) ||
+        !Number.isInteger(command['columns']) ||
+        (command['rows'] as number) < 1 ||
+        (command['rows'] as number) > 20 ||
+        (command['columns'] as number) < 1 ||
+        (command['columns'] as number) > 10
+      )
+        throw new OfficeError('operationInvalid', 'Word table size or anchor is invalid.');
+      parsed.push(command as unknown as InsertTableCommand);
+      continue;
+    }
+    if (command['type'] === 'setPageLayout') {
+      const layout = command['pageLayout'];
+      if (
+        Object.keys(command).some((key) => !['type', 'pageLayout'].includes(key)) ||
+        typeof layout !== 'object' ||
+        layout === null ||
+        Array.isArray(layout)
+      )
+        throw new OfficeError('operationInvalid', 'Word page layout is invalid.');
+      const fields = layout as Record<string, unknown>;
+      if (
+        Object.keys(fields).some(
+          (key) =>
+            ![
+              'pageSize',
+              'orientation',
+              'marginTopPt',
+              'marginBottomPt',
+              'marginLeftPt',
+              'marginRightPt'
+            ].includes(key)
+        ) ||
+        (fields['pageSize'] !== undefined &&
+          fields['pageSize'] !== 'A4' &&
+          fields['pageSize'] !== 'Letter') ||
+        (fields['orientation'] !== undefined &&
+          fields['orientation'] !== 'portrait' &&
+          fields['orientation'] !== 'landscape') ||
+        ['marginTopPt', 'marginBottomPt', 'marginLeftPt', 'marginRightPt'].some(
+          (key) =>
+            fields[key] !== undefined &&
+            (typeof fields[key] !== 'number' ||
+              !Number.isFinite(fields[key]) ||
+              (fields[key] as number) < 0 ||
+              (fields[key] as number) > 288)
+        )
+      )
+        throw new OfficeError('operationInvalid', 'Word page layout values are invalid.');
+      parsed.push(command as unknown as PageLayoutCommand);
+      continue;
+    }
+    if (command['type'] === 'setParagraphStyle' || command['type'] === 'setRunStyle') {
+      const paragraph = command['type'] === 'setParagraphStyle';
+      const extra = paragraph
+        ? [
+            'style',
+            'align',
+            'lineSpacingPercent',
+            'spaceBeforePt',
+            'spaceAfterPt',
+            'firstLineChars'
+          ]
+        : ['start', 'count', 'fontLatin', 'fontEa'];
+      const allowed = paragraph
+        ? [
+            'type',
+            'blockId',
+            ...RUN_STYLE_FIELDS.filter((field) => !['fontLatin', 'fontEa'].includes(field)),
+            ...extra
+          ]
+        : ['type', 'blockId', ...RUN_STYLE_FIELDS, 'start', 'count'];
+      if (
+        Object.keys(command).some((key) => !allowed.includes(key)) ||
+        !validParagraphId(command['blockId'])
+      )
+        throw new OfficeError('operationInvalid', 'Word formatting command is invalid.');
+      if (paragraph) {
+        const style = command['style'];
+        const align = command['align'];
+        if (
+          (style !== undefined &&
+            (typeof style !== 'string' ||
+              style === '' ||
+              [...style].length > 120 ||
+              !validWordText(style))) ||
+          (align !== undefined &&
+            !['left', 'center', 'right', 'justify'].includes(align as string)) ||
+          (command['lineSpacingPercent'] !== undefined &&
+            (typeof command['lineSpacingPercent'] !== 'number' ||
+              !Number.isFinite(command['lineSpacingPercent']) ||
+              command['lineSpacingPercent'] < 10 ||
+              command['lineSpacingPercent'] > 1000)) ||
+          ['spaceBeforePt', 'spaceAfterPt'].some((field) => {
+            const value = command[field];
+            return (
+              value !== undefined &&
+              (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 500)
+            );
+          }) ||
+          (command['firstLineChars'] !== undefined &&
+            (!Number.isInteger(command['firstLineChars']) ||
+              (command['firstLineChars'] as number) < 0 ||
+              (command['firstLineChars'] as number) > 10)) ||
+          ![
+            'style',
+            'align',
+            'lineSpacingPercent',
+            'spaceBeforePt',
+            'spaceAfterPt',
+            'firstLineChars',
+            'fontSizePt',
+            'bold',
+            'italic',
+            'underline',
+            'textColor'
+          ].some((field) => command[field] !== undefined)
+        )
+          throw new OfficeError('operationInvalid', 'Word paragraph formatting is invalid.');
+        if (
+          RUN_STYLE_FIELDS.some((field) => command[field] !== undefined) &&
+          !validRunStyleFields(command)
+        )
+          throw new OfficeError('operationInvalid', 'Word run formatting is invalid.');
+        parsed.push(command as unknown as ParagraphStyleCommand);
+      } else {
+        if (!validRunStyleFields(command))
+          throw new OfficeError('operationInvalid', 'Word run formatting is invalid.');
+        const hasStart = command['start'] !== undefined;
+        const hasCount = command['count'] !== undefined;
+        if (
+          hasStart !== hasCount ||
+          (hasStart &&
+            (!Number.isInteger(command['start']) ||
+              !Number.isInteger(command['count']) ||
+              (command['start'] as number) < 0 ||
+              (command['count'] as number) <= 0))
+        )
+          throw new OfficeError('operationInvalid', 'Word run range is invalid.');
+        parsed.push(command as unknown as RunStyleCommand);
+      }
+      continue;
+    }
+    if (command['type'] !== 'setTextBody' && command['type'] !== 'replaceTextRange')
+      throw new OfficeError('operationUnsupported', 'Word command is not implemented yet.');
+    const allowed =
+      command['type'] === 'setTextBody'
+        ? ['type', 'blockId', 'text']
+        : ['type', 'blockId', 'start', 'count', 'text'];
+    if (
+      Object.keys(command).some((key) => !allowed.includes(key)) ||
+      typeof command['blockId'] !== 'string' ||
+      !validParagraphId(command['blockId']) ||
+      typeof command['text'] !== 'string' ||
+      !validWordText(command['text'])
+    )
+      throw new OfficeError('operationInvalid', 'Word text command has invalid fields.');
+    if (
+      command['type'] === 'replaceTextRange' &&
+      (!Number.isInteger(command['start']) ||
+        !Number.isInteger(command['count']) ||
+        (command['start'] as number) < 0 ||
+        (command['count'] as number) < 0)
+    )
+      throw new OfficeError('operationInvalid', 'Word text range is invalid.');
+    parsed.push(command as unknown as TextCommand);
+  }
+  return parsed;
+}
+
+function bulkReplace(documentPart: Uint8Array, command: BulkCommand): Uint8Array {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const ids = paragraphIDs(root, body, documentPart);
+  const selected = command.blockIds?.length ? new Set(command.blockIds) : undefined;
+  if (selected) {
+    const known = new Set(ids.values());
+    for (const blockId of selected)
+      if (!known.has(blockId))
+        throw new OfficeError('targetMissing', `Word paragraph ${blockId} is missing.`);
+  }
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  let matches = 0;
+  for (const [paragraph, blockId] of ids) {
+    if (selected && !selected.has(blockId)) continue;
+    const source = wordText(paragraph);
+    const boundaries = new Set<number>([0, source.length]);
+    for (const segment of new Intl.Segmenter('und', { granularity: 'grapheme' }).segment(source))
+      boundaries.add(segment.index);
+    const editable = editableParagraph(paragraph);
+    let cursor = 0;
+    let updated = '';
+    let changed = false;
+    while (cursor < source.length) {
+      const start = source.indexOf(command.find, cursor);
+      if (start < 0) break;
+      const end = start + command.find.length;
+      if (!editable || !boundaries.has(start) || !boundaries.has(end))
+        throw new OfficeError('unsupportedFeature', 'Word match is not safely editable.');
+      matches += 1;
+      if (matches > 10_000)
+        throw new OfficeError('operationInvalid', 'Word bulk replacement exceeds 10000 matches.');
+      updated += source.slice(cursor, start) + command.replacement;
+      changed = true;
+      cursor = end;
+    }
+    if (changed) {
+      updated += source.slice(cursor);
+      if (!validWordText(updated))
+        throw new OfficeError('operationInvalid', 'Word replacement exceeds paragraph limit.');
+      patches.push(...paragraphTextPatches(documentPart, paragraph, updated));
+    }
+  }
+  if (matches !== command.expectedMatches)
+    throw new OfficeError('textPreconditionFailed', 'Word match count changed.', {
+      expectedMatches: command.expectedMatches,
+      actualMatches: matches
+    });
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+function insertionOffset(part: Uint8Array, element: XmlElement): number {
+  return part[element.openEnd - 2] === 47 ? element.openEnd - 2 : element.openEnd - 1;
+}
+
+function ensureParagraphIDs(documentPart: Uint8Array): Uint8Array {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const ids = paragraphIDs(root, body, documentPart);
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const namespace = root.attrs.find((item) => item.rawName === 'xmlns:w14');
+  const wordNamespace = root.attrs.find((item) => item.rawName === 'xmlns:w');
+  if (namespace && namespace.value !== WORD14)
+    throw new OfficeError('packageInvalid', 'Word w14 prefix is bound to another namespace.');
+  if (wordNamespace && wordNamespace.value !== WORD)
+    throw new OfficeError('packageInvalid', 'Word w prefix is bound to another namespace.');
+  if (!namespace || !wordNamespace) {
+    const offset = insertionOffset(documentPart, root);
+    patches.push({
+      start: offset,
+      end: offset,
+      bytes: encode(
+        `${wordNamespace ? '' : ` xmlns:w="${WORD}"`}${namespace ? '' : ` xmlns:w14="${WORD14}"`}`
+      )
+    });
+  }
+  for (const paragraph of ids.keys()) {
+    const desired = Number(ids.get(paragraph)!.slice(1))
+      .toString(16)
+      .padStart(8, '0')
+      .toUpperCase();
+    const existing = paragraph.attrs.find(
+      (item) => item.localName === 'paraId' && item.ns === WORD14
+    );
+    if (existing?.value.toUpperCase() === desired) continue;
+    if (existing)
+      patches.push({ start: existing.valueStart, end: existing.valueEnd, bytes: encode(desired) });
+    else {
+      const offset = insertionOffset(documentPart, paragraph);
+      patches.push({ start: offset, end: offset, bytes: encode(` w14:paraId="${desired}"`) });
+    }
+  }
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+function paragraphIdAllocator(ids: Map<XmlElement, string>): () => number {
+  const used = new Set<number>();
+  let maximum = 0;
+  for (const id of ids.values()) {
+    const number = Number(id.slice(1));
+    used.add(number);
+    maximum = Math.max(maximum, number);
+  }
+  let candidate = maximum < 0xffffffff ? maximum + 1 : 1;
+  return () => {
+    while (used.has(candidate)) candidate += 1;
+    if (candidate > 0xffffffff)
+      throw new OfficeError('operationInvalid', 'Word paragraph IDs are exhausted.');
+    const allocated = candidate;
+    used.add(allocated);
+    candidate += 1;
+    return allocated;
+  };
+}
+
+function xmlName(prefix: string, local: string): string {
+  return prefix ? `${prefix}:${local}` : local;
+}
+
+function insertedParagraph(text: string, style: string, id: number, prefix: string): string {
+  const name = (local: string): string => xmlName(prefix, local);
+  const styleValue = escapeXmlText(style).replaceAll('"', '&quot;');
+  const props = style
+    ? `<${name('pPr')}><${name('pStyle')} w:val="${styleValue}"/></${name('pPr')}>`
+    : '';
+  const content = text ? `<${name('r')}>${textParts(text, prefix)}</${name('r')}>` : '';
+  return `<${name('p')} w14:paraId="${id.toString(16).padStart(8, '0').toUpperCase()}">${props}${content}</${name('p')}>`;
+}
+
+function parentOf(root: XmlElement, target: XmlElement): XmlElement | undefined {
+  for (const childNode of root.children) {
+    if (childNode.kind !== 'element') continue;
+    if (childNode === target) return root;
+    const nested = parentOf(childNode, target);
+    if (nested) return nested;
+  }
+  return undefined;
+}
+
+function insertAt(
+  documentPart: Uint8Array,
+  body: XmlElement,
+  anchor: XmlElement | undefined,
+  markup: string
+): Uint8Array {
+  const encoded = new TextEncoder().encode(markup);
+  if (anchor)
+    return applyBytePatches(documentPart, [{ start: anchor.end, end: anchor.end, bytes: encoded }]);
+  const section = child(body, 'sectPr');
+  const offset = section?.start ?? body.closeStart;
+  if (documentPart[body.openEnd - 2] !== 47)
+    return applyBytePatches(documentPart, [{ start: offset, end: offset, bytes: encoded }]);
+  return applyBytePatches(documentPart, [
+    {
+      start: body.openEnd - 2,
+      end: body.openEnd,
+      bytes: new TextEncoder().encode(`>${markup}</${body.rawName}>`)
+    }
+  ]);
+}
+
+function applyStructure(
+  documentPart: Uint8Array,
+  command: InsertParagraphCommand | DeleteParagraphCommand | InsertTableCommand
+): Uint8Array {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const ids = paragraphIDs(root, body, documentPart);
+  const named = new Map([...ids].map(([paragraph, id]) => [id, paragraph]));
+  if (command.type === 'deleteParagraph') {
+    const target = named.get(command.blockId);
+    if (!target)
+      throw new OfficeError('targetMissing', `Word paragraph ${command.blockId} is missing.`);
+    const parent = parentOf(body, target);
+    if (
+      parent?.ns === WORD &&
+      parent.localName === 'tc' &&
+      directChildren(parent, WORD, 'p').length <= 1
+    )
+      throw new OfficeError('operationInvalid', 'Word table cell must retain a paragraph.');
+    return applyBytePatches(documentPart, [
+      { start: target.start, end: target.end, bytes: new Uint8Array() }
+    ]);
+  }
+  const afterBlockId = command.afterBlockId ?? '';
+  const anchor = afterBlockId ? named.get(afterBlockId) : undefined;
+  if (afterBlockId && !anchor)
+    throw new OfficeError('targetMissing', `Word paragraph ${afterBlockId} is missing.`);
+  if (command.type === 'insertTable' && anchor && parentOf(body, anchor) !== body)
+    throw new OfficeError('operationInvalid', 'Word tables must be inserted in the body.');
+  const allocate = paragraphIdAllocator(ids);
+  const prefix = body.prefix;
+  if (command.type === 'insertParagraph')
+    return insertAt(
+      documentPart,
+      body,
+      anchor,
+      insertedParagraph(command.text, command.style ?? '', allocate(), prefix)
+    );
+  const name = (local: string): string => xmlName(prefix, local);
+  const cellWidth = Math.floor(8306 / command.columns);
+  const borders = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV']
+    .map((edge) => `<${name(edge)} w:val="single" w:sz="4" w:color="D4DAE2"/>`)
+    .join('');
+  const grid = Array.from(
+    { length: command.columns },
+    () => `<${name('gridCol')} w:w="${cellWidth}"/>`
+  ).join('');
+  const rows = Array.from({ length: command.rows }, () => {
+    const cells = Array.from({ length: command.columns }, () => {
+      const cellProps = `<${name('tcPr')}><${name('tcW')} w:w="${cellWidth}" w:type="dxa"/></${name('tcPr')}>`;
+      return `<${name('tc')}>${cellProps}${insertedParagraph('', '', allocate(), prefix)}</${name('tc')}>`;
+    }).join('');
+    return `<${name('tr')}>${cells}</${name('tr')}>`;
+  }).join('');
+  const table = `<${name('tbl')}><${name('tblPr')}><${name('tblW')} w:w="0" w:type="auto"/><${name('tblBorders')}>${borders}</${name('tblBorders')}></${name('tblPr')}><${name('tblGrid')}>${grid}</${name('tblGrid')}>${rows}</${name('tbl')}>`;
+  return insertAt(documentPart, body, anchor, table);
+}
+
+function pageAttributePatches(
+  documentPart: Uint8Array,
+  element: XmlElement,
+  values: Record<string, string>
+): Array<{ start: number; end: number; bytes: Uint8Array }> {
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  let additions = '';
+  for (const [name, value] of Object.entries(values)) {
+    const existing = element.attrs.find((item) => item.ns === WORD && item.localName === name);
+    if (existing) {
+      if (existing.value !== value)
+        patches.push({ start: existing.valueStart, end: existing.valueEnd, bytes: encode(value) });
+    } else additions += ` w:${name}="${value}"`;
+  }
+  if (additions) {
+    const offset = insertionOffset(documentPart, element);
+    patches.push({ start: offset, end: offset, bytes: encode(additions) });
+  }
+  return patches;
+}
+
+function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): Uint8Array {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const original = pageLayout(body);
+  const layout = command.pageLayout;
+  let width =
+    layout.pageSize === 'A4'
+      ? 595.3
+      : layout.pageSize === 'Letter'
+        ? 612
+        : (original['widthPt'] as number);
+  let height =
+    layout.pageSize === 'A4'
+      ? 841.9
+      : layout.pageSize === 'Letter'
+        ? 792
+        : (original['heightPt'] as number);
+  const orientation = layout.orientation ?? (original['orientation'] as string);
+  if (
+    (orientation === 'landscape' && width < height) ||
+    (orientation === 'portrait' && width > height)
+  )
+    [width, height] = [height, width];
+  const margins = {
+    top: layout.marginTopPt ?? (original['marginTopPt'] as number),
+    bottom: layout.marginBottomPt ?? (original['marginBottomPt'] as number),
+    left: layout.marginLeftPt ?? (original['marginLeftPt'] as number),
+    right: layout.marginRightPt ?? (original['marginRightPt'] as number)
+  };
+  if (margins.left + margins.right >= width - 36 || margins.top + margins.bottom >= height - 36)
+    throw new OfficeError('operationInvalid', 'Word page margins leave too little content area.');
+  const sizeValues = {
+    w: String(Math.round(width * 20)),
+    h: String(Math.round(height * 20)),
+    orient: orientation
+  };
+  const marginValues = Object.fromEntries(
+    Object.entries(margins).map(([name, value]) => [name, String(Math.round(value * 20))])
+  );
+  const section = child(body, 'sectPr');
+  const prefix = section?.prefix ?? body.prefix;
+  const name = (local: string): string => xmlName(prefix, local);
+  const sizeXml = `<${name('pgSz')} w:w="${sizeValues.w}" w:h="${sizeValues.h}" w:orient="${sizeValues.orient}"/>`;
+  const marginXml = `<${name('pgMar')} w:top="${marginValues['top']}" w:bottom="${marginValues['bottom']}" w:left="${marginValues['left']}" w:right="${marginValues['right']}"/>`;
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  if (!section)
+    return insertAt(
+      documentPart,
+      body,
+      undefined,
+      `<${name('sectPr')}>${sizeXml}${marginXml}</${name('sectPr')}>`
+    );
+  const size = child(section, 'pgSz');
+  const margin = child(section, 'pgMar');
+  const patches = [
+    ...(size ? pageAttributePatches(documentPart, size, sizeValues) : []),
+    ...(margin ? pageAttributePatches(documentPart, margin, marginValues) : [])
+  ];
+  if (documentPart[section.openEnd - 2] === 47) {
+    patches.push({
+      start: section.openEnd - 2,
+      end: section.openEnd,
+      bytes: encode(`>${sizeXml}${marginXml}</${section.rawName}>`)
+    });
+  } else {
+    if (!size) {
+      const offset = margin?.start ?? section.closeStart;
+      patches.push({ start: offset, end: offset, bytes: encode(sizeXml) });
+    }
+    if (!margin) {
+      const offset = size?.end ?? section.closeStart;
+      patches.push({ start: offset, end: offset, bytes: encode(marginXml) });
+    }
+  }
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+interface WordProperty {
+  localName: string;
+  values: Record<string, string>;
+}
+
+const PARAGRAPH_PROPERTY_ORDER = [
+  'pStyle',
+  'keepNext',
+  'keepLines',
+  'pageBreakBefore',
+  'numPr',
+  'spacing',
+  'ind',
+  'jc',
+  'outlineLvl',
+  'rPr',
+  'sectPr'
+];
+
+const RUN_PROPERTY_ORDER = [
+  'rStyle',
+  'rFonts',
+  'b',
+  'bCs',
+  'i',
+  'iCs',
+  'caps',
+  'smallCaps',
+  'strike',
+  'color',
+  'spacing',
+  'w',
+  'kern',
+  'position',
+  'sz',
+  'szCs',
+  'highlight',
+  'u',
+  'vertAlign',
+  'lang'
+];
+
+function escapedWordAttribute(value: string): string {
+  return escapeXmlText(value).replaceAll('"', '&quot;').replaceAll("'", '&apos;');
+}
+
+function wordPropertyMarkup(prefix: string, property: WordProperty): string {
+  const name = xmlName(prefix, property.localName);
+  const values = Object.entries(property.values)
+    .map(([key, value]) => ` w:${key}="${escapedWordAttribute(value)}"`)
+    .join('');
+  return `<${name}${values}/>`;
+}
+
+function wordPropertyPatches(
+  documentPart: Uint8Array,
+  container: XmlElement,
+  properties: WordProperty[],
+  order: string[]
+): Array<{ start: number; end: number; bytes: Uint8Array }> {
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  const missing = new Map<number, WordProperty[]>();
+  const children = container.children.filter((node): node is XmlElement => node.kind === 'element');
+  const rank = (name: string): number => {
+    const index = order.indexOf(name);
+    return index < 0 ? order.length : index;
+  };
+  for (const property of properties) {
+    const existing = directChildren(container, WORD, property.localName)[0];
+    if (existing) {
+      let additions = '';
+      for (const [key, value] of Object.entries(property.values)) {
+        const attribute = existing.attrs.find((item) => item.ns === WORD && item.localName === key);
+        if (attribute) {
+          if (attribute.value !== value)
+            patches.push({
+              start: attribute.valueStart,
+              end: attribute.valueEnd,
+              bytes: encode(escapedWordAttribute(value))
+            });
+        } else additions += ` w:${key}="${escapedWordAttribute(value)}"`;
+      }
+      if (additions) {
+        const offset = insertionOffset(documentPart, existing);
+        patches.push({ start: offset, end: offset, bytes: encode(additions) });
+      }
+    } else {
+      const next = children.find(
+        (node) => node.ns !== WORD || rank(node.localName) > rank(property.localName)
+      );
+      const offset = next?.start ?? container.closeStart;
+      missing.set(offset, [...(missing.get(offset) ?? []), property]);
+    }
+  }
+  if (missing.size === 0) return patches;
+  if (documentPart[container.openEnd - 2] === 47) {
+    const markup = [...missing.values()]
+      .flat()
+      .sort((left, right) => rank(left.localName) - rank(right.localName))
+      .map((property) => wordPropertyMarkup(container.prefix, property))
+      .join('');
+    patches.push({
+      start: container.openEnd - 2,
+      end: container.openEnd,
+      bytes: encode(`>${markup}</${container.rawName}>`)
+    });
+    return patches;
+  }
+  for (const [offset, entries] of missing) {
+    const markup = entries
+      .sort((left, right) => rank(left.localName) - rank(right.localName))
+      .map((property) => wordPropertyMarkup(container.prefix, property))
+      .join('');
+    patches.push({ start: offset, end: offset, bytes: encode(markup) });
+  }
+  return patches;
+}
+
+function propertyContainerPatches(
+  documentPart: Uint8Array,
+  owner: XmlElement,
+  containerName: 'pPr' | 'rPr',
+  properties: WordProperty[],
+  order: string[]
+): Array<{ start: number; end: number; bytes: Uint8Array }> {
+  if (properties.length === 0) return [];
+  const existing = child(owner, containerName);
+  if (existing) return wordPropertyPatches(documentPart, existing, properties, order);
+  const prefix = owner.prefix;
+  const container = xmlName(prefix, containerName);
+  const rank = (name: string): number => {
+    const index = order.indexOf(name);
+    return index < 0 ? order.length : index;
+  };
+  const markup = `<${container}>${[...properties]
+    .sort((left, right) => rank(left.localName) - rank(right.localName))
+    .map((property) => wordPropertyMarkup(prefix, property))
+    .join('')}</${container}>`;
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  if (documentPart[owner.openEnd - 2] === 47)
+    return [
+      {
+        start: owner.openEnd - 2,
+        end: owner.openEnd,
+        bytes: encode(`>${markup}</${owner.rawName}>`)
+      }
+    ];
+  return [{ start: owner.openEnd, end: owner.openEnd, bytes: encode(markup) }];
+}
+
+function runStyleProperties(command: RunStyleFields): WordProperty[] {
+  const properties: WordProperty[] = [];
+  const fonts: Record<string, string> = {};
+  if (command.fontLatin !== undefined) {
+    fonts['ascii'] = command.fontLatin;
+    fonts['hAnsi'] = command.fontLatin;
+  }
+  if (command.fontEa !== undefined) fonts['eastAsia'] = command.fontEa;
+  if (Object.keys(fonts).length > 0) properties.push({ localName: 'rFonts', values: fonts });
+  for (const [key, name] of [
+    ['bold', 'b'],
+    ['italic', 'i'],
+    ['underline', 'u']
+  ] as const) {
+    const value = command[key];
+    if (value !== undefined)
+      properties.push({
+        localName: name,
+        values: { val: key === 'underline' ? (value ? 'single' : 'none') : value ? '1' : '0' }
+      });
+  }
+  if (command.fontSizePt !== undefined) {
+    const size = String(command.fontSizePt * 2);
+    properties.push({ localName: 'sz', values: { val: size } });
+    properties.push({ localName: 'szCs', values: { val: size } });
+  }
+  if (command.textColor !== undefined)
+    properties.push({ localName: 'color', values: { val: command.textColor.slice(1) } });
+  return properties;
+}
+
+function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[] {
+  const properties: WordProperty[] = [];
+  if (command.style !== undefined)
+    properties.push({ localName: 'pStyle', values: { val: command.style } });
+  const spacing: Record<string, string> = {};
+  if (command.lineSpacingPercent !== undefined) {
+    spacing['line'] = String(Math.trunc(command.lineSpacingPercent * 2.4));
+    spacing['lineRule'] = 'auto';
+  }
+  if (command.spaceBeforePt !== undefined)
+    spacing['before'] = String(Math.trunc(command.spaceBeforePt * 20));
+  if (command.spaceAfterPt !== undefined)
+    spacing['after'] = String(Math.trunc(command.spaceAfterPt * 20));
+  if (Object.keys(spacing).length > 0) properties.push({ localName: 'spacing', values: spacing });
+  if (command.firstLineChars !== undefined)
+    properties.push({
+      localName: 'ind',
+      values: { firstLineChars: String(command.firstLineChars * 100) }
+    });
+  if (command.align !== undefined)
+    properties.push({
+      localName: 'jc',
+      values: { val: command.align === 'justify' ? 'both' : command.align }
+    });
+  return properties;
+}
+
+function paragraphById(
+  documentPart: Uint8Array,
+  blockId: string
+): { paragraph: XmlElement; body: XmlElement } {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const ids = paragraphIDs(root, body, documentPart);
+  const paragraph = [...ids.entries()].find(([, id]) => id === blockId)?.[0];
+  if (!paragraph) throw new OfficeError('targetMissing', `Word paragraph ${blockId} is missing.`);
+  return { paragraph, body };
+}
+
+function applyWholeRunStyle(
+  documentPart: Uint8Array,
+  blockId: string,
+  fields: RunStyleFields
+): Uint8Array {
+  const { paragraph } = paragraphById(documentPart, blockId);
+  if (!editableParagraph(paragraph))
+    throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
+  const properties = runStyleProperties(fields);
+  const runs = directChildren(paragraph, WORD, 'r');
+  if (runs.length === 0) {
+    const run = xmlName(paragraph.prefix, 'r');
+    const props = xmlName(paragraph.prefix, 'rPr');
+    const text = xmlName(paragraph.prefix, 't');
+    const markup = `<${run}><${props}>${properties
+      .sort(
+        (left, right) =>
+          RUN_PROPERTY_ORDER.indexOf(left.localName) - RUN_PROPERTY_ORDER.indexOf(right.localName)
+      )
+      .map((property) => wordPropertyMarkup(paragraph.prefix, property))
+      .join('')}</${props}><${text}/></${run}>`;
+    const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+    if (documentPart[paragraph.openEnd - 2] === 47)
+      return applyBytePatches(documentPart, [
+        {
+          start: paragraph.openEnd - 2,
+          end: paragraph.openEnd,
+          bytes: encode(`>${markup}</${paragraph.rawName}>`)
+        }
+      ]);
+    return applyBytePatches(documentPart, [
+      { start: paragraph.closeStart, end: paragraph.closeStart, bytes: encode(markup) }
+    ]);
+  }
+  const patches = runs.flatMap((run) =>
+    propertyContainerPatches(documentPart, run, 'rPr', properties, RUN_PROPERTY_ORDER)
+  );
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+function rangeRunCanSplit(run: XmlElement): boolean {
+  return run.children.every((node) => {
+    if (node.kind === 'text') return node.text.trim() === '';
+    if (node.kind !== 'element') return false;
+    if (node.ns !== WORD) return false;
+    if (node.localName === 'rPr') return true;
+    if (node.localName === 't') return node.attrs.every((item) => item.rawName === 'xml:space');
+    if (node.localName === 'tab') return node.attrs.length === 0;
+    if (node.localName === 'br')
+      return node.attrs.every(
+        (item) => item.ns === WORD && item.localName === 'type' && item.value === 'textWrapping'
+      );
+    return false;
+  });
+}
+
+function applyRangeRunStyle(documentPart: Uint8Array, command: RunStyleCommand): Uint8Array {
+  const { paragraph } = paragraphById(documentPart, command.blockId);
+  if (!editableParagraph(paragraph))
+    throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
+  const value = wordText(paragraph);
+  const scalars = [...value];
+  const start = command.start!;
+  const end = start + command.count!;
+  if (end > scalars.length)
+    throw new OfficeError('operationInvalid', 'Word run range exceeds its paragraph.');
+  const codeUnitStart = scalars.slice(0, start).join('').length;
+  const codeUnitEnd = scalars.slice(0, end).join('').length;
+  const boundaries = new Set<number>([0, value.length]);
+  for (const segment of new Intl.Segmenter('und', { granularity: 'grapheme' }).segment(value))
+    boundaries.add(segment.index);
+  if (!boundaries.has(codeUnitStart) || !boundaries.has(codeUnitEnd))
+    throw new OfficeError('unsupportedFeature', 'Word run range splits a grapheme.');
+  const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
+  const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+  const properties = runStyleProperties(command);
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  let cursor = 0;
+  for (const run of directChildren(paragraph, WORD, 'r')) {
+    const runScalars = [...wordText(run)];
+    const from = Math.max(0, start - cursor);
+    const to = Math.min(runScalars.length, end - cursor);
+    cursor += runScalars.length;
+    if (from >= to) continue;
+    if (from === 0 && to === runScalars.length) {
+      patches.push(
+        ...propertyContainerPatches(documentPart, run, 'rPr', properties, RUN_PROPERTY_ORDER)
+      );
+      continue;
+    }
+    if (!rangeRunCanSplit(run))
+      throw new OfficeError(
+        'unsupportedFeature',
+        'Word run has content that cannot be split safely.'
+      );
+    const originalProps = child(run, 'rPr');
+    const propsText = originalProps
+      ? decode(documentPart.subarray(originalProps.start, originalProps.end))
+      : '';
+    let formattedProps: string;
+    if (originalProps) {
+      const localPatches = wordPropertyPatches(
+        documentPart,
+        originalProps,
+        properties,
+        RUN_PROPERTY_ORDER
+      ).map((patch) => ({
+        ...patch,
+        start: patch.start - originalProps.start,
+        end: patch.end - originalProps.start
+      }));
+      formattedProps = decode(
+        localPatches.length > 0
+          ? applyBytePatches(
+              documentPart.subarray(originalProps.start, originalProps.end),
+              localPatches
+            )
+          : documentPart.subarray(originalProps.start, originalProps.end)
+      );
+    } else {
+      const name = xmlName(run.prefix, 'rPr');
+      formattedProps = `<${name}>${[...properties]
+        .sort(
+          (left, right) =>
+            RUN_PROPERTY_ORDER.indexOf(left.localName) - RUN_PROPERTY_ORDER.indexOf(right.localName)
+        )
+        .map((property) => wordPropertyMarkup(run.prefix, property))
+        .join('')}</${name}>`;
+    }
+    const open = decode(documentPart.subarray(run.start, run.openEnd));
+    const close = decode(documentPart.subarray(run.closeStart, run.end));
+    const fragment = (text: string, props: string): string =>
+      text === '' ? '' : `${open}${props}${textParts(text, run.prefix)}${close}`;
+    const replacement =
+      fragment(runScalars.slice(0, from).join(''), propsText) +
+      fragment(runScalars.slice(from, to).join(''), formattedProps) +
+      fragment(runScalars.slice(to).join(''), propsText);
+    patches.push({ start: run.start, end: run.end, bytes: encode(replacement) });
+  }
+  if (patches.length === 0)
+    throw new OfficeError('operationInvalid', 'Word run range has no editable text.');
+  return applyBytePatches(documentPart, patches);
+}
+
+function applyParagraphFormatting(
+  documentPart: Uint8Array,
+  command: ParagraphStyleCommand
+): Uint8Array {
+  const { paragraph } = paragraphById(documentPart, command.blockId);
+  if (!editableParagraph(paragraph))
+    throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
+  const properties = paragraphStyleProperties(command);
+  const patches = propertyContainerPatches(
+    documentPart,
+    paragraph,
+    'pPr',
+    properties,
+    PARAGRAPH_PROPERTY_ORDER
+  );
+  const withParagraph = patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+  return RUN_STYLE_FIELDS.some((field) => command[field] !== undefined)
+    ? applyWholeRunStyle(withParagraph, command.blockId, command)
+    : withParagraph;
+}
+
+interface WordComposeParagraph {
+  type: 'paragraph';
+  text: string;
+  style: string;
+  align?: 'left' | 'center' | 'right' | 'justify';
+  bold?: boolean;
+  fontSizePt?: number;
+}
+
+interface WordComposeTable {
+  type: 'table';
+  rows: string[][];
+}
+
+interface WordComposePlan {
+  kind: 'docx';
+  title: string;
+  replaceExisting: boolean;
+  pageLayout?: PageLayoutCommand['pageLayout'];
+  blocks: Array<WordComposeParagraph | WordComposeTable>;
+}
+
+function parseWordComposePlan(raw: unknown): WordComposePlan {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
+    throw new OfficeError('operationInvalid', 'Word compose plan is invalid.');
+  const plan = raw as Record<string, unknown>;
+  if (
+    Object.keys(plan).some(
+      (key) => !['kind', 'title', 'replaceExisting', 'pageLayout', 'blocks'].includes(key)
+    ) ||
+    plan['kind'] !== 'docx' ||
+    typeof plan['title'] !== 'string' ||
+    plan['title'].trim() === '' ||
+    [...plan['title']].length > 1_024 ||
+    !validWordText(plan['title']) ||
+    (plan['replaceExisting'] !== undefined && typeof plan['replaceExisting'] !== 'boolean') ||
+    !Array.isArray(plan['blocks']) ||
+    plan['blocks'].length < 1 ||
+    plan['blocks'].length > 500
+  )
+    throw new OfficeError(
+      'operationInvalid',
+      'Word compose plan requires a bounded title and blocks.'
+    );
+  let pageLayout: PageLayoutCommand['pageLayout'] | undefined;
+  if (plan['pageLayout'] !== undefined)
+    pageLayout = (
+      textCommands([
+        { type: 'setPageLayout', pageLayout: plan['pageLayout'] }
+      ])[0] as PageLayoutCommand
+    ).pageLayout;
+  const blocks: WordComposePlan['blocks'] = [];
+  let characters = [...plan['title']].length;
+  let cells = 0;
+  for (const rawBlock of plan['blocks']) {
+    if (typeof rawBlock !== 'object' || rawBlock === null || Array.isArray(rawBlock))
+      throw new OfficeError('operationInvalid', 'Word compose block is invalid.');
+    const block = rawBlock as Record<string, unknown>;
+    if (block['type'] === 'paragraph') {
+      if (
+        Object.keys(block).some(
+          (key) => !['type', 'text', 'style', 'align', 'bold', 'fontSizePt'].includes(key)
+        ) ||
+        (block['text'] !== undefined &&
+          (typeof block['text'] !== 'string' || !validWordText(block['text']))) ||
+        (block['style'] !== undefined &&
+          (typeof block['style'] !== 'string' ||
+            [...block['style']].length > 120 ||
+            !validWordText(block['style']))) ||
+        (block['align'] !== undefined &&
+          !['left', 'center', 'right', 'justify'].includes(block['align'] as string)) ||
+        (block['bold'] !== undefined && typeof block['bold'] !== 'boolean') ||
+        (block['fontSizePt'] !== undefined &&
+          (typeof block['fontSizePt'] !== 'number' ||
+            !Number.isFinite(block['fontSizePt']) ||
+            block['fontSizePt'] < 1 ||
+            block['fontSizePt'] > 400 ||
+            !Number.isInteger(block['fontSizePt'] * 2)))
+      )
+        throw new OfficeError('operationInvalid', 'Word compose paragraph is invalid.');
+      const text = (block['text'] as string | undefined) ?? '';
+      characters += [...text].length;
+      blocks.push({
+        type: 'paragraph',
+        text,
+        style: (block['style'] as string | undefined) ?? '',
+        ...(block['align'] === undefined
+          ? {}
+          : { align: block['align'] as 'left' | 'center' | 'right' | 'justify' }),
+        ...(block['bold'] === undefined ? {} : { bold: block['bold'] as boolean }),
+        ...(block['fontSizePt'] === undefined ? {} : { fontSizePt: block['fontSizePt'] as number })
+      });
+    } else if (block['type'] === 'table') {
+      if (
+        Object.keys(block).some((key) => !['type', 'rows'].includes(key)) ||
+        !Array.isArray(block['rows']) ||
+        block['rows'].length < 1 ||
+        block['rows'].length > 100 ||
+        !Array.isArray(block['rows'][0]) ||
+        block['rows'][0].length < 1 ||
+        block['rows'][0].length > 20
+      )
+        throw new OfficeError('operationInvalid', 'Word compose table is invalid.');
+      const columns = block['rows'][0].length;
+      cells += block['rows'].length * columns;
+      if (cells > 10_000)
+        throw new OfficeError(
+          'operationInvalid',
+          'Word compose plan exceeds its table cell limit.'
+        );
+      const rows: string[][] = [];
+      for (const row of block['rows']) {
+        if (
+          !Array.isArray(row) ||
+          row.length !== columns ||
+          row.some((value) => typeof value !== 'string' || !validWordText(value))
+        )
+          throw new OfficeError('operationInvalid', 'Word compose table values are invalid.');
+        characters += row.reduce((total: number, value: string) => total + [...value].length, 0);
+        rows.push(row as string[]);
+      }
+      blocks.push({ type: 'table', rows });
+    } else throw new OfficeError('operationInvalid', 'Word compose block type is unsupported.');
+    if (characters > 500_000)
+      throw new OfficeError('operationInvalid', 'Word compose plan exceeds its character limit.');
+  }
+  return {
+    kind: 'docx',
+    title: plan['title'].trim(),
+    replaceExisting: (plan['replaceExisting'] as boolean | undefined) ?? false,
+    ...(pageLayout === undefined ? {} : { pageLayout }),
+    blocks
+  };
+}
+
+function composedParagraph(block: WordComposeParagraph, id: number, prefix: string): string {
+  const name = (local: string): string => xmlName(prefix, local);
+  const props: WordProperty[] = [];
+  if (block.style) props.push({ localName: 'pStyle', values: { val: block.style } });
+  if (block.align)
+    props.push({
+      localName: 'jc',
+      values: { val: block.align === 'justify' ? 'both' : block.align }
+    });
+  const pPr = props.length
+    ? `<${name('pPr')}>${props.map((property) => wordPropertyMarkup(prefix, property)).join('')}</${name('pPr')}>`
+    : '';
+  const runProps = runStyleProperties({
+    ...(block.bold === undefined ? {} : { bold: block.bold }),
+    ...(block.fontSizePt === undefined ? {} : { fontSizePt: block.fontSizePt })
+  });
+  const rPr = runProps.length
+    ? `<${name('rPr')}>${runProps
+        .sort(
+          (left, right) =>
+            RUN_PROPERTY_ORDER.indexOf(left.localName) - RUN_PROPERTY_ORDER.indexOf(right.localName)
+        )
+        .map((property) => wordPropertyMarkup(prefix, property))
+        .join('')}</${name('rPr')}>`
+    : '';
+  const run =
+    block.text || rPr
+      ? `<${name('r')}>${rPr}${block.text ? textParts(block.text, prefix) : `<${name('t')}/>`}</${name('r')}>`
+      : '';
+  return `<${name('p')} w14:paraId="${id.toString(16).padStart(8, '0').toUpperCase()}">${pPr}${run}</${name('p')}>`;
+}
+
+function composedTable(rows: string[][], allocate: () => number, prefix: string): string {
+  const name = (local: string): string => xmlName(prefix, local);
+  const width = Math.floor(8306 / rows[0]!.length);
+  const borders = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV']
+    .map((edge) => `<${name(edge)} w:val="single" w:sz="4" w:color="D4DAE2"/>`)
+    .join('');
+  const grid = rows[0]!.map(() => `<${name('gridCol')} w:w="${width}"/>`).join('');
+  const lines = rows
+    .map((values, rowIndex) => {
+      const cells = values
+        .map((value) => {
+          const paragraph = composedParagraph(
+            {
+              type: 'paragraph',
+              text: value,
+              style: '',
+              ...(rowIndex === 0 ? { bold: true } : {})
+            },
+            allocate(),
+            prefix
+          );
+          return `<${name('tc')}><${name('tcPr')}><${name('tcW')} w:w="${width}" w:type="dxa"/></${name('tcPr')}>${paragraph}</${name('tc')}>`;
+        })
+        .join('');
+      return `<${name('tr')}>${cells}</${name('tr')}>`;
+    })
+    .join('');
+  return `<${name('tbl')}><${name('tblPr')}><${name('tblW')} w:w="0" w:type="auto"/><${name('tblBorders')}>${borders}</${name('tblBorders')}></${name('tblPr')}><${name('tblGrid')}>${grid}</${name('tblGrid')}>${lines}</${name('tbl')}>`;
+}
+
+interface WordSegment {
+  node: XmlElement;
+  text: string;
+}
+
+function wordSegments(paragraph: XmlElement): WordSegment[] {
+  const segments: WordSegment[] = [];
+  walkElements(paragraph, (node) => {
+    if (node.ns === WORD && ['t', 'tab', 'br', 'cr'].includes(node.localName))
+      segments.push({ node, text: wordText(node) });
+  });
+  return segments;
+}
+
+function textParts(text: string, prefix: string): string {
+  const name = (local: string): string => (prefix ? `${prefix}:${local}` : local);
+  let result = '';
+  let plain = '';
+  const flush = (): void => {
+    if (plain !== '') {
+      result += `<${name('t')} xml:space="preserve">${escapeXmlText(plain)}</${name('t')}>`;
+      plain = '';
+    }
+  };
+  for (const symbol of text) {
+    if (symbol === '\n' || symbol === '\t') {
+      flush();
+      result += `<${name(symbol === '\n' ? 'br' : 'tab')}/>`;
+    } else plain += symbol;
+  }
+  flush();
+  return result || `<${name('t')} xml:space="preserve"></${name('t')}>`;
+}
+
+function paragraphTextPatches(
+  documentPart: Uint8Array,
+  paragraph: XmlElement,
+  updatedText: string
+): Array<{ start: number; end: number; bytes: Uint8Array }> {
+  if (!editableParagraph(paragraph))
+    throw new OfficeError(
+      'operationUnsupported',
+      'Paragraph has fields, links or embedded objects.'
+    );
+  const segments = wordSegments(paragraph);
+  const before = [...segments.map((segment) => segment.text).join('')];
+  const after = [...updatedText];
+  let prefix = 0;
+  while (prefix < before.length && prefix < after.length && before[prefix] === after[prefix])
+    prefix += 1;
+  let suffix = 0;
+  while (
+    suffix < before.length - prefix &&
+    suffix < after.length - prefix &&
+    before[before.length - suffix - 1] === after[after.length - suffix - 1]
+  )
+    suffix += 1;
+  if (prefix === before.length && prefix === after.length) return [];
+  const replacement = after.slice(prefix, after.length - suffix).join('');
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  if (segments.length === 0) {
+    const wordPrefix = paragraph.prefix;
+    const run = wordPrefix ? `${wordPrefix}:r` : 'r';
+    const markup = `<${run}>${textParts(updatedText, wordPrefix)}</${run}>`;
+    if (paragraph.closeStart === paragraph.openEnd) {
+      const start = paragraph.openEnd - 2;
+      return [
+        { start, end: paragraph.openEnd, bytes: encode(`>${markup}</${paragraph.rawName}>`) }
+      ];
+    }
+    return [{ start: paragraph.closeStart, end: paragraph.closeStart, bytes: encode(markup) }];
+  }
+  const end = before.length - suffix;
+  let cursor = 0;
+  let inserted = false;
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  for (const segment of segments) {
+    const runes = [...segment.text];
+    const start = cursor;
+    const stop = cursor + runes.length;
+    cursor = stop;
+    if (prefix === end) {
+      if (inserted || prefix < start || prefix > stop) continue;
+    } else if (stop <= prefix || start >= end) continue;
+    const left = Math.max(0, Math.min(runes.length, prefix - start));
+    const right = Math.max(0, Math.min(runes.length, end - start));
+    const middle = inserted ? '' : replacement;
+    inserted = true;
+    patches.push({
+      start: segment.node.start,
+      end: segment.node.end,
+      bytes: encode(
+        textParts(
+          runes.slice(0, left).join('') + middle + runes.slice(right).join(''),
+          segment.node.prefix
+        )
+      )
+    });
+  }
+  if (!inserted)
+    throw new OfficeError('operationInvalid', 'Word edit could not find its source span.');
+  return patches;
+}
+
+function editParagraph(documentPart: Uint8Array, blockId: string, updatedText: string): Uint8Array {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const ids = paragraphIDs(root, body, documentPart);
+  const paragraph = [...ids.entries()].find(([, id]) => id === blockId)?.[0];
+  if (!paragraph) throw new OfficeError('targetMissing', `Word paragraph ${blockId} is missing.`);
+  const patches = paragraphTextPatches(documentPart, paragraph, updatedText);
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+export class DocxFormatEngine {
+  capabilities(): Record<string, unknown> {
+    return {
+      format: 'docx',
+      protocolVersion: 'office.commands.v1',
+      templates: ['blank', 'report', 'minutes'],
+      commands: [
+        'setTextBody',
+        'replaceTextRange',
+        'replaceAllText',
+        'insertParagraph',
+        'deleteParagraph',
+        'insertTable',
+        'setPageLayout',
+        'setParagraphStyle',
+        'setRunStyle'
+      ]
+    };
+  }
+
+  compose(content: Uint8Array, rawPlan: unknown): DocxResult {
+    const plan = parseWordComposePlan(rawPlan);
+    const archive = new OoxmlPackage(content);
+    let documentPart = ensureParagraphIDs(archive.part('word/document.xml'));
+    const root = parseXml(documentPart);
+    const body = child(root, 'body');
+    if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+    const allocate = paragraphIdAllocator(paragraphIDs(root, body, documentPart));
+    const prefix = body.prefix;
+    const first = plan.blocks[0]!;
+    const hasTitle =
+      first.type === 'paragraph' &&
+      ['Title', 'Heading1'].includes(first.style) &&
+      first.text.trim() === plan.title;
+    const blocks: string[] = [];
+    const styles = new Set<string>(['Title', 'Normal']);
+    if (!hasTitle)
+      blocks.push(
+        composedParagraph(
+          { type: 'paragraph', text: plan.title, style: 'Title' },
+          allocate(),
+          prefix
+        )
+      );
+    for (const block of plan.blocks) {
+      if (block.type === 'paragraph') {
+        blocks.push(composedParagraph(block, allocate(), prefix));
+        if (block.style) styles.add(block.style);
+      } else blocks.push(composedTable(block.rows, allocate, prefix));
+    }
+    const markup = blocks.join('');
+    if (plan.replaceExisting && documentPart[body.openEnd - 2] !== 47) {
+      const section = child(body, 'sectPr');
+      documentPart = applyBytePatches(documentPart, [
+        {
+          start: body.openEnd,
+          end: section?.start ?? body.closeStart,
+          bytes: new TextEncoder().encode(markup)
+        }
+      ]);
+    } else documentPart = insertAt(documentPart, body, undefined, markup);
+    if (plan.pageLayout)
+      documentPart = applyPageLayout(documentPart, {
+        type: 'setPageLayout',
+        pageLayout: plan.pageLayout
+      });
+    const updated = archive.replace('word/document.xml', documentPart);
+    return this.inspect(ensureDocxStyles(updated, [...styles]));
+  }
+
+  search(content: Uint8Array, find: string, blockId = ''): DocxResult {
+    if (find === '' || !validWordText(find) || [...find].length > 256)
+      throw new OfficeError('operationInvalid', 'Word search text is invalid.');
+    const archive = new OoxmlPackage(content);
+    const documentPart = archive.part('word/document.xml');
+    const root = parseXml(documentPart);
+    const body = child(root, 'body');
+    if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+    const ids = paragraphIDs(root, body, documentPart);
+    const selected = new Set<string>();
+    if (blockId !== '') {
+      const blocks = this.inspect(content).metadata['blocks'] as Array<Record<string, unknown>>;
+      for (const block of blocks) {
+        if (block['blockId'] === blockId && block['type'] !== 'table')
+          selected.add(block['blockId'] as string);
+        if (block['table'] === blockId) selected.add(block['blockId'] as string);
+      }
+      if (selected.size === 0)
+        throw new OfficeError('targetMissing', `Word block ${blockId} is missing.`);
+    }
+    const locations: Array<Record<string, unknown>> = [];
+    let matchCount = 0;
+    let replaceable = true;
+    for (const paragraph of ids.keys()) {
+      const id = ids.get(paragraph)!;
+      if (blockId !== '' && !selected.has(id)) continue;
+      const value = wordText(paragraph);
+      const boundaries = new Set<number>([0, value.length]);
+      for (const segment of new Intl.Segmenter('und', { granularity: 'grapheme' }).segment(value))
+        boundaries.add(segment.index);
+      let cursor = 0;
+      while (cursor < value.length) {
+        const start = value.indexOf(find, cursor);
+        if (start < 0) break;
+        const end = start + find.length;
+        const safe = editableParagraph(paragraph) && boundaries.has(start) && boundaries.has(end);
+        if (!safe) replaceable = false;
+        matchCount += 1;
+        if (locations.length < 100) {
+          const startCharacter = [...value.slice(0, start)].length;
+          locations.push({
+            blockId: id,
+            startCharacter,
+            endCharacter: startCharacter + [...find].length,
+            replaceable: safe
+          });
+        }
+        if (matchCount > 10_000) break;
+        cursor = end;
+      }
+      if (matchCount > 10_000) break;
+    }
+    return {
+      document: content,
+      metadata: {
+        textSearch: {
+          matchCount,
+          matchesTruncated: matchCount > 10_000,
+          locationsTruncated: matchCount > locations.length,
+          replaceable: replaceable && matchCount <= 10_000,
+          locations
+        }
+      }
+    };
+  }
+
+  apply(content: Uint8Array, rawCommands: unknown): DocxResult {
+    const commands = textCommands(rawCommands);
+    const archive = new OoxmlPackage(content);
+    let documentPart = ensureParagraphIDs(archive.part('word/document.xml'));
+    for (const command of commands) {
+      if (command.type === 'replaceAllText') {
+        documentPart = bulkReplace(documentPart, command);
+        continue;
+      }
+      if (command.type === 'setPageLayout') {
+        documentPart = applyPageLayout(documentPart, command);
+        continue;
+      }
+      if (command.type === 'setParagraphStyle') {
+        documentPart = applyParagraphFormatting(documentPart, command);
+        continue;
+      }
+      if (command.type === 'setRunStyle') {
+        documentPart =
+          command.start === undefined
+            ? applyWholeRunStyle(documentPart, command.blockId, command)
+            : applyRangeRunStyle(documentPart, command);
+        continue;
+      }
+      if (
+        command.type === 'insertParagraph' ||
+        command.type === 'deleteParagraph' ||
+        command.type === 'insertTable'
+      ) {
+        documentPart = applyStructure(documentPart, command);
+        continue;
+      }
+      const root = parseXml(documentPart);
+      const body = child(root, 'body');
+      if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+      const ids = paragraphIDs(root, body, documentPart);
+      const paragraph = [...ids.entries()].find(([, id]) => id === command.blockId)?.[0];
+      if (!paragraph)
+        throw new OfficeError('targetMissing', `Word paragraph ${command.blockId} is missing.`);
+      const original = [...wordText(paragraph)];
+      let updated = command.text;
+      if (command.type === 'replaceTextRange') {
+        const start = command.start!;
+        const count = command.count!;
+        if (start > original.length || start + count > original.length)
+          throw new OfficeError('operationInvalid', 'Word text range exceeds its paragraph.');
+        updated =
+          original.slice(0, start).join('') + command.text + original.slice(start + count).join('');
+      }
+      if (!validWordText(updated))
+        throw new OfficeError('operationInvalid', 'Word text exceeds its limit.');
+      documentPart = editParagraph(documentPart, command.blockId, updated);
+    }
+    const updated = archive.replace('word/document.xml', documentPart);
+    const styles = commands
+      .filter(
+        (command): command is InsertParagraphCommand | ParagraphStyleCommand =>
+          command.type === 'insertParagraph' || command.type === 'setParagraphStyle'
+      )
+      .map((command) => command.style)
+      .filter((style): style is string => style !== undefined);
+    const styled = ensureDocxStyles(updated, styles);
+    return this.inspect(styled);
+  }
+
+  create(title: string, template: string): DocxResult {
+    if (!['', 'blank', 'report', 'minutes'].includes(template))
+      throw new OfficeError('operationInvalid', 'Unknown Word template.');
+    const name = [...title.trim()].slice(0, 120).join('') || '未命名文档';
+    if (
+      [...name].some((symbol) => {
+        const code = symbol.codePointAt(0)!;
+        return code < 32 || code === 0xfffe || code === 0xffff;
+      })
+    )
+      throw new OfficeError('operationInvalid', 'Word title contains invalid XML text.');
+    const document = packDocx(name, template);
+    return this.inspect(document);
+  }
+
+  export(content: Uint8Array): DocxResult {
+    const inspected = this.inspect(content);
+    return { document: content, metadata: { kind: 'docx', title: inspected.metadata['title'] } };
+  }
+
+  render(content: Uint8Array): Record<string, unknown> {
+    return this.inspect(content).metadata;
+  }
+
+  inspect(content: Uint8Array): DocxResult {
+    const archive = new OoxmlPackage(content);
+    const documentPart = archive.part('word/document.xml');
+    const root = parseXml(documentPart);
+    if (root.ns !== WORD || root.localName !== 'document')
+      throw new OfficeError('packageInvalid', 'Word document root is invalid.');
+    const body = child(root, 'body');
+    if (!body) throw new OfficeError('packageInvalid', 'Word document body is missing.');
+    const ids = paragraphIDs(root, body, documentPart);
+    const blocks: Array<Record<string, unknown>> = [];
+    let tables = 0;
+    let paragraphs = 0;
+    let characters = 0;
+    for (const node of body.children) {
+      if (node.kind !== 'element' || node.ns !== WORD) continue;
+      if (node.localName === 'p') {
+        blocks.push(paragraphView(node, ids.get(node)!, 'paragraph'));
+        paragraphs += 1;
+        characters += [...wordText(node)].length;
+      } else if (node.localName === 'tbl') {
+        tables += 1;
+        let rows = 0;
+        let columns = 0;
+        for (const row of directChildren(node, WORD, 'tr')) {
+          rows += 1;
+          const cells = directChildren(row, WORD, 'tc');
+          columns = Math.max(columns, cells.length);
+          for (const [column, cell] of cells.entries()) {
+            for (const paragraph of paragraphsUnder(cell)) {
+              blocks.push({
+                ...paragraphView(paragraph, ids.get(paragraph)!, 'cell'),
+                table: `t${tables}`,
+                row: rows - 1,
+                column
+              });
+              paragraphs += 1;
+              characters += [...wordText(paragraph)].length;
+            }
+          }
+        }
+        blocks.push({ blockId: `t${tables}`, type: 'table', rows, columns });
+      }
+    }
+    let title = '';
+    if (archive.has('docProps/core.xml')) {
+      const core = parseXml(archive.part('docProps/core.xml'));
+      const name = directChildren(core, DC, 'title')[0];
+      if (name) title = nodeText(name).trim();
+    }
+    return {
+      document: content,
+      metadata: {
+        kind: 'docx',
+        title,
+        blocks,
+        styles: styleViews(archive, blocks),
+        pageLayout: pageLayout(body),
+        statistics: { paragraphs, tables, characters }
+      }
+    };
+  }
+}

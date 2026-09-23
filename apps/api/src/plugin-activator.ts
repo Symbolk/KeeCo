@@ -5,6 +5,12 @@ import type {
   PluginInstallationRecord,
   PluginPackageRecord
 } from '@keeco/plugin-platform';
+import {
+  OFFICE_PACKAGE_DIGEST,
+  OFFICE_PACKAGE_KEY,
+  OFFICE_PACKAGE_NAMESPACE,
+  OFFICE_PACKAGE_VERSION
+} from './first-party-office-package.js';
 
 /**
  * Trusted plugin module registry: the ONLY code that may be activated
@@ -15,6 +21,16 @@ import type {
  * API process until a first-party module is added here.
  */
 export const trustedPluginModules: Record<string, Plugin> = {};
+
+/** The Office executor is app-owned; this scope gates installation activation. */
+export function firstPartyOfficeModule(isExecutorReady: () => boolean): Plugin {
+  return {
+    name: 'keeco-office',
+    apply() {
+      if (!isExecutorReady()) throw new Error('Office Document executor is unavailable');
+    }
+  };
+}
 
 /**
  * Cordis activation assembly (P10 batch 3): applies the allow-listed module
@@ -33,6 +49,14 @@ export class CordisPluginActivator implements PluginActivator {
     _installation: PluginInstallationRecord
   ): Promise<PluginActivationHandle> {
     const key = `${pkg.sourceNamespace}/${pkg.packageKey}@${pkg.version}`;
+    if (
+      pkg.sourceNamespace === OFFICE_PACKAGE_NAMESPACE &&
+      pkg.packageKey === OFFICE_PACKAGE_KEY &&
+      pkg.version === OFFICE_PACKAGE_VERSION &&
+      pkg.digest !== OFFICE_PACKAGE_DIGEST
+    ) {
+      throw new Error('Office package digest does not match the compiled first-party release');
+    }
     const plugin = this.registry[key];
     if (!plugin) {
       throw new Error(

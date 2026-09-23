@@ -10,16 +10,18 @@ import {
   OfficeError,
   COMMAND_REGISTRY,
   DECK_THEMES,
+  parseZip,
   SLIDE_LAYOUTS,
   type KernelHost
 } from '@keeco/office-kernel';
 import { createNodeHost } from '@keeco/office-kernel/node-host';
+import { MAX_DOCUMENT_BYTES, validDocumentSourceName } from '@keeco/document';
+import { decodeTextSource, TextFormatEngine } from './text-format.js';
+import { DocxFormatEngine } from './docx-format.js';
+import { XlsxFormatEngine } from './xlsx-format.js';
+import { PdfFormatEngine } from './pdf-format.js';
 
-/**
- * Format registry (P14-5b). The PPTX kernel is the only engine in this batch;
- * the other six legacy formats keep their explicit engine seam and are
- * advertised as pending P14-5c in capabilities — they are NOT available.
- */
+/** Per-format capabilities report only engines mounted in the compute host. */
 
 export type OfficeFormat = 'pptx' | 'docx' | 'xlsx' | 'pdf' | 'markdown' | 'text' | 'code';
 
@@ -31,7 +33,7 @@ export interface FormatDescriptor {
   editable: boolean;
   composable: boolean;
   creatable: boolean;
-  /** false until the P14-5c engine lands; capabilities reports it honestly. */
+  /** false until the engine and original editor journey are both verified. */
   available: boolean;
 }
 
@@ -51,10 +53,10 @@ export const FORMATS: Record<OfficeFormat, FormatDescriptor> = {
     title: 'Word document',
     extension: '.docx',
     mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    editable: false,
-    composable: false,
-    creatable: false,
-    available: false
+    editable: true,
+    composable: true,
+    creatable: true,
+    available: true
   },
   xlsx: {
     name: 'xlsx',
@@ -81,30 +83,30 @@ export const FORMATS: Record<OfficeFormat, FormatDescriptor> = {
     title: 'Markdown document',
     extension: '.md',
     mediaType: 'text/markdown',
-    editable: false,
+    editable: true,
     composable: false,
-    creatable: false,
-    available: false
+    creatable: true,
+    available: true
   },
   text: {
     name: 'text',
     title: 'Plain text document',
     extension: '.txt',
     mediaType: 'text/plain',
-    editable: false,
+    editable: true,
     composable: false,
-    creatable: false,
-    available: false
+    creatable: true,
+    available: true
   },
   code: {
     name: 'code',
     title: 'Source file',
     extension: '.txt',
     mediaType: 'text/plain',
-    editable: false,
+    editable: true,
     composable: false,
-    creatable: false,
-    available: false
+    creatable: true,
+    available: true
   }
 };
 
@@ -112,7 +114,62 @@ export function isOfficeFormat(value: string): value is OfficeFormat {
   return Object.prototype.hasOwnProperty.call(FORMATS, value);
 }
 
-const PK_SIGNATURE = [0x50, 0x4b];
+export function isSourceFormat(format: OfficeFormat): format is 'markdown' | 'text' | 'code' {
+  return format === 'markdown' || format === 'text' || format === 'code';
+}
+
+const SOURCE_EXTENSIONS = new Map<string, OfficeFormat>([
+  ['md', 'markdown'],
+  ['markdown', 'markdown'],
+  ['txt', 'text'],
+  ...[
+    'go',
+    'ts',
+    'tsx',
+    'js',
+    'jsx',
+    'mjs',
+    'cjs',
+    'py',
+    'java',
+    'sql',
+    'sh',
+    'bash',
+    'zsh',
+    'fish',
+    'ps1',
+    'bat',
+    'cmd',
+    'rs',
+    'c',
+    'h',
+    'cc',
+    'cpp',
+    'hpp',
+    'cs',
+    'rb',
+    'php',
+    'swift',
+    'kt',
+    'kts',
+    'scala',
+    'lua',
+    'r'
+  ].map((extension): [string, OfficeFormat] => [extension, 'code'])
+]);
+
+export function formatForFilename(name: string): OfficeFormat | null {
+  if (!validDocumentSourceName(name)) return null;
+  const dot = name.lastIndexOf('.');
+  if (dot < 1) return null;
+  const extension = name.slice(dot + 1).toLowerCase();
+  if (SOURCE_EXTENSIONS.has(extension)) return SOURCE_EXTENSIONS.get(extension)!;
+  if (['pptx', 'ppt', 'pptm', 'ppsx', 'ppsm', 'potx', 'potm', 'pot'].includes(extension))
+    return 'pptx';
+  if (['docx', 'doc', 'docm', 'dotx', 'dotm', 'dot'].includes(extension)) return 'docx';
+  if (['xlsx', 'xls', 'xlsm', 'xltx', 'xltm', 'xlt'].includes(extension)) return 'xlsx';
+  return extension === 'pdf' ? 'pdf' : null;
+}
 
 /**
  * Legacy attachmentFormat trusts bytes over names: OOXML/PDF detect from the
@@ -120,37 +177,56 @@ const PK_SIGNATURE = [0x50, 0x4b];
  * filename extension, when present, must alias to the same format.
  */
 export function resolveFormat(content: Uint8Array, stored: OfficeFormat | ''): OfficeFormat | null {
-  const zipLike =
-    content.length > 4 && content[0] === PK_SIGNATURE[0] && content[1] === PK_SIGNATURE[1];
-  if (zipLike) {
-    const text = new TextDecoder('latin1').decode(
-      content.subarray(0, Math.min(content.length, 8192))
-    );
-    if (text.includes('ppt/presentation.xml')) return 'pptx';
-    if (text.includes('word/document.xml')) return 'docx';
-    if (text.includes('xl/workbook.xml')) return 'xlsx';
-    return null;
+  if (content.length === 0 || content.length > MAX_DOCUMENT_BYTES) return null;
+  if (stored !== '' && isSourceFormat(stored)) {
+    if (content[0] === 0x50 && content[1] === 0x4b) return null;
+    if (content[0] === 0x25 && content[1] === 0x50 && content[2] === 0x44 && content[3] === 0x46)
+      return null;
+    try {
+      decodeTextSource(content);
+      return stored;
+    } catch {
+      return null;
+    }
   }
+  let detected: OfficeFormat | null = null;
   if (
     content.length > 4 &&
     content[0] === 0x25 &&
     content[1] === 0x50 &&
     content[2] === 0x44 &&
-    content[3] === 0x46
+    content[3] === 0x46 &&
+    content[4] === 0x2d
   )
-    return 'pdf';
-  const text = new TextDecoder('utf-8', { fatal: false }).decode(content);
-  const trimmed = text.trimStart();
-  if (stored === 'markdown' || stored === 'text' || stored === 'code') return stored;
-  if (trimmed.startsWith('#') || trimmed.startsWith('- ') || trimmed.startsWith('```'))
-    return 'markdown';
-  return null;
+    detected = 'pdf';
+  else {
+    try {
+      const parts = new Set(parseZip(content).entries.map((entry) => entry.name));
+      const matches = [
+        parts.has('ppt/presentation.xml') ? 'pptx' : null,
+        parts.has('word/document.xml') ? 'docx' : null,
+        parts.has('xl/workbook.xml') ? 'xlsx' : null
+      ].filter((format): format is OfficeFormat => format !== null);
+      if (matches.length === 1) detected = matches[0]!;
+    } catch {
+      return null;
+    }
+  }
+  return stored === '' || stored === detected ? detected : null;
+}
+
+export function resolveImportFormat(content: Uint8Array, name: string): OfficeFormat | null {
+  const alias = formatForFilename(name);
+  if (name.lastIndexOf('.') > 0 && alias === null) return null;
+  const binary = resolveFormat(content, '');
+  if (binary) return alias === null || alias === binary ? binary : null;
+  return alias && isSourceFormat(alias) ? resolveFormat(content, alias) : null;
 }
 
 /**
  * The per-format document model seam from runtime/engine.go. PPTX routes to
- * the embedded kernel; every other format shares the interface and refuses
- * the operations its engine has not delivered yet (P14-5c).
+ * the embedded kernel; each other format owns its implemented operations and
+ * refuses incomplete ones without advertising a partial engine as ready.
  */
 export interface EngineResult {
   document: Uint8Array;
@@ -262,9 +338,18 @@ class PptxEngine implements FormatEngine {
 const DIRECT_HOST: KernelHost = createNodeHost();
 
 export const pptxEngine: FormatEngine = new PptxEngine();
+export const docxEngine = new DocxFormatEngine();
+export const xlsxEngine = new XlsxFormatEngine();
+export const pdfEngine = new PdfFormatEngine();
 
-export function engineForFormat(format: OfficeFormat): FormatEngine {
+export function engineForFormat(
+  format: OfficeFormat
+): FormatEngine | TextFormatEngine | DocxFormatEngine | XlsxFormatEngine | PdfFormatEngine {
   if (format === 'pptx') return pptxEngine;
+  if (format === 'docx') return docxEngine;
+  if (format === 'xlsx') return xlsxEngine;
+  if (format === 'pdf') return pdfEngine;
+  if (isSourceFormat(format)) return new TextFormatEngine(format);
   throw new Error(`office: format ${format} engine is pending P14-5c`);
 }
 

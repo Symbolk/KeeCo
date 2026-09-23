@@ -119,6 +119,53 @@ describePg('office 16-tool service over PostgreSQL document authority', () => {
     slideId = inspect.metadata.slides[0]!.slideId;
   });
 
+  it('persists source revisions and exports their exact bytes through PostgreSQL', async () => {
+    const created = (await invoke(
+      'create',
+      { format: 'markdown', title: 'PG source' },
+      'pg-source-create'
+    )) as {
+      documentId: string;
+      version: number;
+      digest: string;
+      sourceName: string;
+    };
+    expect(created).toMatchObject({ version: 1, sourceName: 'PG source.md' });
+    const edited = (await invoke(
+      'transact',
+      {
+        documentId: created.documentId,
+        commands: [
+          {
+            type: 'patchSourceRange',
+            startCharacter: 0,
+            endCharacter: 1,
+            expectedText: '\n',
+            replacement: '# PG source\r\n'
+          }
+        ]
+      },
+      'pg-source-edit'
+    )) as { version: number; digest: string };
+    expect(edited.version).toBe(2);
+    const stored = await store.readDocument(actor, created.documentId, 2);
+    expect(stored.content).toEqual(Buffer.from('# PG source\r\n'));
+    expect(stored.digest).toBe(edited.digest);
+    const exported = (await invoke(
+      'export',
+      { documentId: created.documentId },
+      'pg-source-export'
+    )) as {
+      attachmentId: string;
+    };
+    const attachment = attachments.files.get(exported.attachmentId);
+    expect(attachment?.name).toBe('PG source.md');
+    expect(Buffer.from(attachment!.content)).toEqual(Buffer.from('# PG source\r\n'));
+    await expect(
+      service.invoke(stranger, 'inspect', JSON.stringify({ documentId: created.documentId }), '')
+    ).rejects.toMatchObject({ code: 'not_found' });
+  });
+
   it('create replay is idempotent against PG receipts; reuse with new input conflicts', async () => {
     const replay = (await invoke(
       'create',

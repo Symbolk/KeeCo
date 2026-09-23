@@ -4,10 +4,20 @@ import {
   type DocumentActor,
   type DocumentProposal,
   type DocumentRevision,
-  type DocumentStore
+  type DocumentStore,
+  validDocumentSourceName
 } from '@keeco/document';
 import { inflateRawSync } from 'node:zlib';
-import { FORMATS, resolveFormat, isOfficeFormat, type OfficeFormat } from './formats.js';
+import {
+  FORMATS,
+  docxEngine,
+  formatForFilename,
+  isOfficeFormat,
+  isSourceFormat,
+  resolveFormat,
+  resolveImportFormat,
+  type OfficeFormat
+} from './formats.js';
 import {
   invalidRequest,
   notFound,
@@ -17,9 +27,12 @@ import {
   mapDomainError
 } from './errors.js';
 import type { ReviewScope } from './review-scope.js';
+import type { ComputeJob } from './worker-host.js';
 import {
   coveredScopes,
+  parsePdfInspectTarget,
   reviewScopeValid,
+  resolvePdfReviewTarget,
   scopeCanListProposal,
   scopeMatchesRevision,
   scopesAuthorize,
@@ -34,9 +47,12 @@ import {
 } from './arguments.js';
 import {
   applyCommands,
+  COMMAND_REGISTRY,
+  DECK_THEMES,
   inspectDocument,
   openDocument,
   parseZip,
+  SLIDE_LAYOUTS,
   zipFromParts,
   type KernelHost
 } from '@keeco/office-kernel';
@@ -85,6 +101,39 @@ function response(
     ...(metadata !== null && metadata !== undefined ? { metadata } : {}),
     ...extra
   };
+}
+
+function sourceNameFromTitle(title: string, format: 'markdown' | 'text' | 'code'): string {
+  if (format === 'code') {
+    if (
+      Buffer.byteLength(title, 'utf8') > 255 ||
+      !validDocumentSourceName(title) ||
+      formatForFilename(title) !== 'code'
+    )
+      throw invalidRequest('code creation requires a portable source filename');
+    return title;
+  }
+  const extension = FORMATS[format].extension;
+  const cleaned = [
+    ...Array.from(title, (symbol) => {
+      const code = symbol.codePointAt(0)!;
+      return code < 32 || code === 127 || '\\/:*?"<>|'.includes(symbol) ? ' ' : symbol;
+    })
+      .join('')
+      .trim()
+      .replace(/\s+/g, ' ')
+      .replace(/^[. ]+|[. ]+$/g, '')
+  ]
+    .slice(0, 80)
+    .join('');
+  let stem = cleaned.toLowerCase().endsWith(extension)
+    ? cleaned.slice(0, -extension.length)
+    : cleaned;
+  while (Buffer.byteLength(stem, 'utf8') + Buffer.byteLength(extension, 'utf8') > 255)
+    stem = [...stem].slice(0, -1).join('');
+  const name = `${stem || FORMATS[format].title}${extension}`;
+  if (!validDocumentSourceName(name)) throw invalidRequest();
+  return name;
 }
 
 function commandsArray(args: OfficeArguments): unknown[] {
@@ -278,24 +327,7 @@ export interface OfficeServiceOptions {
   store: DocumentStore;
   attachments: AttachmentsPort;
   compute: (
-    job: {
-      operation:
-        | 'inspect'
-        | 'apply'
-        | 'compose'
-        | 'export'
-        | 'create'
-        | 'render'
-        | 'capabilities'
-        | 'validate-image';
-      content?: Uint8Array;
-      commands?: string;
-      plan?: string;
-      title?: string;
-      theme?: string;
-      target?: string;
-      assets?: Record<string, Uint8Array>;
-    },
+    job: ComputeJob,
     signal?: AbortSignal
   ) => Promise<{ document: Uint8Array; metadata: unknown }>;
   installationAuthorizer: InstallationAuthorizer;
@@ -490,7 +522,7 @@ export class OfficeService {
         } else {
           const requested = String(invocation.args['format'] ?? 'pptx');
           if (!isOfficeFormat(requested)) throw invalidRequest();
-          if (requested !== 'pptx')
+          if (!FORMATS[requested].available || requested === 'pdf')
             throw new OfficeServiceError(
               'unsupported_feature',
               `format "${requested}" creation is pending P14-5c`,
@@ -581,32 +613,41 @@ export class OfficeService {
           current.format === '' ? '' : (current.format as OfficeFormat)
         );
         if (!format) throw invalidRequest();
-        const result = await compute({ operation: 'inspect', content: current.content });
+        const result = await compute({ operation: 'inspect', format, content: current.content });
         return response(current, format, result.metadata, {});
       }
       if (current.version !== 0) throw conflict();
       let content: Uint8Array;
       let sourceName = '';
       let format: OfficeFormat;
+      let createdMetadata: unknown;
       if (operation === 'create') {
+        const requested = String(args['format'] ?? 'pptx') as OfficeFormat;
+        if (requested === 'code')
+          sourceName = sourceNameFromTitle(String(args['title'] ?? ''), 'code');
         const created = await compute({
           operation: 'create',
+          format: requested,
           title: String(args['title'] ?? ''),
           theme: String(args['theme'] ?? '')
         });
         content = created.document;
-        format = 'pptx';
+        format = requested;
+        createdMetadata = created.metadata;
+        if (format === 'markdown' || format === 'text')
+          sourceName = sourceNameFromTitle(String(args['title'] ?? ''), format);
       } else {
         const attachment = await this.options.attachments.read(
           context.actor,
           String(args['attachmentId'] ?? '')
         );
         sourceName = attachment.name;
-        const detected = resolveFormat(attachment.content, '');
+        const detected = resolveImportFormat(attachment.content, attachment.name);
         if (!detected || !FORMATS[detected].available) throw invalidRequest();
         format = detected;
         const inspected = await compute({
           operation: 'inspect',
+          format,
           content: attachment.content
         });
         content = inspected.document;
@@ -621,8 +662,10 @@ export class OfficeService {
         sourceName
       };
       await tx.commit(document);
-      const result = await compute({ operation: 'inspect', content: document.content });
-      return response(document, format, result.metadata, {});
+      const metadata =
+        createdMetadata ??
+        (await compute({ operation: 'inspect', format, content: document.content })).metadata;
+      return response(document, format, metadata, {});
     }
     if (current.version === 0) throw notFound();
     const document: MutableRevision = { ...current };
@@ -631,6 +674,9 @@ export class OfficeService {
       document.format === '' ? '' : (document.format as OfficeFormat)
     );
     if (!format) throw invalidRequest();
+    const computeForFormat = (
+      job: Parameters<OfficeServiceOptions['compute']>[0]
+    ): ReturnType<OfficeServiceOptions['compute']> => compute({ ...job, format });
     if (reviews.length > 0 && (operation === 'inspect' || operation === 'render')) {
       // Sealed scopes pin the exact reviewed revision (task contract): a
       // stale scope never reads a newer document. listproposals filters per
@@ -663,11 +709,109 @@ export class OfficeService {
         if (Number(targetVersion) !== document.version)
           source = cloneOf(await tx.revision(Number(targetVersion)));
       }
-      const result = await compute({ operation: 'inspect', content: source.content });
+      if (isSourceFormat(format)) {
+        if (
+          parsed.fields.has('target') ||
+          parsed.fields.has('offset') ||
+          parsed.fields.has('contentOffset') ||
+          parsed.fields.has('textSearch') ||
+          parsed.fields.has('formulaDependencies')
+        )
+          throw invalidRequest();
+        const search = args['sourceSearch'];
+        const offset = args['sourceOffset'] ?? 0;
+        if (
+          search !== undefined &&
+          (typeof search !== 'string' ||
+            search === '' ||
+            [...search].length > 256 ||
+            parsed.fields.has('sourceOffset'))
+        )
+          throw invalidRequest();
+        if (!Number.isInteger(offset) || offset < 0 || offset > MAX_DOCUMENT_BYTES)
+          throw invalidRequest();
+        const result = await computeForFormat({
+          operation: 'inspect',
+          content: source.content,
+          ...(search !== undefined ? { sourceSearch: search } : { sourceOffset: offset })
+        });
+        const metadata = result.metadata as Record<string, unknown>;
+        const next =
+          metadata['partial'] === true
+            ? {
+                operation: 'inspect',
+                input: {
+                  documentId: source.id,
+                  targetVersion: source.version,
+                  sourceOffset: metadata['nextCharacter']
+                }
+              }
+            : undefined;
+        return response(source, format, metadata, next ? { next } : {});
+      }
+      if (format === 'pdf') {
+        if (
+          parsed.fields.has('sourceOffset') ||
+          parsed.fields.has('sourceSearch') ||
+          parsed.fields.has('offset') ||
+          parsed.fields.has('contentOffset') ||
+          parsed.fields.has('textSearch') ||
+          parsed.fields.has('formulaDependencies')
+        )
+          throw invalidRequest();
+        const target =
+          reviews.length > 0
+            ? resolvePdfReviewTarget(reviews, documentId, args['target'])
+            : parsePdfInspectTarget(args['target']);
+        if (target === undefined) throw reviews.length > 0 ? reviewScope() : invalidRequest();
+        const result = await computeForFormat({
+          operation: 'inspect',
+          content: source.content,
+          ...(target ? { pdfTarget: JSON.stringify(target) } : {})
+        });
+        return response(source, format, result.metadata, {});
+      }
+      if (format === 'docx') {
+        if (
+          parsed.fields.has('sourceOffset') ||
+          parsed.fields.has('sourceSearch') ||
+          parsed.fields.has('offset') ||
+          parsed.fields.has('contentOffset') ||
+          parsed.fields.has('formulaDependencies')
+        )
+          throw invalidRequest();
+        const target = args['target'];
+        if (
+          target !== undefined &&
+          (!isPlainObject(target) ||
+            Object.keys(target).some((field) => field !== 'blockId') ||
+            typeof target['blockId'] !== 'string' ||
+            target['blockId'] === '' ||
+            args['textSearch'] === undefined)
+        )
+          throw invalidRequest();
+        const result = await computeForFormat({
+          operation: 'inspect',
+          content: source.content,
+          ...(args['textSearch'] === undefined
+            ? {}
+            : {
+                wordSearch: args['textSearch'],
+                wordTarget: target ? String(target['blockId']) : ''
+              })
+        });
+        return response(source, format, result.metadata, {});
+      }
+      if (parsed.fields.has('sourceOffset') || parsed.fields.has('sourceSearch'))
+        throw invalidRequest();
+      const result = await computeForFormat({ operation: 'inspect', content: source.content });
       return response(source, format, result.metadata, {});
     }
     if (operation === 'render') {
       const preview = parsed.previewRender;
+      if (format === 'docx' && (preview || parsed.fields.has('slideId'))) throw invalidRequest();
+      if (isSourceFormat(format) && (preview || parsed.fields.has('slideId')))
+        throw invalidRequest();
       let slideId = String(args['slideId'] ?? '');
       if (reviews.length > 0 && slideId === '') {
         // Legacy scoped render: the primary scope selects the slide.
@@ -686,7 +830,7 @@ export class OfficeService {
         const candidateCommands = parsed.fields.has('commands')
           ? (JSON.parse(String(args['commands'])) as unknown[])
           : [{ type: 'applyTheme', theme: String(args['theme']) }];
-        const candidate = await compute({
+        const candidate = await computeForFormat({
           operation: 'apply',
           content: document.content,
           commands: JSON.stringify(candidateCommands),
@@ -699,12 +843,12 @@ export class OfficeService {
         else themePreview['theme'] = String(args['theme']);
       }
       if (parsed.fields.has('preflight') && args['preflight'] === true) {
-        const original = await compute({
+        const original = await computeForFormat({
           operation: 'render',
           content: document.content,
           target: slideId
         });
-        const candidate = await compute({
+        const candidate = await computeForFormat({
           operation: 'render',
           content: renderContent,
           target: slideId
@@ -718,13 +862,15 @@ export class OfficeService {
         };
         return response(document, format, { themePreflight: checked }, {});
       }
-      const rendered = await compute({
+      const rendered = await computeForFormat({
         operation: 'render',
         content: renderContent,
         target: slideId
       });
       const metadata = { ...(rendered.metadata as Record<string, unknown>) };
       if (themePreview) metadata['themePreview'] = themePreview;
+      if (isSourceFormat(format) || format === 'docx')
+        return response(document, format, metadata, {});
       const previewAttachment = await this.publishRenderPreview(context.actor, document, metadata);
       return response(document, format, metadata, { preview: previewAttachment });
     }
@@ -757,13 +903,13 @@ export class OfficeService {
       const targetVersion = args['targetVersion'];
       if (targetVersion !== undefined && Number(targetVersion) !== document.version)
         throw conflict();
-      const exported = await compute({
+      const exported = await computeForFormat({
         operation: 'export',
         content: document.content
       });
       if (exported.document.length > MAX_DOCUMENT_BYTES) throw invalidRequest();
       const publicationId = `office-export-${documentDigest(Buffer.from(`${document.id}\u0000${document.digest}`)).slice(0, 40)}`;
-      const generation = stateOrNull(document);
+      const generation = format === 'pptx' ? stateOrNull(document) : null;
       const name =
         document.sourceName !== ''
           ? document.sourceName
@@ -796,7 +942,7 @@ export class OfficeService {
         key,
         document,
         format,
-        compute
+        computeForFormat
       );
     }
     if (operation === 'undo') {
@@ -807,7 +953,11 @@ export class OfficeService {
       const previous = await tx.revision(restore);
       const restored = resolveFormat(previous.content, previous.format as OfficeFormat);
       if (!restored) throw invalidRequest();
-      const inspected = await compute({ operation: 'inspect', content: previous.content });
+      const inspected = await compute({
+        operation: 'inspect',
+        format: restored,
+        content: previous.content
+      });
       document.version += 1;
       document.content = Buffer.from(previous.content);
       document.digest = previous.digest;
@@ -832,14 +982,14 @@ export class OfficeService {
         format,
         document,
         assets,
-        compute
+        computeForFormat
       );
     }
     if (operation === 'compose') {
       // Scoped calls never compose (pre-transact authorize already refused);
       // this branch runs only with an empty scope set.
       const plan = decodeRawObject(args['plan']);
-      const result = await compute({
+      const result = await computeForFormat({
         operation: 'compose',
         content: document.content,
         plan: JSON.stringify(plan),
@@ -856,8 +1006,15 @@ export class OfficeService {
     const commands: ScopedCommand[] = commandsArray(args).filter(
       (command): command is ScopedCommand => isPlainObject(command)
     );
-    const covered = this.authorizeCommandCoverage(reviews, documentId, commands, document, format);
-    const result = await compute({
+    const covered = await this.authorizeCommandCoverage(
+      reviews,
+      documentId,
+      commands,
+      document,
+      format,
+      computeForFormat
+    );
+    const result = await computeForFormat({
       operation: 'apply',
       content: document.content,
       commands: JSON.stringify(commandsArray(args)),
@@ -866,9 +1023,15 @@ export class OfficeService {
     if (result.document.length > MAX_DOCUMENT_BYTES) throw invalidRequest();
     if (operation === 'propose') {
       // propose never changes the current version.
+      const requestedCommands = commandsArray(args);
+      const resolved =
+        isSourceFormat(format) && isPlainObject(result.metadata)
+          ? result.metadata['resolvedCommands']
+          : undefined;
       const candidateMetadata: Record<string, unknown> = {
         ...(result.metadata as Record<string, unknown>),
-        commands: commandsArray(args)
+        commands: Array.isArray(resolved) ? resolved : requestedCommands,
+        ...(Array.isArray(resolved) ? { requestedCommands } : {})
       };
       if (covered.length > 0) candidateMetadata['reviewScopes'] = covered;
       const proposal: DocumentProposal = {
@@ -939,10 +1102,13 @@ export class OfficeService {
       throw invalidRequest('model invocations cannot confirm proposals');
     const metadata = (proposal.metadata ?? {}) as { commands?: unknown; reviewScopes?: unknown };
     const commands = Array.isArray(metadata.commands) ? metadata.commands : [];
+    const sourcePartial = parsed.sourcePartialConfirm && isSourceFormat(format);
+    if (parsed.sourcePartialConfirm && !sourcePartial) throw invalidRequest();
     const partial =
-      parsed.commandPartialConfirm &&
+      (parsed.commandPartialConfirm || sourcePartial) &&
       Array.isArray(commands) &&
-      (args['acceptedCommandIndexes'] ?? []).length > 0;
+      ((sourcePartial ? args['acceptedPatchIndexes'] : args['acceptedCommandIndexes']) ?? [])
+        .length > 0;
     if (
       partial &&
       (Number(args['baseVersion'] ?? 0) !== document.version ||
@@ -951,13 +1117,28 @@ export class OfficeService {
       throw conflict();
     let merged: Uint8Array;
     let resultMetadata: unknown;
+    let remainingCommands: unknown[] = [];
+    let continuationContent: Uint8Array | null = null;
     if (partial) {
-      // Node partial selection (legacy has it for source/docx/xlsx; PPTX gets
-      // the command-subset + continuation form here): apply the chosen subset
-      // to the current revision, keep the remainder as a fresh proposal.
-      const indexes = (args['acceptedCommandIndexes'] as number[]).filter(
-        (index) => index >= 0 && index < commands.length
-      );
+      const indexes = (
+        sourcePartial ? args['acceptedPatchIndexes'] : args['acceptedCommandIndexes']
+      ) as number[];
+      if (
+        new Set(indexes).size !== indexes.length ||
+        indexes.some((index) => index >= commands.length)
+      )
+        throw invalidRequest();
+      if (sourcePartial) {
+        if (proposal.baseVersion !== document.version || !sourcePatchCommands(commands))
+          throw conflict();
+        const full = await compute({
+          operation: 'apply',
+          content: document.content,
+          commands: JSON.stringify(commands),
+          assets: {}
+        });
+        if (!bytesEqual(full.document, proposal.content)) throw conflict();
+      }
       const appliedCommands = indexes.map((index) => commands[index]);
       const result = await compute({
         operation: 'apply',
@@ -967,6 +1148,42 @@ export class OfficeService {
       });
       merged = result.document;
       resultMetadata = result.metadata;
+      remainingCommands = commands.filter((_, index) => !indexes.includes(index));
+      if (sourcePartial && remainingCommands.length > 0) {
+        const selected = appliedCommands as SourcePatchCommand[];
+        remainingCommands = (remainingCommands as SourcePatchCommand[]).map((command) => {
+          const delta = selected.reduce(
+            (sum, edit) =>
+              sum +
+              (edit.startCharacter < command.startCharacter
+                ? [...edit.replacement].length - (edit.endCharacter - edit.startCharacter)
+                : 0),
+            0
+          );
+          return {
+            ...command,
+            startCharacter: command.startCharacter + delta,
+            endCharacter: command.endCharacter + delta
+          };
+        });
+        const continuation = await compute({
+          operation: 'apply',
+          content: merged,
+          commands: JSON.stringify(remainingCommands),
+          assets: {}
+        });
+        if (!bytesEqual(continuation.document, proposal.content)) throw conflict();
+        continuationContent = continuation.document;
+      }
+      if (!sourcePartial && remainingCommands.length > 0) {
+        const continuation = await compute({
+          operation: 'apply',
+          content: merged,
+          commands: JSON.stringify(remainingCommands),
+          assets: {}
+        });
+        continuationContent = continuation.document;
+      }
     } else {
       const mergedResult = await this.mergeProposalCandidate(tx, proposal, document, compute);
       merged = mergedResult.content;
@@ -978,23 +1195,27 @@ export class OfficeService {
     document.format = format;
     await tx.commit(document);
     if (partial) {
-      const remaining = commands.filter(
-        (_, index) => !(args['acceptedCommandIndexes'] as number[]).includes(index)
-      );
-      await tx.saveProposal({ ...proposal, status: 'partially_committed' });
-      if (remaining.length > 0) {
-        const continuationMetadata = { ...metadata, commands: remaining };
+      await tx.saveProposal({
+        ...proposal,
+        status: remainingCommands.length > 0 ? 'partially_committed' : 'committed'
+      });
+      if (remainingCommands.length > 0) {
+        const continuationMetadata = {
+          ...metadata,
+          commands: remainingCommands,
+          ...(sourcePartial
+            ? {
+                comparisonBase: (await compute({ operation: 'inspect', content: merged })).metadata
+              }
+            : {})
+        };
+        const candidate = continuationContent ?? merged;
         const continuation: DocumentProposal = {
           id: `proposal-${documentDigest(Buffer.from(`${document.id}\u0000${key}:continuation`)).slice(0, 40)}`,
           baseVersion: document.version,
-          content: Buffer.from(merged),
+          content: Buffer.from(candidate),
           metadata: continuationMetadata,
-          digest: documentDigest(
-            Buffer.concat([
-              Buffer.from(JSON.stringify(continuationMetadata), 'utf8'),
-              Buffer.from(merged)
-            ])
-          ),
+          digest: proposalDigestOf(continuationMetadata, candidate),
           status: 'pending'
         };
         await tx.saveProposal(continuation);
@@ -1002,7 +1223,9 @@ export class OfficeService {
           proposalId: proposal.id,
           status: 'partially_committed',
           continuationProposalId: continuation.id,
-          acceptedCommandIndexes: args['acceptedCommandIndexes']
+          ...(sourcePartial
+            ? { acceptedPatchIndexes: args['acceptedPatchIndexes'] }
+            : { acceptedCommandIndexes: args['acceptedCommandIndexes'] })
         });
       }
       return response(document, format, resultMetadata, {
@@ -1034,6 +1257,18 @@ export class OfficeService {
     }>
   ): Promise<{ content: Uint8Array; metadata: unknown }> {
     const base = await tx.revision(proposal.baseVersion);
+    if (isSourceFormat(document.format as OfficeFormat)) {
+      // Source ranges are indexed against the sealed base. Replaying them
+      // after any intervening revision could target different characters.
+      if (
+        base.format !== document.format ||
+        base.digest !== document.digest ||
+        resolveFormat(proposal.content, document.format as OfficeFormat) !== document.format
+      )
+        throw conflict();
+      const inspect = await compute({ operation: 'inspect', content: proposal.content });
+      return { content: proposal.content, metadata: inspect.metadata };
+    }
     if (bytesEqual(base.content, document.content)) {
       // Document unchanged since the proposal: the candidate IS the result.
       const inspect = await compute({ operation: 'inspect', content: proposal.content });
@@ -1091,19 +1326,39 @@ export class OfficeService {
    * the document, never model claims). Returns the covered scopes for the
    * proposal receipt.
    */
-  private authorizeCommandCoverage(
+  private async authorizeCommandCoverage(
     reviews: ReviewScope[],
     documentId: string,
     commands: ScopedCommand[],
     document: DocumentRevision,
-    format: OfficeFormat
-  ): ReviewScope[] {
+    format: OfficeFormat,
+    compute: (job: Parameters<OfficeServiceOptions['compute']>[0]) => Promise<{
+      document: Uint8Array;
+      metadata: unknown;
+    }>
+  ): Promise<ReviewScope[]> {
     if (reviews.length === 0) return [];
     const matching = reviews.filter((scope) => scope.documentId === documentId);
     if (matching.length === 0) throw reviewScope();
     if (commands.length === 0 || commands.length > 100) throw invalidRequest();
     const covered = coveredScopes(reviews, documentId, commands);
     if (covered.length === 0) throw reviewScope();
+    if (format === 'docx') {
+      const inspected = await compute({ operation: 'inspect', content: document.content });
+      const blocks = isPlainObject(inspected.metadata) ? inspected.metadata['blocks'] : undefined;
+      if (!Array.isArray(blocks)) throw reviewScope();
+      const ids = new Set(
+        blocks
+          .filter((block): block is Record<string, unknown> => isPlainObject(block))
+          .map((block) => block['blockId'])
+          .filter((id): id is string => typeof id === 'string')
+      );
+      for (const scope of covered) {
+        if (scope.format !== format || !scopeMatchesRevision(scope, document)) throw reviewScope();
+        if (scope.blockId && !ids.has(scope.blockId)) throw reviewScope();
+      }
+      return covered;
+    }
     // Slide membership: the scoped slide must exist, and elementIds must
     // belong to the scoped slide in the actual revision.
     const inspect = inspectDocument(openDocument(document.content, nodeHost()));
@@ -1359,18 +1614,59 @@ function partMap(content: Uint8Array): Record<string, Uint8Array> {
 function capabilitiesView(): Record<string, unknown> {
   return {
     handler: HANDLER_ID,
+    format: 'pptx',
+    themes: DECK_THEMES,
+    layouts: SLIDE_LAYOUTS,
+    commands: COMMAND_REGISTRY,
     formats: Object.fromEntries(
       Object.entries(FORMATS).map(([name, descriptor]) => [
         name,
         {
           available: descriptor.available,
           editable: descriptor.editable,
-          composable: descriptor.composable
+          composable: descriptor.composable,
+          creatable: descriptor.creatable
         }
       ])
     ),
-    note: 'Only PPTX is implemented in P14-5b; other engines are pending P14-5c.'
+    formatCapabilities: Object.values(FORMATS).map((descriptor) => ({
+      format: descriptor.name,
+      mediaType: descriptor.mediaType,
+      editable: descriptor.editable,
+      composable: descriptor.composable,
+      creatable: descriptor.creatable,
+      ...(descriptor.name === 'pptx' ? { commands: Object.keys(COMMAND_REGISTRY) } : {}),
+      ...(descriptor.name === 'docx' ? { commands: docxEngine.capabilities()['commands'] } : {}),
+      ...(isSourceFormat(descriptor.name) && descriptor.available
+        ? { commands: ['patchSourceRange', 'replaceSourceText'] }
+        : {})
+    })),
+    note: 'PPTX, DOCX and source formats are available; XLSX and PDF engines are pending.'
   };
+}
+
+interface SourcePatchCommand {
+  type: 'patchSourceRange';
+  startCharacter: number;
+  endCharacter: number;
+  expectedText: string;
+  replacement: string;
+}
+
+function sourcePatchCommands(commands: unknown[]): commands is SourcePatchCommand[] {
+  return (
+    commands.length > 0 &&
+    commands.length <= 100 &&
+    commands.every(
+      (command) =>
+        isPlainObject(command) &&
+        command['type'] === 'patchSourceRange' &&
+        Number.isInteger(command['startCharacter']) &&
+        Number.isInteger(command['endCharacter']) &&
+        typeof command['expectedText'] === 'string' &&
+        typeof command['replacement'] === 'string'
+    )
+  );
 }
 
 /** The command batch a scoped call wants to run (for pre-transact checks). */

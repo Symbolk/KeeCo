@@ -492,6 +492,50 @@ function contractSuite(label: string, make: () => Promise<Harness>): void {
       expect(replay[0]!.id).toBe(resolution!.id);
     });
 
+    it('materializes an installed first-party platform/builtin source without pretending it is MCP', async () => {
+      const h = await make();
+      const { agent, candidate, definition: def } = await seeded(h);
+      const source: PackageProviderSource = {
+        providerKind: 'platform',
+        installationHandle: 'office-install-1',
+        projectionDigest: dg('5'),
+        componentKey: 'office',
+        pluginKey: 'web-search',
+        definitionRevisionDigest: def.revisionDigest,
+        interfaceSchemaDigest: def.interfaceSchemaDigest,
+        operations: ['fetch', 'search'],
+        protocol: 'builtin',
+        policyDigest: dg('6'),
+        endpoint: 'builtin:web-search',
+        mcp: null
+      };
+      const service = h.makeResolutions({
+        packageSources: { resolvePackageProviderSource: async () => source },
+        binder: { bindPlugin: async () => {} }
+      });
+      const [resolution] = await service.resolveCandidatePlugins(ACTOR, {
+        agentId: agent.id,
+        candidateId: candidate.id,
+        selections: [
+          {
+            bindingId: 'binding-search',
+            package: {
+              installationHandle: source.installationHandle,
+              projectionDigest: source.projectionDigest,
+              componentKey: source.componentKey,
+              definitionRevisionDigest: source.definitionRevisionDigest
+            }
+          }
+        ]
+      });
+      expect(resolution).toMatchObject({
+        providerKind: 'platform',
+        providerProtocol: 'builtin',
+        sourceId: 'office-install-1',
+        mcp: null
+      });
+    });
+
     it('rejects a package source whose definition digest drifts from the dependency', async () => {
       const h = await make();
       const { agent, candidate } = await seeded(h);

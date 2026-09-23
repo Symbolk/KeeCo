@@ -185,7 +185,7 @@ export function createOfficePluginExecutor(options: OfficeExecutorOptions): Offi
       pluginKey: options.pluginKey ?? OFFICE_PLUGIN_KEY,
       version: options.version ?? '1.1.0',
       description:
-        'KeeCo first-party Office tools: 16 operations over the Document authority (PPTX engine; other formats pending P14-5c).',
+        'KeeCo first-party Office tools over the Document authority. Call capabilities to check which formats and operations are currently available.',
       inputSchema: {
         type: 'object',
         properties: {

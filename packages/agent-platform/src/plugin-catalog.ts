@@ -41,7 +41,7 @@ export interface AgentPluginView {
   readonly definitionRevisionDigest: string;
   readonly interfaceSchemaDigest: string;
   readonly operations: readonly string[];
-  readonly protocol: 'mcp' | 'http';
+  readonly protocol: 'builtin' | 'mcp' | 'http';
 }
 
 /** Legacy service.PluginCatalog. */
@@ -59,6 +59,8 @@ export interface PackageProviderSelection {
 
 /** Legacy service.PackageProviderSource (materialized exact component). */
 export interface PackageProviderSource {
+  /** First-party app-owned providers use platform/builtin; external packages stay package. */
+  readonly providerKind?: 'platform' | 'package';
   readonly installationHandle: string;
   readonly projectionDigest: string;
   readonly componentKey: string;

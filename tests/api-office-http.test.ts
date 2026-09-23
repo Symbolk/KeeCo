@@ -173,6 +173,93 @@ describe('office HTTP plugin-tool invoker', () => {
     expect(Array.isArray(slides) && slides.length > 0).toBe(true);
   });
 
+  it('serves source create, edit and inspect through the canonical API and legacy alias', async () => {
+    const app = await officeApp();
+    const canonical = `/api/v1/plugins/${encodeURIComponent(OFFICE_HTTP_INSTALLATION)}`;
+    const created = await app.inject({
+      method: 'POST',
+      url: `${canonical}/tools/create`,
+      headers: { ...AUTHED, 'idempotency-key': 'create-source-http' },
+      payload: { input: { title: 'HTTP notes', format: 'markdown' } }
+    });
+    expect(created.statusCode).toBe(200);
+    const source = created.json() as { documentId: string; format: string; name: string };
+    expect(source).toMatchObject({ format: 'markdown', name: 'HTTP notes.md' });
+    const edited = await app.inject({
+      method: 'POST',
+      url: `${canonical}/tools/transact`,
+      headers: { ...AUTHED, 'idempotency-key': 'edit-source-http' },
+      payload: {
+        input: {
+          documentId: source.documentId,
+          commands: [
+            {
+              type: 'patchSourceRange',
+              startCharacter: 0,
+              endCharacter: 1,
+              expectedText: '\n',
+              replacement: '# HTTP notes\n'
+            }
+          ]
+        }
+      }
+    });
+    expect(edited.statusCode).toBe(200);
+    const inspected = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/inspect`,
+      headers: AUTHED,
+      payload: { input: { documentId: source.documentId } }
+    });
+    expect(inspected.statusCode).toBe(200);
+    expect(inspected.json()).toMatchObject({
+      format: 'markdown',
+      result: { text: '# HTTP notes\n', inspect: { text: '# HTTP notes\n' } }
+    });
+  });
+
+  it('serves the existing Word editor envelope through the canonical API and legacy alias', async () => {
+    const app = await officeApp();
+    const canonical = `/api/v1/plugins/${encodeURIComponent(OFFICE_HTTP_INSTALLATION)}`;
+    const created = await app.inject({
+      method: 'POST',
+      url: `${canonical}/tools/create`,
+      headers: { ...AUTHED, 'idempotency-key': 'create-word-http' },
+      payload: { input: { title: 'HTTP Word', format: 'docx', theme: 'blank' } }
+    });
+    expect(created.statusCode).toBe(200);
+    const word = created.json() as {
+      documentId: string;
+      result: { inspect: { blocks: Array<{ blockId: string; text: string }> } };
+    };
+    expect(word.result.inspect.blocks[0]?.text).toBe('HTTP Word');
+    const blockId = word.result.inspect.blocks[0]!.blockId;
+    const edited = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/transact`,
+      headers: { ...AUTHED, 'idempotency-key': 'edit-word-http' },
+      payload: {
+        input: {
+          documentId: word.documentId,
+          commands: [{ type: 'setTextBody', blockId, text: 'Edited HTTP Word' }]
+        }
+      }
+    });
+    expect(edited.statusCode).toBe(200);
+    expect(edited.json()).toMatchObject({
+      format: 'docx',
+      result: { inspect: { blocks: [{ text: 'Edited HTTP Word' }] } }
+    });
+    const searched = await app.inject({
+      method: 'POST',
+      url: `${canonical}/tools/inspect`,
+      headers: AUTHED,
+      payload: { input: { documentId: word.documentId, textSearch: 'Edited', target: { blockId } } }
+    });
+    expect(searched.statusCode).toBe(200);
+    expect(searched.json()).toMatchObject({ result: { textSearch: { matchCount: 1 } } });
+  });
+
   it('refuses a mutation without an idempotency key', async () => {
     const app = await officeApp();
     const response = await app.inject({

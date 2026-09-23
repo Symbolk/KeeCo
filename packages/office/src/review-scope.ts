@@ -1,4 +1,12 @@
-import { type DocumentGrant, type DocumentRevision, validGrant } from '@keeco/document';
+import {
+  isZeroPdfRegion,
+  validGrant,
+  validId,
+  validPdfRegion,
+  type DocumentGrant,
+  type DocumentRevision,
+  type PdfRegion
+} from '@keeco/document';
 
 /**
  * Human review scopes (P14-5b), ported from runtime/review_scope.go. A scope
@@ -20,6 +28,7 @@ export interface ReviewScope {
   startCharacter?: number;
   endCharacter?: number;
   page?: number;
+  region?: PdfRegion;
   annotationId?: string;
 }
 
@@ -40,7 +49,13 @@ export function reviewScopeValid(scope: ReviewScope): boolean {
     startCharacter: scope.startCharacter ?? 0,
     endCharacter: scope.endCharacter ?? 0,
     page: scope.page ?? 0,
-    region: { coordinateSpace: '', xMinPt: 0, yMinPt: 0, xMaxPt: 0, yMaxPt: 0 },
+    region: scope.region ?? {
+      coordinateSpace: '',
+      xMinPt: 0,
+      yMinPt: 0,
+      xMaxPt: 0,
+      yMaxPt: 0
+    },
     annotationId: scope.annotationId ?? ''
   };
   return validGrant(grant);
@@ -76,6 +91,91 @@ export interface ScopedCommand {
   type: string;
   slideId?: string;
   elementId?: string;
+  blockId?: string;
+  blockIds?: string[];
+}
+
+export interface PdfInspectTarget {
+  page: number;
+  region?: PdfRegion;
+  annotationId?: string;
+}
+
+/** undefined means malformed, null means an intentionally unscoped read. */
+export function parsePdfInspectTarget(raw: unknown): PdfInspectTarget | null | undefined {
+  if (raw === undefined) return null;
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+  const value = raw as Record<string, unknown>;
+  if (
+    Object.keys(value).some((key) => !['page', 'region', 'annotationId'].includes(key)) ||
+    !Number.isInteger(value['page']) ||
+    (value['page'] as number) < 1 ||
+    (value['page'] as number) > 1_000
+  )
+    return undefined;
+  const annotationId = value['annotationId'];
+  if (annotationId !== undefined && (typeof annotationId !== 'string' || !validId(annotationId)))
+    return undefined;
+  const region = value['region'];
+  if (
+    region !== undefined &&
+    (typeof region !== 'object' ||
+      region === null ||
+      Array.isArray(region) ||
+      Object.keys(region).some(
+        (key) => !['coordinateSpace', 'xMinPt', 'yMinPt', 'xMaxPt', 'yMaxPt'].includes(key)
+      ) ||
+      !validPdfRegion(region as PdfRegion))
+  )
+    return undefined;
+  if (annotationId !== undefined && region !== undefined) return undefined;
+  return {
+    page: value['page'] as number,
+    ...(region !== undefined ? { region: region as PdfRegion } : {}),
+    ...(annotationId !== undefined ? { annotationId } : {})
+  };
+}
+
+/** Return the exact selected PDF read, never a whole-document fallback. */
+export function resolvePdfReviewTarget(
+  scopes: readonly ReviewScope[],
+  documentId: string,
+  raw: unknown
+): PdfInspectTarget | null | undefined {
+  const requested = parsePdfInspectTarget(raw);
+  if (requested === undefined) return undefined;
+  const matching = scopes.filter(
+    (scope) => scope.documentId === documentId && scope.format === 'pdf'
+  );
+  if (requested === null) {
+    const scope = matching[0];
+    if (!scope) return undefined;
+    if (!scope.page) return null;
+    if (scope.page > 1_000) return undefined;
+    return {
+      page: scope.page,
+      ...(scope.region && !isZeroPdfRegion(scope.region) ? { region: scope.region } : {}),
+      ...(scope.annotationId ? { annotationId: scope.annotationId } : {})
+    };
+  }
+  return matching.some((scope) => {
+    if (scope.page && scope.page !== requested.page) return false;
+    if (scope.annotationId && scope.annotationId !== requested.annotationId) return false;
+    if (scope.region && !isZeroPdfRegion(scope.region)) {
+      if (!requested.region) return false;
+      if (
+        scope.region.coordinateSpace !== requested.region.coordinateSpace ||
+        scope.region.xMinPt !== requested.region.xMinPt ||
+        scope.region.yMinPt !== requested.region.yMinPt ||
+        scope.region.xMaxPt !== requested.region.xMaxPt ||
+        scope.region.yMaxPt !== requested.region.yMaxPt
+      )
+        return false;
+    }
+    return true;
+  })
+    ? requested
+    : undefined;
 }
 
 /** Legacy ReviewScope.authorize for one command (pptx narrowing shown; other
@@ -114,6 +214,26 @@ export function scopeAuthorizeCommand(
     }
     return true;
   }
+  if (scope.format === 'docx') {
+    const blockId = scope.blockId ?? '';
+    if (blockId === '') return true;
+    if (command.type === 'replaceAllText')
+      return (
+        Array.isArray(command.blockIds) &&
+        command.blockIds.length === 1 &&
+        command.blockIds[0] === blockId
+      );
+    return (
+      command.blockId === blockId &&
+      [
+        'setTextBody',
+        'replaceTextRange',
+        'setParagraphStyle',
+        'setRunStyle',
+        'deleteParagraph'
+      ].includes(command.type)
+    );
+  }
   // Formats whose engines are pending P14-5c keep the seam; nothing passes.
   return false;
 }
@@ -125,7 +245,7 @@ export function scopesAuthorize(
   documentId: string,
   operation: string,
   commands: Array<ScopedCommand>,
-  target?: { slideId?: unknown; elementId?: unknown },
+  target?: Record<string, unknown>,
   slideId?: string
 ): boolean {
   const matching = scopes.filter((scope) => scope.documentId === documentId);
@@ -134,23 +254,29 @@ export function scopesAuthorize(
     case 'capabilities':
       return true;
     case 'inspect': {
+      if (matching.some((scope) => scope.format === 'pdf'))
+        return resolvePdfReviewTarget(matching, documentId, target) !== undefined;
       // Legacy readTarget: a whole-deck scope sees any target; a narrowed
       // scope must exactly own the requested slide/element.
-      if (!target) return true;
+      if (!target) return matching.some((scope) => scope.format !== 'docx' || !scope.blockId);
       const targetSlide = typeof target.slideId === 'string' ? target.slideId : '';
       const targetElement = typeof target.elementId === 'string' ? target.elementId : '';
       return matching.some(
         (scope) =>
-          scope.format === 'pptx' &&
-          ((scope.slideId ?? '') === '' || (scope.slideId ?? '') === targetSlide) &&
-          ((scope.elementId ?? '') === '' || (scope.elementId ?? '') === targetElement)
+          (scope.format === 'pptx' &&
+            ((scope.slideId ?? '') === '' || (scope.slideId ?? '') === targetSlide) &&
+            ((scope.elementId ?? '') === '' || (scope.elementId ?? '') === targetElement)) ||
+          (scope.format === 'docx' &&
+            typeof target['blockId'] === 'string' &&
+            ((scope.blockId ?? '') === '' || scope.blockId === target['blockId']))
       );
     }
     case 'render':
       return matching.some(
         (scope) =>
-          scope.format === 'pptx' &&
-          ((scope.slideId ?? '') === '' || (slideId !== '' && scope.slideId === slideId))
+          (scope.format === 'pptx' &&
+            ((scope.slideId ?? '') === '' || (slideId !== '' && scope.slideId === slideId))) ||
+          (scope.format === 'docx' && !scope.blockId)
       );
     case 'listproposals':
       return true;

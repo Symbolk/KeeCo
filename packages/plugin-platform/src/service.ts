@@ -80,6 +80,24 @@ export class PluginPlatformService {
     return this.handles.has(id);
   }
 
+  /** Release process-owned scopes on shutdown without changing desired state. */
+  async close(): Promise<void> {
+    const settled = await Promise.allSettled(
+      [...this.handles].map(async ([id, handle]) => {
+        await handle.release();
+        this.handles.delete(id);
+      })
+    );
+    const failed = settled.filter(
+      (result): result is PromiseRejectedResult => result.status === 'rejected'
+    );
+    if (failed.length)
+      throw new AggregateError(
+        failed.map((result) => result.reason),
+        'Plugin scopes were not fully released'
+      );
+  }
+
   /** Reassemble a previously active installation after process restart. */
   async resumeActive(tenantId: string, id: string): Promise<PluginInstallationRecord> {
     const installation = await this.requireInstallation(tenantId, id);

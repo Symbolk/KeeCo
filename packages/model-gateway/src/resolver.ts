@@ -23,8 +23,8 @@ export interface ModelAccessPolicy {
 
 /**
  * Tenant-scoped default policy: platform models (owner null) are open to every
- * tenant user; private models need the owner or a live grant (user- or
- * tenant-scoped). This is the P03 fixture — P01/P00 may replace it.
+ * tenant user; private models need the owner or a live grant whose subject
+ * matches that user or tenant. This is the P03 fixture — P01/P00 may replace it.
  */
 export class TenantScopeModelAccessPolicy implements ModelAccessPolicy {
   constructor(private readonly store: ModelCatalogStore) {}
@@ -36,9 +36,10 @@ export class TenantScopeModelAccessPolicy implements ModelAccessPolicy {
     const grants = await this.store.listGrants(principal.tenantId);
     return grants.some(
       (grant) =>
+        grant.tenantId === principal.tenantId &&
         grant.modelCatalogId === model.id &&
         grant.status === 'active' &&
-        (grant.scope === 'tenant' ||
+        ((grant.scope === 'tenant' && grant.subjectId === principal.tenantId) ||
           (grant.scope === 'user' && grant.subjectId === principal.userId))
     );
   }

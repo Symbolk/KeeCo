@@ -507,6 +507,12 @@ export class ModelCatalogService {
 
   async createGrant(actor: CatalogActor, input: GrantInput): Promise<GrantView> {
     requireAdmin(actor);
+    if (input.scope === 'tenant' && input.subjectId !== actor.tenantId)
+      throw new CatalogError(
+        'modelhub_invalid_request',
+        400,
+        'Tenant grant subject must match the actor tenant'
+      );
     const model = await this.store.getModel(actor.tenantId, input.modelCatalogId);
     if (!model)
       throw new CatalogError('modelhub_not_found', 404, `model ${input.modelCatalogId} not found`);

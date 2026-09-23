@@ -48,9 +48,21 @@ membership has been migrated. Full field- and behavior-level reconciliation rema
 
 One read-only semantic discrepancy needs a separate migration decision: all 37 imported
 tenant-scope model grants retain the legacy tenant identifier in `subject_id` while their
-`tenant_id` is `local`. The current tenant-scope policy checks grant scope rather than that field,
-so this did not cause the browser's model failure, but row-count equality alone did not expose it.
+`tenant_id` is `local`. The former tenant-scope policy checked grant scope rather than that field;
+row-count equality alone did not expose this discrepancy.
 Do not rewrite those grant subjects without a reviewed source-to-target tenant mapping.
+
+The model access policy now requires a tenant-scope grant's `subject_id` to equal the authenticated
+tenant, and new grant writes reject a different tenant subject. A stored mismatched row therefore
+cannot authorize a private model. Read-only shared-data checks found 37 active mismatched grants,
+but zero private models attached to them; all 41 currently enabled models in `local` are
+tenant-public, so this change does not remove that account's present model access. The old rows
+remain intact for a controlled tenant-ID remap and UUID-v7 cutover. In-memory and PostgreSQL
+model-catalog contracts plus API wiring passed 52/52 tests. After the browser session expired,
+the specified account signed in again without saving credentials; its model picker showed
+DeepSeek, MiniMax and Z.AI suppliers and a connected collaboration socket. That browser check
+does not exercise a private-model tenant-grant path; the policy change itself is verified by the
+focused service and API suites, not yet by a shared-account browser action.
 
 Read-only Agent/plugin inventory further separates historical records from executable capacity.
 Legacy `public.agents` has 9 rows, all soft-deleted; its 8 non-deleted Agent grants are all

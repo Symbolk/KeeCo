@@ -409,6 +409,53 @@ function catalogContract(
       ).rejects.toMatchObject({ code: 'model_not_authorized' });
     });
 
+    it('does not treat a mismatched tenant grant subject as tenant-wide authority', async () => {
+      const provider = await h.service.createProvider(USER_A, {
+        providerKey: 'private-grant',
+        name: 'Private grant',
+        baseUrl: 'https://private-grant.example.com/v1',
+        apiKey: 'sk-private-grant',
+        rpmLimit: null,
+        tpmLimit: null
+      });
+      const model = await h.service.createModel(USER_A, {
+        providerId: provider.id,
+        modelId: 'private-tenant-grant',
+        legacyModelIds: [],
+        upstreamModelId: 'private-tenant-grant',
+        displayName: 'Private tenant grant',
+        protocol: 'openai.chat'
+      });
+      const storedModel = await h.store.getModel('t1', model.id);
+      expect(storedModel).not.toBeNull();
+      const policy = new TenantScopeModelAccessPolicy(h.store);
+      const principal = { tenantId: 't1', userId: 'user-b' };
+      await expect(
+        h.service.createGrant(ADMIN_T1, {
+          modelCatalogId: model.id,
+          scope: 'tenant',
+          subjectId: 'old-tenant-id'
+        })
+      ).rejects.toMatchObject({ code: 'modelhub_invalid_request' });
+      await h.store.createGrant({
+        id: 'legacy-mismatched-tenant-grant',
+        tenantId: 't1',
+        modelCatalogId: model.id,
+        scope: 'tenant',
+        subjectId: 'old-tenant-id',
+        status: 'active'
+      });
+      expect(await policy.canUse(principal, storedModel!)).toBe(false);
+      const valid = await h.service.createGrant(ADMIN_T1, {
+        modelCatalogId: model.id,
+        scope: 'tenant',
+        subjectId: 't1'
+      });
+      expect(await policy.canUse(principal, storedModel!)).toBe(true);
+      await h.service.deleteGrant(ADMIN_T1, valid.id);
+      expect(await policy.canUse(principal, storedModel!)).toBe(false);
+    });
+
     it('filters the self-facing views: authoring own, execution authorized', async () => {
       await seedPlatformModel(h.service);
       const ownProvider = await h.service.createProvider(USER_A, {

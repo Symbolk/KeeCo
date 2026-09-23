@@ -1945,6 +1945,30 @@ export function registerCollaborationWebSockets(
           rejectCommand(command, 'collaboration_input_invalid', 'invalid input.append payload');
           return;
         }
+        const selectedPlugins =
+          payload['plugins'] === undefined ? undefined : entryPlanPlugins(payload['plugins']);
+        const capabilityMode = payload['capabilityMode'];
+        if (
+          selectedPlugins === null ||
+          (capabilityMode !== undefined && capabilityMode !== 'auto' && capabilityMode !== 'manual')
+        ) {
+          rejectCommand(command, 'command_invalid', 'invalid capability mode or plugins');
+          return;
+        }
+        const pluginsRequested = Boolean(
+          selectedPlugins?.collaborationPluginIds.length ||
+          selectedPlugins?.agentOverrides.some(
+            (entry) => entry.addPluginIds.length || entry.excludePluginIds.length
+          )
+        );
+        if (pluginsRequested && !capabilityMode) {
+          rejectCommand(
+            command,
+            'plugin_selection_requires_capability_mode',
+            'explicit plugin selection requires a capability mode'
+          );
+          return;
+        }
         const receipt = (
           run: OuterRunRecord,
           requestedMode: string,
@@ -1982,6 +2006,22 @@ export function registerCollaborationWebSockets(
         };
         const target = await waitingTarget();
         if (target && target.status === 'waiting_input' && target.waiting?.kind !== 'approval') {
+          if (selectedPlugins || capabilityMode) {
+            const admitted = await service.confirmedPluginAdmission(target);
+            if (
+              !admitted ||
+              (selectedPlugins &&
+                JSON.stringify(selectedPlugins) !== JSON.stringify(admitted.selection)) ||
+              (capabilityMode && capabilityMode !== admitted.capabilityMode)
+            ) {
+              rejectCommand(
+                command,
+                'plugin_selection_immutable',
+                'a waiting run cannot change its admitted plugin selection'
+              );
+              return;
+            }
+          }
           const answered = await service.submitInput(target.id, {
             authorId: actorId,
             ...(modelPreference ? { modelPreference } : {}),
@@ -2034,9 +2074,95 @@ export function registerCollaborationWebSockets(
         }
         // queue/auto with no waiting run promotes the input into a new run —
         // the same admission path as message.send.
+        const deniedSubmit = await gateAction(collaborationId, 'run.submit');
+        if (deniedSubmit) {
+          rejectCommand(command, 'forbidden', deniedSubmit);
+          return;
+        }
+        if (pluginsRequested && !selectedAgents?.length) {
+          rejectCommand(
+            command,
+            'plugin_selection_requires_agent',
+            'selected plugins require a published Agent'
+          );
+          return;
+        }
+        const requestKey = clientMessageId || id;
+        if (selectedAgents?.length && (capabilityMode === 'manual' || capabilityMode === 'auto')) {
+          const drafted = await service.draftPlan({
+            collaborationId,
+            requestKey,
+            goal: appendText,
+            agentIds: selectedAgents,
+            plugins: selectedPlugins ?? { collaborationPluginIds: [], agentOverrides: [] },
+            capabilityMode,
+            ...(contextPolicy ? { contextPolicy } : {}),
+            ...(runtimeMode ? { runtimeMode } : {}),
+            ...(approvalMode ? { permissionMode: approvalMode } : {}),
+            ...(modelPreference ? { modelPreference } : {}),
+            ...(parameterOptions.data.thinkingEffort
+              ? { thinkingEffort: parameterOptions.data.thinkingEffort }
+              : {}),
+            ...(parameterOptions.data.speedPreference
+              ? { speedPreference: parameterOptions.data.speedPreference }
+              : {}),
+            ...(parameterOptions.data.modelParameters
+              ? { modelParameters: parameterOptions.data.modelParameters }
+              : {}),
+            ...(parameterOptions.data.modelParameterProfileRevision
+              ? {
+                  modelParameterProfileRevision: parameterOptions.data.modelParameterProfileRevision
+                }
+              : {}),
+            ...(principal
+              ? {
+                  principal: {
+                    subjectKind: 'user' as const,
+                    subjectId: principal.user.id,
+                    source: 'ws-session'
+                  }
+                }
+              : {})
+          });
+          if (drafted.outcome !== 'drafted') {
+            rejectCommand(
+              command,
+              'plan_draft_rejected',
+              `plugin plan rejected: ${drafted.reason}`
+            );
+            return;
+          }
+          const confirmed = await service.confirmPlan(
+            collaborationId,
+            {
+              planId: drafted.plan.planId,
+              planRevision: drafted.plan.planRevision,
+              digest: drafted.plan.digest
+            },
+            principal
+              ? { subjectKind: 'user', subjectId: principal.user.id, source: 'ws-session' }
+              : null
+          );
+          if (confirmed.outcome !== 'confirmed') {
+            rejectCommand(
+              command,
+              'confirmation_invalid',
+              `plugin plan confirmation rejected: ${confirmed.reason}`
+            );
+            return;
+          }
+          kick();
+          const messageId = `in_${confirmed.run.id}:a${confirmed.run.attemptCount}`;
+          ack(
+            command,
+            receipt(confirmed.run, mode, 'next_turn', 'promoted', messageId, true),
+            confirmed.run.id
+          );
+          return;
+        }
         const submitted = await service.submitRun({
           collaborationId,
-          requestKey: clientMessageId || id,
+          requestKey,
           prompt: appendText,
           ...(selectedAgents ? { agents: selectedAgents } : {}),
           ...(modelPreference ? { modelPreference } : {}),

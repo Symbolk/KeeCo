@@ -1,3 +1,4 @@
+import { Context } from 'cordis';
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -373,7 +374,7 @@ describePg('production API and worker execution composition', () => {
         new Date()
       );
       expect(compacted?.created).toBe(true);
-      worker = await composeExecutionWorker({ config });
+      worker = await composeExecutionWorker({ context: new Context(), config });
       const previous = await new PgRunStore(pool).getRun(native.json().run.runId);
       const reference = previous && referenceOfRun(previous);
       if (!reference) throw new Error('Missing previous transcript');

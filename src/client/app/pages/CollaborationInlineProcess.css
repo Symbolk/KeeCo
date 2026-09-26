@@ -1,8 +1,41 @@
 .collaboration-inline-process {
+  display: grid;
+  gap: 8px;
   min-width: 0;
 }
+.collaboration-tool-group {
+  min-width: 0;
+  color: var(--app-text-secondary, var(--app-muted));
+  font-size: 13px;
+  line-height: 1.5;
+}
+.collaboration-tool-group > summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  cursor: pointer;
+  list-style: none;
+}
+.collaboration-tool-group > summary::-webkit-details-marker {
+  display: none;
+}
+.collaboration-tool-group > summary > span {
+  font: inherit;
+  color: inherit;
+}
+.collaboration-tool-group > summary:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: 3px;
+}
+.collaboration-tool-group[open] > summary .collaboration-inline-chevron {
+  transform: rotate(90deg);
+}
+.collaboration-tool-group > .agent-invocation-trace {
+  margin: 2px 0 0 20px;
+}
 .collaboration-inline-think {
-  margin: 8px 0;
+  margin: 0;
   color: var(--app-text-secondary, var(--app-muted, #64748b));
   font-size: 13px;
   line-height: 1.7;
@@ -46,17 +79,44 @@
 /* Ordinary process entries share the full reply width without an outer card. */
 .collaboration-inline-process > .agent-invocation-trace {
   width: 100%;
-  margin-block: 2px;
+  margin: 0;
   padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
 }
 .collaboration-inline-process .collaboration-event-row {
-  min-height: 40px;
+  min-height: 28px;
+  padding-block: 0;
 }
 .collaboration-inline-process .collaboration-event-copy {
   flex: 1 1 auto;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: nowrap;
+  min-width: 0;
+  gap: 8px;
+}
+.collaboration-inline-process .collaboration-event-title {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.collaboration-inline-process .collaboration-event-summary {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.collaboration-inline-process .collaboration-call-preview,
+.collaboration-inline-process
+  .collaboration-event-row.is-call
+  .collaboration-event-summary:not(:has(.collaboration-call-outcome)) {
+  display: none;
 }
 .collaboration-inline-process .collaboration-event-status {
   flex: none;
@@ -73,7 +133,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  min-height: 32px;
+  min-height: 28px;
   list-style: none;
   border-radius: 5px;
 }

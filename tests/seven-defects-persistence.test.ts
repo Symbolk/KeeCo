@@ -1,3 +1,4 @@
+import { Context } from 'cordis';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -286,6 +287,7 @@ describePg('seven defects: durable business behavior', () => {
       release = resolve;
     });
     const worker = await composeExecutionWorker({
+      context: new Context(),
       config,
       trustedLocal: true,
       modelClient: {
@@ -352,7 +354,11 @@ describePg('seven defects: durable business behavior', () => {
     });
     if (submitted.outcome !== 'created') throw new Error('Submit failed');
     await api.dispatchAll(1);
-    const worker = await composeExecutionWorker({ config, trustedLocal: true });
+    const worker = await composeExecutionWorker({
+      context: new Context(),
+      config,
+      trustedLocal: true
+    });
     try {
       expect(await worker.runOnce()).toBe(0);
       const calls = await pool.query(

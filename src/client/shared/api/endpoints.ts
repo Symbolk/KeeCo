@@ -219,8 +219,6 @@ import type {
   ProtocolRouteGraphVerifyResult,
   SelfMaasCatalogView,
   SelfMaasProviderView,
-  SetAgentFavoriteRequest,
-  SetAgentFavoriteResult,
   SuspendTenantRequest,
   TableQueryParams,
   TeamGovernanceNode,
@@ -233,6 +231,7 @@ import type {
   TenantGovernanceConfig,
   TenantQuota,
   TenantSkillView,
+  StandardPackageSkillView,
   CreateTenantSkillRequest,
   CreateTenantSkillRevisionRequest,
   RevokeTenantSkillRevisionRequest,
@@ -457,20 +456,8 @@ export const agentCenterApi = {
     apiQuery<ListResponse<AaasAgentView>>('/api/self/v1/agent-center/agents', {
       query: asQuery(params)
     }),
-  listMineAgents: (params?: { search?: string }) =>
-    apiQuery<ListResponse<AaasAgentView>>('/api/self/v1/agent-center/agents/mine', {
-      query: asQuery(params)
-    }),
-  listDiscoverAgents: (params?: { search?: string }) =>
-    apiQuery<ListResponse<AaasAgentView>>('/api/self/v1/agent-center/agents/discover', {
-      query: asQuery(params)
-    }),
   launch: (id: string) =>
     apiCommand<AgentLaunchResult>('/api/self/v1/agent-center/agents/launch', undefined, {
-      query: { id: id }
-    }),
-  setFavorite: (id: string, body: SetAgentFavoriteRequest) =>
-    apiUpdate<SetAgentFavoriteResult>('/api/self/v1/agent-center/agents/favorite/update', body, {
       query: { id: id }
     }),
   listTenantAgents: (params?: { search?: string }) =>
@@ -480,9 +467,6 @@ export const agentCenterApi = {
 };
 
 export const aaasApi = {
-  listAgents: (params?: { search?: string }) => agentCenterApi.listSelfAgents(params),
-  listMineAgents: (params?: { search?: string }) => agentCenterApi.listMineAgents(params),
-  listDiscoverAgents: (params?: { search?: string }) => agentCenterApi.listDiscoverAgents(params),
   createRequest: (body: CreateAaasAgentRequest) =>
     apiCommand<AaasAgentRequestView>('/api/self/v1/aaas/requests', body)
 };
@@ -578,6 +562,8 @@ export const tenantSkillsApi = {
 
 export const selfSkillsApi = {
   listSkills: () => apiQuery<ListResponse<TenantSkillView>>('/api/self/v1/skill'),
+  listStandardPackageSkills: () =>
+    apiQuery<ListResponse<StandardPackageSkillView>>('/api/v1/skill/standard-packages'),
   getSkill: (id: string) =>
     apiQuery<TenantSkillView>('/api/self/v1/skill/detail', {
       query: { id }

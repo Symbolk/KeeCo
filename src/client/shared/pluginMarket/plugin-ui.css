@@ -1,5 +1,9 @@
 @import '@linkeedeck/plugin-ui/style.css';
 
+.lk-plugin > .catalog-browse-controls {
+  margin-bottom: 14px;
+}
+
 .lk-plugin .lk-community-search {
   margin-top: 36px;
   padding-top: 28px;
@@ -73,4 +77,48 @@
 .lk-list[data-viewport='narrow'] .lk-card,
 .lk-list[data-viewport='narrow'] .lk-card-button {
   padding: 26px;
+}
+
+/* KeeCo projects the community display document through the shared catalog row. */
+.lk-plugin .lk-list,
+.lk-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.lk-plugin .lk-list .catalog-item.lk-card-button,
+.lk-list .catalog-item.lk-card-button {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-rows: auto;
+  gap: 16px;
+  min-height: 94px;
+  padding: 18px 20px;
+  border-radius: 0;
+  text-align: left;
+}
+.lk-list .catalog-item.lk-card-button:not(:first-child) {
+  border-top: 0;
+}
+.lk-plugin .lk-list[data-layout='grid'],
+.lk-list[data-layout='grid'] {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
+  gap: 12px;
+}
+.lk-plugin .lk-list[data-layout='grid'] .catalog-item.lk-card-button,
+.lk-list[data-layout='grid'] .catalog-item.lk-card-button {
+  height: 100%;
+  border: 1px solid var(--lk-line);
+  border-radius: 14px;
+}
+@media (max-width: 640px) {
+  .lk-plugin .lk-list[data-layout='grid'],
+  .lk-list[data-layout='grid'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lk-plugin .lk-list .catalog-item.lk-card-button,
+  .lk-list .catalog-item.lk-card-button {
+    grid-template-columns: 40px minmax(0, 1fr);
+    padding: 15px;
+  }
 }

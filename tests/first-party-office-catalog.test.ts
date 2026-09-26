@@ -33,7 +33,8 @@ describe('first-party Office catalog', () => {
     const store = new InMemoryPluginPlatformStore();
     const activator = { activate: async () => ({ release: async () => {} }) };
     const service = new PluginPlatformService(store, { activator });
-    const catalog = new FirstPartyOfficeCatalog(service, executor, null);
+    let officeActive = true;
+    const catalog = new FirstPartyOfficeCatalog(service, executor, null, () => officeActive);
     const pkg = await service.registerPackage({
       tenantId: audience.tenantId,
       sourceNamespace: OFFICE_PACKAGE_NAMESPACE,
@@ -52,6 +53,9 @@ describe('first-party Office catalog', () => {
     expect(await catalog.listPlugins(audience, 0)).toEqual([]);
 
     await service.enable(audience.tenantId, installation.id, installation.controlVersion);
+    officeActive = false;
+    expect(await catalog.listPlugins(audience, 0)).toEqual([]);
+    officeActive = true;
     const [view] = await catalog.listPlugins(audience, 0);
     expect(view).toMatchObject({
       installationHandle: installation.id,
@@ -155,9 +159,11 @@ describe('first-party Office catalog', () => {
       })
     ).rejects.toMatchObject({ code: 'plugin_provider_revoked' });
     expect((await restarted.listInstallations(audience.tenantId))[0]?.observedState).toBe('active');
-    await restarted.resumeActive(audience.tenantId, installation.id);
-    const active = (await restarted.listInstallations(audience.tenantId))[0]!;
-    await restarted.disable(audience.tenantId, installation.id, active.controlVersion);
-    expect(await restartedCatalog.listPlugins(audience, 0)).toEqual([]);
+    const nextProcess = new PluginPlatformService(store, { activator });
+    const nextCatalog = new FirstPartyOfficeCatalog(nextProcess, executor, null);
+    await nextProcess.resumeActive(audience.tenantId, installation.id);
+    const active = (await nextProcess.listInstallations(audience.tenantId))[0]!;
+    await nextProcess.disable(audience.tenantId, installation.id, active.controlVersion);
+    expect(await nextCatalog.listPlugins(audience, 0)).toEqual([]);
   });
 });

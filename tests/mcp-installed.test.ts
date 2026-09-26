@@ -299,9 +299,10 @@ describe('installed MCP owner: standard install → approval → real SDK activa
     const activating = await h.service.inspect(actor, row.id);
     expect(activating.control.phase).toBe('activating');
     const disabled = await h.service.disable(actor, row.id, activating.installation.controlVersion);
-    expect(disabled.observedState).toBe('installed_disabled');
+    expect(disabled.observedState).toBe('releasing');
     open();
     await expect(enabling).rejects.toBeInstanceOf(Error);
+    expect(await h.service.reconcileTransitions()).toMatchObject({ completed: 1, failed: [] });
     const binding = snapshotOf(h).bindings[0]!;
     expect(binding.state).toBe('released');
     expect(h.owner.readyComponents()).toEqual([]);

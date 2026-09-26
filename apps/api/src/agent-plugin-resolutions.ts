@@ -22,6 +22,11 @@ import type { AgentPlatformActor } from './agent-platform.js';
 export interface AgentPluginResolutionRouteOptions {
   resolutions: CandidatePluginResolutionService;
   resolveActor: (request: FastifyRequest) => AgentPlatformActor | Promise<AgentPlatformActor>;
+  authorize: (
+    actor: AgentPlatformActor,
+    permission: 'agent.manage' | 'workspace.access',
+    resource: { agentId?: string; candidateId?: string }
+  ) => Promise<boolean>;
 }
 
 const ERROR_STATUS: Record<string, number> = {
@@ -122,11 +127,15 @@ export function registerAgentPluginResolutionRoutes(
   app: FastifyInstance,
   options: AgentPluginResolutionRouteOptions
 ): void {
-  const { resolutions, resolveActor } = options;
+  const { resolutions, resolveActor, authorize } = options;
 
   app.post('/api/v1/agents/candidates/plugin-resolutions', async (request, reply) => {
     const who = await resolveActor(request);
     const query = request.query as Record<string, string | undefined>;
+    if (!(await authorize(who, 'agent.manage', query)))
+      return reply
+        .code(403)
+        .send({ error: { code: 'plugin_resolution_forbidden', requestId: request.id } });
     try {
       const resolved = await resolutions.resolveCandidatePlugins(
         { tenantId: who.tenantId, userId: who.userId },
@@ -146,6 +155,10 @@ export function registerAgentPluginResolutionRoutes(
   app.get('/api/v1/agents/candidates/plugin-resolutions', async (request, reply) => {
     const who = await resolveActor(request);
     const query = request.query as Record<string, string | undefined>;
+    if (!(await authorize(who, 'workspace.access', query)))
+      return reply
+        .code(403)
+        .send({ error: { code: 'plugin_resolution_forbidden', requestId: request.id } });
     try {
       const listed = await resolutions.listCandidatePluginResolutions(
         { tenantId: who.tenantId, userId: who.userId },

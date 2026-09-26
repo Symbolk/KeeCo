@@ -480,7 +480,9 @@ describePg('document authority (PostgreSQL)', () => {
     const pool = createPool(fileConfig.database, () => {});
     cleanup.push(() => pool.end());
     await migrate(pool, resolve('migrations'), fileConfig.database.schema);
-    await pool.query('TRUNCATE document_receipts, document_proposals, document_revisions');
+    await pool.query(
+      'TRUNCATE document_resource_projection_jobs, document_receipts, document_proposals, document_revisions'
+    );
     return new PgDocumentStore(pool);
   }
 

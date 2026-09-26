@@ -113,3 +113,14 @@
     width: 100%;
   }
 }
+
+.skills-hub-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.skills-hub-grid > .catalog-item {
+  border-radius: 0;
+}
+.skills-hub-grid > .catalog-item:not(:first-child) {
+  border-top: 0;
+}

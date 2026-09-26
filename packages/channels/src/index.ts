@@ -7,3 +7,5 @@ export * from './inbound.js';
 export { InMemoryOutboundStore, InMemoryRunCompletionRouteStore } from './memory.js';
 export { PgOutboundStore, PgRunCompletionRouteStore } from './pg.js';
 export * from './credentials.js';
+
+export * from './plugin.js';

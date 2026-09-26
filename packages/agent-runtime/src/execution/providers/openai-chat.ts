@@ -32,6 +32,7 @@ function parseOpenAiResponse(
       'model provider response carried no message'
     );
   const content = message['content'];
+  const reasoning = message['reasoning_content'];
   const rawCalls = asArray(message['tool_calls']) ?? [];
   const toolCalls = rawCalls.flatMap((raw) => {
     const call = asRecord(raw);
@@ -52,6 +53,7 @@ function parseOpenAiResponse(
   const usage = usageFromUnknown(body['usage'], 'openai');
   return settleTurn({
     content: typeof content === 'string' ? content : null,
+    ...(typeof reasoning === 'string' && reasoning ? { reasoning } : {}),
     toolCalls,
     finishReason: finish,
     ...(usage ? { usage } : {})
@@ -64,6 +66,7 @@ async function consumeOpenAiSse(
   restoreToolName: (wireName: string) => string = (name) => name
 ): Promise<ProviderTurn> {
   let content = '';
+  let reasoning = '';
   const calls = new Map<number, { id: string; name: string; arguments: string }>();
   let finishRaw: string | undefined;
   let usage = usageFromUnknown(undefined, 'openai');
@@ -80,6 +83,10 @@ async function consumeOpenAiSse(
         finishRaw = choice['finish_reason'] as string;
       const delta = asRecord(choice['delta']);
       if (!delta) continue;
+      if (typeof delta['reasoning_content'] === 'string' && delta['reasoning_content']) {
+        reasoning += delta['reasoning_content'];
+        onDelta?.({ reasoning: delta['reasoning_content'] });
+      }
       if (typeof delta['content'] === 'string' && delta['content']) {
         content += delta['content'];
         onDelta?.({ text: delta['content'] });
@@ -110,6 +117,7 @@ async function consumeOpenAiSse(
     .filter((call) => call.id && call.name);
   return settleTurn({
     content: content || null,
+    ...(reasoning ? { reasoning } : {}),
     toolCalls,
     finishReason: classifyFinishReason(finishRaw, toolCalls.length > 0),
     ...(usage ? { usage } : {})

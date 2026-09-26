@@ -68,6 +68,19 @@ export interface CollaborationObservedStep {
 export interface CollaborationRunObservation {
   steps: CollaborationObservedStep[];
   activities: CollaborationActivity[];
+  /** Durable Office receipts for this run, independent of the hot activity window. */
+  officeEvidence: {
+    totalCalls: number;
+    truncated: boolean;
+    receipts: Array<{
+      callId: string;
+      operation: string;
+      documentId: string;
+      version: number;
+      digest: string;
+      format: string;
+    }>;
+  };
   activityWindow: {
     epoch: number;
     retained: number;

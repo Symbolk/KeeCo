@@ -144,7 +144,7 @@ export function OfficeWordTools({
             (count, block) => count + [...textOf(block)].filter((char) => !/\s/u.test(char)).length,
             0
           )}{' '}
-          字 · {officeWordPages(blocks).length} 个内容页
+          字
         </small>
       </div>
       <div className="office-word-workspace">

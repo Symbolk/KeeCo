@@ -230,7 +230,7 @@ export class OutboundDispatcher {
   constructor(
     private readonly store: OutboundStore,
     private readonly cipher: OutboundCipher,
-    private readonly senders: ReadonlyMap<ChannelProvider, OutboundSender>,
+    private readonly senders: Pick<ReadonlyMap<ChannelProvider, OutboundSender>, 'get'>,
     options: OutboundOptions = {}
   ) {
     this.options = normalizeOptions(options);

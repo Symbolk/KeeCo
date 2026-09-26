@@ -16,11 +16,11 @@ afterEach(async () => {
 describe('legacy Agent catalog projection', () => {
   it('lists only live installed pins with the frontend enabled status', async () => {
     const now = new Date('2026-09-23T00:00:00.000Z');
-    const agents = ['installed', 'draft', 'revoked', 'removed'].map((id) => ({
+    const agents = ['installed', 'other-owner', 'draft', 'revoked', 'removed'].map((id) => ({
       id,
       tenantId: 'tenant-1',
       name: id,
-      createdBy: 'user-1',
+      createdBy: id === 'other-owner' ? 'user-2' : 'user-1',
       createdAt: now,
       updatedAt: now
     }));
@@ -29,7 +29,7 @@ describe('legacy Agent catalog projection', () => {
     } as unknown as AgentAuthoringService;
     const lifecycle = {
       listInstallations: vi.fn().mockResolvedValue(
-        ['installed', 'revoked', 'removed'].map((agentId) => ({
+        ['installed', 'other-owner', 'revoked', 'removed'].map((agentId) => ({
           agentId,
           status: agentId === 'removed' ? 'uninstalled' : 'installed'
         }))
@@ -69,13 +69,25 @@ describe('legacy Agent catalog projection', () => {
       });
       expect(response.statusCode).toBe(200);
       expect(response.json()).toMatchObject({
-        total: 1,
-        data: [{ id: 'installed', name: 'installed', status: 'enabled' }]
+        total: 2,
+        data: [
+          { id: 'installed', name: 'installed', status: 'enabled' },
+          { id: 'other-owner', name: 'other-owner', status: 'enabled' }
+        ]
       });
+      expect(response.json().data[0]).not.toHaveProperty('favorite');
     }
     expect(lifecycle.resolveInstalledConfig).not.toHaveBeenCalledWith({
       tenantId: 'tenant-1',
       agentId: 'removed'
     });
+
+    const obsoleteFavorite = await app.inject({
+      method: 'POST',
+      url: '/api/self/v1/agent-center/agents/favorite/update?id=installed',
+      headers: { 'x-test-principal': 'yes' },
+      payload: { favorite: true }
+    });
+    expect(obsoleteFavorite.statusCode).toBe(404);
   });
 });

@@ -33,9 +33,13 @@ const MAX_CHANNEL_EVENT_BYTES = 1 << 20;
 
 export interface ChannelRouteOptions {
   registry: ChannelRegistry;
+  /** Resolve the active Cordis registry for each request after plugin changes. */
+  resolveRegistry?: () => ChannelRegistry | null;
   /** Null when the database/secrets plane is down; unreachable while no
    *  decoder is registered, but keeps the admitted path honest. */
   inbound: InboundService | null;
+  /** Resolve the active Cordis admission service for each request. */
+  resolveInbound?: () => InboundService | null;
   botLink: FeishuBotLinkResolver | null;
   /** Directory-backed admin judgment for the bot-link route (P01 round-23:
    *  the authorization plane judges 'model.manage'; no local role set). */
@@ -89,7 +93,7 @@ function headerString(value: string | string[] | undefined): string {
 }
 
 export function registerChannelRoutes(app: FastifyInstance, options: ChannelRouteOptions): void {
-  const { registry, inbound, botLink } = options;
+  const { botLink } = options;
 
   const webhook = async (
     request: FastifyRequest,
@@ -97,7 +101,8 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
     providerName: string
   ): Promise<FastifyReply> => {
     const provider = channelProviderFromName(providerName);
-    const decoder = provider === null ? null : registry.decoder(provider);
+    const registry = options.resolveRegistry ? options.resolveRegistry() : options.registry;
+    const decoder = provider === null || registry === null ? null : registry.decoder(provider);
     if (provider === null || decoder === null)
       return fail(
         reply,
@@ -200,6 +205,7 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
     }
     if (!outcome.message)
       return fail(reply, request, 400, 'invalid_channel_event', 'Invalid channel event payload.');
+    const inbound = options.resolveInbound ? options.resolveInbound() : options.inbound;
     if (inbound === null)
       return fail(
         reply,
@@ -275,7 +281,8 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
   app.get('/integrations/events', async (request, reply) => {
     const name = ((request.query as { provider?: string }).provider ?? '').trim().toLowerCase();
     const provider = channelProviderFromName(name);
-    const verifier = provider === null ? null : registry.verifier(provider);
+    const registry = options.resolveRegistry ? options.resolveRegistry() : options.registry;
+    const verifier = provider === null || registry === null ? null : registry.verifier(provider);
     if (provider === null || verifier === null)
       return fail(
         reply,

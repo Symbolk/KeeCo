@@ -213,6 +213,42 @@ describe('CollaborationPluginModal', () => {
     );
   });
 
+  it('restores the previous plugin selection using the new revision token', async () => {
+    hookState.data = pluginData();
+    hookState.revise.mockImplementation(async () => {
+      if (hookState.revise.mock.calls.length === 1) {
+        const group = {
+          ...hookState.data!.groups[0]!,
+          catalog: {
+            ...hookState.data!.groups[0]!.catalog,
+            revision: 8,
+            revisionToken: 'next-revision-token'
+          }
+        };
+        hookState.data = { ...hookState.data!, groups: [group] };
+        return { collaborationId: run.collaborationId, runId: run.runId, group };
+      }
+      return {
+        collaborationId: run.collaborationId,
+        runId: run.runId,
+        group: hookState.data!.groups[0]!
+      };
+    });
+    render(<CollaborationPluginModal open run={run} onClose={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('替换基础检索'), { target: { value: 'search-pro' } });
+    const restore = await screen.findByRole('button', { name: '恢复上一个组合' });
+    fireEvent.click(restore);
+    await waitFor(() => expect(hookState.revise).toHaveBeenCalledTimes(2));
+    expect(hookState.revise).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        expectedRevision: 8,
+        revisionToken: 'next-revision-token',
+        attachPluginIds: ['search-basic'],
+        detachPluginIds: ['search-pro']
+      })
+    );
+  });
+
   it('uses a compact empty state without explanatory copy', () => {
     hookState.data = {
       collaborationId: 'collaboration-public',

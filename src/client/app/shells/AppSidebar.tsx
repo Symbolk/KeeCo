@@ -21,12 +21,14 @@ export function AppSidebar({
   onToggle,
   account,
   mobileOpen = false,
+  embedded = false,
   onNavigate
 }: {
   collapsed: boolean;
   onToggle: () => void;
   account: ReactNode;
   mobileOpen?: boolean;
+  embedded?: boolean;
   onNavigate?: () => void;
 }) {
   const { t } = useTranslation();
@@ -45,7 +47,7 @@ export function AppSidebar({
         onNavigate?.();
         return;
       }
-      navigate(item.to ?? '/');
+      navigate(item.to ?? '/agent');
       onNavigate?.();
       return;
     }
@@ -147,24 +149,34 @@ export function AppSidebar({
       }`}
       aria-label="业务导航"
     >
-      <div className="app-app-sidebar-brand">
+      <div className={`app-app-sidebar-brand${embedded ? ' is-window-local' : ''}`}>
         <div className="app-app-sidebar-brand-lead">
           <Link
             to="/"
             className="app-app-sidebar-logo"
-            tabIndex={-1}
-            aria-hidden
-            onClick={(event) => {
-              const cid = new URLSearchParams(location.search).get('cid')?.trim();
-              if (cid && frame?.startNewCollaboration()) {
-                event.preventDefault();
-              }
-            }}
+            aria-label="返回桌面"
+            onClick={() => onNavigate?.()}
           >
-            <span className="app-app-sidebar-mark-well">
-              <img className="app-app-sidebar-mark" src="/keeco.png" alt="" draggable={false} />
-            </span>
-            {collapsed ? null : <span className="app-app-sidebar-name">KeeCo</span>}
+            {collapsed ? (
+              <span className="app-app-sidebar-mark-well">
+                <img className="app-app-sidebar-mark" src="/keeco.png" alt="" draggable={false} />
+              </span>
+            ) : (
+              <>
+                <img
+                  className="app-app-sidebar-lockup app-app-sidebar-lockup-light"
+                  src="/logo.svg"
+                  alt="KeeCo"
+                  draggable={false}
+                />
+                <img
+                  className="app-app-sidebar-lockup app-app-sidebar-lockup-dark"
+                  src="/logo-dark.svg"
+                  alt=""
+                  draggable={false}
+                />
+              </>
+            )}
           </Link>
           {collapsed ? (
             <Button
@@ -198,20 +210,22 @@ export function AppSidebar({
 
       {collapsed ? <AppSearchButton onClick={() => setSearchOpen(true)} /> : null}
 
-      <nav className="app-app-sidebar-nav" aria-label="主要功能入口">
-        <Menu
-          className="app-app-sidebar-menu"
-          mode="inline"
-          inlineCollapsed={collapsed}
-          inlineIndent={0}
-          selectedKeys={selectedKey ? [selectedKey] : []}
-          items={menuItems}
-          onClick={({ key }) => {
-            const item = appNavItems.find((entry) => entry.key === key);
-            if (item) activateItem(item);
-          }}
-        />
-      </nav>
+      {!embedded && (
+        <nav className="app-app-sidebar-nav" aria-label="主要功能入口">
+          <Menu
+            className="app-app-sidebar-menu"
+            mode="inline"
+            inlineCollapsed={collapsed}
+            inlineIndent={0}
+            selectedKeys={selectedKey ? [selectedKey] : []}
+            items={menuItems}
+            onClick={({ key }) => {
+              const item = appNavItems.find((entry) => entry.key === key);
+              if (item) activateItem(item);
+            }}
+          />
+        </nav>
+      )}
 
       {frame?.collaborationRail && !collapsed ? (
         <div className="app-app-sidebar-collaborations">
@@ -235,10 +249,12 @@ export function AppSidebar({
         </div>
       ) : null}
 
-      <div className="app-app-sidebar-footer">
-        {account}
-        <CollaborationDefaultsSettings collapsed={collapsed} onNavigate={onNavigate} />
-      </div>
+      {!embedded && (
+        <div className="app-app-sidebar-footer">
+          {account}
+          <CollaborationDefaultsSettings collapsed={collapsed} onNavigate={onNavigate} />
+        </div>
+      )}
       <AppSearch
         open={searchOpen}
         onOpen={() => setSearchOpen(true)}

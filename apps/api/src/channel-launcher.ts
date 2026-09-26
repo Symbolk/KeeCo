@@ -12,6 +12,7 @@ import {
   type CollaborationService,
   type OuterStatus
 } from '@keeco/collaboration';
+import { setTimeout as delay } from 'node:timers/promises';
 
 /**
  * P19 batch 45 — the channel run launcher (P12 wiring completion): a faithful
@@ -55,6 +56,7 @@ export interface ChannelRunLauncherOptions {
   pollIntervalMs?: number;
   /** Sleep injection for deterministic tests. */
   sleep?: (ms: number) => Promise<void>;
+  onError?: (error: unknown) => void;
 }
 
 /** States that end the drive loop without a reply decision of their own. */
@@ -73,6 +75,10 @@ export class ChannelRunLauncher implements RunLauncher, RunOutcomeReader {
   private readonly sleep: (ms: number) => Promise<void>;
   /** In-process drive dedupe: the legacy dispatcher execution-key collision. */
   private readonly driving = new Set<string>();
+  private readonly pending = new Set<Promise<void>>();
+  private readonly abort = new AbortController();
+  private closing = false;
+  private readonly onError: (error: unknown) => void;
 
   constructor(options: ChannelRunLauncherOptions) {
     if (!options.collaboration) {
@@ -81,7 +87,8 @@ export class ChannelRunLauncher implements RunLauncher, RunOutcomeReader {
     this.collaboration = options.collaboration;
     this.pollIntervalMs =
       options.pollIntervalMs && options.pollIntervalMs > 0 ? options.pollIntervalMs : 250;
-    this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.sleep = options.sleep ?? ((ms) => delay(ms, undefined, { signal: this.abort.signal }));
+    this.onError = options.onError ?? (() => {});
   }
 
   /**
@@ -91,6 +98,7 @@ export class ChannelRunLauncher implements RunLauncher, RunOutcomeReader {
    * run is a silent no-op.
    */
   async launch(request: RunLaunchRequest, completion: OutboundRunCompletion): Promise<void> {
+    if (this.closing) throw new ChannelError('channel_unavailable', 'Channel launcher is closed');
     const collaborationId = request.collaborationId.trim();
     const runId = request.runId.trim();
     const tenantId = request.actor.tenantId.trim();
@@ -108,11 +116,29 @@ export class ChannelRunLauncher implements RunLauncher, RunOutcomeReader {
         'messaging: channel run is unavailable for the actor tenant'
       );
     }
-    if (driveSettled(run.status) || this.driving.has(runId)) return;
+    if (this.closing || driveSettled(run.status) || this.driving.has(runId)) return;
     this.driving.add(runId);
-    void this.drive(request, completion, runId).finally(() => {
-      this.driving.delete(runId);
-    });
+    const task = this.drive(request, completion, runId)
+      .catch((error: unknown) => {
+        if (!this.closing) {
+          try {
+            this.onError(error);
+          } catch {
+            /* Durable reconciliation remains the recovery path. */
+          }
+        }
+      })
+      .finally(() => {
+        this.driving.delete(runId);
+        this.pending.delete(task);
+      });
+    this.pending.add(task);
+  }
+
+  async close(): Promise<void> {
+    this.closing = true;
+    this.abort.abort();
+    await Promise.allSettled([...this.pending]);
   }
 
   /**
@@ -127,12 +153,14 @@ export class ChannelRunLauncher implements RunLauncher, RunOutcomeReader {
     completion: OutboundRunCompletion,
     runId: string
   ): Promise<void> {
-    for (;;) {
+    while (!this.closing) {
       const run = await this.collaboration.reconcile(runId);
+      if (this.closing) return;
       if (!run) return;
       if (driveSettled(run.status)) break;
       await this.sleep(this.pollIntervalMs);
     }
+    if (this.closing) return;
     const outcome = await this.projectOutcome(runId);
     if (!outcome) return;
     await completion.runFinished(request, outcome);

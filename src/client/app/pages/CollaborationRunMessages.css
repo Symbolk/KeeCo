@@ -103,8 +103,10 @@
   background: color-mix(in srgb, var(--app-primary) 10%, transparent);
 }
 .collaboration-message-avatar.is-host {
-  color: var(--app-primary);
-  background: color-mix(in srgb, var(--app-primary) 8%, transparent);
+  display: block;
+  border-radius: 50%;
+  background: transparent;
+  object-fit: contain;
 }
 .collaboration-run-continuation > .collaboration-run-user-input,
 .collaboration-run-continuation > .collaboration-timeline-message {

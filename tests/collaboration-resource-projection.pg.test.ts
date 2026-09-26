@@ -9,13 +9,14 @@ import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { CollaborationResourceService, type CollaborationResource } from '@keeco/collaboration';
 import {
+  COLLABORATION_OFFICE_CAPABILITY,
   DocumentResourceSources,
   PgCollaborationResources,
   PgCollaborationResourceProjection
 } from '@keeco/execution-plane';
 import { PgDocumentStore } from '@keeco/document';
 import { buildApp } from '../apps/api/src/app.js';
-import { approvedOfficeAgent, installOffice } from './helpers/office-agent-fixture.js';
+import { installOffice } from './helpers/office-agent-fixture.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 const officePath = '/api/v1/plugins/deployment:keeco.office.office/tools';
@@ -45,8 +46,12 @@ describePg('resource projection from production Office receipts', () => {
       response.setHeader('content-type', 'application/json');
       response.end(
         JSON.stringify({
+          id: 'resource-projection-fixture',
+          object: 'chat.completion',
+          model: 'fixture',
           choices: [
             {
+              index: 0,
               message: complete
                 ? { role: 'assistant', content: 'Verified Office operation finished.' }
                 : {
@@ -57,7 +62,10 @@ describePg('resource projection from production Office receipts', () => {
                         id: 'office-call',
                         type: 'function',
                         function: {
-                          name: input.tools?.[0]?.function.name,
+                          name:
+                            input.tools?.find(
+                              (tool) => tool.function.name === COLLABORATION_OFFICE_CAPABILITY
+                            )?.function.name ?? input.tools?.[0]?.function.name,
                           arguments: JSON.stringify(operation)
                         }
                       }
@@ -122,13 +130,6 @@ describePg('resource projection from production Office receipts', () => {
       });
       expect(model.statusCode, model.body).toBe(201);
       await installOffice(pool, owner.tenantId);
-      const agent = await approvedOfficeAgent(
-        pool,
-        owner.tenantId,
-        owner.userId,
-        'resource-projection',
-        ['create', 'inspect', 'export', 'propose']
-      );
       const created = await built.app.inject({
         method: 'POST',
         url: '/api/v1/collaborations',
@@ -151,7 +152,6 @@ describePg('resource projection from production Office receipts', () => {
           payload: {
             requestKey,
             prompt: 'Perform the requested Office operation',
-            agents: [agent.agentId],
             modelPreference: 'projection'
           }
         });
@@ -437,7 +437,7 @@ describePg('resource projection from production Office receipts', () => {
       expect((await reconcile([exportRun])).statusCode).toBe(200);
       expect((await resources()).length).toBe(1);
       await pool.query(
-        "UPDATE agent_calls SET capability_id='plugin.keeco-office',capability_version='forged-version' WHERE id='untrusted-source'"
+        `UPDATE agent_calls SET capability_id='${COLLABORATION_OFFICE_CAPABILITY}',capability_version='forged-version' WHERE id='untrusted-source'`
       );
       const invalid = await reconcile([exportRun]);
       expect(invalid.statusCode, invalid.body).toBe(503);
@@ -558,11 +558,12 @@ describePg('resource projection from production Office receipts', () => {
       await terminal(reviewedRun);
       expect(modelRequests).toBe(10);
       expect((await reconcile([reviewedRun])).statusCode).toBe(200);
+      // The confirmed Document commit already advanced the catalog. A later
+      // inspect of identical bytes must not rewrite its revision attribution.
       expect((await resources())[0]).toMatchObject({
         title: 'Final human title',
         status: 'reviewing',
-        source: { version: 3 },
-        runId: reviewedRun
+        source: { version: 3 }
       });
       await enqueue(exportRun);
       await pool.query(

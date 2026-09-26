@@ -40,6 +40,9 @@ describe('branding helpers', () => {
 
   it('uses compiled assets when an enterprise asset has not been uploaded', () => {
     expect(resolveBrandingAsset(defaultBrandingProfile, 'logo')).toBe(defaultBrandingAsset('logo'));
+    expect(defaultBrandingAsset('logo_dark')).not.toBe(defaultBrandingAsset('logo'));
+    expect(defaultBrandingAsset('logo_mark')).toContain('logo-mark');
+    expect(defaultBrandingAsset('favicon')).toBe('/favicon.ico');
     expect(resolveBrandingAsset(defaultBrandingProfile, 'login_background')).toBe('');
   });
 

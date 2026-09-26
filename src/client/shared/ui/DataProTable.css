@@ -46,7 +46,7 @@
   .ant-select-single:not(.ant-select-customize-input)
   .ant-select-selector,
 .data-pro-table .ant-pro-table-search .ant-picker {
-  border-radius: 6px !important;
+  border-radius: var(--system-control-radius, 6px) !important;
 }
 
 .data-pro-table .ant-pro-table-search .ant-input:placeholder-shown,
@@ -77,7 +77,7 @@
 
 .data-pro-table .ant-pro-table-search .ant-btn-lg {
   min-width: 72px;
-  height: 32px;
+  height: var(--system-control-height, 32px);
   padding-inline: 15px;
   font-size: 14px;
 }

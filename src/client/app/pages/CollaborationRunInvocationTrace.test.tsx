@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OfficePreviewProvider, useOfficePreview } from '@tlaic/shared/agent';
 import type { CollaborationRunView } from '@tlaic/shared/api';
 import { CollaborationRunInvocationTrace } from './CollaborationRunInvocationTrace';
@@ -91,6 +91,53 @@ function run(): CollaborationRunView {
 }
 
 describe('CollaborationRunInvocationTrace', () => {
+  it('signals a Document revision only after a real Cordis Office receipt succeeds', () => {
+    const updated = vi.fn();
+    window.addEventListener('office-document-updated', updated);
+    try {
+      const value = run();
+      value.steps = [];
+      value.activities = [
+        { activityId: 'office-write', kind: 'tool', status: 'running', operation: 'transact' }
+      ];
+      const { rerender } = render(<CollaborationRunInvocationTrace run={value} running={true} />);
+      expect(updated).not.toHaveBeenCalled();
+
+      value.activities = [
+        {
+          activityId: 'office-write',
+          kind: 'tool',
+          status: 'succeeded',
+          operation: 'transact',
+          details: [
+            {
+              label: 'Document 回执',
+              items: [
+                [
+                  { label: '文档 ID', text: 'doc-1' },
+                  { label: '版本', text: '4' }
+                ]
+              ]
+            },
+            {
+              label: 'Cordis 插件作用域',
+              items: [[{ label: '插件', text: 'keeco-office' }]]
+            }
+          ]
+        }
+      ];
+      rerender(<CollaborationRunInvocationTrace run={{ ...value }} running={false} />);
+      expect(updated).toHaveBeenCalledOnce();
+      expect(updated).toHaveBeenCalledWith(
+        expect.objectContaining({ detail: { documentId: 'doc-1', version: 4 } })
+      );
+      rerender(<CollaborationRunInvocationTrace run={{ ...value }} running={false} />);
+      expect(updated).toHaveBeenCalledOnce();
+    } finally {
+      window.removeEventListener('office-document-updated', updated);
+    }
+  });
+
   it('shows an unapproved call as unexecuted after its step ends while retaining the receipt', () => {
     const value = run();
     value.steps[0]!.agentLoop!.turns[0]!.steps = [
@@ -702,7 +749,8 @@ it('shows plugin-declared inputs and result samples for unrelated plugin types w
           items: [
             [
               { label: '标题', text: '研究 A' },
-              { label: '来源', text: '论文页面', url: 'https://example.com/a' }
+              { label: '来源', text: '论文页面', url: 'https://example.com/a' },
+              { label: '摘要', text: 'a'.repeat(64) }
             ]
           ]
         }
@@ -730,4 +778,7 @@ it('shows plugin-declared inputs and result samples for unrelated plugin types w
     'https://example.com/a'
   );
   expect(search.querySelector('.collaboration-call-details')?.textContent).toContain('研究 A');
+  expect(search.querySelector('.collaboration-call-details .is-long dd')?.textContent).toBe(
+    'a'.repeat(64)
+  );
 });

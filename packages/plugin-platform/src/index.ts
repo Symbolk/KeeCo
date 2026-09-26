@@ -19,12 +19,20 @@ export { PluginPlatformError, assertValidDigest, assertValidVersion } from './ty
 export type { InstallationPatch, PluginPlatformStore } from './port.js';
 export { InMemoryPluginPlatformStore } from './memory.js';
 export { PgPluginPlatformStore } from './pg.js';
+export {
+  PgPluginOwnerStore,
+  type PluginOwnerStore,
+  type PluginOwnerClaim,
+  type PluginOwnerStatus
+} from './owners.js';
 export { lockDependencies } from './dependencies.js';
+export { assertCompatiblePeers } from './peers.js';
 export type { DependencyLock, DependencyLockEntry } from './dependencies.js';
 export { validateArchiveEntries } from './archive.js';
 export { PluginPlatformService } from './service.js';
 export type { PluginPlatformServiceOptions } from './service.js';
 export type { PluginActivationHandle, PluginActivator } from './activation.js';
+export { PluginActivationCleanupError } from './activation.js';
 export {
   pluginDependencySchema,
   pluginInstallSchema,

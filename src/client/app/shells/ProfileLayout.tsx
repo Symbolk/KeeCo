@@ -22,7 +22,7 @@ export default function ProfileLayout() {
   return (
     <div className="profile-site-shell">
       <header className="profile-site-header">
-        <a href="/" className="profile-site-brand" aria-label="返回用户主页">
+        <a href="/" className="profile-site-brand" aria-label="返回桌面">
           <img src="/keeco.png" alt="" aria-hidden="true" />
           <span>KeeCo</span>
           <em>个人中心</em>

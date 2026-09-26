@@ -224,6 +224,7 @@ export class SkillService {
     manifest: SkillManifest;
     sourceDigest?: string;
     actor: string;
+    expectedLatestRevisionId?: string;
   }): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }> {
     if (input.actor.trim() === '') throw new SkillError('invalid_revision', 'actor required');
     const canonical = canonicalSkillManifest(input.manifest);
@@ -254,6 +255,9 @@ export class SkillService {
       skillId: input.skillId,
       now: this.now(),
       skipIfLatestDigest: canonical.digest,
+      ...(input.expectedLatestRevisionId
+        ? { expectedLatestRevisionId: input.expectedLatestRevisionId }
+        : {}),
       make: () => ({
         id: newId('srev'),
         status: 'ready',

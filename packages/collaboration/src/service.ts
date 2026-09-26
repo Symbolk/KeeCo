@@ -87,6 +87,8 @@ export interface CollaborationServiceOptions {
    * outer prompt with no tools and is not a published catalog.
    */
   publishedAgents?: PublishedAgentResolver;
+  /** Trusted, Collaboration-native capabilities; never Agent plugin selections. */
+  nativeTools?: readonly string[];
 }
 
 /** Per-branch binding from a published Agent revision. P05 does not invent this. */
@@ -289,6 +291,7 @@ export class CollaborationService {
   private readonly makeId: (prefix: string) => string;
   private readonly observe: (observation: ServiceObservation) => void;
   private readonly publishedAgents: PublishedAgentResolver;
+  private readonly nativeTools: readonly string[];
 
   private readonly context: CollaborationContextService | null;
   private readonly defaults: CollaborationDefaultsStore | null;
@@ -308,6 +311,7 @@ export class CollaborationService {
     this.makeId = options.makeId ?? (() => newEntityId());
     this.observe = (observation) => options.onObservation?.(observation);
     this.publishedAgents = options.publishedAgents ?? defaultPublishedAgents;
+    this.nativeTools = [...new Set(options.nativeTools ?? [])];
   }
 
   /**
@@ -651,6 +655,8 @@ export class CollaborationService {
     /** Server-owned plan facts, never read from a transport body. */
     model?: ModelSubmissionReference;
     runtimeMode?: OuterRunRecord['runtimeMode'];
+    /** Already validated against the submitting actor's current Document revision. */
+    officeReviews?: OuterRunRecord['officeReviews'];
     collaborationId: string;
     requestKey: string;
     prompt: string;
@@ -671,6 +677,10 @@ export class CollaborationService {
     input: Parameters<CollaborationService['submitRun']>[0],
     plan?: EntryPlanRef
   ): Promise<SubmitRunOutcome> {
+    // A scoped run needs the immutable per-run snapshot to survive every
+    // retry and cross-process execution. Never accept an in-memory-only scope.
+    if (input.officeReviews?.length && !this.context)
+      return { outcome: 'rejected-model', reason: 'missing_service' };
     // A caller cannot turn plugin declarations into runnable tools by passing
     // unreviewed provider closures to the direct submission port.
     if (!plan && input.agentPlugins) return { outcome: 'rejected-plugin-plan' };
@@ -691,6 +701,7 @@ export class CollaborationService {
       collaborationId: input.collaborationId,
       prompt: input.prompt,
       ...(input.runtimeMode ? { runtimeMode: input.runtimeMode } : {}),
+      ...(input.officeReviews ? { officeReviews: input.officeReviews } : {}),
       ...(input.thinkingEffort ? { thinkingEffort: input.thinkingEffort } : {}),
       ...(input.speedPreference ? { speedPreference: input.speedPreference } : {}),
       ...(selected ? { model: selected } : {}),
@@ -875,7 +886,7 @@ export class CollaborationService {
             ...(input.modelParameterProfileRevision
               ? { modelParameterProfileRevision: input.modelParameterProfileRevision }
               : {}),
-            tools: branch?.tools ?? []
+            tools: branch?.tools ?? [...this.nativeTools]
           },
           {
             principal: this.executionPrincipal({ ...scope, principal: input.principal ?? null }),
@@ -904,6 +915,7 @@ export class CollaborationService {
     }
     const record: CreateOuterRunInput = {
       ...(input.runtimeMode ? { runtimeMode: input.runtimeMode } : {}),
+      ...(input.officeReviews ? { officeReviews: input.officeReviews } : {}),
       ...(model ? { model } : {}),
       runId: this.makeId('crun'),
       collaborationId: input.collaborationId,
@@ -966,7 +978,11 @@ export class CollaborationService {
       ...(resetBranches ? { branches: resetBranches, innerRunId: null } : {}),
       event: { type: 'run.planning', payload: { runId: run.id, attempt: current.attemptCount + 1 } }
     });
-    const attempt = current.attemptCount + 1;
+    // A competing starter may have queued or finished this attempt while
+    // the planning CAS rebased. Its newer attempt count must never become
+    // authority to submit another native run from this stale start request.
+    if (current.status !== 'planning' || current.attemptCount !== run.attemptCount) return current;
+    const attempt = run.attemptCount + 1;
     if (current.branches) return this.startBranchAttempt(current, attempt, inherited);
 
     const submitted = await this.runs.submit(
@@ -974,7 +990,7 @@ export class CollaborationService {
         idempotencyKey: innerIdempotencyKey(current.collaborationId, current.requestKey, attempt),
         prompt: current.prompt,
         ...(current.approvalMode ? { approvalMode: current.approvalMode } : {}),
-        tools: []
+        tools: [...this.nativeTools]
       },
       {
         principal: this.executionPrincipal(current),

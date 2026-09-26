@@ -25,7 +25,7 @@ import {
 } from './fixtures/mcp-installed/helpers.js';
 
 // Written here; executed only by root in its exclusive PostgreSQL window. The suite creates a
-// random private schema, applies the real 0012/0014 migrations plus the three candidate files,
+// random private schema, applies the real platform/artifact migrations plus the three candidate files,
 // and drops only that schema. Blob bytes use the explicit in-memory adapter, so restart
 // evidence here is about persisted metadata/approvals/bindings/intents, not blob durability.
 const file = resolve('.local/test-database.yaml');
@@ -73,6 +73,7 @@ describePg(
       pool = createPool({ ...config.database, schema, maxConnections: 8 }, () => undefined);
       for (const path of [
         'migrations/0012_plugin_platform.sql',
+        'migrations/0122_plugin_transition_states.sql',
         'migrations/0014_artifacts.sql',
         'docs/verification/P25d-install-schema.sql',
         'docs/verification/P25d-mcp-schema.sql',

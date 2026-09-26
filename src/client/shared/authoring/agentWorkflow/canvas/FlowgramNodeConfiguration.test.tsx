@@ -16,6 +16,8 @@ import {
   WorkflowPredicateControl
 } from './FlowgramNodeConfiguration';
 
+vi.mock('../../../ui/monacoWorkers', () => ({ installMonacoWorkers: vi.fn() }));
+
 vi.mock('@flowgram.ai/form-materials', () => ({
   JsonCodeEditor: () => <textarea aria-label="FlowGram JSON 编辑器" />,
   PromptEditor: () => null,

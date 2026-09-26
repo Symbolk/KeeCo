@@ -7,6 +7,7 @@ import {
   InMemoryPluginPlatformStore,
   PluginPlatformService,
   StandardPluginService,
+  StandardResourceDrainPending,
   type StandardResourceOwner,
   type StandardPluginStore,
   type StandardState
@@ -98,6 +99,44 @@ async function installed(h: ReturnType<typeof setup>, source = supply()) {
   return { revision, row };
 }
 describe('standard plugin durable installation boundary', () => {
+  it('preflights every component before releasing any when a sealed skill run is draining', async () => {
+    const h = setup();
+    const events: string[] = [];
+    let draining = true;
+    const resource = (kind: 'skill' | 'mcp'): StandardResourceOwner => ({
+      acquire: async (context) => ({
+        resourceId: context.component.id,
+        acquisitionKey: context.acquisitionKey
+      }),
+      prepareRelease: async () => {
+        events.push(`prepare:${kind}`);
+        if (kind === 'skill' && draining)
+          throw new StandardResourceDrainPending('sealed run still uses the skill');
+      },
+      release: async () => {
+        events.push(`release:${kind}`);
+      }
+    });
+    const service = new StandardPluginService(h.store, {
+      artifacts: h.artifacts,
+      authority: { authorize: async () => true },
+      owners: { 'agent-skill': resource('skill'), 'mcp-server': resource('mcp') }
+    });
+    const { row } = await installed(h);
+    const active = await service.enable(actor, row.id, row.controlVersion);
+    const pending = await service.disable(actor, active.id, active.controlVersion);
+    expect(pending.observedState).toBe('releasing');
+    expect(events).not.toContain('release:skill');
+    expect(events).not.toContain('release:mcp');
+    draining = false;
+    const prior = events.length;
+    const disabled = await service.recover(actor, active.id, pending.controlVersion);
+    expect(disabled.observedState).toBe('installed_disabled');
+    const resumed = events.slice(prior);
+    const firstRelease = resumed.findIndex((event) => event.startsWith('release:'));
+    expect(resumed.slice(0, firstRelease).sort()).toEqual(['prepare:mcp', 'prepare:skill']);
+    expect(resumed.slice(firstRelease).sort()).toEqual(['release:mcp', 'release:skill']);
+  });
   it('lists only the actor tenant revisions and installations with read authority', async () => {
     const h = setup();
     const { revision, row } = await installed(h);
@@ -249,6 +288,9 @@ describe('standard plugin durable installation boundary', () => {
     let rejectCommit = true;
     const store: StandardPluginStore = {
       standardDurability: 'memory',
+      pendingStandardTransitions: (limit, after) => base.pendingStandardTransitions(limit, after),
+      withStandardTransitionLock: (tenant, id, run) =>
+        base.withStandardTransitionLock(tenant, id, run),
       transactStandard: <T>(tenant: string, mutate: (s: StandardState) => T) =>
         base.transactStandard(tenant, (s) => {
           const result = mutate(s);
@@ -425,9 +467,10 @@ describe('standard plugin durable installation boundary', () => {
     const enabling = h.service.enable(actor, row.id, 1);
     const rejected = expect(enabling).rejects.toThrow();
     await entering;
-    expect((await h.service.revoke(actor, row.id, 2, 'stop')).observedState).toBe('tombstoned');
+    expect((await h.service.revoke(actor, row.id, 2, 'stop')).observedState).toBe('releasing');
     resume();
     await rejected;
+    expect(await h.service.reconcileTransitions()).toMatchObject({ completed: 1, failed: [] });
     expect(f.live.size).toBe(0);
     expect((await h.service.inspect(actor, row.id)).installation.observedState).toBe('tombstoned');
   });

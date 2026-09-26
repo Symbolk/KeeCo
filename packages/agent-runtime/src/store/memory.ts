@@ -440,6 +440,7 @@ export class InMemoryRunStore implements RunStore {
     leaseTtlMs: number;
     now: Date;
     skipUnserviceable?: boolean;
+    canServeRun?: (run: RunRecord) => boolean;
     selectTarget?: (info: { call: CallRecord; run: RunRecord }) => {
       id: string;
       kind: 'local-trusted' | 'sandbox' | 'remote-device';
@@ -450,7 +451,13 @@ export class InMemoryRunStore implements RunStore {
       // they never strand later dispatchable work behind them.
       const skipped = new Set<number>();
       for (;;) {
-        const entry = this.outbox.find((row) => !row.claimed && !skipped.has(row.id));
+        const entry = this.outbox.find(
+          (row) =>
+            !row.claimed &&
+            !skipped.has(row.id) &&
+            (!input.canServeRun ||
+              (this.runs.has(row.runId) && input.canServeRun(this.runs.get(row.runId)!)))
+        );
         if (!entry) return null;
         entry.claimed = true;
         entry.claimedBy = input.workerId;
@@ -791,10 +798,20 @@ export class InMemoryRunStore implements RunStore {
       .map((run) => run.id);
   }
 
-  async recoverExpired(input: { now: Date; limit: number }): Promise<RecoveryAction[]> {
+  async recoverExpired(input: {
+    now: Date;
+    limit: number;
+    canServeRun?: (run: RunRecord) => boolean;
+  }): Promise<RecoveryAction[]> {
     const actions: RecoveryAction[] = [];
     const expired = [...this.attempts.values()]
-      .filter((attempt) => attempt.status === 'in-flight' && attempt.leaseExpiresAt <= input.now)
+      .filter(
+        (attempt) =>
+          attempt.status === 'in-flight' &&
+          attempt.leaseExpiresAt <= input.now &&
+          (!input.canServeRun ||
+            (this.runs.has(attempt.runId) && input.canServeRun(this.runs.get(attempt.runId)!)))
+      )
       .sort((a, b) => a.dispatchedAt.getTime() - b.dispatchedAt.getTime())
       .slice(0, input.limit);
     for (const candidate of expired) {
@@ -804,6 +821,8 @@ export class InMemoryRunStore implements RunStore {
           return { action: 'skipped', runId: candidate.runId } as RecoveryAction;
         const call = this.calls.get(attempt.callId)!;
         const run = this.runs.get(attempt.runId)!;
+        if (input.canServeRun && !input.canServeRun(run))
+          return { action: 'skipped', runId: run.id } as RecoveryAction;
         attempt.status = 'stale';
         attempt.settledAt = input.now;
         if (call.status !== 'dispatched') {

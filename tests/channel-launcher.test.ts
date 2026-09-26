@@ -249,3 +249,27 @@ describe('channel run launcher (CollaborationChannelDriver port)', () => {
     ).rejects.toMatchObject({ code: 'channel_unavailable' });
   });
 });
+
+describe('channel launcher plugin ownership', () => {
+  it('interrupts polling and leaves unfinished runs for durable reconciliation', async () => {
+    const { collab, submit } = await makeStack();
+    const run = await submit();
+    const recorder = completionRecorder();
+    const launcher = new ChannelRunLauncher({ collaboration: collab, pollIntervalMs: 60_000 });
+    const request: RunLaunchRequest = {
+      actor: { tenantId: SCOPE.tenantId, userId: 'owner' },
+      collaborationId: run.collaborationId,
+      runId: run.id,
+      provider: 'feishu',
+      accountId: 'account',
+      providerConversation: 'conversation'
+    };
+    await launcher.launch(request, recorder.completion);
+    await launcher.close();
+    await expect(launcher.launch(request, recorder.completion)).rejects.toMatchObject({
+      code: 'channel_unavailable'
+    });
+    expect(recorder.calls).toHaveLength(0);
+    expect(await collab.getOuterRun(run.id)).not.toBeNull();
+  });
+});

@@ -10,6 +10,7 @@ import {
   type OfficeSelection
 } from '../api/office';
 import { OfficeDocumentEditor } from './OfficeDocumentEditor';
+import { wordFontFamily } from './OfficeWordText';
 
 vi.mock('../api/office', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/office')>();
@@ -44,6 +45,115 @@ beforeEach(() => {
   vi.mocked(listOfficeProposals).mockResolvedValue([]);
 });
 afterEach(cleanup);
+
+it('uses installed East Asian font fallbacks while retaining a Latin font for DOCX text', () => {
+  expect(wordFontFamily({ fontEa: '宋体' })).toContain('"Songti SC"');
+  expect(wordFontFamily({ fontEa: '宋体' })).toMatch(/^"Calibri", "Arial"/);
+  expect(wordFontFamily({ fontLatin: 'Georgia', fontEa: '黑体' })).toContain('"Heiti SC"');
+});
+
+it('keeps document controls in the title row as labeled icons', async () => {
+  const rendered = render(
+    <OfficeDocumentEditor documentId="word" name="发布说明.docx" onClose={() => {}} />
+  );
+  await screen.findByRole('textbox', { name: '编辑段落 p1' });
+  const header = rendered.container.querySelector<HTMLElement>('.office-preview-head')!;
+  const toolbar = header.querySelector<HTMLElement>('.office-suite-toolbar')!;
+  expect(toolbar).toBeTruthy();
+  expect(
+    rendered.container.querySelector('.office-document-editor > .office-suite-toolbar')
+  ).toBeNull();
+  expect(
+    within(toolbar).getByRole('checkbox', { name: '自动保存' }).getAttribute('title')
+  ).toContain('已保存');
+  expect(within(toolbar).getByRole('combobox', { name: '文档缩放' })).toBeTruthy();
+  const versions = within(header).getByRole('button', { name: '查看文档版本' });
+  expect(versions.textContent).toBe('');
+  expect(versions.getAttribute('title')).toContain('v1');
+});
+
+it('moves the caret between adjacent DOCX paragraphs without a block-box interruption', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '第一段', editable: true },
+          { blockId: 'p2', type: 'paragraph', text: '第二段', editable: true }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="连续编辑.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑段落 p1' });
+  const second = screen.getByRole('textbox', { name: '编辑段落 p2' });
+  fireEvent.focus(first);
+  const range = document.createRange();
+  range.selectNodeContents(first);
+  range.collapse(false);
+  window.getSelection()?.removeAllRanges();
+  window.getSelection()?.addRange(range);
+  fireEvent.keyDown(first, { key: 'ArrowRight' });
+  expect(document.activeElement).toBe(second);
+  expect(window.getSelection()?.getRangeAt(0).collapsed).toBe(true);
+});
+
+it('splits a DOCX paragraph on Enter and focuses the inserted paragraph', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', style: 'Heading1', text: '前后', editable: true }
+        ]
+      }
+    }
+  };
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact') {
+      view = {
+        ...view,
+        version: 2,
+        digest: 'word-2',
+        result: {
+          inspect: {
+            kind: 'docx',
+            blocks: [
+              { blockId: 'p1', type: 'paragraph', style: 'Heading1', text: '前', editable: true },
+              { blockId: 'p2', type: 'paragraph', style: 'Normal', text: '后', editable: true }
+            ]
+          }
+        }
+      };
+    }
+    return view;
+  });
+  render(<OfficeDocumentEditor documentId="word" name="连续编辑.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑段落 p1' });
+  fireEvent.focus(first);
+  const range = document.createRange();
+  range.setStart(first.firstChild!.firstChild!, 1);
+  range.collapse(true);
+  window.getSelection()?.removeAllRanges();
+  window.getSelection()?.addRange(range);
+  fireEvent.keyDown(first, { key: 'Enter' });
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'setTextBody', blockId: 'p1', text: '前' },
+          { type: 'insertParagraph', afterBlockId: 'p1', style: 'Normal', text: '后' }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+  const inserted = await screen.findByRole('textbox', { name: '编辑段落 p2' });
+  await waitFor(() => expect(document.activeElement).toBe(inserted));
+});
 
 it('opens a Word proposal beside the changed paragraph without applying it', async () => {
   vi.mocked(listOfficeProposals).mockResolvedValue([
@@ -364,7 +474,9 @@ it('starts another Word document in fit mode while preserving manual zoom throug
   view = { ...view, version: 2, digest: 'word-2' };
   fireEvent.click(screen.getByRole('button', { name: '刷新文档' }));
   await waitFor(() =>
-    expect(screen.getByRole('button', { name: '查看文档版本' }).textContent).toBe('v2')
+    expect(screen.getByRole('button', { name: '查看文档版本' }).getAttribute('title')).toContain(
+      'v2'
+    )
   );
   expect((screen.getByRole('combobox', { name: '文档缩放' }) as HTMLSelectElement).value).toBe(
     '125'
@@ -415,7 +527,7 @@ it('compares saved versions without replacing the editable document and returns 
   expect(await screen.findByText('已保存版本 v2 → v3')).toBeTruthy();
   expect(screen.getByRole('textbox', { name: '编辑段落 p1' })).toBe(editor);
   expect(editor.textContent).toBe('正文');
-  expect(versions.textContent).toContain('v3');
+  expect(versions.getAttribute('title')).toContain('v3');
   fireEvent.keyDown(screen.getByRole('spinbutton', { name: '原版本' }), { key: 'Escape' });
   expect(screen.queryByRole('region', { name: '文档版本对比' })).toBeNull();
   expect(document.activeElement).toBe(versions);
@@ -457,7 +569,7 @@ it('opens the newly added worksheet and resets the cell address', async () => {
   );
 });
 
-it('references a bounded Excel selection by stable cell addresses, including cells outside the visible window', async () => {
+it('references a bounded Excel selection as one range, including cells outside the visible window', async () => {
   view = {
     ...view,
     format: 'xlsx',
@@ -489,11 +601,8 @@ it('references a bounded Excel selection by stable cell addresses, including cel
   const selection = await screen.findByRole('textbox', { name: '选择单元格区域' });
   fireEvent.change(selection, { target: { value: 'A1:B2' } });
   fireEvent.click(screen.getByRole('button', { name: '引用选中单元格' }));
-  expect(onRequestAgentEdits.mock.calls[0]?.[0].map((item) => item.cell)).toEqual([
-    'A1',
-    'B1',
-    'A2',
-    'B2'
+  expect(onRequestAgentEdits.mock.calls[0]?.[0]).toEqual([
+    expect.objectContaining({ sheetId: 's1', range: 'A1:B2', version: 1, digest: 'word-1' })
   ]);
   expect(
     onRequestAgentEdits.mock.calls[0]?.[0].every(
@@ -502,11 +611,8 @@ it('references a bounded Excel selection by stable cell addresses, including cel
   ).toBe(true);
   fireEvent.change(selection, { target: { value: 'AA100:AB101' } });
   fireEvent.click(screen.getByRole('button', { name: '引用选中单元格' }));
-  expect(onRequestAgentEdits.mock.calls[1]?.[0].map((item) => item.cell)).toEqual([
-    'AA100',
-    'AB100',
-    'AA101',
-    'AB101'
+  expect(onRequestAgentEdits.mock.calls[1]?.[0]).toEqual([
+    expect.objectContaining({ sheetId: 's1', range: 'AA100:AB101', version: 1, digest: 'word-1' })
   ]);
   fireEvent.change(selection, { target: { value: 'A1:E4' } });
   fireEvent.click(screen.getByRole('button', { name: '引用选中单元格' }));
@@ -520,7 +626,12 @@ it('references a bounded Excel selection by stable cell addresses, including cel
     expect.objectContaining({ sheetId: 's1', range: 'A1:A5001', version: 1, digest: 'word-1' })
   ]);
   expect(screen.getByText('大范围可引用；单次区域编辑最多 5000 格')).toBeTruthy();
-  expect(onRequestAgentEdits).toHaveBeenCalledTimes(4);
+  fireEvent.change(selection, { target: { value: 'B3' } });
+  fireEvent.click(screen.getByRole('button', { name: '引用选中单元格' }));
+  expect(onRequestAgentEdits.mock.calls[4]?.[0]).toEqual([
+    expect.objectContaining({ sheetId: 's1', cell: 'B3', version: 1, digest: 'word-1' })
+  ]);
+  expect(onRequestAgentEdits).toHaveBeenCalledTimes(5);
 });
 
 it('loads a distant cell with the same baseline and preserves drafts across windows', async () => {
@@ -704,7 +815,7 @@ it('tracks native text selection and toggles only the selected rich Word run', a
   window.getSelection()!.removeAllRanges();
 });
 
-it('displays calculated cells but edits their formula and merges styles into the same revision', async () => {
+it('edits calculated formulas while keeping unmounted cell styling disabled', async () => {
   view = {
     ...view,
     format: 'xlsx',
@@ -742,23 +853,66 @@ it('displays calculated cells but edits their formula and merges styles into the
   fireEvent.change(screen.getByRole('textbox', { name: '单元格值或公式' }), {
     target: { value: '=A1*3' }
   });
-  fireEvent.click(screen.getByRole('button', { name: '单元格加粗' }));
-  fireEvent.change(screen.getByRole('combobox', { name: '单元格数字格式' }), {
-    target: { value: '0.00' }
-  });
+  expect((screen.getByRole('button', { name: '单元格加粗' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+  expect(
+    (screen.getByRole('combobox', { name: '单元格数字格式' }) as HTMLSelectElement).disabled
+  ).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
       expect.objectContaining({
-        commands: [
-          { type: 'setCellFormula', sheetId: 's3', cell: 'B1', formula: 'A1*3' },
-          { type: 'setCellStyle', sheetId: 's3', cell: 'B1', bold: true, numberFormat: '0.00' }
-        ]
+        commands: [{ type: 'setCellFormula', sheetId: 's3', cell: 'B1', formula: 'A1*3' }]
       }),
       expect.any(String)
     )
   );
+});
+
+it('keeps an XLSX cell editable and visible while the previous save is in flight', async () => {
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          { sheetId: 's1', name: '数据', rowCount: 1, cells: [{ cell: 'A1', value: '原值' }] }
+        ]
+      }
+    }
+  };
+  let finishSave!: (saved: OfficeDocument) => void;
+  const firstMutation = new Promise<OfficeDocument>((resolve) => {
+    finishSave = resolve;
+  });
+  let writes = 0;
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact') {
+      if (++writes === 1) return firstMutation;
+      view = { ...view, version: 3, digest: 'word-3' };
+    }
+    return view;
+  });
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  const cell = (await screen.findByRole('textbox', { name: '数据 A1' })) as HTMLInputElement;
+  fireEvent.change(cell, { target: { value: '第一笔' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => expect(screen.getByRole('status').textContent).toContain('正在保存'));
+  expect(cell.disabled).toBe(false);
+  expect(
+    (screen.getByRole('textbox', { name: '单元格值或公式' }) as HTMLInputElement).disabled
+  ).toBe(false);
+  fireEvent.change(cell, { target: { value: '第二笔' } });
+  expect(cell.value).toBe('第二笔');
+  await act(async () => {
+    view = { ...view, version: 2, digest: 'word-2' };
+    finishSave(view);
+  });
+  await waitFor(() => expect(cell.value).toBe('第二笔'));
+  expect(screen.getByRole('status').textContent).toContain('等待保存');
 });
 
 it('does not present cached complex formulas as current or allow unsafe sheet renaming', async () => {

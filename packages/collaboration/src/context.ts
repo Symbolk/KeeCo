@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import type { DriverTranscriptEntry, RunContextReader } from '@keeco/agent-runtime';
 import type { CollaborationStore } from './store.js';
+import type { OfficeRunReview } from './domain.js';
 
 export interface CollaborationContextItem {
   key: string;
@@ -13,6 +14,8 @@ export interface CollaborationContextSnapshot {
   policy?: 'smart' | 'isolated' | 'explicit';
   digest: string;
   items: CollaborationContextItem[];
+  /** Immutable admission authority, excluded from model-facing transcript. */
+  officeReviews?: OfficeRunReview[];
 }
 export interface CollaborationContextProjection {
   excerptLimit: number;
@@ -31,16 +34,36 @@ export function contextItemDigest(item: CollaborationContextItem): string {
     .update(JSON.stringify([item.key, item.kind, item.role, item.content]))
     .digest('hex');
 }
+
+function stableJsonValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stableJsonValue);
+  if (value !== null && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([key, item]) => [key, stableJsonValue(item)])
+    );
+  return value;
+}
+
 export function contextSnapshot(
   items: CollaborationContextItem[],
-  policy?: CollaborationContextSnapshot['policy']
+  policy?: CollaborationContextSnapshot['policy'],
+  officeReviews?: readonly OfficeRunReview[]
 ): CollaborationContextSnapshot {
   const digests = items.map(contextItemDigest);
+  const hasReviews = !!officeReviews?.length;
+  const basis = policy ? { policy, items: digests } : digests;
   return {
     ...(policy ? { policy } : {}),
     items,
+    ...(hasReviews ? { officeReviews: [...officeReviews!] } : {}),
     digest: createHash('sha256')
-      .update(JSON.stringify(policy ? { policy, items: digests } : digests))
+      .update(
+        JSON.stringify(
+          hasReviews ? { context: basis, officeReviews: stableJsonValue(officeReviews) } : basis
+        )
+      )
       .digest('hex')
   };
 }
@@ -133,7 +156,8 @@ export class CollaborationContextService implements RunContextReader {
       run.tenantId !== input.scope.tenantId ||
       run.workspaceId !== input.scope.workspaceId ||
       snapshot.digest !== input.reference.digest ||
-      contextSnapshot(snapshot.items, snapshot.policy).digest !== snapshot.digest ||
+      contextSnapshot(snapshot.items, snapshot.policy, snapshot.officeReviews).digest !==
+        snapshot.digest ||
       (snapshot.policy !== undefined &&
         !['smart', 'isolated', 'explicit'].includes(snapshot.policy)) ||
       (snapshot.policy === 'isolated' && snapshot.items.length > 0)

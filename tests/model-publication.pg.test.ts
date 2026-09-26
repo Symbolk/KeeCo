@@ -1,3 +1,4 @@
+import { Context } from 'cordis';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -555,7 +556,7 @@ describePg('personal model publication revisions', () => {
     // production worker. Construction, validation and approval above are real;
     // model responses still come from the local HTTP protocol fixture.
     await app.close();
-    const submittingWorker = await composeExecutionWorker({ config });
+    const submittingWorker = await composeExecutionWorker({ context: new Context(), config });
     cleanup.push(() => submittingWorker.close());
     const submitted = await submittingWorker.service.submit(
       { idempotencyKey: 'selected-model-restart', prompt: 'Reply with the selected model.' },
@@ -575,7 +576,7 @@ describePg('personal model publication revisions', () => {
     expect(submitted.run.binding?.model?.modelCatalogId).toBe(model.id);
     await submittingWorker.close();
     expect(selected.requests).toHaveLength(0);
-    const recoveringWorker = await composeExecutionWorker({ config });
+    const recoveringWorker = await composeExecutionWorker({ context: new Context(), config });
     cleanup.push(() => recoveringWorker.close());
     const runs = new PgRunStore(pool);
     for (let pass = 0; pass < 8; pass++) {

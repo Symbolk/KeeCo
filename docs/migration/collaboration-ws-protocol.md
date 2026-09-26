@@ -88,7 +88,7 @@
 已知差距（未验收）：
 
 - 认证已于 S2 补齐（2026-09-17）：identity 激活时升级仲裁器强制会话 Cookie，Origin 存在时须与 Host 同源（单端口部署即等价于旧白名单语义；无 Origin 的工具客户端仅凭 Cookie）；`tid` 参数当前未被读取，租户绑定按单租户构造成立。未实现的剩余部分是角色级 `RequireTenantScope` 语义与可配置 Origin 白名单（反代/跨域部署形态需要时再引入）。
-- 旧服务端的流式细节事件（`output.delta`、`activity.*`、`lifecycle.event`、`run.snapshot` 等）在新模型暂无对应业务事实，不合成假事件；旧客户端对未知事件类型接受并推进游标，行为兼容。
+- 模型文本以真实 `output.delta`（`stepId` 为原生 task id，`channel: answer`）写入协作事件日志，并由 runtime channel 立即转发给已订阅连接。`activity.*`、`lifecycle.event`、`run.snapshot` 仍只在已有业务事实时出现，不合成假事件；旧客户端对未知事件类型接受并推进游标。
 - 旧 `run.start` 的执行参数（maxTokens/maxCostMicros/planRef 等）校验后忽略——执行预算沿用 KeeCo 自有 run 契约。
 
 ## 原生工具审批接线（2026-09-22）

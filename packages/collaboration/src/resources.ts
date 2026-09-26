@@ -104,6 +104,7 @@ export interface ResourceIngestion {
 export interface CollaborationResourceProjection {
   refresh(runId: string): Promise<void>;
   drain(limit: number): Promise<void>;
+  reconcileDocuments?(actor: CollaborationReadActor, collaborationId: string): Promise<void>;
   reconcile(
     actor: CollaborationReadActor,
     collaborationId: string,

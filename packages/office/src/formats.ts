@@ -63,10 +63,10 @@ export const FORMATS: Record<OfficeFormat, FormatDescriptor> = {
     title: 'Workbook',
     extension: '.xlsx',
     mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    editable: false,
+    editable: true,
     composable: false,
-    creatable: false,
-    available: false
+    creatable: true,
+    available: true
   },
   pdf: {
     name: 'pdf',

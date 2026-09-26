@@ -1,3 +1,4 @@
+import { Context } from 'cordis';
 import { reasoningProfile } from './fixtures/model-parameters.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -344,7 +345,7 @@ describePg('authorized model selection through production assemblies', () => {
       await api.app.close();
       api = undefined;
 
-      worker = await composeExecutionWorker({ config });
+      worker = await composeExecutionWorker({ context: new Context(), config });
       const principal = { subjectKind: 'user' as const, subjectId: actor, source: 'ws-session' };
       const scope = { tenantId, workspaceId: config.runtime.workspaceId };
       const service = new CollaborationService({
@@ -417,7 +418,7 @@ describePg('authorized model selection through production assemblies', () => {
       });
       expect(interrupted?.innerRunId).toBeNull();
       await worker.close();
-      worker = await composeExecutionWorker({ config });
+      worker = await composeExecutionWorker({ context: new Context(), config });
       const replacement = new CollaborationService({
         store: new PgCollaborationStore(pool),
         runs: worker.service,

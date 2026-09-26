@@ -86,17 +86,28 @@ function world() {
 describe('Office through the sealed plugin execution target', () => {
   it('declares operation arguments and creates real Document bytes without passing transport fields to Office', async () => {
     const { target, command, store } = world();
-    const schema = target.describeCapability('plugin.keeco-office')!.inputSchema;
+    const capability = target.describeCapability('plugin.keeco-office')!;
+    const schema = capability.inputSchema;
     if (!schema) throw new Error('Office capability must declare an input schema');
+    expect(capability.sideEffect).toBe('idempotent');
+    expect(capability.sideEffectForInput?.({ operation: 'inspect', arguments: {} })).toBe('none');
+    expect(capability.sideEffectForInput?.({ operation: 'create', arguments: {} })).toBe(
+      'idempotent'
+    );
+    expect(capability.sideEffectForInput?.({ operation: 'unknown', arguments: {} })).toBe(
+      'idempotent'
+    );
     expect(schema.required).toEqual(['arguments', 'operation']);
     expect(schema.additionalProperties).toBe(false);
     const created = await target.execute(
       command('create', { title: 'Real Office', theme: 'business' })
     );
     expect(created.outcome, JSON.stringify(created)).toBe('succeeded');
+    expect(created.effectReport?.sideEffect).toBe('idempotent');
     const documentId = created.output!.documentId as string;
     const inspected = await target.execute(command('inspect', { documentId }, 'call_inspect001'));
     expect(inspected.outcome, JSON.stringify(inspected)).toBe('succeeded');
+    expect(inspected.effectReport?.sideEffect).toBe('none');
     expect(inspected.output).toMatchObject({ version: 1, format: 'pptx' });
     const revision = await store.readDocument(
       { tenantId: 'personal', userId: 'alice' },

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import {
   DocumentError,
@@ -57,7 +57,11 @@ function memoryDocumentAttachments(): DocumentAttachments {
 }
 
 async function officeApp(
-  attachments: DocumentAttachments | null = memoryDocumentAttachments()
+  attachments: DocumentAttachments | null = memoryDocumentAttachments(),
+  callbacks?: {
+    revision: Parameters<typeof createOfficePluginToolInvoker>[1];
+    failure: () => void;
+  }
 ): Promise<FastifyInstance> {
   const computeHost = new ComputeHost();
   const service =
@@ -77,7 +81,9 @@ async function officeApp(
     }
   });
   registerPluginToolRoutes(app, {
-    invoker: service ? createOfficePluginToolInvoker(service) : null
+    invoker: service
+      ? createOfficePluginToolInvoker(service, callbacks?.revision, callbacks?.failure)
+      : null
   });
   registerAgentAttachmentRoutes(app, { attachments });
   await app.ready();
@@ -93,6 +99,36 @@ const AUTHED = { 'x-test-principal': 'yes' } as const;
 const OFFICE = `/api/self/v1/plugins/${encodeURIComponent(OFFICE_HTTP_INSTALLATION)}`;
 
 describe('office HTTP plugin-tool invoker', () => {
+  it('preserves a committed Document response when derived resource projection fails', async () => {
+    const revision = vi.fn(async () => {
+      throw new Error('catalog temporarily unavailable');
+    });
+    const failure = vi.fn();
+    const app = await officeApp(memoryDocumentAttachments(), { revision, failure });
+    const created = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/create`,
+      headers: { ...AUTHED, 'idempotency-key': 'create-projection-failure' },
+      payload: { input: { title: 'Still saved', format: 'docx' } }
+    });
+    expect(created.statusCode, created.body).toBe(200);
+    expect(revision).toHaveBeenCalledWith({
+      tenantId: 'tenant-1',
+      ownerUserId: 'user-1',
+      documentId: created.json().documentId,
+      version: 1
+    });
+    expect(failure).toHaveBeenCalledOnce();
+    const inspected = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/inspect`,
+      headers: AUTHED,
+      payload: { input: { documentId: created.json().documentId } }
+    });
+    expect(inspected.statusCode, inspected.body).toBe(200);
+    expect(inspected.json()).toMatchObject({ documentId: created.json().documentId, version: 1 });
+  });
+
   it('wraps capabilities under result for the frontend envelope', () => {
     const envelope = officeHttpEnvelope({
       handler: 'keeco-office',
@@ -258,6 +294,35 @@ describe('office HTTP plugin-tool invoker', () => {
     });
     expect(searched.statusCode).toBe(200);
     expect(searched.json()).toMatchObject({ result: { textSearch: { matchCount: 1 } } });
+  });
+
+  it('exposes the exported Word attachment at the root for the existing editor', async () => {
+    const app = await officeApp();
+    const created = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/create`,
+      headers: { ...AUTHED, 'idempotency-key': 'create-export-word-http' },
+      payload: { input: { title: 'HTTP Word Export', format: 'docx', theme: 'report' } }
+    });
+    expect(created.statusCode).toBe(200);
+    const documentId = (created.json() as { documentId: string }).documentId;
+    const exported = await app.inject({
+      method: 'POST',
+      url: `${OFFICE}/tools/export`,
+      headers: { ...AUTHED, 'idempotency-key': 'export-word-http' },
+      payload: { input: { documentId, targetVersion: 1 } }
+    });
+    expect(exported.statusCode).toBe(200);
+    const receipt = exported.json() as { attachmentId: string; name: string };
+    expect(receipt.attachmentId).toMatch(/^office-export-[0-9a-f]{40}$/);
+    expect(receipt.name).toBe('HTTP Word Export.docx');
+    const download = await app.inject({
+      method: 'GET',
+      url: `/api/self/v1/agent-attachments/download?attachmentId=${receipt.attachmentId}`,
+      headers: AUTHED
+    });
+    expect(download.statusCode).toBe(200);
+    expect(download.rawPayload.subarray(0, 2).toString()).toBe('PK');
   });
 
   it('refuses a mutation without an idempotency key', async () => {

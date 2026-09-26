@@ -34,6 +34,18 @@ export interface RunScope {
   workspaceId: string;
 }
 
+/** The local executor did not prepare the current durable composition head. */
+export class RunCompositionAdmissionError extends Error {
+  constructor() {
+    super('Published plugin composition is not ready on this execution node');
+  }
+}
+
+/** Historical unbound rows cannot prove which executable version should resume them. */
+export function runMatchesComposition(run: RunRecord, localPublicationId: string | null): boolean {
+  return run.composition != null && run.composition.publicationId === localPublicationId;
+}
+
 export interface SubmitRunInput extends RunScope {
   context?: RunContextReference;
   approvalMode?: ToolApprovalMode;
@@ -250,6 +262,7 @@ export interface RunStore {
     leaseTtlMs: number;
     now: Date;
     skipUnserviceable?: boolean;
+    canServeRun?: (run: RunRecord) => boolean;
     selectTarget?: (info: { call: CallRecord; run: RunRecord }) => {
       id: string;
       kind: 'local-trusted' | 'sandbox' | 'remote-device';
@@ -294,7 +307,11 @@ export interface RunStore {
   rewindRun(runId: string, checkpointId: string, now: Date): Promise<RewindResult>;
 
   /** Lease/deadline recovery scan. Unknown external effects are never retried. */
-  recoverExpired(input: { now: Date; limit: number }): Promise<RecoveryAction[]>;
+  recoverExpired(input: {
+    now: Date;
+    limit: number;
+    canServeRun?: (run: RunRecord) => boolean;
+  }): Promise<RecoveryAction[]>;
 
   /**
    * Active (non-terminal) run ids, oldest first. The restart adoption scan:

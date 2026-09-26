@@ -1,5 +1,16 @@
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { newEntityId } from '@keeco/ids';
+import { collaborationWorkSchema, type CollaborationWork } from '@keeco/contracts';
+import {
+  CollaborationWorkError,
+  decideWork,
+  workActor,
+  workEvent,
+  workMutationDigest,
+  type CollaborationWorkActor,
+  type WorkMutation,
+  type WorkMutationResult
+} from './work.js';
 import {
   contextItemsOf,
   contextSnapshot,
@@ -57,6 +68,7 @@ interface CollabRow extends QueryResultRow {
 }
 
 interface ParticipantRow extends QueryResultRow {
+  membership_version?: string | number;
   id: string;
   collaboration_id: string;
   principal_type: ParticipantRecord['principalType'];
@@ -164,6 +176,9 @@ const toCollab = (row: CollabRow): CollaborationRecord => ({
 });
 
 const toParticipant = (row: ParticipantRow): ParticipantRecord => ({
+  ...(row.membership_version !== undefined
+    ? { membershipVersion: Number(row.membership_version) }
+    : {}),
   id: row.id,
   collaborationId: row.collaboration_id,
   principalType: row.principal_type,
@@ -193,6 +208,9 @@ const toMessage = (row: MessageRow): MessageRecord => ({
 
 const toOuterRun = (row: OuterRunRow): OuterRunRecord => ({
   ...(row.runtime_mode ? { runtimeMode: row.runtime_mode } : {}),
+  ...(row.context_snapshot?.officeReviews?.length
+    ? { officeReviews: row.context_snapshot.officeReviews }
+    : {}),
   ...(row.context_snapshot
     ? {
         context: { kind: 'collaboration' as const, id: row.id, digest: row.context_snapshot.digest }
@@ -239,6 +257,139 @@ const toEvent = (row: EventRow): CollaborationEventRow => ({
  * updates of the same outer run.
  */
 export class PgCollaborationStore implements CollaborationStore {
+  private async workMembers(
+    client: PoolClient,
+    actor: CollaborationWorkActor,
+    collaborationId: string,
+    allowInvited = false
+  ) {
+    const collab = await client.query<CollabRow>('SELECT * FROM collaborations WHERE id = $1', [
+      collaborationId
+    ]);
+    const members = await client.query<ParticipantRow>(
+      'SELECT * FROM collaboration_participants WHERE collaboration_id = $1 ORDER BY id FOR SHARE',
+      [collaborationId]
+    );
+    const collaboration = collab.rows[0] ? toCollab(collab.rows[0]) : null;
+    const participants = members.rows.map(toParticipant);
+    const member = workActor(actor, collaborationId, collaboration, participants, allowInvited);
+    return { collaboration, participants, member };
+  }
+
+  async acceptWorkParticipation(
+    actor: CollaborationWorkActor,
+    collaborationId: string,
+    now: Date
+  ): Promise<ParticipantRecord> {
+    return this.transaction(async (client) => {
+      // Serialize invitations for this workflow before taking shared membership locks.
+      await client.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('collaboration-work:' || $1, 0))",
+        [collaborationId]
+      );
+      const { member } = await this.workMembers(client, actor, collaborationId, true);
+      if (member.status === 'invited') {
+        const updated = await client.query<ParticipantRow>(
+          "UPDATE collaboration_participants SET status = 'active', updated_at = $2 WHERE id = $1 RETURNING *",
+          [member.id, now]
+        );
+        await this.emit(
+          client,
+          collaborationId,
+          'participant.accepted',
+          { participantId: member.id, principalId: actor.userId },
+          now
+        );
+        return toParticipant(updated.rows[0]!);
+      }
+      return member;
+    });
+  }
+
+  async readWorks(
+    actor: CollaborationWorkActor,
+    collaborationId: string,
+    afterId: string | null,
+    limit: number
+  ): Promise<CollaborationWork[]> {
+    return this.transaction(async (client) => {
+      await this.workMembers(client, actor, collaborationId);
+      const rows = await client.query<{ record: unknown }>(
+        'SELECT record FROM collaboration_work WHERE collaboration_id = $1 AND ($2::text IS NULL OR id > $2) ORDER BY id LIMIT $3',
+        [collaborationId, afterId, limit]
+      );
+      return rows.rows.map((row) => collaborationWorkSchema.parse(row.record));
+    });
+  }
+
+  async mutateWork(input: WorkMutation): Promise<WorkMutationResult> {
+    return this.transaction(async (client) => {
+      await client.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('collaboration-work:' || $1, 0))",
+        [input.collaborationId]
+      );
+      const facts = await this.workMembers(client, input.actor, input.collaborationId);
+      const digest = workMutationDigest(input);
+      const prior = await client.query<{ digest: string; result: unknown }>(
+        'SELECT digest, result FROM collaboration_work_receipts WHERE collaboration_id = $1 AND actor_id = $2 AND request_key = $3',
+        [input.collaborationId, input.actor.userId, input.input.requestKey]
+      );
+      if (prior.rows[0]) {
+        if (prior.rows[0].digest !== digest) throw new CollaborationWorkError('work_conflict');
+        return { duplicate: true, work: collaborationWorkSchema.parse(prior.rows[0].result) };
+      }
+      const row = await client.query<{ record: unknown }>(
+        'SELECT record FROM collaboration_work WHERE id = $1 AND collaboration_id = $2',
+        [input.workId, input.collaborationId]
+      );
+      const current = row.rows[0] ? collaborationWorkSchema.parse(row.rows[0].record) : null;
+      const ids =
+        'dependencyIds' in input.input ? input.input.dependencyIds : (current?.dependencyIds ?? []);
+      const deps = await client.query<{ record: unknown }>(
+        'SELECT record FROM collaboration_work WHERE collaboration_id = $1 AND id = ANY($2::text[])',
+        [input.collaborationId, ids]
+      );
+      const evidence = 'evidence' in input.input ? input.input.evidence : undefined;
+      const runs = evidence
+        ? await client.query<OuterRunRow>(
+            'SELECT * FROM collaboration_runs WHERE id = $1 AND collaboration_id = $2 FOR SHARE',
+            [evidence.runId, input.collaborationId]
+          )
+        : null;
+      const work = decideWork(input, {
+        ...facts,
+        current,
+        dependencies: deps.rows.map((r) => collaborationWorkSchema.parse(r.record)),
+        evidenceRun: runs?.rows[0] ? toOuterRun(runs.rows[0]) : null
+      });
+      if (input.kind === 'create') {
+        await client.query(
+          'INSERT INTO collaboration_work(id, collaboration_id, record) VALUES ($1, $2, $3::jsonb)',
+          [work.id, input.collaborationId, JSON.stringify(work)]
+        );
+      } else {
+        await client.query(
+          'UPDATE collaboration_work SET record = $3::jsonb WHERE id = $1 AND collaboration_id = $2',
+          [work.id, input.collaborationId, JSON.stringify(work)]
+        );
+      }
+      await client.query(
+        'INSERT INTO collaboration_work_receipts(collaboration_id, actor_id, request_key, digest, work_id, result) VALUES ($1,$2,$3,$4,$5,$6::jsonb)',
+        [
+          input.collaborationId,
+          input.actor.userId,
+          input.input.requestKey,
+          digest,
+          work.id,
+          JSON.stringify(work)
+        ]
+      );
+      const event = workEvent(input, work);
+      await this.emit(client, input.collaborationId, event.type, event.payload, input.now);
+      return { duplicate: false, work };
+    });
+  }
+
   constructor(
     private readonly pool: Pool,
     options: { pollIntervalMs?: number } = {}
@@ -247,6 +398,9 @@ export class PgCollaborationStore implements CollaborationStore {
   }
 
   private pollIntervalMs: number;
+  private readonly wakers = new Map<string, Set<() => void>>();
+  private listenClient: PoolClient | null = null;
+  private listenStarting: Promise<void> | null = null;
 
   private async transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
@@ -755,7 +909,8 @@ export class PgCollaborationStore implements CollaborationStore {
           input.contextPolicy === 'isolated'
             ? []
             : await this.contextItems(client, input.collaborationId),
-          input.contextPolicy
+          input.contextPolicy,
+          input.officeReviews
         )
       : null;
     const inserted = await client.query<OuterRunRow>(
@@ -1012,33 +1167,110 @@ export class PgCollaborationStore implements CollaborationStore {
     let cursor = afterSeq;
     let closed = false;
     let polling = false;
-    const timer = setInterval(() => {
-      if (closed || polling) return;
+    let pending = false;
+    const poll = (): void => {
+      if (closed) return;
+      if (polling) {
+        pending = true;
+        return;
+      }
       polling = true;
       void (async () => {
         try {
-          // Drain at most a bounded burst of full pages per tick; the rest
-          // follows on the next tick, preserving order via the cursor.
-          for (let round = 0; round < 10; round += 1) {
-            const page = await this.listEvents(collaborationId, cursor, 100);
-            if (closed) return;
-            if (!page.events.length) return;
-            cursor = page.cursor;
-            listener(page.events);
-            if (page.events.length < 100) return;
-          }
+          do {
+            pending = false;
+            // Drain at most a bounded burst of full pages per wake; the rest
+            // follows on the next tick, preserving order via the cursor.
+            for (let round = 0; round < 10; round += 1) {
+              const page = await this.listEvents(collaborationId, cursor, 100);
+              if (closed) return;
+              if (!page.events.length) break;
+              cursor = page.cursor;
+              listener(page.events);
+              if (page.events.length < 100) break;
+            }
+          } while (pending && !closed);
         } catch {
           // Transient database errors are retried on the next tick.
         } finally {
           polling = false;
         }
       })();
-    }, this.pollIntervalMs);
+    };
+    const timer = setInterval(poll, this.pollIntervalMs);
     timer.unref();
+    const wakers = this.wakers.get(collaborationId) ?? new Set<() => void>();
+    wakers.add(poll);
+    this.wakers.set(collaborationId, wakers);
+    void this.ensureListen();
     return () => {
       closed = true;
       clearInterval(timer);
+      wakers.delete(poll);
+      if (wakers.size === 0) this.wakers.delete(collaborationId);
+      void this.maybeStopListen();
     };
+  }
+
+  /** Same-process appends and cross-process NOTIFY both land here. */
+  private wake(collaborationId: string): void {
+    const wakers = this.wakers.get(collaborationId);
+    if (!wakers) return;
+    for (const wake of [...wakers]) wake();
+  }
+
+  private async ensureListen(): Promise<void> {
+    if (this.listenClient || this.wakers.size === 0) return;
+    // LISTEN holds a client for the lifetime of the subscription. A one-client
+    // pool must keep that client available for replay and the polling fallback.
+    if ((this.pool.options.max ?? 10) <= 1) return;
+    if (this.listenStarting) return this.listenStarting;
+    this.listenStarting = (async () => {
+      let client: PoolClient;
+      try {
+        client = await this.pool.connect();
+      } catch {
+        return;
+      }
+      const drop = (): void => {
+        if (this.listenClient !== client) return;
+        this.listenClient = null;
+        client.removeAllListeners('notification');
+        client.removeAllListeners('error');
+        client.release();
+      };
+      client.on('notification', (message) => {
+        if (message.channel === 'collaboration_events' && message.payload)
+          this.wake(message.payload);
+      });
+      client.on('error', () => drop());
+      try {
+        await client.query('LISTEN collaboration_events');
+        if (this.wakers.size === 0) {
+          client.release();
+          return;
+        }
+        this.listenClient = client;
+      } catch {
+        client.release();
+      }
+    })().finally(() => {
+      this.listenStarting = null;
+    });
+    return this.listenStarting;
+  }
+
+  private async maybeStopListen(): Promise<void> {
+    if (this.wakers.size > 0) return;
+    const client = this.listenClient;
+    this.listenClient = null;
+    if (!client) return;
+    try {
+      await client.query('UNLISTEN collaboration_events');
+    } catch {
+      // The connection is already unusable; release it below.
+    }
+    client.release();
   }
 
   async createEntryPlan(
@@ -1199,9 +1431,16 @@ export class PgCollaborationStore implements CollaborationStore {
     events: { type: string; payload: Record<string, unknown> }[],
     now: Date
   ): Promise<void> {
+    if (events.length === 0) return;
     await this.transaction(async (client) => {
       for (const event of events)
         await this.emit(client, collaborationId, event.type, event.payload, now);
     });
+    try {
+      await this.pool.query(`SELECT pg_notify('collaboration_events', $1)`, [collaborationId]);
+    } catch {
+      // Interval polling still observes the committed rows.
+    }
+    this.wake(collaborationId);
   }
 }

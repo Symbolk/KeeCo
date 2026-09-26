@@ -63,6 +63,7 @@ const ERROR_STATUS: Record<string, number> = {
   plugin_dependency_cycle: 422,
   plugin_dependency_missing: 422,
   plugin_dependency_conflict: 422,
+  plugin_peer_conflict: 422,
   plugin_untrusted_activation: 403,
   plugin_activation_failed: 502,
   plugin_release_failed: 500,
@@ -153,6 +154,17 @@ export function registerPluginPlatformRoutes(
     const rows = await service.listInstallations(who.tenantId);
     return envelope(rows, request.query as QueryParams);
   });
+
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/plugin-installations/:id/owners',
+    async (request, reply) => {
+      const who = await resolveActor(request);
+      if (!requireAdmin(who, request, reply)) return reply;
+      return handle(request, reply, async () => ({
+        data: await service.ownerStatus(who.tenantId, request.params.id)
+      }));
+    }
+  );
 
   app.post('/api/v1/plugin-installations', async (request, reply) => {
     const who = await resolveActor(request);

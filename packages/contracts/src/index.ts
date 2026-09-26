@@ -1,4 +1,5 @@
 import { z } from 'zod';
+export * from './collaboration-work.js';
 
 export const eventSchema = z.object({
   id: z.string(),
@@ -34,6 +35,7 @@ export const systemStatusSchema = z.object({
   uptimeSeconds: z.number().nonnegative(),
   nodeVersion: z.string(),
   cordisVersion: z.string(),
+  compositionRevisionId: z.string().regex(/^sha256:[a-f0-9]{64}$/),
   instanceId: z.uuid(),
   memory: z.object({ rssBytes: z.number(), heapUsedBytes: z.number() }),
   database: z.enum(['disabled', 'ready', 'unavailable', 'migration-required']),
@@ -467,3 +469,4 @@ export const submitInputSchema = z.strictObject({
 export type SubmitInput = z.infer<typeof submitInputSchema>;
 
 export * from './identity.js';
+export * from './collaboration-protocol.js';

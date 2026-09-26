@@ -21,6 +21,7 @@ import {
 import { createPlatformRuntime, type PlatformRuntime } from '../apps/api/src/runtime.js';
 import {
   RUNTIME_PROTOCOL,
+  entryPlanPlugins,
   projectedLegacyRunView,
   registerCollaborationWebSockets,
   toLegacyRunView
@@ -38,6 +39,34 @@ const SCOPE = { tenantId: 'tenant-a', workspaceId: 'ws-1' };
 const RUNTIME_PATH = '/api/self/v1/collaboration-runtime-channel';
 const ADAPTIVE_REVISION = `sha256:${'a'.repeat(64)}`;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+it('maps only the unchanged client Office selection to the canonical installed plugin key', () => {
+  expect(
+    entryPlanPlugins({
+      collaborationPluginIds: ['keeco.office.office', 'another-plugin'],
+      agentOverrides: [
+        {
+          agentId: 'agent-office',
+          addPluginIds: ['keeco.office.office'],
+          excludePluginIds: ['another-plugin']
+        }
+      ]
+    })
+  ).toEqual({
+    collaborationPluginIds: ['keeco-office', 'another-plugin'],
+    agentOverrides: [
+      {
+        agentId: 'agent-office',
+        addPluginIds: ['keeco-office'],
+        excludePluginIds: ['another-plugin']
+      }
+    ]
+  });
+  expect(
+    entryPlanPlugins({ collaborationPluginIds: ['keeco.office.office.other'], agentOverrides: [] })
+  ).toMatchObject({ collaborationPluginIds: ['keeco.office.office.other'] });
+  expect(entryPlanPlugins({ collaborationPluginIds: [42], agentOverrides: [] })).toBeNull();
+});
 
 interface Stack {
   runs: AgentRunService;
@@ -1550,6 +1579,67 @@ describe('P06 legacy runtime commands', () => {
       expect(rejected['kind']).toBe('error');
       expect(rejected['payload']).toMatchObject({ code: 'command_invalid' });
     }
+    socket.close();
+  });
+
+  it('accepts the original Office selector only through a canonical published binding', async () => {
+    const stack = await makeStack(undefined, false, {
+      async resolve({ agentId, outerPrompt }) {
+        const plugin = {
+          pluginKey: 'keeco-office',
+          capability: 'plugin.keeco-office',
+          definitionRevisionDigest: `sha256:${'1'.repeat(64)}`,
+          providerRevisionId: 'office-provider-v1',
+          providerRevisionDigest: `sha256:${'2'.repeat(64)}`,
+          providerKind: 'platform' as const,
+          providerProtocol: 'builtin' as const,
+          sourceId: 'office-source',
+          sourceRevisionId: 'office-source-v1',
+          sourceRevisionDigest: `sha256:${'3'.repeat(64)}`,
+          interfaceSchemaDigest: `sha256:${'4'.repeat(64)}`,
+          policyDigest: `sha256:${'5'.repeat(64)}`,
+          allowedOperations: ['create']
+        };
+        return {
+          agentId,
+          prompt: outerPrompt,
+          tools: [plugin.capability],
+          plugins: [plugin],
+          pin: {
+            installationId: 'office-agent-installation',
+            installationVersion: 1,
+            releaseId: 'office-agent-release',
+            revisionId: 'office-agent-revision',
+            revisionDigest: `sha256:${'6'.repeat(64)}`
+          }
+        };
+      }
+    });
+    const collaborationId = await makeCollaboration(stack.collab);
+    const socket = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
+    await socket.next();
+    socket.send(
+      command(
+        'legacy-office-plan',
+        'plan.draft',
+        {
+          requestKey: 'legacy-office-plan',
+          goal: 'Create an Office document',
+          agentIds: ['agent-office'],
+          plugins: { collaborationPluginIds: ['keeco.office.office'], agentOverrides: [] }
+        },
+        { collaborationId }
+      )
+    );
+    const drafted = (
+      await socket.until((frame) => frame['correlationId'] === 'legacy-office-plan')
+    ).at(-1)!;
+    expect(drafted['kind']).toBe('ack');
+    const plan = (drafted['payload'] as Record<string, unknown>)['plan'] as Record<string, unknown>;
+    expect(plan['content']).toMatchObject({
+      plugins: { collaborationPluginIds: ['keeco-office'], agentOverrides: [] },
+      pluginCapabilities: [{ id: 'keeco-office' }]
+    });
     socket.close();
   });
 

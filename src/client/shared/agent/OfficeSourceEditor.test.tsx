@@ -9,6 +9,40 @@ vi.mock('../api/office', async (importOriginal) => ({
   invokeOffice: vi.fn()
 }));
 
+vi.mock('./OfficeCodeEditor', async () => {
+  const { createElement, useEffect, useRef } = await import('react');
+  return {
+    OfficeCodeEditor: ({
+      value,
+      readOnly,
+      focusRange,
+      onChange,
+      onSelection
+    }: {
+      value: string;
+      readOnly: boolean;
+      focusRange?: { start: number; end: number; sequence: number };
+      onChange: (value: string) => void;
+      onSelection: (start: number, end: number) => void;
+    }) => {
+      const ref = useRef<HTMLTextAreaElement>(null);
+      useEffect(() => {
+        if (focusRange) ref.current?.setSelectionRange(focusRange.start, focusRange.end);
+      }, [focusRange]);
+      return createElement('textarea', {
+        ref,
+        'aria-label': '编辑文档原文',
+        value,
+        readOnly,
+        onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) =>
+          onChange(event.currentTarget.value),
+        onSelect: (event: React.SyntheticEvent<HTMLTextAreaElement>) =>
+          onSelection(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
+      });
+    }
+  };
+});
+
 afterEach(cleanup);
 
 function view(start: number, text: string, total: number): OfficeDocument {
@@ -56,10 +90,12 @@ it('stages a precise original-source patch while keeping CRLF out of the textare
   const stage = vi.fn();
   const save = vi.fn(async () => true);
   render(<OfficeSourceEditor session={session(view(0, 'one\r\ntwo', 8), { stage, save })} />);
-  const input = (await screen.findByRole('textbox', {
-    name: '编辑文档原文'
-  })) as HTMLTextAreaElement;
-  await waitFor(() => expect(input.value).toBe('one\ntwo'));
+  await waitFor(() =>
+    expect(
+      (screen.getByRole('textbox', { name: '编辑文档原文' }) as HTMLTextAreaElement).value
+    ).toBe('one\ntwo')
+  );
+  const input = screen.getByRole('textbox', { name: '编辑文档原文' }) as HTMLTextAreaElement;
   fireEvent.change(input, { target: { value: 'one\nthree' } });
   expect(stage).toHaveBeenLastCalledWith(
     'source-window',
@@ -75,6 +111,105 @@ it('stages a precise original-source patch while keeping CRLF out of the textare
     'one\nthree'
   );
   expect(save).not.toHaveBeenCalled();
+});
+
+it('keeps a full source editor writable while saving and rebases its newer draft', async () => {
+  const first = view(0, 'source', 6);
+  const stage = vi.fn();
+  const rebaseSource = vi.fn(() => true);
+  const { rerender } = render(
+    <OfficeSourceEditor session={session(first, { busy: 'transact', stage })} />
+  );
+  const input = (await screen.findByRole('textbox', {
+    name: '编辑文档原文'
+  })) as HTMLTextAreaElement;
+  await waitFor(() => expect(input.readOnly).toBe(false));
+  fireEvent.change(input, { target: { value: 'later' } });
+  expect(stage).toHaveBeenLastCalledWith(
+    'source-window',
+    [
+      {
+        type: 'patchSourceRange',
+        startCharacter: 0,
+        endCharacter: 6,
+        expectedText: 'source',
+        replacement: 'later'
+      }
+    ],
+    'later'
+  );
+
+  const second = {
+    ...view(0, 'first', 5),
+    version: 5,
+    digest: 'b'.repeat(64)
+  };
+  rerender(
+    <OfficeSourceEditor
+      session={session(second, {
+        dirty: true,
+        sourceRebasePending: true,
+        values: { 'source-window': 'later' },
+        rebaseSource
+      })}
+    />
+  );
+  await waitFor(() =>
+    expect(rebaseSource).toHaveBeenCalledWith(
+      5,
+      'b'.repeat(64),
+      [
+        {
+          type: 'patchSourceRange',
+          startCharacter: 0,
+          endCharacter: 5,
+          expectedText: 'first',
+          replacement: 'later'
+        }
+      ],
+      'later'
+    )
+  );
+  expect(input.value).toBe('later');
+});
+
+it('keeps code-document patching and AI reference ranges when using the Monaco surface', async () => {
+  const code = { ...view(0, 'one\r\ntwo', 8), name: 'example.ts', format: 'code' as const };
+  const stage = vi.fn();
+  const onReference = vi.fn();
+  const { rerender } = render(
+    <OfficeSourceEditor session={session(code, { stage })} onReference={onReference} />
+  );
+  await waitFor(() =>
+    expect(
+      (screen.getByRole('textbox', { name: '编辑文档原文' }) as HTMLTextAreaElement).value
+    ).toBe('one\ntwo')
+  );
+  const input = screen.getByRole('textbox', { name: '编辑文档原文' }) as HTMLTextAreaElement;
+  input.setSelectionRange(4, 7);
+  fireEvent.select(input);
+  fireEvent.click(screen.getByRole('button', { name: '引用选区' }));
+  expect(onReference).toHaveBeenCalledWith({
+    startCharacter: 5,
+    endCharacter: 8,
+    label: '原文选区：two'
+  });
+
+  rerender(<OfficeSourceEditor session={session(code, { stage })} />);
+  fireEvent.change(input, { target: { value: 'one\nthree' } });
+  expect(stage).toHaveBeenLastCalledWith(
+    'source-window',
+    [
+      {
+        type: 'patchSourceRange',
+        startCharacter: 6,
+        endCharacter: 8,
+        expectedText: 'wo',
+        replacement: 'hree'
+      }
+    ],
+    'one\nthree'
+  );
 });
 
 it('turns a textarea selection into a source-bound AI reference', async () => {

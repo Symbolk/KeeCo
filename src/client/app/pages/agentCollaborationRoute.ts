@@ -15,7 +15,7 @@ export function agentHomePath(pathname: string, searchParams: URLSearchParams): 
   const id = searchParams.get('id')?.trim();
   if (id) return `/agent${queryString(id)}`;
   if (pathname === '/agent' || pathname.startsWith('/agent/')) return '/agent';
-  return '/';
+  return '/agent';
 }
 
 export function agentCollaborationPath(

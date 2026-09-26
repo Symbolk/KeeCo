@@ -18,7 +18,37 @@
   > div {
   display: grid;
   min-width: 0;
-  gap: 12px;
+  gap: 8px;
+}
+
+.collaboration-experience-active .collaboration-run-continuation {
+  gap: 8px;
+}
+
+.collaboration-experience-active
+  .collaboration-transcript-content
+  > .collaboration-run-stream.collaboration-author-continuation {
+  margin-top: -16px;
+}
+
+.collaboration-experience-active
+  .agent-home-prior-turns
+  > .collaboration-run-stream.collaboration-author-continuation {
+  margin-top: -4px;
+}
+
+.collaboration-experience-active .collaboration-inline-process .collaboration-event-row,
+.collaboration-experience-active .collaboration-inline-think > summary {
+  min-height: 0;
+  padding-block: 0;
+}
+
+.collaboration-experience-active
+  .collaboration-inline-process
+  .collaboration-process-line
+  .collaboration-process-text.collaboration-event-row {
+  min-height: 28px;
+  padding-block: 0;
 }
 
 .collaboration-experience-active .agent-home-task-content {
@@ -461,6 +491,25 @@ details.collaboration-task-process > .collaboration-task-process-body {
 .collaboration-experience-active .collaboration-task-result {
   min-width: 0;
   padding-top: 6px;
+}
+
+.collaboration-office-evidence-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  color: #8a4b11;
+  font-size: 12px;
+  line-height: 1.5;
+  background: color-mix(in srgb, #f5ae41 11%, var(--app-surface));
+  border: 1px solid color-mix(in srgb, #da892a 36%, var(--coll-border));
+  border-radius: 10px;
+}
+
+.collaboration-office-evidence-warning > svg {
+  flex: none;
+  margin-top: 1px;
 }
 
 .collaboration-experience-active .collaboration-plugin-context {
@@ -1033,15 +1082,11 @@ details.collaboration-task-process > .collaboration-task-process-body {
 }
 .collaboration-experience-active .collaboration-execution-feedback {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px 14px;
-  border: 1px solid var(--tlaic-color-warning-border, var(--app-warning));
-  border-radius: 12px;
-  background: var(--tlaic-color-warning-soft, var(--app-surface));
-  color: var(--tlaic-color-warning-on-soft, var(--app-warning));
-  font-size: 13px;
-  line-height: 1.7;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--coll-muted);
+  font-size: var(--coll-message-font-size);
+  line-height: inherit;
 }
 
 .collaboration-experience-active .collaboration-execution-feedback > svg {
@@ -1050,12 +1095,13 @@ details.collaboration-task-process > .collaboration-task-process-body {
 }
 
 .collaboration-experience-active .collaboration-execution-feedback ul {
-  margin: 6px 0 0;
-  padding-left: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .collaboration-experience-active .collaboration-execution-feedback p {
-  margin: 4px 0 0;
+  margin: 0;
 }
 
 .collaboration-experience-active .collaboration-execution-feedback button {
@@ -1068,10 +1114,19 @@ details.collaboration-task-process > .collaboration-task-process-body {
   cursor: pointer;
 }
 
-.collaboration-experience-active .collaboration-execution-feedback.is-running {
-  border-color: var(--coll-border);
-  background: var(--coll-soft);
-  color: var(--coll-ink);
+.collaboration-experience-active .collaboration-run-recovery-actions .ant-btn {
+  padding-inline: 4px;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--coll-muted);
+  font-weight: 400;
+}
+
+.collaboration-experience-active
+  .collaboration-transcript-content
+  > .collaboration-run-recovery-actions {
+  margin-top: -16px;
 }
 
 .collaboration-experience-active .collaboration-execution-feedback.is-running > svg {
@@ -1092,15 +1147,17 @@ details.collaboration-task-process > .collaboration-task-process-body {
 
 .collaboration-experience-active .collaboration-execution-feedback.is-declined {
   color: var(--coll-muted);
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--coll-border);
+  border-radius: 12px;
   background: var(--app-surface-soft, var(--coll-soft));
-  border-color: var(--coll-border);
 }
 
-.collaboration-experience-active .collaboration-execution-feedback.is-incomplete {
-  padding: 14px 16px;
-  color: var(--coll-text);
-  background: var(--app-surface-soft, var(--app-surface));
-  border-color: var(--coll-border);
+.collaboration-experience-active .collaboration-execution-feedback.is-declined ul {
+  margin-top: 6px;
+  padding-left: 18px;
+  list-style: disc;
 }
 
 .collaboration-experience-active .collaboration-execution-feedback.is-incomplete > div {
@@ -1116,10 +1173,6 @@ details.collaboration-task-process > .collaboration-task-process-body {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 12px;
-}
-
-.collaboration-experience-active .collaboration-execution-feedback.is-incomplete p {
-  color: var(--coll-muted);
 }
 
 .collaboration-experience-active .collaboration-execution-feedback.is-incomplete button {
@@ -1188,7 +1241,53 @@ details.collaboration-task-process > .collaboration-task-process-body {
   white-space: nowrap;
   max-width: min(70ch, 100%);
 }
+
+/* Conversation metadata shares one secondary text color; authored replies and
+   the input/approval surfaces keep their own text hierarchy. */
+.collaboration-experience-active
+  :is(
+    .collaboration-message-heading strong,
+    .collaboration-author-heading strong,
+    .collaboration-author-heading small,
+    .collaboration-agent-head .collaboration-agent-name,
+    .collaboration-task-process-heading,
+    .collaboration-task-process-heading strong,
+    .collaboration-task-process-state,
+    .collaboration-run-context,
+    .collaboration-process-line,
+    .collaboration-agent-span,
+    .collaboration-event-row:hover,
+    .collaboration-event-icon,
+    .collaboration-event-title,
+    .collaboration-event-kind,
+    .collaboration-event-summary,
+    .collaboration-event-status,
+    .collaboration-event-status.is-success,
+    .collaboration-event-status.is-running,
+    .collaboration-event-status.is-attention,
+    .collaboration-event-status.is-error,
+    .collaboration-call-outcome,
+    .collaboration-call-file,
+    .collaboration-call-details h4,
+    .collaboration-call-details dt,
+    .collaboration-call-details a,
+    .collaboration-inline-think,
+    .collaboration-inline-preview,
+    .collaboration-think-label,
+    .collaboration-think-body,
+    .collaboration-process-note,
+    .collaboration-execution-feedback.is-running,
+    .collaboration-execution-feedback.is-incomplete,
+    .collaboration-execution-feedback:not(.is-declined) strong,
+    .collaboration-runtime-process-heading > strong,
+    .collaboration-runtime-process li strong,
+    .collaboration-runtime-process footer button
+  ) {
+  color: var(--coll-muted);
+  font-weight: 400;
+}
 .collaboration-call-details {
+  min-width: 0;
   margin: 4px 0 8px 28px;
   font-size: 13px;
   line-height: 1.6;
@@ -1211,11 +1310,12 @@ details.collaboration-task-process > .collaboration-task-process-body {
   margin: 0;
 }
 .collaboration-call-details dl > div {
-  display: flex;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: 6em minmax(0, 1fr);
+  column-gap: 12px;
 }
 .collaboration-call-details dt {
-  flex: 0 0 6em;
+  min-width: 0;
   color: var(--app-muted);
 }
 .collaboration-call-details dd {
@@ -1226,4 +1326,14 @@ details.collaboration-task-process > .collaboration-task-process-body {
 }
 .collaboration-call-details a {
   color: var(--app-primary);
+}
+
+@container collaboration-transcript (max-width: 560px) {
+  .collaboration-call-details {
+    margin-left: 24px;
+  }
+  .collaboration-call-details dl > div.is-long {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 2px 0;
+  }
 }

@@ -14,7 +14,9 @@ import {
 import { isBindingIntact, toolUserArguments, type ExecutionBinding } from '@keeco/agent-runtime';
 import { FORMATS, isOfficeFormat } from '@keeco/office';
 import { nativeRuns } from './collaboration-native-links.js';
+import { COLLABORATION_OFFICE_CAPABILITY } from './collaboration-office.js';
 import { isOfficeOperation, OFFICE_PLUGIN_KEY } from './office.js';
+import type { PgCollaborationResources } from './collaboration-resources.js';
 
 interface Outer {
   id: string;
@@ -52,7 +54,8 @@ export class PgCollaborationResourceProjection implements CollaborationResourceP
   constructor(
     private readonly pool: Pool,
     private readonly resources: CollaborationResourceService,
-    private readonly authorizeActor: (actor: CollaborationReadActor) => Promise<boolean>
+    private readonly authorizeActor: (actor: CollaborationReadActor) => Promise<boolean>,
+    private readonly documentResources: PgCollaborationResources | null = null
   ) {}
 
   private async outer(id: string): Promise<Outer | null> {
@@ -144,6 +147,96 @@ export class PgCollaborationResourceProjection implements CollaborationResourceP
         /* Durable failure/backoff stays queued; one failure cannot starve other jobs. */
       }
     }
+    await this.drainDocumentRevisions(limit);
+  }
+
+  /** Bounded read repair for deployments still awaiting the forward-only outbox migration. */
+  async reconcileDocuments(actor: CollaborationReadActor, collaborationId: string): Promise<void> {
+    if (!this.documentResources || !resourceId(collaborationId))
+      throw new CollaborationResourceError('resource_invalid');
+    if (!(await this.authorizeActor(actor))) denied();
+    await this.resources.list(actor, {
+      collaborationId,
+      kind: '',
+      query: '',
+      offset: 0,
+      limit: 1
+    });
+    const stale = await this.pool.query<{
+      owner_user_id: string;
+      document_id: string;
+      version: string;
+    }>(
+      `SELECT r.snapshot->>'sourceOwnerId' AS owner_user_id,
+              r.source_id AS document_id,d.version
+       FROM collaboration_resources r
+       JOIN LATERAL (
+         SELECT version FROM document_revisions d
+         WHERE d.tenant_id=r.tenant_id
+           AND d.owner_user_id=r.snapshot->>'sourceOwnerId'
+           AND d.document_id=r.source_id
+         ORDER BY version DESC LIMIT 1
+       ) d ON true
+       WHERE r.tenant_id=$1 AND r.collaboration_id=$2 AND r.source_kind='document'
+         AND r.snapshot->>'status'<>'archived'
+         AND (r.snapshot->'source'->>'version')::bigint<d.version
+       ORDER BY r.updated_at,r.id LIMIT 100`,
+      [actor.tenantId, collaborationId]
+    );
+    for (const row of stale.rows) {
+      await this.documentResources.advanceDocumentRevision({
+        tenantId: actor.tenantId,
+        ownerUserId: row.owner_user_id,
+        documentId: row.document_id,
+        version: Number(row.version)
+      });
+    }
+  }
+
+  private async drainDocumentRevisions(limit: number): Promise<void> {
+    if (!this.documentResources) return;
+    const present = await this.pool.query<{ exists: string | null }>(
+      "SELECT to_regclass('document_resource_projection_jobs')::text AS exists"
+    );
+    if (!present.rows[0]?.exists) return;
+    const jobs = await this.pool.query<{
+      tenant_id: string;
+      owner_user_id: string;
+      document_id: string;
+      version: string;
+    }>(
+      `SELECT tenant_id,owner_user_id,document_id,version
+       FROM document_resource_projection_jobs
+       WHERE available_at<=now()
+       ORDER BY available_at,tenant_id,owner_user_id,document_id,version
+       LIMIT $1`,
+      [Math.max(1, Math.min(64, Math.trunc(limit)))]
+    );
+    for (const job of jobs.rows) {
+      const key = [job.tenant_id, job.owner_user_id, job.document_id, job.version];
+      try {
+        const complete = await this.documentResources.advanceDocumentRevision({
+          tenantId: job.tenant_id,
+          ownerUserId: job.owner_user_id,
+          documentId: job.document_id,
+          version: Number(job.version)
+        });
+        if (complete) {
+          await this.pool.query(
+            `DELETE FROM document_resource_projection_jobs
+             WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3 AND version=$4`,
+            key
+          );
+        }
+      } catch {
+        await this.pool.query(
+          `UPDATE document_resource_projection_jobs
+           SET failures=failures+1,available_at=now()+interval '5 seconds',last_error='document_resource_projection_unavailable'
+           WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3 AND version=$4`,
+          key
+        );
+      }
+    }
   }
 
   private async project(run: Outer, actor: CollaborationReadActor): Promise<void> {
@@ -174,7 +267,8 @@ export class PgCollaborationResourceProjection implements CollaborationResourceP
     const bindings = new Map(natives.map((native) => [native.id, native.binding]));
     const sources: ResourceIngestion[] = [];
     for (const call of calls) {
-      if (call.capability_id !== `plugin.${OFFICE_PLUGIN_KEY}`) continue;
+      const nativeOffice = call.capability_id === COLLABORATION_OFFICE_CAPABILITY;
+      if (!nativeOffice && call.capability_id !== `plugin.${OFFICE_PLUGIN_KEY}`) continue;
       const binding = bindings.get(call.run_id);
       if (
         !binding ||
@@ -190,11 +284,12 @@ export class PgCollaborationResourceProjection implements CollaborationResourceP
       if (
         !tool ||
         tool.capabilityVersion !== call.capability_version ||
-        tool.plugin?.packageKey !== OFFICE_PLUGIN_KEY ||
-        !tool.plugin.installationId ||
+        (nativeOffice
+          ? tool.plugin !== null || tool.operations.length !== 0
+          : tool.plugin?.packageKey !== OFFICE_PLUGIN_KEY || !tool.plugin.installationId) ||
         typeof operation !== 'string' ||
         !isOfficeOperation(operation) ||
-        !tool.operations.includes(operation)
+        (!nativeOffice && !tool.operations.includes(operation))
       )
         unavailable();
       const result = call.result;
@@ -259,6 +354,28 @@ export class PgCollaborationResourceProjection implements CollaborationResourceP
         // An independently deleted or invalid source is skipped. Infrastructure/ownership/CAS errors stay visible.
         if (!(error instanceof CollaborationResourceError) || error.code !== 'resource_invalid')
           throw error;
+      }
+    }
+    // A human edit may commit after an Office call but before this run reaches
+    // terminal projection. Synchronize the latest revision even if its outbox
+    // job ran earlier, before this resource was linked to the collaboration.
+    if (this.documentResources) {
+      for (const documentId of new Set(sources.map((source) => source.source.id))) {
+        const latest = (
+          await this.pool.query<{ version: string }>(
+            `SELECT version FROM document_revisions
+             WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3
+             ORDER BY version DESC LIMIT 1`,
+            [actor.tenantId, actor.userId, documentId]
+          )
+        ).rows[0];
+        if (latest)
+          await this.documentResources.advanceDocumentRevision({
+            tenantId: actor.tenantId,
+            ownerUserId: actor.userId,
+            documentId,
+            version: Number(latest.version)
+          });
       }
     }
     await this.pool.query(

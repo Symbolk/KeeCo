@@ -1,0 +1,156 @@
+/* Shared component adapters. Business layouts and content retain ownership of dimensions. */
+:root[data-system-style] {
+  --system-surface: var(--tlaic-color-bg-container, #fff);
+  --system-surface-tonal: color-mix(
+    in srgb,
+    var(--tlaic-color-primary, #7655ec) 4%,
+    var(--system-surface)
+  );
+  --system-surface-glass: color-mix(
+    in srgb,
+    var(--system-surface) var(--system-surface-opacity),
+    transparent
+  );
+  --system-outline: var(--tlaic-color-border, #e0e5ed);
+}
+html[data-system-style]
+  :is(
+    .keeco-surface,
+    .catalog-item,
+    .knowledge-base-card,
+    .tlaic-appearance-row-panel,
+    .tlaic-settings-section-panel,
+    .desktop-style-settings
+  ) {
+  border-radius: var(--system-card-radius);
+  box-shadow: var(--system-card-shadow);
+}
+html[data-system-style]
+  :is(
+    .catalog-item,
+    .knowledge-base-card,
+    .tlaic-appearance-row-panel,
+    .tlaic-settings-section-panel
+  ) {
+  background: var(--system-surface);
+  border-color: var(--system-outline);
+}
+html[data-system-style]
+  :is(
+    .agent-input-composer .agent-home-composer,
+    .agent-input-composer-popover,
+    .tlaic-advanced-settings-dialog
+  ) {
+  border-radius: var(--system-popup-radius);
+}
+html[data-system-style]
+  :is(
+    .tlaic-appearance-choice,
+    .tlaic-appearance-theme-card,
+    .tlaic-appearance-language-card,
+    .tlaic-appearance-theme-package-card,
+    .tlaic-appearance-choice-grid button,
+    .desktop-style-options button
+  ) {
+  border-radius: var(--system-control-radius);
+}
+html[data-system-style]
+  :is(
+    .tlaic-advanced-settings-nav nav > button,
+    .app-deck-side-nav .ant-menu-item,
+    .tm-option-switch button,
+    .catalog-browse-search,
+    .catalog-browse-select
+  ) {
+  border-radius: var(--system-item-radius);
+}
+html[data-system-style] .ant-modal-container {
+  border-radius: var(--system-popup-radius);
+}
+html[data-system-style]
+  :is(.ant-drawer-content, .ant-popover-container, .ant-dropdown-menu, .ant-select-dropdown) {
+  border-radius: var(--system-popup-radius);
+}
+html[data-system-style] :is(.catalog-item__icon, .knowledge-base-card-icon) {
+  border-radius: var(--system-item-radius);
+}
+html[data-system-style='macos']
+  :is(
+    .ant-popover-container,
+    .ant-dropdown-menu,
+    .ant-select-dropdown,
+    .tlaic-advanced-settings-dialog
+  ) {
+  background: var(--system-surface-glass);
+  backdrop-filter: blur(var(--system-surface-blur)) saturate(1.15);
+  box-shadow: var(--system-card-shadow);
+}
+html[data-system-style='android']
+  :is(.catalog-item, .knowledge-base-card, .tlaic-appearance-row-panel) {
+  background: var(--system-surface-tonal);
+  border-color: transparent;
+}
+html[data-system-style='android'] .tm-option-switch {
+  border-radius: 24px;
+  background: var(--system-surface-tonal);
+}
+html[data-system-style='ios'] :is(.tlaic-appearance-row-panel, .knowledge-base-card) {
+  border-color: color-mix(in srgb, var(--system-outline) 55%, transparent);
+}
+html:is([data-system-style='ios'], [data-system-style='android'])
+  .tlaic-advanced-settings-nav
+  nav
+  > button {
+  min-height: 44px;
+}
+html:is([data-system-style='ios'], [data-system-style='android'])
+  :is(.agent-input-composer .agent-composer-icon-button, .catalog-view-controls button) {
+  min-height: 40px;
+}
+html[data-system-style] :is(.keeco-surface, .catalog-item, .knowledge-base-card):focus-within {
+  outline-offset: 3px;
+}
+@media (prefers-reduced-transparency: reduce) {
+  html[data-system-style]
+    :is(
+      .ant-popover-container,
+      .ant-dropdown-menu,
+      .ant-select-dropdown,
+      .tlaic-advanced-settings-dialog
+    ) {
+    background: var(--system-surface);
+    backdrop-filter: none;
+  }
+}
+@media (forced-colors: active) {
+  html[data-system-style] :is(.keeco-surface, .catalog-item, .knowledge-base-card) {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+}
+/* Adapt legacy component token names at the existing theme boundaries. */
+html[data-system-style] :is(.self-theme, .app-theme, .app-site-shell, .admin-console-shell) {
+  --app-card-radius: var(--system-card-radius);
+  --app-control-radius: var(--system-control-radius);
+  --app-card-shadow: var(--system-card-shadow);
+  --admin-radius-card: var(--system-card-radius) !important;
+  --admin-radius-control: var(--system-control-radius) !important;
+  --tlaic-radius-card: var(--system-card-radius) !important;
+  --tlaic-radius-control: var(--system-control-radius) !important;
+}
+html[data-system-style]
+  :is(.matter-list-link, .automation-suggestion-card, .memory-workbench-panel) {
+  border-radius: var(--system-card-radius);
+}
+html[data-system-style] .app-app-sidebar {
+  background: var(--system-surface-glass);
+  backdrop-filter: blur(var(--system-surface-blur));
+}
+html[data-system-style]
+  :is(
+    .app-app-sidebar .ant-menu-item,
+    .app-app-sidebar .ant-menu-submenu-title,
+    .app-app-sidebar-settings-nav-host button
+  ) {
+  border-radius: var(--system-item-radius);
+}

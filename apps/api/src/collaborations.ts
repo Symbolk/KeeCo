@@ -32,6 +32,7 @@ import type {
 } from '@keeco/collaboration';
 import { roleAllowed, type CollaborationAction } from '@keeco/collaboration';
 import type { FastifyRequest } from 'fastify';
+import { parseSkillUpgradeDecision } from '@keeco/skills';
 
 export interface CollaborationRoutesOptions {
   service: CollaborationService;
@@ -53,6 +54,12 @@ export interface CollaborationRoutesOptions {
    * Absent on the trusted-local profile.
    */
   outerPrincipalOf?: (request: FastifyRequest) => OuterRunPrincipal | null;
+  decideSkillUpgrade?: (input: {
+    tenantId: string;
+    userId: string;
+    collaborationId: string;
+    content: string;
+  }) => Promise<void>;
 }
 
 function toCollaboration(record: CollaborationRecord): CollaborationPublic {
@@ -361,6 +368,24 @@ export function registerCollaborationRoutes(
           requestId: request.id
         }
       });
+    }
+    if (principal && options.decideSkillUpgrade && parseSkillUpgradeDecision(parsed.data.content)) {
+      try {
+        await options.decideSkillUpgrade({
+          tenantId: principal.user.tenantId,
+          userId: principal.user.id,
+          collaborationId,
+          content: parsed.data.content
+        });
+      } catch (error) {
+        return reply.code(409).send({
+          error: {
+            code: 'SKILL_UPGRADE_REFUSED',
+            message: error instanceof Error ? error.message : 'Skill upgrade decision failed',
+            requestId: request.id
+          }
+        });
+      }
     }
     return reply.code(201).send({ outcome: 'posted', message: toMessage(posted.message) });
   });

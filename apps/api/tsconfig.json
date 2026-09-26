@@ -92,6 +92,9 @@
       "path": "../../packages/plugin-platform"
     },
     {
+      "path": "../../packages/plugins"
+    },
+    {
       "path": "../../packages/protocol-a2a"
     },
     {

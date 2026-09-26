@@ -1,4 +1,5 @@
 import type { Context, Fiber, Plugin } from 'cordis';
+import { PluginActivationCleanupError } from '@keeco/plugin-platform';
 import type {
   PluginActivationHandle,
   PluginActivator,
@@ -15,22 +16,12 @@ import {
 /**
  * Trusted plugin module registry: the ONLY code that may be activated
  * in-process. Entries are statically imported first-party modules keyed by
- * `sourceNamespace/packageKey@version` — an explicit allow-list compiled
+ * `sourceNamespace/packageKey@version#digest` — an explicit allow-list compiled
  * into the application, never derived from bundle bytes (P13), remote
  * sources, or user input. Empty by default: no third-party code runs in the
  * API process until a first-party module is added here.
  */
 export const trustedPluginModules: Record<string, Plugin> = {};
-
-/** The Office executor is app-owned; this scope gates installation activation. */
-export function firstPartyOfficeModule(isExecutorReady: () => boolean): Plugin {
-  return {
-    name: 'keeco-office',
-    apply() {
-      if (!isExecutorReady()) throw new Error('Office Document executor is unavailable');
-    }
-  };
-}
 
 /**
  * Cordis activation assembly (P10 batch 3): applies the allow-listed module
@@ -48,14 +39,20 @@ export class CordisPluginActivator implements PluginActivator {
     pkg: PluginPackageRecord,
     _installation: PluginInstallationRecord
   ): Promise<PluginActivationHandle> {
-    const key = `${pkg.sourceNamespace}/${pkg.packageKey}@${pkg.version}`;
+    const key = `${pkg.sourceNamespace}/${pkg.packageKey}@${pkg.version}#${pkg.digest}`;
     if (
       pkg.sourceNamespace === OFFICE_PACKAGE_NAMESPACE &&
       pkg.packageKey === OFFICE_PACKAGE_KEY &&
-      pkg.version === OFFICE_PACKAGE_VERSION &&
-      pkg.digest !== OFFICE_PACKAGE_DIGEST
+      pkg.version === OFFICE_PACKAGE_VERSION
     ) {
-      throw new Error('Office package digest does not match the compiled first-party release');
+      if (pkg.digest !== OFFICE_PACKAGE_DIGEST)
+        throw new Error('Office package digest does not match the compiled first-party release');
+      // The Cordis Office service is mounted once by application bootstrap.
+      // A tenant installation is an authorization record, not a second
+      // executable scope. It owns no process resource to release here.
+      if (!this.root.office || this.root.office.released)
+        throw new Error('Cordis Office service is unavailable');
+      return { release: async () => {} };
     }
     const plugin = this.registry[key];
     if (!plugin) {
@@ -64,7 +61,18 @@ export class CordisPluginActivator implements PluginActivator {
       );
     }
     const fiber: Fiber = this.root.plugin(plugin);
-    await fiber; // activation settled (or rejects)
+    try {
+      await fiber;
+      if (fiber.state !== 2 /* Cordis FiberState.ACTIVE */)
+        throw new Error(`trusted plugin ${key} did not reach active state`);
+    } catch (cause) {
+      try {
+        await fiber.dispose();
+      } catch (cleanupError) {
+        throw new PluginActivationCleanupError({ release: () => fiber.dispose() }, cleanupError);
+      }
+      throw cause;
+    }
     return {
       release: () => fiber.dispose()
     };

@@ -323,8 +323,36 @@ describePg('collaboration observations from production execution ledgers', () =>
         attempts: 1
       });
       expect(view?.activities).toHaveLength(0);
+      expect(view?.officeEvidence).toEqual({ totalCalls: 0, truncated: false, receipts: [] });
       expect(view?.steps).toHaveLength(1);
       expect(view?.steps[0]?.status).toBe('succeeded');
+      expect(view?.steps[0]?.agentName).toBe('KeeCo');
+
+      // A concurrent event writer must not make a read-model snapshot wait
+      // on its advisory lock and exhaust the API connection pool.
+      const lockClient = await pool.connect();
+      let snapshotTimeout: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await lockClient.query('BEGIN');
+        await lockClient.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended('collaboration-events:' || $1,0))",
+          [collaborationId]
+        );
+        const unlockedView = await Promise.race([
+          reader.runView(runId),
+          new Promise<never>((_, reject) => {
+            snapshotTimeout = setTimeout(
+              () => reject(new Error('snapshot waited on event lock')),
+              3000
+            );
+          })
+        ]);
+        expect(unlockedView?.usage).toEqual(view?.usage);
+      } finally {
+        if (snapshotTimeout) clearTimeout(snapshotTimeout);
+        await lockClient.query('ROLLBACK');
+        lockClient.release();
+      }
 
       // Active peers can inspect the run, but do not inherit its owner's bill.
       await pool.query(
@@ -495,8 +523,8 @@ describePg('collaboration observations from production execution ledgers', () =>
         [nativeId]
       );
       await pool.query(
-        `UPDATE agent_calls SET capability_id='plugin.keeco-office',
-          input='{"operation":"create","arguments":{"secret":"private-argument"}}'::jsonb,
+        `UPDATE agent_calls SET capability_id='collaboration.office',
+          input='{"operation":"create","arguments":{"format":"pptx","secret":"private-argument"}}'::jsonb,
           result=$1::jsonb WHERE id='history_260'`,
         [
           JSON.stringify({
@@ -510,12 +538,30 @@ describePg('collaboration observations from production execution ledgers', () =>
       );
       const hot = await reader.runView(runId);
       expect(hot?.activities).toHaveLength(192);
+      expect(hot?.officeEvidence).toEqual({
+        totalCalls: 1,
+        truncated: false,
+        receipts: [
+          {
+            callId: 'history_260',
+            operation: 'create',
+            documentId: 'doc_visible_receipt',
+            version: 3,
+            digest: `sha256:${'a'.repeat(64)}`,
+            format: 'pptx'
+          }
+        ]
+      });
       const officeActivity = hot?.activities.find(
         (activity) => activity.activityId === 'call:history_260'
       );
       expect(officeActivity).toMatchObject({ kind: 'tool', operation: 'create' });
       expect(officeActivity?.details).toEqual(
         expect.arrayContaining([
+          expect.objectContaining({
+            label: '调用参数摘要',
+            items: [expect.arrayContaining([{ label: '格式', text: 'pptx' }])]
+          }),
           expect.objectContaining({
             label: 'Document 回执',
             items: [expect.arrayContaining([{ label: '文档 ID', text: 'doc_visible_receipt' }])]
@@ -568,6 +614,39 @@ describePg('collaboration observations from production execution ledgers', () =>
       expect(JSON.stringify(hot)).not.toMatch(
         /private-(argument|receipt|error|model-output|prompt)/
       );
+      await pool.query(`UPDATE agent_calls SET input=$1::jsonb WHERE id='history_260'`, [
+        JSON.stringify({
+          operation: 'transact',
+          arguments: {
+            documentId: `office-${'b'.repeat(40)}`,
+            baseVersion: 2,
+            baseDigest: 'a'.repeat(64),
+            commands: JSON.stringify([
+              { type: 'replaceText', find: 'private-argument', replacement: 'hidden' }
+            ]),
+            secret: 'private-argument'
+          }
+        })
+      ]);
+      const revisedOffice = (await reader.runView(runId))?.activities.find(
+        (activity) => activity.activityId === 'call:history_260'
+      );
+      expect(revisedOffice?.details).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            label: '调用参数摘要',
+            items: [
+              expect.arrayContaining([
+                { label: '目标文档', text: `office-${'b'.repeat(40)}` },
+                { label: '基线版本', text: '2' },
+                { label: '基线摘要', text: 'a'.repeat(64) },
+                { label: '命令类型', text: '1 条：replaceText' }
+              ])
+            ]
+          })
+        ])
+      );
+      expect(JSON.stringify(revisedOffice)).not.toContain('private-argument');
       await pool.query("UPDATE agent_calls SET status='dispatched' WHERE id='history_001'");
       const activeOld = await reader.runView(runId);
       expect(activeOld?.activities).toHaveLength(193);
@@ -590,10 +669,15 @@ describePg('collaboration observations from production execution ledgers', () =>
       expect(updated?.activities[0]?.activity).toMatchObject({
         activityId: 'call:history_260',
         status: 'failed',
-        revision: 3
+        revision: 4
       });
       expect(JSON.stringify(updated?.activities[0])).toContain('外部操作结果未知');
       expect(JSON.stringify(updated?.activities[0])).not.toContain('doc_visible_receipt');
+      expect((await reader.runView(runId))?.officeEvidence).toEqual({
+        totalCalls: 1,
+        truncated: false,
+        receipts: []
+      });
       expect(
         (await pool.query("SELECT status FROM agent_calls WHERE id='history_260'")).rows[0].status
       ).toBe('unknown');

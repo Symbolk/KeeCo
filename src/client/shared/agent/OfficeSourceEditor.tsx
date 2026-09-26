@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Link2, Save, TextCursorInput } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   invokeOffice,
   isSourceDocumentFormat,
@@ -9,9 +9,14 @@ import {
   type OfficeSelection
 } from '../api/office';
 import { OfficeProposalChanges, sourceProposalPatches } from './OfficeProposalChanges';
+import type { CodeEditorFocus } from './OfficeCodeEditor';
 import { sourceEditorText, sourceTextSelection, sourceWindowPatch } from './sourceTextPatch';
 import type { OfficeSession } from './useOfficeSession';
 import './OfficeSourceEditor.css';
+
+const OfficeCodeEditor = lazy(() =>
+  import('./OfficeCodeEditor').then((module) => ({ default: module.OfficeCodeEditor }))
+);
 
 interface SourceWindow {
   documentId: string;
@@ -84,10 +89,15 @@ export function OfficeSourceEditor({
 }: Props) {
   const document = session.document;
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const focusSequence = useRef(0);
+  const [codeFocus, setCodeFocus] = useState<
+    CodeEditorFocus & { documentId: string; version: number; windowStart: number }
+  >();
   const [offsets, setOffsets] = useState([0]);
   const offset = offsets[offsets.length - 1] ?? 0;
   const [windowView, setWindowView] = useState<SourceWindow>();
   const [draft, setDraft] = useState('');
+  const latestDraft = useRef('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<Partial<OfficeSelection>>();
@@ -103,6 +113,7 @@ export function OfficeSourceEditor({
     setOffsets([0]);
     setWindowView(undefined);
     setDraft('');
+    latestDraft.current = '';
   }, [document?.documentId]);
 
   useEffect(() => {
@@ -112,7 +123,12 @@ export function OfficeSourceEditor({
 
   useEffect(() => {
     if (!document || !isSourceDocumentFormat(document.format)) return;
-    if (session.dirty && windowView?.documentId === document.documentId) return;
+    if (
+      session.dirty &&
+      windowView?.documentId === document.documentId &&
+      !session.sourceRebasePending
+    )
+      return;
     let active = true;
     const baseline = document;
     setLoading(true);
@@ -131,8 +147,19 @@ export function OfficeSourceEditor({
         if (view.version !== baseline.version || view.digest !== baseline.digest)
           throw new Error('原文版本已变化，请刷新后继续。');
         const next = sourceWindow(view, offset);
+        if (session.sourceRebasePending) {
+          const value = latestDraft.current;
+          const patch = sourceWindowPatch(next.text, value, next.start);
+          if (!session.rebaseSource(next.version, next.digest, patch ? [patch] : [], value))
+            throw new Error('原文版本已变化，请重新载入后继续。');
+          setWindowView(next);
+          setDraft(value);
+          setSelected(undefined);
+          return;
+        }
         setWindowView(next);
-        setDraft(sourceEditorText(next.text));
+        latestDraft.current = sourceEditorText(next.text);
+        setDraft(latestDraft.current);
         setSelected(undefined);
       })
       .catch((reason) => {
@@ -145,12 +172,20 @@ export function OfficeSourceEditor({
     return () => {
       active = false;
     };
-  }, [document?.documentId, document?.version, document?.digest, offset, session.dirty]);
+  }, [
+    document?.documentId,
+    document?.version,
+    document?.digest,
+    offset,
+    session.dirty,
+    session.sourceRebasePending
+  ]);
 
   // Draft undo/redo changes the shared session state without a textarea event.
   useEffect(() => {
     if (!windowView) return;
-    setDraft(session.values['source-window'] ?? sourceEditorText(windowView.text));
+    latestDraft.current = session.values['source-window'] ?? sourceEditorText(windowView.text);
+    setDraft(latestDraft.current);
   }, [session.values['source-window'], windowView]);
 
   useEffect(() => {
@@ -176,8 +211,19 @@ export function OfficeSourceEditor({
     const end = sourceEditorText(
       raw.slice(0, selection.endCharacter - windowView.start).join('')
     ).length;
-    inputRef.current?.focus();
-    inputRef.current?.setSelectionRange(start, end);
+    if (document?.format === 'code')
+      setCodeFocus({
+        documentId: windowView.documentId,
+        version: windowView.version,
+        windowStart: windowView.start,
+        start,
+        end,
+        sequence: ++focusSequence.current
+      });
+    else {
+      inputRef.current?.focus();
+      inputRef.current?.setSelectionRange(start, end);
+    }
   }, [focusRequest?.id, windowView]);
 
   useEffect(() => {
@@ -195,8 +241,19 @@ export function OfficeSourceEditor({
     const end = sourceEditorText(
       raw.slice(0, Math.min(locatePatch.endCharacter, windowView.next) - windowView.start).join('')
     ).length;
-    inputRef.current?.focus();
-    inputRef.current?.setSelectionRange(start, end);
+    if (document?.format === 'code')
+      setCodeFocus({
+        documentId: windowView.documentId,
+        version: windowView.version,
+        windowStart: windowView.start,
+        start,
+        end,
+        sequence: ++focusSequence.current
+      });
+    else {
+      inputRef.current?.focus();
+      inputRef.current?.setSelectionRange(start, end);
+    }
     setLocatePatch(undefined);
   }, [locatePatch, windowView]);
 
@@ -206,7 +263,10 @@ export function OfficeSourceEditor({
     (windowView.version !== document.version || windowView.digest !== document.digest)
   );
   const locked = Boolean(
-    session.busy || session.conflict || session.uncertain || session.awaitingRefresh
+    (session.busy && (session.busy !== 'transact' || windowView?.partial)) ||
+    session.conflict ||
+    session.uncertain ||
+    session.awaitingRefresh
   );
   const proposalStale = Boolean(proposal && document && proposal.baseVersion !== document.version);
   const focusProposalPatch = () => {
@@ -223,6 +283,7 @@ export function OfficeSourceEditor({
     if (!windowView || locked) return;
     try {
       const patch = sourceWindowPatch(windowView.text, value, windowView.start);
+      latestDraft.current = value;
       setDraft(value);
       session.stage('source-window', patch ? [patch] : [], value);
       setError('');
@@ -393,35 +454,58 @@ export function OfficeSourceEditor({
           </div>
         </aside>
       ) : null}
-      <textarea
-        ref={inputRef}
-        className="office-source-input"
-        aria-label="编辑文档原文"
-        value={draft}
-        spellCheck={false}
-        wrap="off"
-        readOnly={!windowView || loading || locked}
-        onSelect={(event) =>
-          select(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
-        }
-        onKeyUp={(event) =>
-          select(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
-        }
-        onMouseUp={(event) =>
-          select(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
-        }
-        onChange={(event) => update(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key !== 'Tab' || event.metaKey || event.ctrlKey || event.altKey) return;
-          event.preventDefault();
-          const start = event.currentTarget.selectionStart;
-          const end = event.currentTarget.selectionEnd;
-          const input = event.currentTarget;
-          const next = `${draft.slice(0, start)}  ${draft.slice(end)}`;
-          update(next);
-          requestAnimationFrame(() => input.setSelectionRange(start + 2, start + 2));
-        }}
-      />
+      {document?.format === 'code' && windowView ? (
+        <Suspense fallback={<div className="office-code-editor-loading">正在载入代码编辑器…</div>}>
+          <OfficeCodeEditor
+            key={`${windowView.documentId}:${windowView.version}:${windowView.start}`}
+            documentId={windowView.documentId}
+            version={windowView.version}
+            windowStart={windowView.start}
+            name={document.name ?? 'source.txt'}
+            value={draft}
+            readOnly={loading || locked}
+            focusRange={
+              codeFocus?.documentId === windowView.documentId &&
+              codeFocus.version === windowView.version &&
+              codeFocus.windowStart === windowView.start
+                ? codeFocus
+                : undefined
+            }
+            onChange={update}
+            onSelection={select}
+          />
+        </Suspense>
+      ) : (
+        <textarea
+          ref={inputRef}
+          className="office-source-input"
+          aria-label="编辑文档原文"
+          value={draft}
+          spellCheck={false}
+          wrap="off"
+          readOnly={!windowView || loading || locked}
+          onSelect={(event) =>
+            select(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
+          }
+          onKeyUp={(event) =>
+            select(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
+          }
+          onMouseUp={(event) =>
+            select(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
+          }
+          onChange={(event) => update(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Tab' || event.metaKey || event.ctrlKey || event.altKey) return;
+            event.preventDefault();
+            const start = event.currentTarget.selectionStart;
+            const end = event.currentTarget.selectionEnd;
+            const input = event.currentTarget;
+            const next = `${draft.slice(0, start)}  ${draft.slice(end)}`;
+            update(next);
+            requestAnimationFrame(() => input.setSelectionRange(start + 2, start + 2));
+          }}
+        />
+      )}
       <footer className="office-source-pagination">
         <span>{windowView?.partial ? '长文件按原文窗口分段读取与编辑' : '当前为原文最后一段'}</span>
         <div>

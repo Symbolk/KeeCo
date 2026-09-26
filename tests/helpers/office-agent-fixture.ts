@@ -112,7 +112,11 @@ export async function approvedOfficeAgent(
   return { agentId: agent.id, installationId: installation.id };
 }
 export async function installOffice(pool: Pool, tenantId: string) {
-  const plugins = new PluginPlatformService(new PgPluginPlatformStore(pool));
+  // The fixture's Office runtime is mounted by its execution host; this
+  // activator represents that pre-existing owned service for the grant row.
+  const plugins = new PluginPlatformService(new PgPluginPlatformStore(pool), {
+    activator: { activate: async () => ({ release: async () => {} }) }
+  });
   const pkg = await plugins.registerPackage({
     tenantId,
     sourceNamespace: 'first-party',

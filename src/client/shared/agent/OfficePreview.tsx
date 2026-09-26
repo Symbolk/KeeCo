@@ -651,7 +651,13 @@ export function OfficePreviewProvider({ children }: { children: ReactNode }) {
 }
 
 /** The parent grid owns the split. No component floats over the conversation. */
-export function OfficePreviewDock({ resize }: { resize?: OfficePreviewResize }) {
+export function OfficePreviewDock({
+  resize,
+  agentEditing = true
+}: {
+  resize?: OfficePreviewResize;
+  agentEditing?: boolean;
+}) {
   const workspace = useContext(WorkspaceContext);
   const drag = useRef<{ x: number; width: number } | undefined>(undefined);
   const [dragging, setDragging] = useState(false);
@@ -725,6 +731,7 @@ export function OfficePreviewDock({ resize }: { resize?: OfficePreviewResize }) 
       <OfficePreviewSurface
         key={previewIdentity(workspace.docFile)}
         {...workspace.docFile}
+        agentEditing={agentEditing}
         onClose={workspace.closeDoc}
         docked
       />
@@ -941,19 +948,21 @@ export function OfficeConversationReview() {
   );
 }
 
-export function OfficePreviewSurface(
-  props: PreviewFile & {
-    onClose: () => void;
-    docked?: boolean;
-  }
-) {
+export function OfficePreviewSurface({
+  agentEditing = true,
+  ...props
+}: PreviewFile & {
+  onClose: () => void;
+  docked?: boolean;
+  agentEditing?: boolean;
+}) {
   const workspace = useContext(WorkspaceContext);
   return (
     <OfficeDocumentEditor
       {...props}
       onSelection={workspace?.setSelection}
-      onRequestAgentEdit={workspace?.requestAgentEdit}
-      onRequestAgentEdits={workspace?.requestAgentEdits}
+      onRequestAgentEdit={agentEditing ? workspace?.requestAgentEdit : undefined}
+      onRequestAgentEdits={agentEditing ? workspace?.requestAgentEdits : undefined}
       focusRequest={workspace?.focusRequest}
       collaborationId={workspace?.collaborationId}
       annotations={workspace?.annotations}
@@ -964,7 +973,7 @@ export function OfficePreviewSurface(
       onDeleteModificationAnnotation={workspace?.deleteAnnotation}
       onConfirmModificationAnnotations={workspace?.resolveSubmittedAnnotations}
       onRejectModificationAnnotations={workspace?.discardSubmittedAnnotations}
-      externalProposalReview={Boolean(workspace)}
+      externalProposalReview={agentEditing && Boolean(workspace)}
       onProposalReviewStateChange={workspace?.setProposalReview}
       registerProposalReviewActions={workspace?.registerProposalReviewActions}
       registerCloseGuard={workspace?.registerCloseGuard}

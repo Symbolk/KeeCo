@@ -1,18 +1,24 @@
 import { Button, Descriptions, Drawer, Input, Tag, Typography } from 'antd';
-import { FileText, LayoutGrid, Search, Sparkles } from 'lucide-react';
+import { BookOpen, FileText, LayoutGrid, Search, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { formatFullDateTime } from '@tlaic/shared/domain';
 import { useTranslation } from 'react-i18next';
-import { useSelfSkills, useSelfSkillRevision } from '@tlaic/shared/hooks';
-import { QueryState, useResponsiveDrawerWidth } from '@tlaic/shared/ui';
+import { useSelfSkills, useSelfSkillRevision, useStandardPackageSkills } from '@tlaic/shared/hooks';
+import {
+  CatalogBrowseControls,
+  CatalogItem,
+  CatalogViewControls,
+  QueryState,
+  useResponsiveDrawerWidth,
+  type CatalogBrowseOption
+} from '@tlaic/shared/ui';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
-import type { TenantSkillView } from '@tlaic/shared/api';
+import type { StandardPackageSkillView, TenantSkillView } from '@tlaic/shared/api';
 import { MarketProductCard, marketProductStatus } from './MarketProductCard';
-import { MarketplaceTagFilter, type MarketplaceTagOption } from './MarketplaceTagFilter';
 import ModuleFeedbackRail from './ModuleFeedbackRail';
 import { moduleConfigs } from './CoreModulePage';
-import { marketSkillHref } from './marketRoutes';
+import { marketPluginHref, marketSkillHref } from './marketRoutes';
 
 const ASSET_KIND_LABELS: Record<string, string> = {
   instruction: '指令',
@@ -34,8 +40,11 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
   const config = moduleConfigs.skills;
   const [search, setSearch] = useState(() => searchParams.get('keyword') ?? '');
   const [activeTag, setActiveTag] = useState('all');
+  const [catalogSort, setCatalogSort] = useState<'default' | 'recent' | 'name'>('default');
+  const [catalogLayout, setCatalogLayout] = useState<'list' | 'grid'>('list');
   const [selected, setSelected] = useState<TenantSkillView | null>(null);
   const skillsQuery = useSelfSkills({ enabled: signedIn });
+  const packageSkillsQuery = useStandardPackageSkills({ enabled: signedIn });
   const drawerWidth = useResponsiveDrawerWidth('46vw');
   const selectedSkillId = searchParams.get('skill')?.trim();
 
@@ -53,7 +62,10 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
     if (match) setSelected(match);
   }, [embedded, navigate, selectedSkillId, skillsQuery.data]);
 
-  const tagOptions = useMemo(() => skillTagOptions(skillsQuery.data ?? []), [skillsQuery.data]);
+  const tagOptions = useMemo(
+    () => skillTagOptions(skillsQuery.data ?? [], packageSkillsQuery.data ?? []),
+    [skillsQuery.data, packageSkillsQuery.data]
+  );
 
   useEffect(() => {
     if (tagOptions.some((option) => option.value === activeTag)) return;
@@ -62,41 +74,116 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
 
   const skills = useMemo(() => {
     const keyword = search.trim().toLocaleLowerCase();
-    const items = skillsQuery.data ?? [];
-    return items.filter((item) => {
-      const matchesKeyword =
-        !keyword ||
-        [item.name, item.key ?? '', item.description, ...(item.operations ?? [])]
-          .join('\n')
-          .toLocaleLowerCase()
-          .includes(keyword);
-      const matchesTag = activeTag === 'all' || item.operations?.includes(activeTag);
-      return matchesKeyword && matchesTag;
-    });
-  }, [activeTag, search, skillsQuery.data]);
+    const packageSkillIds = new Set(
+      (packageSkillsQuery.data ?? []).filter((item) => item.skillId).map((item) => item.skillId)
+    );
+    const native = (skillsQuery.data ?? [])
+      .filter((item) => {
+        if (packageSkillIds.has(item.id)) return false;
+        const matchesKeyword =
+          !keyword ||
+          [item.name, item.key ?? '', item.description, ...(item.operations ?? [])]
+            .join('\n')
+            .toLocaleLowerCase()
+            .includes(keyword);
+        const matchesTag = activeTag === 'all' || item.operations?.includes(activeTag);
+        return matchesKeyword && matchesTag;
+      })
+      .map((item) => ({
+        kind: 'native' as const,
+        item,
+        name: item.name,
+        updatedAt: item.updatedAt
+      }));
+    const standard = (packageSkillsQuery.data ?? [])
+      .filter(
+        (item) =>
+          (activeTag === 'all' || activeTag === 'agent-plugins') &&
+          (!keyword ||
+            [item.name, item.description, item.packageKey]
+              .join('\n')
+              .toLocaleLowerCase()
+              .includes(keyword))
+      )
+      .map((item) => ({
+        kind: 'standard' as const,
+        item,
+        name: item.name,
+        updatedAt: item.importedAt
+      }));
+    return [...native, ...standard].sort((left, right) =>
+      catalogSort === 'recent'
+        ? right.updatedAt.localeCompare(left.updatedAt) ||
+          left.name.localeCompare(right.name, 'zh-CN')
+        : catalogSort === 'name'
+          ? left.name.localeCompare(right.name, 'zh-CN')
+          : 0
+    );
+  }, [activeTag, catalogSort, search, skillsQuery.data, packageSkillsQuery.data]);
 
   const catalog = (
     <QueryState
-      isLoading={signedIn && skillsQuery.isLoading}
-      error={signedIn ? skillsQuery.error : null}
+      isLoading={
+        signedIn && skills.length === 0 && (skillsQuery.isLoading || packageSkillsQuery.isLoading)
+      }
+      error={
+        signedIn && skills.length === 0 ? (skillsQuery.error ?? packageSkillsQuery.error) : null
+      }
       data={signedIn ? skills : []}
       isEmpty={(data) => data.length === 0}
       empty={signedIn ? undefined : <GuestAccessEmpty description={t('auth.skillsAfterLogin')} />}
-      onRetry={() => skillsQuery.refetch()}
+      onRetry={() => {
+        void skillsQuery.refetch();
+        void packageSkillsQuery.refetch();
+      }}
       emptyDescription={search.trim() || activeTag !== 'all' ? '没有匹配的技能' : '暂无可用技能'}
     >
       {(data) => (
-        <div className={embedded ? 'aaas-plugin-grid' : 'skills-hub-grid'}>
-          {data.map((item) => (
-            <MarketProductCard
-              key={item.id}
-              kind="skill"
-              className={embedded ? 'aaas-plugin-card' : 'skills-hub-card'}
-              product={item}
-              actionLabel="查看详情"
-              onOpen={() => (embedded ? navigate(marketSkillHref(item.id)) : setSelected(item))}
-            />
-          ))}
+        <div
+          className={embedded ? 'aaas-plugin-grid' : 'skills-hub-grid'}
+          data-layout={embedded ? catalogLayout : 'list'}
+        >
+          {data.map((entry) =>
+            entry.kind === 'native' ? (
+              <MarketProductCard
+                key={entry.item.id}
+                kind="skill"
+                className={embedded ? 'aaas-plugin-card' : 'skills-hub-card'}
+                product={entry.item}
+                actionLabel="查看详情"
+                onOpen={() =>
+                  embedded ? navigate(marketSkillHref(entry.item.id)) : setSelected(entry.item)
+                }
+              />
+            ) : (
+              <StandardPackageSkillCard
+                key={`${entry.item.packageId}:${entry.item.componentId}`}
+                skill={entry.item}
+                className={embedded ? 'aaas-plugin-card' : 'skills-hub-card'}
+                onOpen={() => {
+                  const id = entry.item.skillId;
+                  if (entry.item.availability !== 'published' || !id) {
+                    navigate(
+                      marketPluginHref(entry.item.packageKey, 'agent-plugins', entry.item.packageId)
+                    );
+                    return;
+                  }
+                  if (embedded) {
+                    navigate(marketSkillHref(id));
+                    return;
+                  }
+                  const actual = (skillsQuery.data ?? []).find((skill) => skill.id === id);
+                  if (actual) setSelected(actual);
+                  else navigate(marketSkillHref(id));
+                }}
+                onOpenPackage={() =>
+                  navigate(
+                    marketPluginHref(entry.item.packageKey, 'agent-plugins', entry.item.packageId)
+                  )
+                }
+              />
+            )
+          )}
         </div>
       )}
     </QueryState>
@@ -120,14 +207,30 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
     return (
       <>
         <section className="aaas-section" aria-label="技能目录">
-          <header className="skills-hub-embedded-toolbar">
-            <MarketplaceTagFilter
-              ariaLabel="技能标签"
-              options={tagOptions}
-              value={activeTag}
-              onChange={setActiveTag}
-            />
-          </header>
+          <CatalogBrowseControls
+            searchLabel="搜索技能"
+            searchPlaceholder="搜索技能名称、激活键或操作"
+            searchValue={search}
+            onSearchChange={setSearch}
+            filterLabel="技能标签"
+            options={tagOptions}
+            value={activeTag}
+            onFilterChange={setActiveTag}
+            searchActions={
+              <CatalogViewControls
+                label="技能目录"
+                sort={catalogSort}
+                sortOptions={[
+                  { value: 'default', label: '默认排序' },
+                  { value: 'recent', label: '最近更新' },
+                  { value: 'name', label: '名称排序' }
+                ]}
+                onSortChange={setCatalogSort}
+                layout={catalogLayout}
+                onLayoutChange={setCatalogLayout}
+              />
+            }
+          />
           {catalog}
         </section>
         {detailDrawer}
@@ -206,7 +309,10 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
   );
 }
 
-function skillTagOptions(skills: readonly TenantSkillView[]): MarketplaceTagOption[] {
+function skillTagOptions(
+  skills: readonly TenantSkillView[],
+  packages: readonly StandardPackageSkillView[]
+): CatalogBrowseOption[] {
   const values = new Set<string>();
   for (const skill of skills) {
     for (const operation of skill.operations ?? []) {
@@ -216,8 +322,49 @@ function skillTagOptions(skills: readonly TenantSkillView[]): MarketplaceTagOpti
   }
   return [
     { label: '全部', value: 'all', icon: LayoutGrid },
+    ...(packages.length > 0 ? [{ label: 'Agent Plugins', value: 'agent-plugins' }] : []),
     ...Array.from(values, (value) => ({ label: value, value }))
   ];
+}
+
+function StandardPackageSkillCard({
+  skill,
+  className,
+  onOpen,
+  onOpenPackage
+}: {
+  skill: StandardPackageSkillView;
+  className: string;
+  onOpen: () => void;
+  onOpenPackage: () => void;
+}) {
+  return (
+    <CatalogItem
+      className={`market-product-card ${className}`}
+      item={{
+        title: skill.name,
+        description: skill.description,
+        icon: <BookOpen size={22} strokeWidth={1.75} />,
+        source: 'Agent Plugins',
+        tags: [skill.packageKey],
+        status: skill.availability === 'published' ? '已发布 · 可绑定' : '已导入 · 尚不可加载',
+        meta: `${skill.version ? `v${skill.version}` : '内容版本'} · ${formatFullDateTime(skill.importedAt)}`
+      }}
+      onOpen={onOpen}
+      actions={
+        <>
+          <Button size="small" onClick={onOpen}>
+            {skill.availability === 'published' ? '查看技能' : '查看包详情'}
+          </Button>
+          {skill.availability === 'published' && (
+            <Button size="small" type="link" onClick={onOpenPackage}>
+              来源包
+            </Button>
+          )}
+        </>
+      }
+    />
+  );
 }
 
 function SkillDetailDrawer({

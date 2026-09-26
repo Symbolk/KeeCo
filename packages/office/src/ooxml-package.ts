@@ -57,4 +57,18 @@ export class OoxmlPackage {
       throw new OfficeError('packageRejected', 'Office package exceeds the document size limit.');
     return updated;
   }
+
+  removeParts(names: readonly string[]): Uint8Array {
+    const removed = new Set(names);
+    if (removed.size !== names.length || removed.size === 0)
+      throw new OfficeError('operationInvalid', 'Office part removal list is invalid.');
+    for (const name of removed) this.part(name);
+    const updated = writeZip({
+      entries: this.archive.entries.filter((entry) => !removed.has(entry.name)),
+      comment: this.archive.comment
+    });
+    if (updated.length > MAX_DOCUMENT_BYTES)
+      throw new OfficeError('packageRejected', 'Office package exceeds the document size limit.');
+    return updated;
+  }
 }

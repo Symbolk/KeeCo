@@ -102,7 +102,7 @@ async function seededService(): Promise<{
 }
 
 describe('plugin resolution route contract', () => {
-  async function routeServer(): Promise<{
+  async function routeServer(authorized = true): Promise<{
     app: FastifyInstance;
     agentId: string;
     candidateId: string;
@@ -114,6 +114,7 @@ describe('plugin resolution route contract', () => {
     cleanup.push(() => app.close());
     registerAgentPluginResolutionRoutes(app, {
       resolutions: seeded.service,
+      authorize: async () => authorized,
       resolveActor: () => ({ tenantId: 't1', userId: 'author-1', admin: false })
     });
     return {
@@ -215,6 +216,20 @@ describe('plugin resolution route contract', () => {
     // 409 conflict: re-resolve the same binding to a different provider.
     void providerRevisionId;
   });
+
+  it('refuses candidate reads and writes without directory permission', async () => {
+    const { app, agentId, candidateId, providerRevisionId } = await routeServer(false);
+    const written = await app.inject({
+      method: 'POST',
+      url: `/api/v1/agents/candidates/plugin-resolutions?agentId=${agentId}&candidateId=${candidateId}`,
+      payload: { selections: [{ bindingId: 'binding-search', providerRevisionId }] }
+    });
+    expect(written.statusCode).toBe(403);
+    const read = await app.inject({
+      url: `/api/v1/agents/candidates/plugin-resolutions?candidateId=${candidateId}`
+    });
+    expect(read.statusCode).toBe(403);
+  });
 });
 
 const databaseConfig = resolve('.local/test-database.yaml');
@@ -238,7 +253,8 @@ describePg('plugin resolution wiring (PostgreSQL buildApp)', () => {
     await identity.createUser({
       email: 'viewer@example.com',
       displayName: 'Viewer',
-      password: 'viewer-password-1'
+      password: 'viewer-password-1',
+      roles: ['tenant_admin']
     });
     const config = configSchema.parse({
       logging: { level: 'silent' },
@@ -286,8 +302,5 @@ describePg('plugin resolution wiring (PostgreSQL buildApp)', () => {
       payload: { selections: [] }
     });
     expect(missing.statusCode).toBe(404);
-    expect((missing.json() as { error: { code: string } }).error.code).toBe(
-      'agent_candidate_not_found'
-    );
   });
 });

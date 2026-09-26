@@ -15,6 +15,12 @@ import { DocumentError, type DocumentStore } from '@keeco/document';
 import type { DocumentHostAttachments } from './document-attachments.js';
 
 type Snapshot = { snapshot: CollaborationResource };
+export interface DocumentResourceRevision {
+  tenantId: string;
+  ownerUserId: string;
+  documentId: string;
+  version: number;
+}
 const fail = (code: CollaborationResourceError['code']): never => {
   throw new CollaborationResourceError(code);
 };
@@ -240,6 +246,86 @@ export class PgCollaborationResources implements CollaborationResourceStore {
         ]
       );
       return item;
+    });
+  }
+
+  /**
+   * Advances only resources already linked to this owner's immutable Document.
+   * A Document revision never creates a new collaboration share or changes human
+   * organization. Replaying the same job is harmless after a crash.
+   */
+  advanceDocumentRevision(event: DocumentResourceRevision, limit = 32): Promise<boolean> {
+    return this.transaction(async (client) => {
+      const revision = (
+        await client.query<{ content_digest: string; source_name: string }>(
+          `SELECT content_digest,source_name FROM document_revisions
+           WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3 AND version=$4`,
+          [event.tenantId, event.ownerUserId, event.documentId, event.version]
+        )
+      ).rows[0];
+      if (!revision) throw new Error('Document resource projection lost its revision');
+      const rows = await client.query<Snapshot>(
+        `SELECT snapshot FROM collaboration_resources
+         WHERE tenant_id=$1 AND source_kind='document' AND source_id=$2
+           AND snapshot->>'sourceOwnerId'=$3
+           AND snapshot->>'status'<>'archived'
+           AND (snapshot->'source'->>'version')::bigint<$4
+         ORDER BY collaboration_id,id LIMIT $5 FOR UPDATE`,
+        [event.tenantId, event.documentId, event.ownerUserId, event.version, limit]
+      );
+      for (const { snapshot: previous } of rows.rows) {
+        if (previous.revision >= Number.MAX_SAFE_INTEGER) throw new Error('Resource revision full');
+        const now = new Date().toISOString();
+        const name = revision.source_name || previous.source.name;
+        const item: CollaborationResource = {
+          ...previous,
+          title: previous.title === previous.source.name ? name : previous.title,
+          source: {
+            ...previous.source,
+            version: event.version,
+            digest: `sha256:${revision.content_digest}`,
+            name
+          },
+          revision: previous.revision + 1,
+          updatedBy: event.ownerUserId,
+          updatedAt: now
+        };
+        const json = JSON.stringify(item);
+        const updated = await client.query(
+          `UPDATE collaboration_resources SET revision=$4,snapshot=$5::jsonb,updated_at=$6
+           WHERE tenant_id=$1 AND collaboration_id=$2 AND id=$3 AND revision=$7`,
+          [
+            event.tenantId,
+            previous.collaborationId,
+            previous.id,
+            item.revision,
+            json,
+            now,
+            previous.revision
+          ]
+        );
+        if (updated.rowCount !== 1) throw new Error('Resource revision changed during projection');
+        await client.query(
+          `INSERT INTO collaboration_resource_revisions
+             (tenant_id,collaboration_id,resource_id,revision,snapshot)
+           VALUES ($1,$2,$3,$4,$5::jsonb)`,
+          [event.tenantId, previous.collaborationId, previous.id, item.revision, json]
+        );
+        await client.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended('collaboration-events:' || $1,0))",
+          [previous.collaborationId]
+        );
+        await client.query(
+          `INSERT INTO collaboration_events (collaboration_id,seq,type,payload,occurred_at)
+           VALUES ($1,(SELECT COALESCE(MAX(seq),0)+1 FROM collaboration_events WHERE collaboration_id=$1),'collaboration.resource.updated',$2::jsonb,$3)`,
+          [
+            previous.collaborationId,
+            JSON.stringify({ resourceId: previous.id, revision: item.revision, kind: item.kind }),
+            now
+          ]
+        );
+      }
+      return rows.rows.length < limit;
     });
   }
 

@@ -1,6 +1,10 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
-import type { StandardPluginService, StandardRevision } from '@keeco/plugin-platform';
+import {
+  StandardPluginError,
+  type StandardPluginService,
+  type StandardRevision
+} from '@keeco/plugin-platform';
 import {
   boundStandardPackage,
   boundStandardRevision,
@@ -8,6 +12,12 @@ import {
   standardMarketBinding
 } from './plugin-market-standard.js';
 import type { StandardMarketSnapshot } from './plugin-market-standard.js';
+import type { BundledPluginDocument } from './bundled-plugin-catalog.js';
+import { projectDisplay } from './plugin-market-display.js';
+import {
+  reconcileStandardMarketCatalog,
+  standardMarketRelease
+} from './standard-market-catalog-projection.js';
 import {
   allowedQuery,
   assertTenantContext,
@@ -40,6 +50,10 @@ export interface MarketCatalogOptions {
   authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
   standard?: StandardPluginService | null;
+  bundled?: (actor: {
+    tenantId: string;
+    userId: string;
+  }) => Promise<readonly BundledPluginDocument[]>;
 }
 
 /** Old catalog rows can claim installability even though no package binding exists. */
@@ -146,6 +160,20 @@ function catalogDisplay(
   };
 }
 
+async function readableStandardRevisions(
+  standard: StandardPluginService | null | undefined,
+  actor: { tenantId: string; userId: string },
+  canRead: boolean
+): Promise<StandardRevision[]> {
+  if (!standard || !canRead) return [];
+  try {
+    return await standard.listRevisions(standardMarketActor(actor));
+  } catch (error) {
+    if (error instanceof StandardPluginError && error.code === 'unauthorized') return [];
+    throw error;
+  }
+}
+
 export function registerPluginMarketCatalog(
   app: FastifyInstance,
   options: MarketCatalogOptions
@@ -177,12 +205,44 @@ export function registerPluginMarketCatalog(
     // ------------------------------------------------------------- catalog list
     scope.get('/api/v1/plugin-market/catalog', async (request, reply) => {
       const actor = await requirePermission(request, 'workspace.access');
+      const canReadStandard = await authorize(actor, 'plugin.read');
+      const standardRevisions = await readableStandardRevisions(
+        options.standard,
+        actor,
+        canReadStandard
+      );
+      await reconcileStandardMarketCatalog(pool, actor.tenantId, standardRevisions);
       const query = allowedQuery(request, ['tenantId', 'cursor', 'pageSize']);
       const pageSize = parsePageSize(query['pageSize'], 100);
       const cursor = query['cursor'] ? PlainCursor.decode(query['cursor']) : null;
+      const bundledCatalog = (await options.bundled?.(actor)) ?? [];
+      let bundled: readonly BundledPluginDocument[] = [];
+      let dbPageSize = pageSize;
+      if (!cursor || cursor['version'] === 'bundled-v1') {
+        const offset = cursor ? cursor['offset'] : 0;
+        if (
+          typeof offset !== 'number' ||
+          !Number.isSafeInteger(offset) ||
+          offset < 0 ||
+          offset > bundledCatalog.length ||
+          (cursor && bundledCatalog.length === 0)
+        )
+          throw marketFail.cursor();
+        bundled = bundledCatalog.slice(offset, offset + pageSize);
+        dbPageSize -= bundled.length;
+        if (dbPageSize === 0) {
+          return reply.send({
+            items: bundled,
+            nextCursor: PlainCursor.encode({
+              version: 'bundled-v1',
+              offset: offset + bundled.length
+            })
+          });
+        }
+      }
       let afterNamespace = '';
       let afterPackageKey = '';
-      if (cursor) {
+      if (cursor && cursor['version'] !== 'bundled-v1') {
         if (
           cursor['version'] === 'v2' &&
           typeof cursor['sourceNamespace'] === 'string' &&
@@ -209,7 +269,7 @@ export function registerPluginMarketCatalog(
       }
       const params: unknown[] = [actor.tenantId];
       let where = 'c.tenant_id = $1';
-      if (cursor) {
+      if (cursor && cursor['version'] !== 'bundled-v1') {
         params.push(afterNamespace, afterPackageKey);
         where += ` AND (c.source_namespace, c.package_key) > ($${params.length - 1}::text, $${params.length}::text)`;
       }
@@ -220,19 +280,15 @@ export function registerPluginMarketCatalog(
            AND r.package_key=c.package_key AND r.release_id=c.release_id
            AND r.release_digest=c.release_digest
          WHERE ${where} ORDER BY c.source_namespace, c.package_key LIMIT $${params.length + 1}`,
-        [...params, pageSize + 1]
+        [...params, dbPageSize + 1]
       );
       const rows = result.rows;
-      const hasNext = rows.length > pageSize;
-      const page = hasNext ? rows.slice(0, pageSize) : rows;
+      const hasNext = rows.length > dbPageSize;
+      const page = hasNext ? rows.slice(0, dbPageSize) : rows;
       const last = page.at(-1);
-      const canReadStandard = await authorize(actor, 'plugin.read');
-      const revisions =
-        options.standard &&
-        canReadStandard &&
-        page.some((row) => standardMarketBinding(row['release_json']))
-          ? await options.standard.listRevisions(standardMarketActor(actor))
-          : [];
+      const revisions = page.some((row) => standardMarketBinding(row['release_json']))
+        ? standardRevisions
+        : [];
       const installations =
         options.standard && revisions.length > 0
           ? await options.standard.listInstallations(standardMarketActor(actor))
@@ -240,19 +296,22 @@ export function registerPluginMarketCatalog(
       const canInstall =
         (await authorize(actor, 'agent.manage')) && (await authorize(actor, 'plugin.manage'));
       return reply.send({
-        items: page.map((row) => {
-          const revision = boundStandardRevision(
-            row['release_json'],
-            String(row['package_key']),
-            revisions
-          );
-          return catalogDisplay(
-            row['display'],
-            revision,
-            revision ? installedSibling(revision, installations) : null,
-            canInstall
-          );
-        }),
+        items: [
+          ...bundled,
+          ...page.map((row) => {
+            const revision = boundStandardRevision(
+              row['release_json'],
+              String(row['package_key']),
+              revisions
+            );
+            return catalogDisplay(
+              row['display'],
+              revision,
+              revision ? installedSibling(revision, installations) : null,
+              canInstall
+            );
+          })
+        ],
         ...(hasNext && last
           ? {
               nextCursor: PlainCursor.encode({
@@ -267,7 +326,7 @@ export function registerPluginMarketCatalog(
 
     scope.get('/api/v1/plugin-market/catalog/entry', async (request, reply) => {
       const actor = await requirePermission(request, 'workspace.access');
-      const query = allowedQuery(request, ['sourceNamespace', 'packageKey']);
+      const query = allowedQuery(request, ['sourceNamespace', 'packageKey', 'packageId']);
       const namespace = requireString(
         query['sourceNamespace'],
         'Catalog entry identity is invalid.'
@@ -276,6 +335,43 @@ export function registerPluginMarketCatalog(
       if (namespace.length > 128 || packageKey.length > 256) {
         throw marketFail.invalid('Catalog entry identity is invalid.');
       }
+      const packageId = query['packageId']?.trim() ?? '';
+      if (packageId && (namespace !== 'agent-plugins' || packageId.length > 256)) {
+        throw marketFail.invalid('Exact standard package identity is invalid.');
+      }
+      const standardRevisions = await readableStandardRevisions(
+        options.standard,
+        actor,
+        await authorize(actor, 'plugin.read')
+      );
+      if (namespace === 'agent-plugins') {
+        await reconcileStandardMarketCatalog(pool, actor.tenantId, standardRevisions);
+      }
+      if (packageId) {
+        const revision = standardRevisions.find(
+          (item) => item.packageId === packageId && item.packageKey === packageKey
+        );
+        if (!revision) return reply.send({ found: false });
+        const installations = options.standard
+          ? await options.standard.listInstallations(standardMarketActor(actor))
+          : [];
+        const canInstall =
+          (await authorize(actor, 'agent.manage')) && (await authorize(actor, 'plugin.manage'));
+        return reply.send({
+          found: true,
+          document: catalogDisplay(
+            standardMarketRelease(revision).display,
+            revision,
+            installedSibling(revision, installations),
+            canInstall
+          )
+        });
+      }
+      const bundled = (await options.bundled?.(actor))?.find(
+        (item) =>
+          item.product.sourceNamespace === namespace && item.product.packageKey === packageKey
+      );
+      if (bundled) return reply.send({ found: true, document: bundled });
       const row = (
         await pool.query<QueryResultRow>(
           `SELECT c.display, r.release_json FROM plugin_market_catalog_entries c
@@ -287,9 +383,7 @@ export function registerPluginMarketCatalog(
         )
       ).rows[0];
       if (!row) return reply.send({ found: false });
-      const revision = (await authorize(actor, 'plugin.read'))
-        ? await boundStandardPackage(options.standard, actor, row['release_json'], packageKey)
-        : null;
+      const revision = boundStandardRevision(row['release_json'], packageKey, standardRevisions);
       const installations =
         revision && options.standard
           ? await options.standard.listInstallations(standardMarketActor(actor))
@@ -647,51 +741,4 @@ export function registerPluginMarketCatalog(
       });
     });
   });
-}
-
-/** Server-side release → display projection (the legacy intake built the same document). */
-function projectDisplay(
-  sourceNamespace: string,
-  packageKey: string,
-  release: Record<string, unknown>,
-  releaseId: string,
-  releaseDigest: string
-): Record<string, unknown> {
-  const product = (release['product'] as Record<string, unknown>) ?? {};
-  return {
-    schemaVersion: 'tlaic.plugin.display/v1',
-    product: {
-      sourceNamespace,
-      packageKey,
-      name: typeof product['name'] === 'string' ? product['name'] : packageKey,
-      summary: typeof product['summary'] === 'string' ? product['summary'] : '',
-      publisher: typeof product['publisher'] === 'string' ? product['publisher'] : 'KeeCo',
-      publisherOrigin: product['publisherOrigin'] === 'third-party' ? 'third-party' : 'first-party',
-      distributionSource: 'enterprise',
-      delivery: typeof product['delivery'] === 'string' ? product['delivery'] : 'remote',
-      sceneTags: Array.isArray(product['sceneTags']) ? product['sceneTags'] : [],
-      contracts: Array.isArray(product['contracts']) ? product['contracts'] : []
-    },
-    release: {
-      sourceNamespace,
-      releaseId,
-      releaseDigest,
-      version: typeof release['version'] === 'string' ? release['version'] : '1',
-      protocol: typeof product['protocol'] === 'string' ? product['protocol'] : 'http',
-      delivery: typeof product['delivery'] === 'string' ? product['delivery'] : 'remote',
-      compatibility: {},
-      permissionSummary: [],
-      publishedAt: new Date().toISOString(),
-      catalogOnly: true
-    },
-    context: { kind: 'enterprise', admission: 'listed', installation: 'not-installed' },
-    actions: [
-      {
-        code: 'install',
-        executable: false,
-        blockers: ['standard_package_binding_unavailable'],
-        targetRef: releaseDigest
-      }
-    ]
-  };
 }

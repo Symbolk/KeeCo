@@ -222,6 +222,27 @@ describe('AutomationPage interactions', () => {
     });
   });
 
+  it('sorts scheduled tasks and switches their catalog layout', () => {
+    tenant.tasks = [
+      task({ id: 'automation-b', name: 'B任务' }),
+      task({ id: 'automation-a', name: 'A任务' })
+    ];
+    const { container } = renderAutomation();
+    const list = container.querySelector('.automation-task-list');
+
+    expect(list?.getAttribute('data-layout')).toBe('list');
+    fireEvent.change(screen.getByRole('combobox', { name: '定时任务目录排序' }), {
+      target: { value: 'name' }
+    });
+    expect(
+      Array.from(list?.querySelectorAll('.catalog-item__title') ?? []).map(
+        (item) => item.textContent
+      )
+    ).toEqual(['A任务', 'B任务']);
+    fireEvent.click(screen.getByRole('button', { name: '网格' }));
+    expect(list?.getAttribute('data-layout')).toBe('grid');
+  });
+
   it('preserves an unbound paused draft when it is edited', async () => {
     tenant.tasks = [
       task({

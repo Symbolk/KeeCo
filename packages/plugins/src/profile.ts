@@ -1,0 +1,116 @@
+/**
+ * Cordis Loader entry lists. `name` is the package specifier an ecosystem row
+ * will use; `id` identifies an instance, independently of the plugin's name.
+ * Cordis resolves declared service dependencies. Only trusted modules registered
+ * by the application may resolve.
+ */
+export interface CompositionEntry {
+  readonly id: string;
+  readonly name: string;
+  /** Passed unchanged to the official Loader. */
+  readonly config?: unknown;
+  readonly disabled?: boolean;
+  /** Official Loader service isolation: true for entry-local, string for a shared realm. */
+  readonly isolate?: Readonly<Record<string, true | string>>;
+}
+
+export const platformProfile = [
+  { id: 'keeco-monitor', name: '@keeco/monitor' },
+  { id: 'keeco-agent-context', name: '@keeco/agent-context' },
+  { id: 'keeco-foundation', name: '@keeco/foundation' }
+] as const satisfies readonly CompositionEntry[];
+
+export const apiProfile = [
+  { id: 'keeco-document', name: '@keeco/document' },
+  { id: 'keeco-budget', name: '@keeco/execution-plane/budget' },
+  { id: 'keeco-orchestration', name: '@keeco/execution-plane/orchestration' },
+  { id: 'keeco-channel-registry', name: '@keeco/channels/registry' },
+  { id: 'keeco-channels', name: '@keeco/channels' },
+  ...['feishu', 'wecom', 'wechat', 'dingtalk', 'telegram'].map((provider) => ({
+    id: `keeco-channel-${provider}`,
+    name: `@keeco/channels/${provider}`
+  })),
+  { id: 'keeco-account-identity', name: '@keeco/identity/account-identity' },
+  { id: 'keeco-team-spaces', name: '@keeco/identity/team-spaces' },
+  { id: 'keeco-office', name: '@keeco/office' },
+  { id: 'keeco-native-agent-tools', name: '@keeco/execution-plane/native-tools' },
+  { id: 'keeco-execution-binding', name: '@keeco/execution-binding' },
+  { id: 'keeco-agent-driver', name: '@keeco/execution-plane/agent-driver' },
+  { id: 'keeco-agent-runs', name: '@keeco/execution-plane/agent-runs' },
+  { id: 'keeco-collaboration-work', name: '@keeco/execution-plane/collaboration-work' },
+  { id: 'KeeCoMem', name: '@keeco/memory' },
+  { id: 'KeeCoMem.workbench', name: '@keeco/memory-workbench' },
+  { id: 'keeco-automation', name: '@keeco/automation' },
+  { id: 'keeco-skills', name: '@keeco/skills' },
+  { id: 'keeco-tags', name: '@keeco/tags' },
+  { id: 'keeco-websearch', name: '@keeco/websearch' },
+  { id: 'keeco-conversion', name: '@keeco/conversion' },
+  { id: 'keeco-gateway-governed-keys', name: '@keeco/model-gateway/governed-keys' },
+  { id: 'keeco-protocol-a2a', name: '@keeco/protocol-a2a' }
+] as const satisfies readonly CompositionEntry[];
+
+export const workerProfile = [
+  { id: 'keeco-automation', name: '@keeco/automation' },
+  { id: 'keeco-office', name: '@keeco/office' }
+] as const satisfies readonly CompositionEntry[];
+
+/** Execution worker capabilities mounted in their existing isolated scopes. */
+export const workerCapabilityProfile = [
+  platformProfile[1],
+  ...apiProfile.filter((entry) =>
+    [
+      'keeco-document',
+      'keeco-budget',
+      'keeco-native-agent-tools',
+      'keeco-agent-driver',
+      'keeco-agent-runs',
+      'keeco-websearch'
+    ].includes(entry.id)
+  )
+] as const satisfies readonly CompositionEntry[];
+
+/** Per-call Office scope. It does not carry the worker's other rows. */
+export const officeScopeProfile = [
+  { id: 'keeco-office', name: '@keeco/office' }
+] as const satisfies readonly CompositionEntry[];
+
+/** The host checks these exact peer versions before any bundle is mounted. */
+export const cordisHost = {
+  cordis: '4.0.0-rc.10',
+  '@cordisjs/plugin-loader': '1.0.0-rc.7'
+} as const;
+
+export const platformBundle = {
+  id: '@keeco/platform',
+  version: '0.1.0',
+  entries: platformProfile,
+  peers: cordisHost
+} as const;
+
+export const apiBundle = {
+  id: '@keeco/api',
+  version: '0.1.0',
+  entries: apiProfile,
+  peers: cordisHost
+} as const;
+
+export const workerBundle = {
+  id: '@keeco/worker',
+  version: '0.1.0',
+  entries: workerProfile,
+  peers: cordisHost
+} as const;
+
+export const workerCapabilityBundle = {
+  id: '@keeco/worker-capabilities',
+  version: '0.1.0',
+  entries: workerCapabilityProfile,
+  peers: cordisHost
+} as const;
+
+export const officeScopeBundle = {
+  id: '@keeco/office-scope',
+  version: '0.1.0',
+  entries: officeScopeProfile,
+  peers: cordisHost
+} as const;

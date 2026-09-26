@@ -1,0 +1,102 @@
+.catalog-browse-controls {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+}
+
+.catalog-browse-controls__search-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.catalog-browse-controls__search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  width: min(100%, 480px);
+  max-width: 480px;
+  min-width: 0;
+  height: 42px;
+  padding: 0 14px;
+  color: var(--app-muted, #777780);
+  background: var(--app-surface, #fff);
+  border: 1px solid var(--app-border-soft, #e9e9ed);
+  border-radius: 8px;
+  transition: border-color 140ms ease;
+}
+
+.catalog-browse-controls__search:hover,
+.catalog-browse-controls__search:focus-within {
+  border-color: var(--app-primary, #e6174f);
+}
+
+.catalog-browse-controls__search:focus-within {
+  outline: 2px solid color-mix(in srgb, var(--app-primary, #e6174f) 18%, transparent);
+  outline-offset: 1px;
+}
+
+.catalog-browse-controls__search input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  color: var(--app-heading, #202024);
+  font: inherit;
+  font-size: 13px;
+  background: transparent;
+  border: 0;
+  outline: 0;
+}
+
+.catalog-browse-controls__search input::placeholder {
+  color: var(--app-muted, #8b8b95);
+}
+
+.catalog-browse-controls__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-inline-start: auto;
+}
+
+.catalog-browse-controls__filter-row {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.catalog-browse-controls__filters {
+  min-width: max-content;
+}
+
+.catalog-browse-controls__filters > button {
+  min-height: 34px;
+  padding-inline: 12px;
+  font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  .catalog-browse-controls__search-row {
+    flex-wrap: wrap;
+  }
+
+  .catalog-browse-controls__search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .catalog-browse-controls__actions {
+    margin-inline-start: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .catalog-browse-controls__search {
+    transition: none;
+  }
+}

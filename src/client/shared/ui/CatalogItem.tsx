@@ -1,0 +1,101 @@
+import type { KeyboardEvent, ReactNode } from 'react';
+import { ArrowUpRight } from 'lucide-react';
+import './CatalogItem.css';
+
+export interface CatalogItemData {
+  title: string;
+  description: string;
+  icon: ReactNode;
+  source: string;
+  tags?: readonly string[];
+  tagCounts?: Readonly<Record<string, number>>;
+  status?: string;
+  meta?: ReactNode;
+}
+
+export function CatalogItem({
+  item,
+  className = '',
+  actionsClassName = '',
+  footerClassName = '',
+  titleActionLabel,
+  interactionRole = 'link',
+  ariaLabel,
+  onOpen,
+  actions
+}: {
+  item: CatalogItemData;
+  className?: string;
+  actionsClassName?: string;
+  footerClassName?: string;
+  titleActionLabel?: string;
+  interactionRole?: 'link' | 'button';
+  ariaLabel?: string;
+  onOpen?: () => void;
+  actions?: ReactNode;
+}) {
+  const openOnKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!onOpen || (event.key !== 'Enter' && event.key !== ' ')) return;
+    event.preventDefault();
+    onOpen();
+  };
+
+  return (
+    <div
+      className={`catalog-item ${className}`.trim()}
+      role={onOpen ? interactionRole : undefined}
+      tabIndex={onOpen ? 0 : undefined}
+      onClick={onOpen}
+      onKeyDown={openOnKey}
+      aria-label={onOpen ? (ariaLabel ?? `查看${item.title}`) : undefined}
+    >
+      <span className="catalog-item__icon" aria-hidden="true">
+        {item.icon}
+      </span>
+      <div className="catalog-item__content">
+        <div className="catalog-item__heading">
+          {titleActionLabel && onOpen ? (
+            <button
+              type="button"
+              className="catalog-item__title catalog-item__title-button"
+              aria-label={titleActionLabel}
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpen();
+              }}
+            >
+              {item.title}
+            </button>
+          ) : (
+            <strong className="catalog-item__title">{item.title}</strong>
+          )}
+          {item.status ? <span className="catalog-item__status">{item.status}</span> : null}
+          <span className="catalog-item__source">{item.source}</span>
+        </div>
+        <p className="catalog-item__description">{item.description || '暂无描述'}</p>
+        <div className={`catalog-item__footer ${footerClassName}`.trim()}>
+          <div className="catalog-item__tags" aria-label={`${item.title}的标签`}>
+            {(item.tags ?? []).slice(0, 4).map((tag) => (
+              <span key={tag} className="catalog-item__tag market-plugin-tag">
+                {tag}
+                {(item.tagCounts?.[tag] ?? 0) > 1 ? (
+                  <span className="market-plugin-tag-count">{item.tagCounts?.[tag]}</span>
+                ) : null}
+              </span>
+            ))}
+            {(item.tags?.length ?? 0) > 4 ? (
+              <span className="catalog-item__tag">+{(item.tags?.length ?? 0) - 4}</span>
+            ) : null}
+          </div>
+          {item.meta ? <small className="catalog-item__meta">{item.meta}</small> : null}
+        </div>
+      </div>
+      <div
+        className={`catalog-item__actions ${actionsClassName}`.trim()}
+        onClick={(event) => event.stopPropagation()}
+      >
+        {actions ?? (onOpen ? <ArrowUpRight size={17} aria-hidden="true" /> : null)}
+      </div>
+    </div>
+  );
+}

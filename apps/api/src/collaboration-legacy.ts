@@ -8,7 +8,11 @@ import type {
 } from '@keeco/collaboration';
 import { roleAllowed } from '@keeco/collaboration';
 import type { SessionGuard, SessionPrincipal } from './session-auth.js';
-import { projectedLegacyRunView, toLegacyRunView } from './collaboration-ws.js';
+import {
+  projectedLegacyRunOutputDeltas,
+  projectedLegacyRunView,
+  toLegacyRunView
+} from './collaboration-ws.js';
 
 /**
  * Legacy frontend REST read models under /api/self/v1 (P06 step 1): the
@@ -621,6 +625,17 @@ export function registerCollaborationLegacyRoutes(
     }
     const page = runs.slice(0, limit);
     const last = page.at(-1);
+    const outputDeltas = await projectedLegacyRunOutputDeltas(
+      service,
+      collaborationId,
+      page.map((run) => run.id)
+    );
+    const projectedRuns = [];
+    for (const run of page)
+      projectedRuns.push({
+        ...(await projectedLegacyRunView(service, run, outputDeltas.get(run.id))),
+        message: run.prompt
+      });
     return {
       collaborationId,
       title: record.title,
@@ -629,12 +644,7 @@ export function registerCollaborationLegacyRoutes(
       triggerKind: 'interactive',
       triggerId: '',
       executionMode: 'interactive',
-      runs: await Promise.all(
-        page.map(async (run) => ({
-          ...(await projectedLegacyRunView(service, run)),
-          message: run.prompt
-        }))
-      ),
+      runs: projectedRuns,
       hasMoreRuns: runs.length > page.length,
       ...(last
         ? { nextRunCursor: { createdAt: last.createdAt.toISOString(), runId: last.id } }
@@ -672,6 +682,7 @@ export function registerCollaborationLegacyRoutes(
       name: 'collaboration.legacy.run_read',
       message: `Legacy collaboration run read model served (${collaborationId})`
     });
-    return projectedLegacyRunView(service, run);
+    const outputDeltas = await projectedLegacyRunOutputDeltas(service, collaborationId, [run.id]);
+    return projectedLegacyRunView(service, run, outputDeltas.get(run.id));
   });
 }

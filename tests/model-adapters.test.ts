@@ -649,6 +649,34 @@ describe('provider failure behavior', () => {
 });
 
 describe('streaming SSE', () => {
+  it('keeps provider reasoning separate from the public answer', async () => {
+    const mock = await mockServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.write(
+        'data: {"choices":[{"delta":{"reasoning_content":"先核对"}}]}\n\n' +
+          'data: {"choices":[{"delta":{"reasoning_content":"证据"}}]}\n\n' +
+          'data: {"choices":[{"delta":{"content":"结论"},"finish_reason":"stop"}]}\n\n' +
+          'data: [DONE]\n\n'
+      );
+      response.end();
+    });
+    const adapter = new OpenAIChatModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'GLM-5.2',
+      apiKey: 'k'
+    });
+    const deltas: ModelStreamDelta[] = [];
+    const result = await adapter.generate({
+      transcript: [{ role: 'user', content: 'hi' }],
+      tools: [],
+      stream: true,
+      onDelta: (delta) => deltas.push(delta)
+    });
+    expect(deltas).toEqual([{ reasoning: '先核对' }, { reasoning: '证据' }, { text: '结论' }]);
+    expect(result.content).toBe('结论');
+    expect(result.reasoning).toBe('先核对证据');
+  });
+
   it('assembles OpenAI chat deltas, finish_reason and usage', async () => {
     const mock = await mockServer((_request, response) => {
       response.writeHead(200, { 'content-type': 'text/event-stream' });

@@ -12,8 +12,7 @@ const sharedMock = vi.hoisted(() => ({
   useSelfQuota: vi.fn(),
   useCreateAaasAgentRequest: vi.fn(),
   useCollaborationRuns: vi.fn(),
-  useAaasMineAgents: vi.fn(),
-  useAaasDiscoverAgents: vi.fn(),
+  useAaasAgents: vi.fn(),
   useSelfSkills: vi.fn(),
   useSelfPluginCatalog: vi.fn(),
   usePluginMarketOffers: vi.fn(),
@@ -30,8 +29,7 @@ vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
     useSelfQuota: sharedMock.useSelfQuota,
     useCreateAaasAgentRequest: sharedMock.useCreateAaasAgentRequest,
     useCollaborationRuns: sharedMock.useCollaborationRuns,
-    useAaasMineAgents: sharedMock.useAaasMineAgents,
-    useAaasDiscoverAgents: sharedMock.useAaasDiscoverAgents,
+    useAaasAgents: sharedMock.useAaasAgents,
     useSelfSkills: sharedMock.useSelfSkills,
     useSelfPluginCatalog: sharedMock.useSelfPluginCatalog,
     usePluginMarketOffers: sharedMock.usePluginMarketOffers,
@@ -126,8 +124,7 @@ describe('AppLayout', () => {
       isLoading: false,
       isError: false
     });
-    sharedMock.useAaasMineAgents.mockReturnValue({ data: [], isLoading: false });
-    sharedMock.useAaasDiscoverAgents.mockReturnValue({ data: [], isLoading: false });
+    sharedMock.useAaasAgents.mockReturnValue({ data: [], isLoading: false });
     sharedMock.useSelfSkills.mockReturnValue({ data: [], isLoading: false });
     sharedMock.useSelfPluginCatalog.mockReturnValue({ data: [], isLoading: false });
     sharedMock.usePluginMarketOffers.mockReturnValue({ data: { items: [] }, isLoading: false });
@@ -184,6 +181,14 @@ describe('AppLayout', () => {
     );
   }
 
+  it('gives the desktop its own application navigation without a second shell', () => {
+    const { container } = renderAt('/');
+    expect(screen.getByText('Deck child')).toBeTruthy();
+    expect(container.querySelector('.app-site-shell-os-desktop')).toBeTruthy();
+    expect(container.querySelector('.app-site-header')).toBeNull();
+    expect(screen.queryByRole('complementary', { name: '业务导航' })).toBeNull();
+  });
+
   it('renders an app page without a global create-agent action in the header', () => {
     renderAt('/market');
 
@@ -196,7 +201,7 @@ describe('AppLayout', () => {
   });
 
   it('keeps the Deck account row without rendering the independent-site navigation', async () => {
-    const { container } = renderAt('/');
+    const { container } = renderAt('/?prompt=');
 
     expect(screen.getByText('Deck child')).toBeTruthy();
     const header = container.querySelector('.app-site-header');
@@ -337,7 +342,7 @@ describe('AppLayout', () => {
     expect(startNewCollaboration).toHaveBeenCalledTimes(1);
   });
 
-  it('returns to a new collaboration from the sidebar logo while a collaboration route is open', async () => {
+  it('returns to the desktop from the sidebar logo without starting a new collaboration', async () => {
     const startNewCollaboration = vi.fn();
 
     function CollaborationRailChild() {
@@ -369,7 +374,8 @@ describe('AppLayout', () => {
     );
 
     fireEvent.click(container.querySelector('.app-app-sidebar-logo') as HTMLAnchorElement);
-    expect(startNewCollaboration).toHaveBeenCalledTimes(1);
+    expect(startNewCollaboration).not.toHaveBeenCalled();
+    expect(container.querySelector('.app-site-shell-os-desktop')).toBeTruthy();
   });
 
   it('opens personal center and documentation from the account card', async () => {
@@ -502,8 +508,7 @@ describe('AppLayout', () => {
   it.each([
     ['/market/agent', '智能体编辑器'],
     ['/market/workflow', '工作流编辑器'],
-    ['/market/skill', '技能详情'],
-    ['/market/plugin', '插件详情']
+    ['/market/skill', '技能详情']
   ])('hides the business sidebar on focused market surface %s', (path, label) => {
     const { container } = renderAt(path);
 
@@ -575,7 +580,7 @@ describe('AppLayout', () => {
   });
 
   it('locks the pushed conversation pane and closes from the dismiss veil', () => {
-    const { container } = renderAt('/');
+    const { container } = renderAt('/?prompt=');
 
     fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }));
     expect(document.getElementById('app-app-sidebar')?.className.includes('is-mobile-open')).toBe(
@@ -597,7 +602,7 @@ describe('AppLayout', () => {
       mutate: persist,
       isPending: false
     });
-    renderAt('/');
+    renderAt('/?prompt=');
 
     const sidebar = screen.getByRole('complementary', { name: '业务导航' });
     const settingsLink = within(sidebar).getByRole('link', { name: '设置' });
@@ -670,7 +675,7 @@ describe('AppLayout', () => {
     const nav = await waitFor(() => within(sidebar).getByRole('navigation', { name: '设置分类' }));
     expect(within(page).queryByRole('heading', { name: '协作' })).toBeNull();
     expect(within(page).queryByRole('navigation', { name: '设置分类' })).toBeNull();
-    const expectedSections = ['外观', '协作', '插件', '渠道绑定', '账号与安全', '关于'];
+    const expectedSections = ['外观', '协作', '渠道绑定', '账号与安全', '关于'];
     expect(
       within(nav)
         .getAllByRole('button')
@@ -684,13 +689,9 @@ describe('AppLayout', () => {
     );
 
     expect(within(page).getByText('界面语言')).toBeTruthy();
-    expect(within(page).getAllByRole('button', { name: /跟随系统|明亮|暗色/ }).length).toBe(3);
-
-    fireEvent.click(within(nav).getByRole('button', { name: '插件' }));
-    expect(within(page).getByRole('region', { name: '默认插件' })).toBeTruthy();
-    expect(within(page).getByRole('textbox', { name: '搜索插件市场' })).toBeTruthy();
-    expect(within(page).queryByRole('button', { name: '选择插件' })).toBeNull();
-    expect(within(page).queryByRole('dialog')).toBeNull();
+    expect(within(page).getAllByRole('button', { name: /跟随系统|明亮|暗色/ }).length).toBe(5);
+    expect(within(page).getByRole('region', { name: '应用风格' })).toBeTruthy();
+    expect(within(nav).queryByRole('button', { name: '插件' })).toBeNull();
 
     fireEvent.click(within(nav).getByRole('button', { name: '账号与安全' }));
     expect(within(page).getByText('张小明')).toBeTruthy();
@@ -796,17 +797,19 @@ describe('AppLayout', () => {
 
     const sidebar = screen.getByRole('complementary', { name: '业务导航' });
     expect(sidebar.className.includes('is-collapsed')).toBe(false);
-    expect(within(sidebar).getByText('KeeCo')).toBeTruthy();
-    const brandMark = sidebar.querySelector('.app-app-sidebar-mark');
-    expect(sidebar.querySelector('.app-app-sidebar-mark-well')).toBeTruthy();
-    expect(brandMark?.getAttribute('src') ?? '').toMatch(/keeco\.png/);
-    expect(brandMark?.getAttribute('src') ?? '').not.toMatch(/keeco-logo/);
+    expect(sidebar.querySelector('.app-app-sidebar-lockup-light')?.getAttribute('src')).toBe(
+      '/logo.svg'
+    );
+    expect(sidebar.querySelector('.app-app-sidebar-lockup-dark')?.getAttribute('src')).toBe(
+      '/logo-dark.svg'
+    );
+    expect(sidebar.querySelector('.app-app-sidebar-mark')).toBeNull();
     expect(within(sidebar).getByRole('button', { name: '搜索' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '折叠侧栏' }));
     expect(sidebar.className.includes('is-collapsed')).toBe(true);
     expect(window.localStorage.getItem('tlaic.app.sidebar-collapsed')).toBe('1');
-    expect(within(sidebar).queryByText('KeeCo')).toBeNull();
+    expect(sidebar.querySelector('.app-app-sidebar-lockup')).toBeNull();
     expect(sidebar.querySelector('.app-app-sidebar-mark')?.getAttribute('src') ?? '').toMatch(
       /keeco\.png/
     );
@@ -922,7 +925,7 @@ describe('AppLayout', () => {
       refreshUser: vi.fn()
     });
 
-    const { container } = renderAt('/');
+    const { container } = renderAt('/?prompt=');
 
     expect(screen.getByText('Deck child')).toBeTruthy();
     expect(container.querySelector('.app-site-shell-deck-home')).toBeTruthy();
@@ -971,7 +974,7 @@ describe('AppLayout', () => {
 
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
     const drawer = await screen.findByRole('dialog', { name: '平台菜单' });
-    fireEvent.click(within(drawer).getByRole('link', { name: '集市' }));
+    fireEvent.click(within(drawer).getByRole('link', { name: '插件•技能' }));
 
     expect(await screen.findByText('智能体 child')).toBeTruthy();
     await waitFor(() => expect(container.querySelector('.app-sandbox-control-group')).toBeNull());
@@ -985,7 +988,7 @@ describe('AppLayout', () => {
 
     const sidebar = await screen.findByRole('dialog', { name: '平台菜单' });
     const navigation = within(sidebar).getByRole('navigation', { name: '平台菜单' });
-    expect(within(navigation).getByRole('link', { name: '集市' })).toBeTruthy();
+    expect(within(navigation).getByRole('link', { name: '插件•技能' })).toBeTruthy();
     expect(within(navigation).queryByRole('link', { name: '模型' })).toBeNull();
     expect(within(sidebar).queryByRole('link', { name: 'KeeCo' })).toBeNull();
     expect(within(sidebar).queryByPlaceholderText('搜索智能体、能力或场景...')).toBeNull();

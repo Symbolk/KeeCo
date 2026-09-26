@@ -65,7 +65,10 @@ for (const backend of ['memory', 'pg'] as const) {
       }
     });
 
-    function service(sideEffect: SideEffect = 'idempotent') {
+    function service(
+      sideEffect: SideEffect = 'idempotent',
+      sideEffectForInput?: (input: Readonly<Record<string, unknown>>) => SideEffect
+    ) {
       return new AgentRunService({
         store,
         scope: principal,
@@ -78,6 +81,7 @@ for (const backend of ['memory', 'pg'] as const) {
               id: 'approval.write',
               version: '1.0.0',
               sideEffect,
+              ...(sideEffectForInput ? { sideEffectForInput } : {}),
               async run(input) {
                 effects++;
                 return { text: input.text };
@@ -316,6 +320,60 @@ for (const backend of ['memory', 'pg'] as const) {
       const full = await waiting('full_access');
       expect(full.call.approval).toBeNull();
       expect(effects).toBe(2);
+    });
+
+    it('classifies each operation before approval and preserves previously approved calls', async () => {
+      const classify = (input: Readonly<Record<string, unknown>>): SideEffect =>
+        input['text'] === 'read' ? 'none' : 'idempotent';
+      const api = service('idempotent', classify);
+      const submit = async (prompt: string) => {
+        const result = await api.submit(
+          {
+            idempotencyKey: randomBytes(12).toString('hex'),
+            prompt: `[use-tool] ${prompt}`,
+            tools: ['approval.write'],
+            approvalMode: 'on_demand'
+          },
+          { principal }
+        );
+        if (result.outcome !== 'created') throw new Error('Submission not created');
+        await api.drain();
+        const call = (await store.listCalls(result.run.id)).find((row) => row.kind === 'tool');
+        if (!call) throw new Error('Tool intent missing');
+        return call;
+      };
+      const read = await submit('read');
+      expect(read.sideEffect).toBe('none');
+      expect(read.approval).toBeNull();
+      expect(effects).toBe(1);
+
+      const write = await submit('write');
+      expect(write.sideEffect).toBe('idempotent');
+      expect(write.approval?.status).toBe('pending');
+      expect(effects).toBe(1);
+      await store.decideApproval(decision(write));
+      await api.drain();
+      expect(effects).toBe(2);
+
+      const legacy = service();
+      const oldRun = await legacy.submit(
+        {
+          idempotencyKey: randomBytes(12).toString('hex'),
+          prompt: '[use-tool] read',
+          tools: ['approval.write'],
+          approvalMode: 'on_demand'
+        },
+        { principal }
+      );
+      if (oldRun.outcome !== 'created') throw new Error('Legacy submission not created');
+      await legacy.drain();
+      const oldCall = (await store.listCalls(oldRun.run.id)).find((row) => row.kind === 'tool');
+      if (!oldCall) throw new Error('Legacy tool intent missing');
+      expect(oldCall.sideEffect).toBe('idempotent');
+      await store.decideApproval(decision(oldCall));
+      await api.drain();
+      expect(effects).toBe(3);
+      expect((await store.getRun(oldRun.run.id))?.status).toBe('succeeded');
     });
 
     it('binds policy to idempotency and honors the server-owned policy', async () => {

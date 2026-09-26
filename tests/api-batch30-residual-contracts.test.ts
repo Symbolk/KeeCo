@@ -169,10 +169,14 @@ const contracts: ContractCase[] = [
     body: { sandbox: null, available: false }
   },
   {
+    // Migrated from the honest 503 to a real persisted create: an empty body
+    // now fails strict validation instead of answering unavailability.
     method: 'POST',
     url: '/api/self/v1/aaas/requests',
-    status: 503,
-    body: { error: { code: 'aaas_unavailable', message: expect.any(String) } }
+    status: 400,
+    body: {
+      error: { code: 'invalid_request', message: 'A title and description are required.' }
+    }
   },
   {
     method: 'POST',

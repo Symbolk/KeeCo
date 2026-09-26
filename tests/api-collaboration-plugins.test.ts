@@ -2,6 +2,8 @@ import type { AgentPluginView, PluginAudience } from '@keeco/agent-platform';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { registerCollaborationPluginRoutes } from '../apps/api/src/collaboration-plugins.js';
+import { configSchema } from '@keeco/config';
+import { buildApp } from '../apps/api/src/app.js';
 
 const cleanup: Array<() => Promise<unknown>> = [];
 afterEach(async () => {
@@ -38,6 +40,15 @@ async function server(catalog: Parameters<typeof registerCollaborationPluginRout
 }
 
 describe('collaboration plugin catalog route', () => {
+  it('is registered by the API composition root on the canonical and frontend paths', async () => {
+    const built = await buildApp(configSchema.parse({ logging: { level: 'silent' } }));
+    cleanup.push(() => built.app.close());
+    for (const url of ['/api/v1/collaboration-plugins', '/api/runtime/v1/collaboration-plugins']) {
+      const response = await built.app.inject({ url });
+      expect(response.statusCode).toBe(401);
+    }
+  });
+
   it('projects live plugin facts to the unchanged frontend contract on both paths', async () => {
     const audiences: PluginAudience[] = [];
     const app = await server({

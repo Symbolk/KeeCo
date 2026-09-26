@@ -86,6 +86,13 @@ export function CollaborationPluginPanel({
 }: CollaborationPluginPanelProps) {
   const [selectedStepId, setSelectedStepId] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+  const [undoRevision, setUndoRevision] = useState<{
+    runId: string;
+    stepId: string;
+    revision: number;
+    attachPluginIds: string[];
+    detachPluginIds: string[];
+  } | null>(null);
   const [inspecting, setInspecting] = useState<ExecutionPluginCatalogItemView | null>(null);
   const inspectPlugin = onInspectPlugin ?? setInspecting;
   const readOnly = run?.presentation?.lifecycle === 'terminal';
@@ -134,6 +141,7 @@ export function CollaborationPluginPanel({
   useEffect(() => {
     setSelectedStepId('');
     setSuccessMessage('');
+    setUndoRevision(null);
     setInspecting(null);
   }, [run?.runId]);
 
@@ -163,7 +171,7 @@ export function CollaborationPluginPanel({
     if (!run || readOnly || !group.catalog.canRevise || revise.isPending) return;
     setSuccessMessage('');
     try {
-      await revise.mutateAsync({
+      const result = await revise.mutateAsync({
         collaborationId: run.collaborationId,
         runId: run.runId,
         stepId: group.stepId,
@@ -172,9 +180,45 @@ export function CollaborationPluginPanel({
         attachPluginIds,
         detachPluginIds
       });
+      if (result?.group?.catalog) {
+        setUndoRevision({
+          runId: run.runId,
+          stepId: group.stepId,
+          revision: result.group.catalog.revision,
+          attachPluginIds: detachPluginIds,
+          detachPluginIds: attachPluginIds
+        });
+      }
       setSuccessMessage(message);
     } catch {
       // The mutation refreshes the catalog after a revision conflict.
+    }
+  }
+
+  async function restorePreviousSelection() {
+    if (!run || !undoRevision || readOnly || revise.isPending) return;
+    const current = groups.find((group) => group.stepId === undoRevision.stepId);
+    if (
+      undoRevision.runId !== run.runId ||
+      !current?.catalog.canRevise ||
+      current.catalog.revision !== undoRevision.revision
+    )
+      return;
+    try {
+      await revise.mutateAsync({
+        collaborationId: run.collaborationId,
+        runId: run.runId,
+        stepId: current.stepId,
+        expectedRevision: current.catalog.revision,
+        revisionToken: current.catalog.revisionToken,
+        attachPluginIds: undoRevision.attachPluginIds,
+        detachPluginIds: undoRevision.detachPluginIds
+      });
+      setUndoRevision(null);
+      setSuccessMessage('已恢复上一个插件组合；已经发生的调用仍保留在执行记录中。');
+    } catch {
+      setUndoRevision(null);
+      setSuccessMessage('');
     }
   }
 
@@ -196,7 +240,32 @@ export function CollaborationPluginPanel({
       ) : null}
 
       <main hidden={Boolean(detailPlugin)} className="plugin-combination-main">
-        {successMessage ? <Alert type="success" showIcon title={successMessage} /> : null}
+        {successMessage ? (
+          <Alert
+            type="success"
+            showIcon
+            title={successMessage}
+            action={
+              undoRevision && !readOnly ? (
+                <Button
+                  size="small"
+                  disabled={
+                    revise.isPending ||
+                    !groups.find(
+                      (group) =>
+                        group.stepId === undoRevision.stepId &&
+                        group.catalog.canRevise &&
+                        group.catalog.revision === undoRevision.revision
+                    )
+                  }
+                  onClick={() => void restorePreviousSelection()}
+                >
+                  恢复上一个组合
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : null}
         {revise.error ? <Alert type="warning" showIcon title="插件列表已更新，请重试" /> : null}
         {plugins.error ? <Alert type="warning" showIcon title="执行步骤插件加载失败" /> : null}
         {catalog.error && selectedRunPluginIds.length ? (

@@ -212,13 +212,37 @@
 .office-preview-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
+  gap: 2px;
+  min-width: 0;
+  max-width: calc(100% - 150px);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.office-preview-actions::-webkit-scrollbar {
+  display: none;
 }
 .office-preview-actions .ant-btn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 8px;
   color: var(--app-muted, #64748b);
   font-weight: 400;
   box-shadow: none;
+}
+.office-preview-actions .ant-btn:hover:not(:disabled) {
+  color: var(--app-primary, #7c3aed);
+  background: var(--app-primary-soft, #f5f1fe);
+}
+.office-preview-actions .ant-btn[aria-label='关闭文档预览'] {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--app-surface, #fff);
 }
 
 /* Proposal review rail for non-slide documents. PPT review lives directly on
@@ -297,6 +321,12 @@
   background: color-mix(in srgb, var(--app-surface-soft, #f4f5f8) 65%, var(--app-surface, #fff));
   overflow: auto;
   overscroll-behavior: contain;
+}
+.office-document-editor.is-docked .office-preview-stage:has(.office-source-editor) {
+  align-items: stretch;
+  padding: 0;
+  overflow: hidden;
+  background: var(--app-surface, #fff);
 }
 .office-preview-canvas {
   width: 100%;

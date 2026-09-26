@@ -32,7 +32,7 @@
       "path": "../../packages/protocol-acp"
     },
     {
-      "path": "../../packages/automation"
+      "path": "../../packages/plugins"
     }
   ]
 }

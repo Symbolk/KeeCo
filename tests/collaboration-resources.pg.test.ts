@@ -10,7 +10,8 @@ import { CollaborationResourceService, type SaveResourceRequest } from '@keeco/c
 import {
   DocumentResourceSources,
   DocumentHostAttachments,
-  PgCollaborationResources
+  PgCollaborationResources,
+  PgCollaborationResourceProjection
 } from '@keeco/execution-plane';
 import { PgDocumentStore, documentDigest, type DocumentActor } from '@keeco/document';
 import { ArtifactService, InMemoryBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
@@ -401,6 +402,74 @@ describePg('collaboration resource catalog and independent source authorities', 
       expect(
         (await service.history(owner.actor, cid, first.id, 6)).map((row) => row.revision)
       ).toEqual([5, 4, 3, 2, 1]);
+      // A human Document commit queues catalog convergence in the same DB
+      // transaction. A catalog event failure must roll back the derived update
+      // while leaving the revision job retryable across the next drain.
+      await pool.query(`CREATE FUNCTION reject_document_resource_event() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.type='collaboration.resource.updated' THEN RAISE EXCEPTION 'injected document projection fault'; END IF; RETURN NEW; END; $$;
+        CREATE TRIGGER reject_document_resource_event BEFORE INSERT ON collaboration_events FOR EACH ROW EXECUTE FUNCTION reject_document_resource_event()`);
+      const thirdDigest = await seedDocument(owner.actor, 3, 'human revision after catalog save');
+      const documentProjection = new PgCollaborationResourceProjection(
+        pool,
+        service,
+        async () => true,
+        store
+      );
+      await documentProjection.drain(64);
+      expect(
+        (
+          await service.list(owner.actor, {
+            collaborationId: cid,
+            kind: '',
+            query: '',
+            offset: 0,
+            limit: 10
+          })
+        ).data.find((resource) => resource.id === first.id)?.source.version
+      ).toBe(2);
+      expect(
+        Number(
+          (
+            await pool.query(
+              `SELECT failures FROM document_resource_projection_jobs
+               WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id='shared-document-id' AND version=3`,
+              [owner.actor.tenantId, owner.actor.userId]
+            )
+          ).rows[0]?.failures ?? 0
+        )
+      ).toBeGreaterThan(0);
+      await pool.query('DROP TRIGGER reject_document_resource_event ON collaboration_events');
+      await pool.query(
+        `UPDATE document_resource_projection_jobs SET available_at=now()
+         WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id='shared-document-id' AND version=3`,
+        [owner.actor.tenantId, owner.actor.userId]
+      );
+      await documentProjection.drain(64);
+      const synchronized = (
+        await service.list(owner.actor, {
+          collaborationId: cid,
+          kind: '',
+          query: '',
+          offset: 0,
+          limit: 10
+        })
+      ).data.find((resource) => resource.id === first.id)!;
+      expect(synchronized).toMatchObject({
+        revision: 56,
+        title: advanced.title,
+        source: { version: 3, digest: thirdDigest },
+        updatedBy: owner.actor.userId
+      });
+      await documentProjection.drain(64);
+      expect((await service.history(owner.actor, cid, first.id))[0]).toEqual(synchronized);
+      expect(
+        (
+          await pool.query(
+            `SELECT count(*) FROM document_resource_projection_jobs
+             WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id='shared-document-id' AND version=3`,
+            [owner.actor.tenantId, owner.actor.userId]
+          )
+        ).rows[0].count
+      ).toBe('0');
       await pool.query(
         'ALTER TABLE collaboration_resources RENAME TO resources_temporarily_unavailable'
       );

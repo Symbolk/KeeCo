@@ -17,6 +17,7 @@ export interface ModelToolSpec {
 /** Incremental SSE text or tool-call fragment. Adapters omit unused fields. */
 export interface ModelStreamDelta {
   text?: string;
+  reasoning?: string;
   toolCall?: {
     index: number;
     id?: string;

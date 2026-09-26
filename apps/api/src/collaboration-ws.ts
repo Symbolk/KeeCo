@@ -1,5 +1,9 @@
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
+import { OFFICE_PLUGIN_KEY } from '@keeco/execution-plane';
+import { parseSkillUpgradeDecision } from '@keeco/skills';
+import { grantFromWire, validGrant, type DocumentStore } from '@keeco/document';
+import { reviewScopeValid } from '@keeco/office';
 import { runSubmitSchema } from '@keeco/contracts';
 const modelParameterRequestSchema = runSubmitSchema.pick({
   thinkingEffort: true,
@@ -18,6 +22,7 @@ import type {
   EntryPlanRef,
   OuterRunRecord,
   OuterRuntimeModeBinding,
+  OfficeRunReview,
   OuterStatus
 } from '@keeco/collaboration';
 import {
@@ -116,12 +121,21 @@ export interface SessionRevalidation {
 export interface CollaborationWebSocketOptions {
   service: CollaborationService;
   monitor: MonitorService;
+  /** Owner-scoped revision authority for browser-selected Office grants. */
+  documentStore?: DocumentStore | null;
   /**
    * Non-blocking execution kick (R09): run submissions and commands kick the
    * app's single-flight pump instead of dispatching inline, so a slow model
    * never stalls this connection's serialized command pipeline.
    */
   kickExecution: () => void;
+  /** An exact human reply is checked by the Skills domain; models cannot decide it. */
+  decideSkillUpgrade?: (input: {
+    tenantId: string;
+    userId: string;
+    collaborationId: string;
+    content: string;
+  }) => Promise<void>;
   /** Resolve a user-scoped wire selection to an executable semantic binding. */
   resolveRuntimeMode?: (input: {
     tenantId: string | null;
@@ -166,7 +180,13 @@ function asRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
-function entryPlanPlugins(
+const LEGACY_OFFICE_PLUGIN_KEY = 'keeco.office.office';
+
+function normalizeLegacyPluginKey(id: string): string {
+  return id === LEGACY_OFFICE_PLUGIN_KEY ? OFFICE_PLUGIN_KEY : id;
+}
+
+export function entryPlanPlugins(
   value: unknown
 ): Parameters<CollaborationService['draftPlan']>[0]['plugins'] | null {
   const strings = (items: unknown): items is string[] =>
@@ -188,11 +208,14 @@ function entryPlanPlugins(
       return null;
     agentOverrides.push({
       agentId: entry['agentId'],
-      addPluginIds: entry['addPluginIds'],
-      excludePluginIds: entry['excludePluginIds']
+      addPluginIds: entry['addPluginIds'].map(normalizeLegacyPluginKey),
+      excludePluginIds: entry['excludePluginIds'].map(normalizeLegacyPluginKey)
     });
   }
-  return { collaborationPluginIds: input['collaborationPluginIds'], agentOverrides };
+  return {
+    collaborationPluginIds: input['collaborationPluginIds'].map(normalizeLegacyPluginKey),
+    agentOverrides
+  };
 }
 
 function text(value: unknown): string {
@@ -294,10 +317,71 @@ function allowedActions(status: OuterStatus): string[] {
  * the durable interactionId, the run version as expectedVersion and the
  * server-issued decision digests the client echoes on approval.decide.
  */
+interface LegacyOutputDelta {
+  sequence: number;
+  kind: 'answer' | 'reasoning' | 'message';
+  turn: number;
+  text: string;
+  createdAt: string;
+}
+
+/** Rebuild the message-surface stream from durable events after a page reload. */
+export async function projectedLegacyRunOutputDeltas(
+  service: CollaborationService,
+  collaborationId: string,
+  runIds: readonly string[]
+): Promise<Map<string, Map<string, LegacyOutputDelta[]>>> {
+  const requested = new Set(runIds);
+  const byRun = new Map<string, Map<string, LegacyOutputDelta[]>>();
+  if (!requested.size) return byRun;
+  let cursor = 0;
+  let head: number | undefined;
+  for (;;) {
+    const page = await service.listEvents(collaborationId, cursor, 500);
+    head ??= page.head;
+    for (const event of page.events) {
+      if (event.type !== 'output.delta') continue;
+      const payload = event.payload;
+      const runId = payload['runId'];
+      const stepId = payload['stepId'];
+      const kind = payload['channel'];
+      const turn = payload['turn'];
+      const text = payload['delta'];
+      if (
+        typeof runId !== 'string' ||
+        !requested.has(runId) ||
+        typeof stepId !== 'string' ||
+        !stepId ||
+        !['answer', 'reasoning', 'message'].includes(String(kind)) ||
+        typeof turn !== 'number' ||
+        !Number.isSafeInteger(turn) ||
+        turn < 1 ||
+        typeof text !== 'string' ||
+        !text
+      )
+        continue;
+      const steps = byRun.get(runId) ?? new Map<string, LegacyOutputDelta[]>();
+      const deltas = steps.get(stepId) ?? [];
+      deltas.push({
+        sequence: event.seq,
+        kind: kind as LegacyOutputDelta['kind'],
+        turn,
+        text,
+        createdAt: event.occurredAt.toISOString()
+      });
+      steps.set(stepId, deltas);
+      byRun.set(runId, steps);
+    }
+    if (!page.events.length || page.cursor >= head) return byRun;
+    cursor = page.cursor;
+  }
+}
+
 export function toLegacyRunView(
   run: OuterRunRecord,
   observation?: CollaborationRunObservation | null,
-  answer?: string
+  answer?: string,
+  outputDeltas?: Map<string, LegacyOutputDelta[]>
 ): Record<string, unknown> {
   const presentation = PRESENTATION_BY_STATUS[run.status];
   const waiting = run.waiting;
@@ -392,6 +476,19 @@ export function toLegacyRunView(
     steps: [],
     usage: { modelCalls: 0, toolCalls: 0, attempts: run.attemptCount },
     ...(observation ?? {}),
+    ...(outputDeltas
+      ? {
+          steps: (observation?.steps ?? []).map((step) => ({
+            ...step,
+            ...(outputDeltas.get(step.id)?.length
+              ? { outputDeltas: outputDeltas.get(step.id) }
+              : {})
+          })),
+          ...(outputDeltas.get('planning')?.length
+            ? { planningOutputDeltas: outputDeltas.get('planning') }
+            : {})
+        }
+      : {}),
     ...(run.branches ? { agents: run.branches.map((branch) => branch.agentId) } : {}),
     ...(run.failure ? { failure: run.failure } : {}),
     ...(answer ? { result: { answer } } : {}),
@@ -406,7 +503,8 @@ export function toLegacyRunView(
 /** Read the durable inner-run answer for both live and history projections. */
 export async function projectedLegacyRunView(
   service: CollaborationService,
-  run: OuterRunRecord
+  run: OuterRunRecord,
+  outputDeltas?: Map<string, LegacyOutputDelta[]>
 ): Promise<Record<string, unknown>> {
   const [observation, outcome, pluginAdmission] = await Promise.all([
     service.runObservations(run.id),
@@ -416,7 +514,7 @@ export async function projectedLegacyRunView(
     service.confirmedPluginAdmission(run)
   ]);
   return {
-    ...toLegacyRunView(run, observation, outcome?.answer),
+    ...toLegacyRunView(run, observation, outcome?.answer, outputDeltas),
     ...(pluginAdmission
       ? {
           plugins: pluginAdmission.selection,
@@ -808,12 +906,48 @@ export function registerCollaborationWebSockets(
   const {
     service,
     monitor,
+    documentStore,
     kickExecution,
     resolveRuntimeMode,
     resolveComposerAgents,
     sessionRevalidation,
     workspaceId = 'default'
   } = options;
+  const sealOfficeReviews = async (
+    raw: unknown,
+    actor: { tenantId: string; userId: string } | null
+  ): Promise<OfficeRunReview[] | null> => {
+    if (raw === undefined) return [];
+    if (!Array.isArray(raw) || raw.length > 17) return null;
+    const reviews: OfficeRunReview[] = [];
+    const seen = new Set<string>();
+    for (const item of raw) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+      const entry = item as Record<string, unknown>;
+      if (entry['contract'] === 'harness.knowledge.v1') continue;
+      const grant = grantFromWire(item);
+      if (!grant || !validGrant(grant) || !reviewScopeValid(grant)) return null;
+      const identity = JSON.stringify(grant);
+      if (seen.has(identity)) return null;
+      seen.add(identity);
+      reviews.push(grant);
+    }
+    if (reviews.length > 16 || (reviews.length > 0 && (!actor || !documentStore))) return null;
+    for (const review of reviews) {
+      try {
+        const current = await documentStore!.readDocument(actor!, review.documentId, 0);
+        if (
+          current.version !== review.version ||
+          current.digest !== review.digest ||
+          current.format !== review.format
+        )
+          return null;
+      } catch {
+        return null;
+      }
+    }
+    return reviews;
+  };
   const canRead = async (
     request: import('node:http').IncomingMessage,
     collaborationId: string
@@ -1472,6 +1606,18 @@ export function registerCollaborationWebSockets(
           );
           return;
         }
+        const officeReviews = await sealOfficeReviews(
+          input['grants'] ?? payload['grants'],
+          principal ? { tenantId: principal.user.tenantId, userId: principal.user.id } : null
+        );
+        if (officeReviews === null) {
+          rejectCommand(
+            command,
+            'office_grant_invalid',
+            'selected Document revision is invalid or stale'
+          );
+          return;
+        }
         // The unchanged composer inserts `@Agent Name` but its tag parser
         // removes only `@Agent`, then omits the structured ID. Recover only
         // that provable truncation against the live installed-Agent catalog.
@@ -1607,12 +1753,65 @@ export function registerCollaborationWebSockets(
           rejectCommand(command, 'forbidden', deniedSubmit);
           return;
         }
+        if (
+          type === 'message.send' &&
+          principal &&
+          options.decideSkillUpgrade &&
+          parseSkillUpgradeDecision(prompt)
+        ) {
+          try {
+            const sourceRun = (await service.listOuterRuns(collaborationId, 1))[0];
+            if (!sourceRun) throw new Error('Skill upgrade collaboration run is missing');
+            const posted = await service.postMessage({
+              collaborationId,
+              type: 'decision',
+              authorType: 'human',
+              authorId: actorId,
+              content: prompt
+            });
+            if (posted.outcome !== 'posted') throw new Error(posted.reason);
+            await options.decideSkillUpgrade({
+              tenantId: principal.user.tenantId,
+              userId: principal.user.id,
+              collaborationId,
+              content: prompt
+            });
+            ack(command, {
+              accepted: true,
+              created: true,
+              collaborationId,
+              inputId: posted.message.id,
+              messageId: posted.message.id,
+              requestedMode: 'queue',
+              delivery: 'next_turn',
+              status: 'applied',
+              sourceRunId: sourceRun.id,
+              targetRunId: sourceRun.id,
+              createdAt: nowIso()
+            });
+          } catch (error) {
+            rejectCommand(
+              command,
+              'skill_upgrade_refused',
+              error instanceof Error ? error.message : 'Skill upgrade decision failed'
+            );
+          }
+          return;
+        }
         // message.send during a waiting_input run answers it instead of
         // opening a second task — that is the only steering our model defines.
         if (type === 'message.send') {
           const active = await service.listOuterRuns(collaborationId, 32);
           const waiting = active.find((run) => run.status === 'waiting_input');
           if (waiting) {
+            if (officeReviews.length > 0) {
+              rejectCommand(
+                command,
+                'office_grant_immutable',
+                'selected Document cannot change a waiting run'
+              );
+              return;
+            }
             if (selectedPlugins) {
               const admitted = await service.confirmedPluginAdmission(waiting);
               if (
@@ -1681,6 +1880,14 @@ export function registerCollaborationWebSockets(
           return;
         }
         const requestKey = text(payload['requestKey']).trim() || id;
+        if (officeReviews.length > 0 && selectedAgents?.length && capabilityMode) {
+          rejectCommand(
+            command,
+            'office_grant_plan_unsupported',
+            'selected Document requires a direct collaboration run'
+          );
+          return;
+        }
         if (selectedAgents?.length && (capabilityMode === 'manual' || capabilityMode === 'auto')) {
           const drafted = await service.draftPlan({
             collaborationId,
@@ -1759,6 +1966,7 @@ export function registerCollaborationWebSockets(
           collaborationId,
           requestKey,
           prompt,
+          ...(officeReviews.length ? { officeReviews } : {}),
           ...(modelPreference ? { modelPreference } : {}),
           ...(parameterOptions.data.thinkingEffort
             ? { thinkingEffort: parameterOptions.data.thinkingEffort }
@@ -1964,6 +2172,18 @@ export function registerCollaborationWebSockets(
         const clientMessageId = text(payload['clientMessageId']);
         const appendInput = asRecord(payload['input']);
         const appendText = text(appendInput['text']).trim();
+        const officeReviews = await sealOfficeReviews(
+          appendInput['grants'],
+          principal ? { tenantId: principal.user.tenantId, userId: principal.user.id } : null
+        );
+        if (officeReviews === null) {
+          rejectCommand(
+            command,
+            'office_grant_invalid',
+            'selected Document revision is invalid or stale'
+          );
+          return;
+        }
         const expectedRunId = text(envelope['runId']).trim();
         if (
           !['steer', 'queue', 'auto'].includes(mode) ||
@@ -2037,6 +2257,14 @@ export function registerCollaborationWebSockets(
         };
         const target = await waitingTarget();
         if (target && target.status === 'waiting_input' && target.waiting?.kind !== 'approval') {
+          if (officeReviews.length > 0) {
+            rejectCommand(
+              command,
+              'office_grant_immutable',
+              'selected Document cannot change a waiting run'
+            );
+            return;
+          }
           if (selectedPlugins || capabilityMode) {
             const admitted = await service.confirmedPluginAdmission(target);
             if (
@@ -2119,6 +2347,14 @@ export function registerCollaborationWebSockets(
           return;
         }
         const requestKey = clientMessageId || id;
+        if (officeReviews.length > 0 && selectedAgents?.length && capabilityMode) {
+          rejectCommand(
+            command,
+            'office_grant_plan_unsupported',
+            'selected Document requires a direct collaboration run'
+          );
+          return;
+        }
         if (selectedAgents?.length && (capabilityMode === 'manual' || capabilityMode === 'auto')) {
           const drafted = await service.draftPlan({
             collaborationId,
@@ -2195,6 +2431,7 @@ export function registerCollaborationWebSockets(
           collaborationId,
           requestKey,
           prompt: appendText,
+          ...(officeReviews.length ? { officeReviews } : {}),
           ...(selectedAgents ? { agents: selectedAgents } : {}),
           ...(modelPreference ? { modelPreference } : {}),
           ...(parameterOptions.data.thinkingEffort

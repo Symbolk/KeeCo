@@ -7,6 +7,8 @@
   },
   "include": ["src/**/*.ts"],
   "references": [
+    { "path": "../memory" },
+    { "path": "../websearch" },
     {
       "path": "../agent-platform"
     },

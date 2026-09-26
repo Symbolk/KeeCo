@@ -261,6 +261,7 @@ export class PgSkillStore implements SkillStore {
       revisionNumber: number
     ) => Omit<SkillRevisionRecord, 'revisionNumber' | 'tenantId' | 'skillId'>;
     skipIfLatestDigest?: string;
+    expectedLatestRevisionId?: string;
   }): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }> {
     const client = await this.pool.connect();
     try {
@@ -269,6 +270,11 @@ export class PgSkillStore implements SkillStore {
       if (skill.status !== 'active') {
         throw new SkillError('skill_archived', 'archived skills accept no new revisions');
       }
+      if (
+        input.expectedLatestRevisionId !== undefined &&
+        skill.latestRevisionId !== input.expectedLatestRevisionId
+      )
+        throw new SkillError('skill_conflict', 'Skill latest revision changed');
       if (
         input.skipIfLatestDigest !== undefined &&
         skill.latestRevisionDigest === input.skipIfLatestDigest &&

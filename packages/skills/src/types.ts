@@ -12,6 +12,7 @@ export type RevisionStatus = 'ready' | 'needs_resolution';
 export type SkillErrorCode =
   | 'skill_not_found'
   | 'skill_key_conflict'
+  | 'skill_conflict'
   | 'invalid_skill'
   | 'invalid_manifest'
   | 'invalid_revision'

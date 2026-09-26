@@ -6,6 +6,15 @@
 
 **整体重构入口：[系统级重构与迁移总计划](docs/plans/2026-09-17-system-refactoring.md)。** 覆盖 S0—S4：基础收口与盘点、原生运行时和导入、平台服务、Document 与企业部署、数据切换及 Go 全面退役；标明各阶段状态、交付物和验收条件。
 
+**当前重点：Cordis、能力与可回滚组合。** 普通 Cordis 插件提供能力，组合通过 profile 与不可变修订生成原生 preset；依赖激活、服务隔离和卸载使用官方机制。API 基础插件已接入批量装配，能力替换、候选失败清理和历史组合重新挂载已有定向验证。生产发布持久化、历史代码归档及调度切换仍待接续，开发者用法见[能力插件与组合](packages/plugins/README.md)。
+
+**插件底座重写进度（2026-09-26）：** API 与 CLI Worker 已用有序、版本化 bundle 解析各自的 Cordis profile，启动前核对 Cordis/Loader peer 版本；系统状态返回配置修订 ID。市场中的受信插件只有在实际激活完成后才报告 `active`，释放也有显式过渡态。持久发布记录固定代码制品引用与摘要；Run 提交事务封存发布 ID 和代际，静态节点遇到已发布组合时拒绝接单。节点按精确版本装载、旧 Run 排空、跨进程热切换与自动回滚仍待实现，详见[架构当前状态](docs/architecture.md)。
+
+标准 Skill/MCP 安装已有持久生命周期恢复：API 重启后自动清理中断的新版本激活，并在封存 Run 排空后继续完成释放；多个 API 实例对同一安装串行清理。旧版本启用流程没有持有跨进程锁，其遗留的 `activating` 状态仍须显式恢复；释放失败仍保持可见并需显式处理。此处不代表发布级热回滚已完成。
+使用标准插件生命周期时，数据库连接池至少配置两个连接，以便释放锁和 owner 清理并行使用。
+
+**核心能力插件接入：** Document、渠道提供者/运行、Budget、Agent Loop 与 Orchestration 已接入官方 Cordis；API/Worker 复用执行与预算工厂，原领域账本和授权保持为权威。预算当前覆盖执行边界、限流和费用记账；钉钉当前仅发送。范围、卸载及回滚边界见[核心能力插件接入](docs/plans/2026-09-25-core-capability-plugins.md)。
+
 **个人多设备与端云协作（设计待实施）：** 单一入口为[多端统一产品及实施规格](docs/plans/2026-09-22-multi-device-product-spec.md)。扫码连接后自动检查新设备缺项，确认后补齐云模型配置并按授权同步更新；已有配置默认保留。共享会话、记忆、成果及审批，按轮选择手机/电脑/企业执行；连接自己的设备与邀请他人协作分别授权。规格包含逐状态体验、具体契约/事务边界、源码接入映射、D0—D5 交付与 U01—U16 验收。模型全部在云端，受信官方 Cordis 插件提供增量能力，原前端保持不变，真实多端功能仍待实现。
 
 工程展开见[基于 Cordis 插件的设备互联技术方案](docs/plans/2026-09-23-cordis-device-network-design.md)：每台电脑/个人服务器独立安装，默认扫码或设备码配对、WebRTC 自动直连及中继兜底，SSH 为可选服务器入口。多个设备进入协作仍是同一个用户；方案明确插件职责、现成组件、最小代码增量、安装与负载预算及实机验收门槛。
@@ -162,6 +171,7 @@ src/client/               原前端（app/admin/shared + Vite/TS/Vitest 工具�
 packages/contracts/       wire schema 与类型
 packages/config/          YAML 配置
 packages/monitor/         有界诊断采集
+packages/plugins/         Cordis Loader 装配清单（API / worker profile）
 packages/storage/         PostgreSQL 与迁移
 packages/agent-runtime/   Run 账本、Agent Loop、执行平面与恢复
 packages/imports/         生态清单静态检查与记录

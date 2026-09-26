@@ -1882,11 +1882,24 @@ describe('Collaboration Runtime Channel', () => {
       runId: 'run-delta',
       sequence: 2,
       occurredAt: '2026-08-18T12:00:01Z',
+      payload: { stepId: 'step-1', index: 1, turn: 1, channel: 'reasoning', delta: '先核对' }
+    });
+    socket.receive({
+      version: 1,
+      kind: 'event',
+      type: 'output.delta',
+      id: 'event-3',
+      scope: 'collaboration',
+      collaborationId: 'collaboration-delta',
+      runId: 'run-delta',
+      sequence: 3,
+      occurredAt: '2026-08-18T12:00:02Z',
       payload: { stepId: 'step-1', index: 1, turn: 1, channel: 'answer', delta: '实时内容' }
     });
 
     expect(runs.at(-1)?.steps[0]?.outputDeltas).toEqual([
-      expect.objectContaining({ sequence: 1, text: '实时内容' })
+      expect.objectContaining({ sequence: 2, kind: 'reasoning', text: '先核对' }),
+      expect.objectContaining({ sequence: 3, kind: 'answer', text: '实时内容' })
     ]);
   });
 
@@ -1964,6 +1977,66 @@ describe('Collaboration Runtime Channel', () => {
     expect(
       channel.snapshot('collaboration-activity-upsert', 'run-activity-upsert')?.steps[0]
     ).toMatchObject({ agentLoop: { turns: [{ steps: [{ revision: 2, status: 'succeeded' }] }] } });
+  });
+
+  it('moves an upgraded tool activity from the run lane into its model step', async () => {
+    vi.stubGlobal('WebSocket', FakeWebSocket as unknown as typeof WebSocket);
+    const channel = new CollaborationRuntimeChannel();
+    channel.subscribe('collaboration-tool-owner', { onRun: vi.fn() });
+    const socket = FakeWebSocket.instances[0]!;
+    socket.open();
+    await vi.waitFor(() =>
+      expect(
+        sentCommands(socket).some((command) => command.type === 'collaboration.subscribe')
+      ).toBe(true)
+    );
+    acknowledge(
+      socket,
+      sentCommands(socket).find((command) => command.type === 'collaboration.subscribe')!
+    );
+    const run = activityConversation('collaboration-tool-owner', 'run-tool-owner');
+    const legacy = activityPayload(1, 'running').activity;
+    run.activities = [
+      {
+        scope: 'run',
+        activityId: legacy.activityId,
+        parentActivityId: 'run:native',
+        revision: legacy.revision,
+        kind: legacy.kind,
+        status: legacy.status,
+        subject: legacy.subject,
+        operation: legacy.operation,
+        title: legacy.title,
+        surfaces: legacy.surfaces
+      } as CollaborationRunActivityView
+    ];
+    socket.receive({
+      version: 1,
+      kind: 'event',
+      type: 'run.snapshot',
+      id: 'tool-owner-snapshot',
+      scope: 'collaboration',
+      collaborationId: run.collaborationId,
+      runId: run.runId,
+      sequence: 1,
+      payload: run
+    });
+    socket.receive({
+      version: 1,
+      kind: 'event',
+      type: 'activity.upsert',
+      id: 'tool-owner-upsert',
+      scope: 'collaboration',
+      collaborationId: run.collaborationId,
+      runId: run.runId,
+      sequence: 2,
+      payload: { ...activityPayload(2, 'succeeded'), scope: 'step', epoch: 1 }
+    });
+    const current = channel.snapshot(run.collaborationId, run.runId);
+    expect(current?.activities).toEqual([]);
+    expect(current?.steps[0]?.agentLoop?.turns[0]?.steps).toMatchObject([
+      { activityId: 'activity-public-1', status: 'succeeded', revision: 2 }
+    ]);
   });
 
   it('buffers an activity event that arrives before its recovery snapshot', async () => {
@@ -2070,7 +2143,7 @@ describe('Collaboration Runtime Channel', () => {
       expect.objectContaining({ kind: 'skill', status: 'succeeded', revision: 2 })
     ]);
     expect(final.steps[2]?.outputDeltas).toEqual([
-      expect.objectContaining({ sequence: 1, text: '正在汇总两位智能体的结果。' })
+      expect.objectContaining({ sequence: 8, text: '正在汇总两位智能体的结果。' })
     ]);
     expect(
       sessionStorage.getItem(`tlaic.collaboration-runtime.cursor.${goldenCollaborationId}`)

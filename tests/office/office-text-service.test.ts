@@ -55,6 +55,99 @@ type Response = {
 };
 
 describe('source documents through the Office and Document authority', () => {
+  test('sealed code selection denies out-of-range and global replacement writes', async () => {
+    const { service, files } = setup();
+    files.set('selected.ts', Buffer.from('alpha beta alpha'));
+    const opened = (await service.invoke(
+      actor,
+      'open',
+      JSON.stringify({ attachmentId: 'selected.ts' }),
+      'open-selected'
+    )) as Response;
+    const context = {
+      actor,
+      installationId: 'collaboration:test',
+      callId: 'selected-edit',
+      turnId: 'attempt-1',
+      source: 'model' as const,
+      reviews: [
+        {
+          documentId: opened.documentId,
+          version: opened.version,
+          digest: opened.digest,
+          format: 'code',
+          startCharacter: 0,
+          endCharacter: 5
+        }
+      ]
+    };
+    const attempt = (commands: unknown[], key: string) =>
+      service.invokeWithContext(
+        { ...context, callId: key },
+        'transact',
+        JSON.stringify({
+          documentId: opened.documentId,
+          baseVersion: opened.version,
+          baseDigest: opened.digest,
+          commands
+        }),
+        key
+      );
+    await expect(
+      attempt(
+        [
+          {
+            type: 'patchSourceRange',
+            startCharacter: 11,
+            endCharacter: 16,
+            expectedText: 'alpha',
+            replacement: 'gamma'
+          }
+        ],
+        'outside'
+      )
+    ).rejects.toMatchObject({ code: 'review_scope_denied' });
+    await expect(
+      attempt(
+        [{ type: 'replaceSourceText', find: 'alpha', replacement: 'gamma', expectedMatches: 2 }],
+        'global'
+      )
+    ).rejects.toMatchObject({ code: 'review_scope_denied' });
+    const saved = (await attempt(
+      [
+        {
+          type: 'patchSourceRange',
+          startCharacter: 0,
+          endCharacter: 5,
+          expectedText: 'alpha',
+          replacement: 'gamma'
+        }
+      ],
+      'inside'
+    )) as Response;
+    expect(saved.version).toBe(opened.version + 1);
+    const inspected = (await service.invoke(
+      actor,
+      'inspect',
+      JSON.stringify({ documentId: opened.documentId }),
+      ''
+    )) as Response;
+    expect(inspected.metadata?.['text']).toBe('gamma beta alpha');
+    await expect(
+      attempt(
+        [
+          {
+            type: 'patchSourceRange',
+            startCharacter: 0,
+            endCharacter: 5,
+            expectedText: 'gamma',
+            replacement: 'delta'
+          }
+        ],
+        'stale'
+      )
+    ).rejects.toMatchObject({ code: 'review_scope_denied' });
+  });
   test('creates, edits, inspects history, undoes and exports Markdown', async () => {
     const { service, store, files } = setup();
     const created = (await service.invoke(

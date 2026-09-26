@@ -4,15 +4,16 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@cordisjs/plugin-loader": "1.0.0-rc.7",
     "@keeco/contracts": "0.1.0",
     "@keeco/config": "0.1.0",
     "@keeco/storage": "0.1.0",
     "@keeco/agent-runtime": "0.1.0",
     "@keeco/execution-plane": "0.1.0",
     "@keeco/identity": "0.1.0",
+    "@keeco/plugins": "0.1.0",
     "@keeco/protocol-acp": "0.1.0",
     "@keeco/secrets": "0.1.0",
-    "cordis": "4.0.0-rc.10",
-    "@keeco/automation": "0.1.0"
+    "cordis": "4.0.0-rc.10"
   }
 }

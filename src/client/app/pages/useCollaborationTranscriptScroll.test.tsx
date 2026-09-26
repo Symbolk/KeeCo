@@ -62,8 +62,16 @@ function Transcript({
   id = 'collaboration-1',
   revision = 'first',
   hidden = false,
-  historyKey = 'recent'
+  historyKey = 'recent',
+  onRender
+}: {
+  id?: string;
+  revision?: string;
+  hidden?: boolean;
+  historyKey?: string;
+  onRender?: () => void;
 }) {
+  onRender?.();
   const scroll = useCollaborationTranscriptScroll({
     collaborationId: id,
     revision,
@@ -112,6 +120,16 @@ function mutate(node: Node) {
 }
 
 describe('collaboration transcript reading position', () => {
+  it('does not dispatch a state update for repeated layout observations at the latest output', () => {
+    const onRender = vi.fn();
+    render(<Transcript onRender={onRender} />);
+    const log = screen.getByRole('log');
+    geometry(log);
+    const rendered = onRender.mock.calls.length;
+    for (let index = 0; index < 10; index++) resize(log.firstElementChild!);
+    expect(onRender).toHaveBeenCalledTimes(rendered);
+  });
+
   it('anchors prepended history to the latest reading position while retaining genuine new progress', () => {
     const { rerender } = render(<Transcript />);
     const log = screen.getByRole('log');

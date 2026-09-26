@@ -92,6 +92,7 @@ import {
   type ReactNode
 } from 'react';
 import { Navigate, useBlocker, useNavigate, useSearchParams } from 'react-router-dom';
+import { useDesktopWindow } from '../../workspace/DesktopWindowContext';
 import { ProPageContainer } from '@tlaic/shared/ui';
 import { PluginCompositionSelector } from '../../pluginMarket';
 import {
@@ -873,7 +874,12 @@ function AuthoringWorkbench({
   const configuredAgentPlugins =
     target.kind === 'agent' ? (agentDraftQuery.data?.spec.pluginBindings ?? []) : [];
   const hasConfiguredPlugins = configuredAgentPlugins.some(({ id }) => id.startsWith('plugin-'));
-  const hasConfiguredSkills = configuredAgentPlugins.some(({ id }) => id.startsWith('skill-'));
+  const hasConfiguredSkills =
+    configuredAgentPlugins.some(({ id }) => id.startsWith('skill-')) ||
+    (target.kind === 'agent' &&
+      Boolean(
+        agentDraftQuery.data?.spec.dependencyRequirements.some(({ kind }) => kind === 'skill')
+      ));
   const pluginsQuery = useAgentPlugins({
     enabled: surface === 'admin' && (forceCanvas || pluginCatalogRequested || hasConfiguredPlugins)
   });
@@ -889,15 +895,9 @@ function AuthoringWorkbench({
   const pluginCatalog = surface === 'market' ? selfPluginsQuery : pluginsQuery;
   const skillCatalog = surface === 'market' ? selfSkillsQuery : skillsQuery;
   const pluginResources = useMemo(() => {
-    const resources = buildWorkflowPluginResources(
-      pluginCatalog.data ?? [],
-      skillCatalog.data ?? []
-    );
+    const resources = buildWorkflowPluginResources(pluginCatalog.data ?? []);
 
-    const additionalResources = buildWorkflowPluginResources(
-      pluginsQuery.data ?? [],
-      skillsQuery.data ?? []
-    );
+    const additionalResources = buildWorkflowPluginResources(pluginsQuery.data ?? []);
 
     resources.push(...additionalResources);
 
@@ -917,14 +917,11 @@ function AuthoringWorkbench({
     return resources;
   }, [
     pluginCatalog.data,
-    skillCatalog.data,
     pluginsQuery.data,
-    skillsQuery.data,
     securityMaterial.available,
     securityMaterial.definitionRevisionDigest
   ]);
-  const pluginResourceLoadFailures =
-    Number(Boolean(pluginCatalog.error)) + Number(Boolean(skillCatalog.error));
+  const pluginResourceLoadFailures = Number(Boolean(pluginCatalog.error));
   const pluginResourcesError =
     pluginResourceLoadFailures === 0
       ? undefined
@@ -1132,7 +1129,17 @@ function AuthoringWorkbench({
   }
 
   const hasUnsavedChanges = draftDirty || editorDirty || updateDraftPending || updateEditorPending;
-  const navigationBlocker = useBlocker(hasUnsavedChanges);
+  const desktopWindow = useDesktopWindow();
+  const navigationBlocker = useBlocker(
+    ({ nextLocation }) =>
+      hasUnsavedChanges &&
+      !desktopWindow?.preservesDestination(nextLocation.pathname, nextLocation.search)
+  );
+  useEffect(() => {
+    desktopWindow?.setCloseWarning(
+      hasUnsavedChanges ? '此窗口包含未保存的修改。关闭后这些修改会丢失。' : undefined
+    );
+  }, [desktopWindow, hasUnsavedChanges]);
   const hasAgentCallNodes = spec?.graph.nodes.some(({ kind }) => kind === 'AgentCall') ?? false;
   const hasSubWorkflowNodes = spec?.graph.nodes.some(({ kind }) => kind === 'SubWorkflow') ?? false;
   const callableAgentCandidates = useMemo(

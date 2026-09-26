@@ -16,6 +16,7 @@ import {
   Presentation,
   Play,
   RefreshCw,
+  Save,
   Sparkles,
   X
 } from 'lucide-react';
@@ -343,7 +344,17 @@ export function OfficeDocumentEditor({
   ...source
 }: Props) {
   const session = useOfficeSession(source);
-  const { document, loading, busy, error, dirty, conflict, uncertain, awaitingRefresh } = session;
+  const {
+    document,
+    loading,
+    busy,
+    error,
+    dirty,
+    conflict,
+    uncertain,
+    awaitingRefresh,
+    sourceRebasePending
+  } = session;
   const [slideCursor, setSlideCursor] = useState({ index: 0, id: '' });
   const [zoom, setZoom] = useState(100);
   const [thumbnailsVisible, setThumbnailsVisible] = useState(true);
@@ -428,7 +439,7 @@ export function OfficeDocumentEditor({
       label: page.title
     });
   }, [document?.generation, dirty, busy]);
-  const locked = Boolean(busy || conflict || uncertain || awaitingRefresh);
+  const locked = Boolean(busy || conflict || uncertain || awaitingRefresh || sourceRebasePending);
   const label = `第 ${index + 1} 页：${slide?.elements.find((item) => item.text)?.text || '幻灯片'}`;
   const completeTarget = (
     value: Partial<OfficeSelection>,
@@ -588,9 +599,15 @@ export function OfficeDocumentEditor({
   }, [focusRequest?.id, document?.documentId, document?.version, document?.digest]);
   useEffect(() => {
     let active = true;
-    setPreview(undefined);
     setRenderError('');
-    if (format !== 'pptx' || !slide) return;
+    if (format !== 'pptx' || !slide) {
+      setPreview(undefined);
+      return;
+    }
+    // A new revision of the same slide can take seconds to render. Keep the
+    // previous SVG mounted so the editable canvas and any local text overlay
+    // stay visible until the replacement arrives. A different slide never
+    // uses this preview because `svg` is selected by slide ID above.
     void renderSlide(slide.slideId)
       .then((view) => {
         if (active) setPreview({ slideId: slide.slideId, svg: view });
@@ -884,6 +901,7 @@ export function OfficeDocumentEditor({
           <strong title={document?.name ?? source.name}>{document?.name ?? source.name}</strong>
           <small>
             {meta}
+            {document ? ` · v${document.version}` : ''}
             {dirty ? ' · 未保存' : ''}
             {awaitingRefresh ? ' · 已保存，待刷新' : ''}
           </small>
@@ -913,32 +931,96 @@ export function OfficeDocumentEditor({
               }
               disabled={dirty || locked}
               onClick={() => onRequestAgentEdit(target, targetAnnotations)}
+            />
+          ) : null}
+          {document && format !== 'pdf' && !sourceFormat ? (
+            <OfficeSuiteToolbar
+              session={session}
+              zoom={zoom}
+              presentation={format === 'pptx'}
+              fitWidth={fitWordWidth}
+              onFitWidth={
+                format === 'docx' ? () => setManualWordZoomDocumentId(undefined) : undefined
+              }
+              onZoom={(value) => {
+                setZoom(value);
+                if (format === 'docx') setManualWordZoomDocumentId(document.documentId);
+              }}
             >
-              {selection.region ? '引用区域' : pdfSourceReference ? '引用页面' : 'AI 修改'}
-            </Button>
+              {format === 'pptx' && slides.length > 0 ? (
+                <div className="office-slide-view-controls">
+                  <button
+                    type="button"
+                    aria-label={thumbnailsVisible ? '收起缩略图' : '展开缩略图'}
+                    title={thumbnailsVisible ? '收起缩略图' : '展开缩略图'}
+                    aria-pressed={thumbnailsVisible}
+                    onClick={() => setThumbnailsVisible((value) => !value)}
+                  >
+                    <PanelLeft size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="上一页幻灯片"
+                    title="上一页幻灯片"
+                    disabled={index === 0}
+                    onClick={() => {
+                      setSlideIndex(index - 1);
+                      setSelection({});
+                    }}
+                  >
+                    <ChevronLeft size={15} />
+                  </button>
+                  <span className="office-slide-position" aria-live="polite">
+                    {index + 1} / {slides.length}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="下一页幻灯片"
+                    title="下一页幻灯片"
+                    disabled={index === slides.length - 1}
+                    onClick={() => {
+                      setSlideIndex(index + 1);
+                      setSelection({});
+                    }}
+                  >
+                    <ChevronRight size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={toolsVisible ? '收起编辑工具' : '展开编辑工具'}
+                    title={toolsVisible ? '收起编辑工具' : '展开编辑工具'}
+                    aria-pressed={toolsVisible}
+                    onClick={() => setToolsVisible((value) => !value)}
+                  >
+                    <PanelTop size={15} />
+                  </button>
+                </div>
+              ) : null}
+            </OfficeSuiteToolbar>
           ) : null}
           {format === 'pptx' && slides.length ? (
             <Button
               size="small"
               type="text"
               icon={<Play size={14} />}
+              aria-label="放映"
+              title="放映幻灯片"
               disabled={locked || dirty}
               onClick={() => setPresenting(true)}
-            >
-              放映
-            </Button>
+            />
           ) : null}
           {dirty || uncertain ? (
             <Button
               size="small"
-              type="primary"
+              type="text"
+              className="office-save-action"
+              aria-label={uncertain ? '确认保存结果' : '保存'}
+              title={uncertain ? '确认保存结果' : '保存文档'}
               loading={busy === 'transact'}
-              disabled={conflict || Boolean(busy)}
+              disabled={conflict || Boolean(busy) || sourceRebasePending}
               onClick={() => void (uncertain ? session.retryPending() : session.save())}
-              icon={<Check size={14} />}
-            >
-              {uncertain ? '确认结果' : '保存'}
-            </Button>
+              icon={<Save size={14} />}
+            />
           ) : null}
           {document ? (
             <Button
@@ -946,13 +1028,11 @@ export function OfficeDocumentEditor({
               type="text"
               size="small"
               aria-label="查看文档版本"
-              title="查看文档版本"
+              title={`查看文档版本 v${document.version}`}
               aria-expanded={historyVisible}
               onClick={() => setHistoryDocumentId(historyVisible ? undefined : document.documentId)}
               icon={<History size={14} />}
-            >
-              v{document.version}
-            </Button>
+            />
           ) : null}
           {document ? (
             <Button
@@ -985,6 +1065,7 @@ export function OfficeDocumentEditor({
             type="text"
             size="small"
             aria-label="关闭文档预览"
+            title="关闭文档预览"
             onClick={() => {
               if (session.canLeave()) onClose();
             }}
@@ -1001,67 +1082,6 @@ export function OfficeDocumentEditor({
             historyButton.current?.focus();
           }}
         />
-      ) : null}
-      {document && format !== 'pdf' && !sourceFormat ? (
-        <OfficeSuiteToolbar
-          session={session}
-          zoom={zoom}
-          presentation={format === 'pptx'}
-          fitWidth={fitWordWidth}
-          onFitWidth={format === 'docx' ? () => setManualWordZoomDocumentId(undefined) : undefined}
-          onZoom={(value) => {
-            setZoom(value);
-            if (format === 'docx') setManualWordZoomDocumentId(document.documentId);
-          }}
-        >
-          {format === 'pptx' && slides.length > 0 ? (
-            <div className="office-slide-view-controls">
-              <button
-                type="button"
-                aria-label={thumbnailsVisible ? '收起缩略图' : '展开缩略图'}
-                title={thumbnailsVisible ? '收起缩略图' : '展开缩略图'}
-                aria-pressed={thumbnailsVisible}
-                onClick={() => setThumbnailsVisible((value) => !value)}
-              >
-                <PanelLeft size={15} />
-              </button>
-              <button
-                type="button"
-                aria-label="上一页幻灯片"
-                disabled={index === 0}
-                onClick={() => {
-                  setSlideIndex(index - 1);
-                  setSelection({});
-                }}
-              >
-                <ChevronLeft size={15} />
-              </button>
-              <span className="office-slide-position" aria-live="polite">
-                {index + 1} / {slides.length}
-              </span>
-              <button
-                type="button"
-                aria-label="下一页幻灯片"
-                disabled={index === slides.length - 1}
-                onClick={() => {
-                  setSlideIndex(index + 1);
-                  setSelection({});
-                }}
-              >
-                <ChevronRight size={15} />
-              </button>
-              <button
-                type="button"
-                aria-label={toolsVisible ? '收起编辑工具' : '展开编辑工具'}
-                title={toolsVisible ? '收起编辑工具' : '展开编辑工具'}
-                aria-pressed={toolsVisible}
-                onClick={() => setToolsVisible((value) => !value)}
-              >
-                <PanelTop size={15} />
-              </button>
-            </div>
-          ) : null}
-        </OfficeSuiteToolbar>
       ) : null}
       {presenting ? (
         <OfficeSlideShow

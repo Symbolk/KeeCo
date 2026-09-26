@@ -43,36 +43,40 @@ describe('admin form controls', () => {
     );
   });
 
-  it('uses outlined Ant Design form controls with the default 6px radius', () => {
+  it('uses system geometry with the original outlined form fallback', () => {
     expect(adminAppSource).toMatch(/variant="outlined"/);
     expect(adminAppSource).toMatch(/controlHeight:\s*32/);
     expect(adminAppSource).toMatch(/borderRadius:\s*6/);
     expect(adminAppSource).toMatch(/Input:\s*stockFormControlTokens/);
     expect(adminAppSource).toMatch(/Button:\s*stockButtonTokens/);
     expect(formControlStyles).toMatch(
-      /\.self-theme \.admin-console-shell \.ant-input-affix-wrapper[\s\S]*border-radius:\s*6px\s*!important/
+      /\.self-theme \.admin-console-shell \.ant-input-affix-wrapper[\s\S]*border-radius:\s*var\(--system-control-radius, 6px\)\s*!important/
     );
     expect(dataProTableStyles).toMatch(
-      /\.data-pro-table \.ant-pro-table-search \.ant-input-affix-wrapper[\s\S]*border-radius:\s*6px\s*!important/
+      /\.data-pro-table \.ant-pro-table-search \.ant-input-affix-wrapper[\s\S]*border-radius:\s*var\(--system-control-radius, 6px\)\s*!important/
     );
   });
 
   it('sizes query, toolbar, and form actions one step down from the previous 38px controls', () => {
     expect(adminAppSource).toMatch(/controlHeightLG:\s*32/);
     expect(adminAppSource).toMatch(/stockButtonTokens[\s\S]*controlHeight:\s*32/);
-    expect(formControlStyles).toMatch(/\.ant-pro-table-search \.ant-btn[\s\S]*height:\s*32px/);
     expect(formControlStyles).toMatch(
-      /\.ant-pro-table-list-toolbar \.ant-btn:not\(\.ant-btn-icon-only\)[\s\S]*height:\s*32px/
+      /\.ant-pro-table-search \.ant-btn[\s\S]*height:\s*var\(--system-control-height, 32px\)/
     );
     expect(formControlStyles).toMatch(
-      /\.tm-form-actions \.ant-btn:not\(\.ant-btn-sm\):not\(\.ant-btn-icon-only\)[\s\S]*height:\s*32px/
+      /\.ant-pro-table-list-toolbar \.ant-btn:not\(\.ant-btn-icon-only\)[\s\S]*height:\s*var\(--system-control-height, 32px\)/
     );
-    expect(formControlStyles).toMatch(/\.app-table-query-actions \.ant-btn[\s\S]*height:\s*32px/);
     expect(formControlStyles).toMatch(
-      /\.app-table-toolbar\s+\.ant-btn:not\(\.ant-btn-sm\):not\(\.ant-btn-icon-only\)[\s\S]*height:\s*32px/
+      /\.tm-form-actions \.ant-btn:not\(\.ant-btn-sm\):not\(\.ant-btn-icon-only\)[\s\S]*height:\s*var\(--system-control-height, 32px\)/
+    );
+    expect(formControlStyles).toMatch(
+      /\.app-table-query-actions \.ant-btn[\s\S]*height:\s*var\(--system-control-height, 32px\)/
+    );
+    expect(formControlStyles).toMatch(
+      /\.app-table-toolbar\s+\.ant-btn:not\(\.ant-btn-sm\):not\(\.ant-btn-icon-only\)[\s\S]*height:\s*var\(--system-control-height, 32px\)/
     );
     expect(dataProTableStyles).toMatch(
-      /\.data-pro-table \.ant-pro-table-search \.ant-btn-lg[\s\S]*height:\s*32px/
+      /\.data-pro-table \.ant-pro-table-search \.ant-btn-lg[\s\S]*height:\s*var\(--system-control-height, 32px\)/
     );
   });
 

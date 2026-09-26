@@ -1,10 +1,19 @@
+import { Context } from 'cordis';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { loadConfig, type AppConfig } from '@keeco/config';
+import { configSchema, loadConfig, type AppConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { PgRunStore, type ModelClient } from '@keeco/agent-runtime';
 import { composeExecutionWorker } from '@keeco/execution-plane';
+import {
+  cordisHost,
+  openComposition,
+  resolveProfile,
+  workerBundle,
+  workerCapabilityBundle,
+  type Composition
+} from '@keeco/plugins';
 
 /**
  * O06/P17 independent execution worker: the same domain service, store
@@ -136,14 +145,29 @@ describe.skipIf(!hasDatabase)('O06 execution worker (PostgreSQL)', () => {
   it('refuses composition without a database (a worker without the ledger is not a worker)', async () => {
     const config = await makeConfig();
     await expect(
-      composeExecutionWorker({ config: { ...config, database: null }, trustedLocal: true })
+      composeExecutionWorker({
+        context: new Context(),
+        config: { ...config, database: null },
+        trustedLocal: true
+      })
     ).rejects.toThrow(/requires database/);
+  });
+
+  it('refuses an Office-enabled worker without an application Cordis mount', async () => {
+    const config = configSchema.parse({
+      ...(await makeConfig()),
+      artifacts: { directory: '/tmp/keeco-cordis-required' }
+    });
+    await expect(composeExecutionWorker({ context: new Context(), config })).rejects.toThrow(
+      /Cordis Office mount/u
+    );
   });
 
   it('executes a ledger-submitted run end-to-end through one drain pass', async () => {
     const config = await makeConfig();
     const model = new BlockingModel();
     const worker = await composeExecutionWorker({
+      context: new Context(),
       config,
       trustedLocal: true,
       modelClient: model
@@ -174,6 +198,7 @@ describe.skipIf(!hasDatabase)('O06 execution worker (PostgreSQL)', () => {
     expect(config.runtime.maxConcurrentAttempts).toBeGreaterThanOrEqual(2);
     const model = new BlockingModel();
     const worker = await composeExecutionWorker({
+      context: new Context(),
       config,
       trustedLocal: true,
       modelClient: model
@@ -197,6 +222,7 @@ describe.skipIf(!hasDatabase)('O06 execution worker (PostgreSQL)', () => {
     const config = await makeConfig();
     const model = new BlockingModel();
     const worker = await composeExecutionWorker({
+      context: new Context(),
       config,
       trustedLocal: true,
       modelClient: model
@@ -230,8 +256,42 @@ describe.skipIf(!hasDatabase)('O06 execution worker (PostgreSQL)', () => {
     // No secrets block in the test config → the model authority is null and
     // every authenticated submission refuses; composition itself must still
     // assemble every read adapter against the real migrated schema.
-    const worker = await composeExecutionWorker({ config });
+    const worker = await composeExecutionWorker({ context: new Context(), config });
     expect(worker.service.scope.tenantId).toBe(config.runtime.tenantId);
     await worker.close();
+  });
+
+  it('mounts production worker capabilities through the checked Loader profile', async () => {
+    const config = await makeConfig();
+    const profile = resolveProfile([workerBundle, workerCapabilityBundle], cordisHost);
+    const compositions = new Map<Context, Composition>();
+    const mountedNames: string[] = [];
+    const worker = await composeExecutionWorker({
+      context: new Context(),
+      config,
+      trustedLocal: true,
+      mountCapability(scope, registration) {
+        let composition = compositions.get(scope);
+        if (!composition) {
+          composition = openComposition(scope, profile.entries);
+          compositions.set(scope, composition);
+        }
+        mountedNames.push(registration.name);
+        return composition.mount(registration);
+      }
+    });
+    try {
+      expect(mountedNames).toEqual([
+        '@keeco/execution-plane/budget',
+        '@keeco/document',
+        '@keeco/agent-context',
+        '@keeco/execution-plane/native-tools',
+        '@keeco/execution-plane/agent-driver',
+        '@keeco/execution-plane/agent-runs'
+      ]);
+    } finally {
+      await worker.close();
+      await Promise.all([...compositions.values()].map((composition) => composition.dispose()));
+    }
   });
 });

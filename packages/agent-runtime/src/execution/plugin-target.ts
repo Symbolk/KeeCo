@@ -277,10 +277,18 @@ export class PluginExecutionTarget implements ExecutionTarget {
     const executor = this.executorFor(capabilityId.slice(PLUGIN_CAPABILITY_PREFIX.length));
     if (!executor) return null;
     const operations = executor.operations.map((operation) => operation.name);
+    const sideEffect = strongestSideEffect(executor.operations);
     return {
       id: capabilityId,
       version: executor.version,
-      sideEffect: strongestSideEffect(executor.operations),
+      sideEffect,
+      sideEffectForInput(input) {
+        const operation = input['operation'];
+        return typeof operation === 'string'
+          ? (executor.operations.find((entry) => entry.name === operation)?.sideEffect ??
+              sideEffect)
+          : sideEffect;
+      },
       ...(executor.description ? { description: executor.description } : {}),
       inputSchema: mergedInputSchema(executor),
       async run(input) {

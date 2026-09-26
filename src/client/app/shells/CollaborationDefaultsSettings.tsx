@@ -1,6 +1,5 @@
 import { Button, Form, Input, Popconfirm, Select, message } from 'antd';
 import {
-  Blocks,
   Bot,
   Check,
   ChevronRight,
@@ -37,6 +36,7 @@ import {
   type AsrProviderKey
 } from '@tlaic/shared/api';
 import { AdvancedSettings, AppearanceSettings, NameAvatar } from '@tlaic/shared/ui';
+import DesktopStyleSettings from '../desktop/DesktopStyleSettings';
 import {
   useCollaborationDefaults,
   collaborationDefaultsFromWire,
@@ -53,7 +53,6 @@ import {
 import { useAppFrame } from './AppFrame';
 import { useAppSitePreferences } from '../sitePreferences';
 import ProfileChannelBindingsSection from '../pages/ProfileChannelBindingsSection';
-import { PluginCombinationPanel } from '../pages/PluginCombinationModal';
 import './CollaborationDefaultsSettings.css';
 
 const permissionOptions: Array<{
@@ -86,14 +85,7 @@ const settingsSelectPopup = {
   styles: { popup: { root: { zIndex: 1800 } } }
 };
 
-const settingsSectionIds = new Set([
-  'appearance',
-  'collaboration',
-  'plugins',
-  'channels',
-  'account',
-  'about'
-]);
+const settingsSectionIds = new Set(['appearance', 'collaboration', 'channels', 'account', 'about']);
 
 function sectionFromSearch(search: string): string {
   const requested = new URLSearchParams(search).get('section') ?? '';
@@ -301,24 +293,39 @@ export function CollaborationDefaultsSettingsPage() {
               id: 'appearance',
               label: t('settings.tabs.appearance'),
               icon: <Palette size={16} />,
-              keywords: ['主题', '语言', '外观', '字体', '字号'],
+              keywords: [
+                '主题',
+                '语言',
+                '外观',
+                '字体',
+                '字号',
+                '桌面',
+                '系统',
+                'Windows',
+                'macOS',
+                'Android',
+                'iOS'
+              ],
               content: (
-                <AppearanceSettings
-                  sections={['language', 'themeMode', 'themePackage', 'fontFamily', 'fontSize']}
-                  currentLanguage={currentLanguage}
-                  onLanguageChange={(value) => void i18n.changeLanguage(value)}
-                  themeMode={themeMode}
-                  resolvedThemeMode={resolvedThemeMode}
-                  themePackageId={themePackageId}
-                  customThemeColor={customThemeColor}
-                  onThemeModeChange={setThemeMode}
-                  onThemePackageChange={setThemePackageId}
-                  onCustomThemeColorChange={setCustomThemeColor}
-                  fontId={fontId}
-                  onFontIdChange={setFontId}
-                  fontSize={fontSize}
-                  onFontSizeChange={setFontSize}
-                />
+                <>
+                  <DesktopStyleSettings />
+                  <AppearanceSettings
+                    sections={['language', 'themeMode', 'themePackage', 'fontFamily', 'fontSize']}
+                    currentLanguage={currentLanguage}
+                    onLanguageChange={(value) => void i18n.changeLanguage(value)}
+                    themeMode={themeMode}
+                    resolvedThemeMode={resolvedThemeMode}
+                    themePackageId={themePackageId}
+                    customThemeColor={customThemeColor}
+                    onThemeModeChange={setThemeMode}
+                    onThemePackageChange={setThemePackageId}
+                    onCustomThemeColorChange={setCustomThemeColor}
+                    fontId={fontId}
+                    onFontIdChange={setFontId}
+                    fontSize={fontSize}
+                    onFontSizeChange={setFontSize}
+                  />
+                </>
               )
             },
             {
@@ -577,28 +584,6 @@ export function CollaborationDefaultsSettingsPage() {
                     ) : null}
                   </section>
                 </form>
-              )
-            },
-            {
-              id: 'plugins',
-              label: '插件',
-              icon: <Blocks size={16} color="#c026d3" />,
-              keywords: ['插件', '默认插件'],
-              content: (
-                <section className="app-settings-plugins" aria-label="默认插件">
-                  <p className="app-settings-form-lead">新协作会装入这些插件。</p>
-                  <PluginCombinationPanel
-                    enabled={section === 'plugins'}
-                    defaultMode
-                    combination={{
-                      collaborationPluginIds: defaults.pluginIds,
-                      agentOverrides: []
-                    }}
-                    onChange={(combination) =>
-                      persist({ pluginIds: combination.collaborationPluginIds })
-                    }
-                  />
-                </section>
               )
             },
             {

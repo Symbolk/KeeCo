@@ -1,3 +1,4 @@
+import { compare, prerelease } from 'semver';
 import { PluginPlatformError } from './types.js';
 import type { PluginDependency, PluginPackageRecord } from './types.js';
 
@@ -14,6 +15,7 @@ export interface DependencyLockEntry {
   readonly sourceNamespace: string;
   readonly packageKey: string;
   readonly version: string;
+  readonly digest: string;
   readonly installOrder: number;
 }
 
@@ -51,18 +53,14 @@ async function resolveDependency(
       pkg.packageKey === dependency.packageKey &&
       pkg.status === 'available'
   );
-  // Version-less dependency: newest semver wins (numeric segment compare).
-  return candidates.sort((a, b) => compareSemver(b.version, a.version))[0];
-}
-
-function compareSemver(a: string, b: string): number {
-  const pa = a.split(/[.+-]/).map((part) => (/^\d+$/.test(part) ? Number(part) : 0));
-  const pb = b.split(/[.+-]/).map((part) => (/^\d+$/.test(part) ? Number(part) : 0));
-  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
-    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
-    if (diff !== 0) return diff;
-  }
-  return 0;
+  // An unpinned dependency should not silently start using a preview release.
+  const stable = candidates.filter((pkg) => prerelease(pkg.version) === null);
+  return (stable.length ? stable : candidates).sort(
+    (a, b) =>
+      compare(b.version, a.version) ||
+      b.version.localeCompare(a.version) ||
+      b.digest.localeCompare(a.digest)
+  )[0];
 }
 
 export async function lockDependencies(
@@ -112,6 +110,7 @@ export async function lockDependencies(
       sourceNamespace: pkg.sourceNamespace,
       packageKey: pkg.packageKey,
       version: pkg.version,
+      digest: pkg.digest,
       installOrder: entries.length
     });
   };

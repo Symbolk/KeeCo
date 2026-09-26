@@ -607,6 +607,18 @@ describe('AgentPage', () => {
     });
   });
 
+  it('opens the native Cordis directory for direct collaboration', async () => {
+    renderPage();
+
+    fireEvent.click(screen.getByRole('button', { name: '按需调用能力，调整能力选择' }));
+
+    expect(await screen.findByRole('tab', { name: '官方内置' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '推荐' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '社区发现' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: '已安装' })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: '按需调用可用能力' })).toBeNull();
+  });
+
   it('carries selected knowledge through admission without rewriting the message', async () => {
     const createMutate = mocks.startRun().mutateAsync;
     renderPage('/agent?knowledge=kb-one&knowledge=kb-two');
@@ -1593,7 +1605,7 @@ describe('AgentPage', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('复制「待复制协作」')).toBeTruthy();
     expect(within(dialog).getByRole('region', { name: '协作者' })).toBeTruthy();
-    expect(within(dialog).getByRole('region', { name: '插件' })).toBeTruthy();
+    expect(within(dialog).queryByRole('region', { name: '插件' })).toBeNull();
     expect(within(dialog).getByRole('region', { name: '记忆' })).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
 
@@ -2177,7 +2189,7 @@ describe('AgentPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '发起协作' }));
 
-    expect(mocks.navigate).toHaveBeenCalledWith('/');
+    expect(mocks.navigate).toHaveBeenCalledWith('/agent');
     expect(await screen.findByRole('group', { name: '协作场景' })).toBeTruthy();
     expect(screen.queryByText('刷新后仍应恢复的完整答复。')).toBeNull();
     expect(screen.queryByRole('log', { name: '协作消息' })).toBeNull();
@@ -2837,9 +2849,10 @@ describe('AgentPage', () => {
     ]);
     expect(request).not.toHaveProperty('officeReview');
     expect(request.plugins).toEqual({
-      collaborationPluginIds: ['keeco.office.office'],
+      collaborationPluginIds: [],
       agentOverrides: []
     });
+    expect(request.capabilityMode).toBe('auto');
     expect(request.agentId).toBe('agent-primary');
     expect(request).not.toHaveProperty('agentIds');
     expect(request.userMessage).toBe('请根据 1 条批注修改所选内容。');
@@ -3046,6 +3059,46 @@ describe('AgentPage', () => {
       'modelParameterProfileRevision'
     );
     expect(mocks.startRun().mutateAsync.mock.calls[0][0].capabilityMode).toBe('auto');
+    expect(mocks.startRun().mutateAsync.mock.calls[0][0].plugins).toEqual({
+      collaborationPluginIds: [],
+      agentOverrides: []
+    });
+  });
+
+  it('submits an Office document edit to native collaboration without selecting a published Agent plugin', async () => {
+    mocks.grants.mockReturnValue({ data: [], isLoading: false });
+    const selection = {
+      documentId: 'office-document',
+      version: 3,
+      digest: 'b'.repeat(64),
+      format: 'docx' as const,
+      name: '验收记录.docx',
+      label: '验收记录.docx'
+    };
+    mocks.officePreview.mockReturnValue({
+      officePreviewOpen: true,
+      officeAgentRequest: { id: 'document-edit', selection, annotations: [] },
+      clearOfficeAgentRequest: vi.fn(),
+      officeModificationAnnotations: []
+    });
+    renderPage();
+
+    await screen.findByRole('region', { name: '已引用文件内容' });
+    fireEvent.change(screen.getByRole('textbox', { name: '消息输入' }), {
+      target: { value: '把第二节标题改成最终结论。' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+
+    await waitFor(() => expect(mocks.startRun().mutateAsync).toHaveBeenCalledOnce());
+    const request = mocks.startRun().mutateAsync.mock.calls[0][0];
+    expect(request).not.toHaveProperty('agentId');
+    expect(request).not.toHaveProperty('agentIds');
+    expect(request.capabilityMode).toBe('auto');
+    expect(request.plugins).toEqual({ collaborationPluginIds: [], agentOverrides: [] });
+    expect(request.grants).toEqual([
+      { documentId: 'office-document', version: 3, digest: 'b'.repeat(64), format: 'docx' }
+    ]);
+    expect(request.message).toContain('office-document');
   });
 
   it('does not expose internal execution details in task preferences', async () => {
@@ -3189,6 +3242,45 @@ describe('AgentPage', () => {
         })
       )
     );
+  });
+
+  it('allows a direct collaboration follow-up while a plugin-free run refetches', async () => {
+    const run = {
+      ...collaborationRunView,
+      status: 'succeeded' as const,
+      presentation: succeededPresentation
+    };
+    mocks.conversation.mockReturnValue({
+      data: run,
+      error: null,
+      isLoading: false,
+      isFetching: true
+    });
+    mocks.collaborations.mockReturnValue({
+      data: {
+        data: [
+          {
+            collaborationId: run.collaborationId,
+            latestRunId: run.runId,
+            title: 'Office 协作现场验收',
+            goal: run.goal,
+            status: run.status,
+            createdAt: run.createdAt,
+            updatedAt: run.updatedAt
+          }
+        ]
+      },
+      isLoading: false,
+      error: null
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Office 协作现场验收' }));
+    fireEvent.change(screen.getByRole('textbox', { name: '消息输入' }), {
+      target: { value: '只读检查刚创建的文档。' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+
+    await waitFor(() => expect(mocks.startRun().mutateAsync).toHaveBeenCalledOnce());
   });
 
   it('keeps a user model edit when the initial collaboration preferences arrive late', async () => {
@@ -4197,7 +4289,6 @@ describe('AgentPage', () => {
   });
 
   it('stops streaming without projecting the backend failure as an AgentMessage', async () => {
-    const retryMutate = mocks.retryConversation().mutateAsync;
     mocks.conversation.mockReturnValue({
       data: {
         ...collaborationRunView,
@@ -4232,13 +4323,7 @@ describe('AgentPage', () => {
     expect(screen.getByLabelText('执行遇到问题').textContent).toContain(
       '无法完成本轮执行规划，请稍后重试'
     );
-    fireEvent.click(screen.getByRole('button', { name: '重试本轮' }));
-    await waitFor(() =>
-      expect(retryMutate).toHaveBeenCalledWith({
-        collaborationId: collaborationRunView.collaborationId,
-        runId: collaborationRunView.runId
-      })
-    );
+    expect(screen.queryByRole('button', { name: '重试本轮' })).toBeNull();
     expect(within(trace).queryByText('已规划执行')).toBeNull();
     expect(within(trace).queryByText('0 个执行步骤')).toBeNull();
     expect(within(trace).queryByText('尚未确定执行智能体')).toBeNull();
@@ -4281,7 +4366,7 @@ describe('AgentPage', () => {
     expect(screen.queryByRole('button', { name: '重试本轮' })).toBeNull();
   });
 
-  it('keeps a failed agent run free of host failure copy and exposes the allowed retry', async () => {
+  it('keeps a failed agent run free of host failure copy and retry controls', async () => {
     mocks.conversation.mockReturnValue({
       data: {
         ...collaborationRunView,
@@ -4321,7 +4406,7 @@ describe('AgentPage', () => {
     expect(screen.getByLabelText('执行遇到问题').textContent).toContain(
       '智能体执行失败，请稍后重试'
     );
-    expect(screen.getByRole('button', { name: '重试本轮' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '重试本轮' })).toBeNull();
   });
 
   it('resumes an interrupted run only when the server allows resume', async () => {
@@ -5267,7 +5352,7 @@ describe('AgentPage', () => {
       expect(within(conversation).queryByRole('region', { name: '主持人消息' })).toBeNull()
     );
     expect(within(conversation).queryByLabelText('reasoning-content')).toBeNull();
-    expect(within(conversation).getByRole('region', { name: '思考摘要内容' }).textContent).toMatch(
+    expect(within(conversation).getByRole('region', { name: '思考过程内容' }).textContent).toMatch(
       /先识别交付目标.*随后安排可并行/
     );
     expect(within(messageSurface).queryByText('规划思路')).toBeNull();

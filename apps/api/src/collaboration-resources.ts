@@ -116,6 +116,15 @@ export function registerCollaborationResourceRoutes(
       }
       const parsed = listQuery.safeParse(request.query);
       if (!parsed.success) return error(reply, request, 400, 'resource_invalid');
+      if (projection?.reconcileDocuments) {
+        try {
+          await projection.reconcileDocuments(actor, parsed.data.collaborationId);
+        } catch {
+          // A derived-catalog repair failure must not hide still-readable
+          // resources. The next read or durable projection pass retries it.
+          reply.header('x-keeco-resource-sync', 'pending');
+        }
+      }
       return reply.send(await resources.list(actor, parsed.data));
     } catch (cause) {
       const status =

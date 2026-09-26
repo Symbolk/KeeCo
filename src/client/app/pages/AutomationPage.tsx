@@ -1,9 +1,7 @@
-import { App, Button, Dropdown, Empty, Input, Modal, Switch, Tabs, Tag, Typography } from 'antd';
+import { App, Button, Dropdown, Empty, Modal, Switch, Tabs, Tag, Typography } from 'antd';
 import {
   BellRing,
-  Bot,
   CalendarClock,
-  Clock3,
   FileClock,
   History,
   MessageCircleMore,
@@ -25,9 +23,13 @@ import {
   useSetAutomationTaskEnabled,
   useUpdateAutomationTask
 } from '@tlaic/shared/hooks';
-import { ProPageContainer } from '@tlaic/shared/ui';
+import {
+  CatalogBrowseControls,
+  CatalogItem,
+  CatalogViewControls,
+  ProPageContainer
+} from '@tlaic/shared/ui';
 import { AutomationEditorModal } from './AutomationEditorModal';
-import { MarketplaceTagFilter } from './MarketplaceTagFilter';
 import {
   automationConversationPath,
   automationTaskFromTemplate,
@@ -128,21 +130,32 @@ export default function AutomationPage() {
   );
   const [filter, setFilter] = useState<TaskFilter>('all');
   const [searchValue, setSearchValue] = useState('');
+  const [catalogSort, setCatalogSort] = useState<'default' | 'recent' | 'name'>('default');
+  const [catalogLayout, setCatalogLayout] = useState<'list' | 'grid'>('list');
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const activeTask = automationId ? tasks.find((task) => task.id === automationId) : undefined;
   const normalizedSearch = searchValue.trim().toLocaleLowerCase();
   const visibleTasks = useMemo(
     () =>
-      tasks.filter((task) => {
-        const matchesFilter =
-          filter === 'all' || (filter === 'enabled' ? task.enabled : !task.enabled);
-        if (!matchesFilter) return false;
-        if (!normalizedSearch) return true;
-        return [task.name, task.prompt, task.agentName, task.modelId]
-          .filter(Boolean)
-          .some((value) => value?.toLocaleLowerCase().includes(normalizedSearch));
-      }),
-    [filter, normalizedSearch, tasks]
+      tasks
+        .filter((task) => {
+          const matchesFilter =
+            filter === 'all' || (filter === 'enabled' ? task.enabled : !task.enabled);
+          if (!matchesFilter) return false;
+          if (!normalizedSearch) return true;
+          return [task.name, task.prompt, task.agentName, task.modelId]
+            .filter(Boolean)
+            .some((value) => value?.toLocaleLowerCase().includes(normalizedSearch));
+        })
+        .sort((left, right) =>
+          catalogSort === 'recent'
+            ? right.updatedAt.localeCompare(left.updatedAt) ||
+              left.name.localeCompare(right.name, 'zh-CN')
+            : catalogSort === 'name'
+              ? left.name.localeCompare(right.name, 'zh-CN')
+              : 0
+        ),
+    [catalogSort, filter, normalizedSearch, tasks]
   );
 
   function openView(nextView: AutomationView) {
@@ -243,33 +256,41 @@ export default function AutomationPage() {
           <RunList runs={runs} />
         ) : (
           <>
-            <Input
-              className="automation-search"
-              size="large"
-              allowClear
-              prefix={<Search size={17} aria-hidden />}
-              placeholder="搜索已安排任务"
-              aria-label="搜索已安排任务"
-              value={searchValue}
-              onChange={(event) => setSearchValue(event.target.value)}
+            <CatalogBrowseControls
+              searchLabel="搜索已安排任务"
+              searchPlaceholder="搜索已安排任务"
+              searchValue={searchValue}
+              onSearchChange={setSearchValue}
+              filterLabel="任务状态筛选"
+              options={[
+                { label: `全部 ${tasks.length}`, value: 'all' },
+                { label: `已开启 ${enabledCount}`, value: 'enabled' },
+                { label: `已暂停 ${pausedCount}`, value: 'paused' }
+              ]}
+              value={filter}
+              onFilterChange={setFilter}
+              searchActions={
+                <CatalogViewControls
+                  label="定时任务目录"
+                  sort={catalogSort}
+                  sortOptions={[
+                    { value: 'default', label: '默认排序' },
+                    { value: 'recent', label: '最近更新' },
+                    { value: 'name', label: '名称排序' }
+                  ]}
+                  onSortChange={setCatalogSort}
+                  layout={catalogLayout}
+                  onLayoutChange={setCatalogLayout}
+                />
+              }
             />
-
-            <div className="automation-filter-row">
-              <MarketplaceTagFilter<TaskFilter>
-                ariaLabel="任务状态筛选"
-                value={filter}
-                onChange={setFilter}
-                options={[
-                  { label: `全部 ${tasks.length}`, value: 'all' },
-                  { label: `已开启 ${enabledCount}`, value: 'enabled' },
-                  { label: `已暂停 ${pausedCount}`, value: 'paused' }
-                ]}
-              />
-              <Text type="secondary">显示 {visibleTasks.length} 个任务</Text>
-            </div>
+            <Text className="automation-visible-count" type="secondary">
+              显示 {visibleTasks.length} 个任务
+            </Text>
 
             <TaskList
               tasks={visibleTasks}
+              layout={catalogLayout}
               hasTasks={tasks.length > 0}
               onEdit={(task) => navigate(`/automations/edit?id=${encodeURIComponent(task.id)}`)}
               onRemove={removeTask}
@@ -357,12 +378,14 @@ export default function AutomationPage() {
 
 function TaskList({
   tasks,
+  layout,
   hasTasks,
   onEdit,
   onRemove,
   onEnabledChange
 }: {
   tasks: AutomationTask[];
+  layout: 'list' | 'grid';
   hasTasks: boolean;
   onEdit: (task: AutomationTask) => void;
   onRemove: (task: AutomationTask) => void;
@@ -385,65 +408,48 @@ function TaskList({
   }
 
   return (
-    <section className="automation-task-list" aria-label="已安排任务列表">
+    <section className="automation-task-list" aria-label="已安排任务列表" data-layout={layout}>
       {tasks.map((task) => (
-        <article key={task.id} className={`automation-task-row${task.enabled ? '' : ' is-paused'}`}>
-          <button
-            className="automation-task-open"
-            type="button"
-            onClick={() => onEdit(task)}
-            aria-label={`编辑 ${task.name}`}
-          >
-            <span className="automation-task-status-icon" aria-hidden>
-              <span className="automation-task-status-dot" />
-              <CalendarClock size={17} />
-            </span>
-            <span className="automation-task-copy">
-              <span className="automation-task-title-row">
-                <strong>{task.name}</strong>
-                <Tag variant="filled" color={task.enabled ? 'success' : 'default'}>
-                  {task.enabled ? '已开启' : '已暂停'}
-                </Tag>
-              </span>
-              <span className="automation-task-schedule">
-                <Clock3 size={13} aria-hidden />
-                {formatFrequency(task.frequency)}
-              </span>
-              <span className="automation-task-description">{task.prompt}</span>
-            </span>
-          </button>
-          <div className="automation-task-meta">
-            <span title={task.agentName || task.agentId || '待选择执行智能体'}>
-              <Bot size={14} aria-hidden />
-              {task.agentName || (task.agentId ? '已绑定智能体' : '待选择执行智能体')}
-            </span>
-            <span title={task.modelId}>
-              <Sparkles size={14} aria-hidden />
-              {task.modelId === 'auto' ? '自动模型' : task.modelId}
-            </span>
-          </div>
-          <div className="automation-task-actions">
-            <Switch
-              size="small"
-              checked={task.enabled}
-              aria-label={`${task.enabled ? '暂停' : '开启'} ${task.name}`}
-              onChange={(enabled) => onEnabledChange(task, enabled)}
-            />
-            <Button
-              type="text"
-              icon={<Pencil size={15} />}
-              aria-label={`编辑 ${task.name}`}
-              onClick={() => onEdit(task)}
-            />
-            <Button
-              type="text"
-              danger
-              icon={<Trash2 size={15} />}
-              aria-label={`删除 ${task.name}`}
-              onClick={() => onRemove(task)}
-            />
-          </div>
-        </article>
+        <CatalogItem
+          key={task.id}
+          className={`automation-task-row${task.enabled ? '' : ' is-paused'}`}
+          titleActionLabel={`编辑 ${task.name}`}
+          item={{
+            title: task.name,
+            description: task.prompt,
+            icon: <CalendarClock size={20} />,
+            source: task.agentName || (task.agentId ? '已绑定智能体' : '待选择执行智能体'),
+            tags: [
+              formatFrequency(task.frequency),
+              task.modelId === 'auto' ? '自动模型' : task.modelId
+            ],
+            status: task.enabled ? '已开启' : '已暂停'
+          }}
+          onOpen={() => onEdit(task)}
+          actions={
+            <>
+              <Switch
+                size="small"
+                checked={task.enabled}
+                aria-label={`${task.enabled ? '暂停' : '开启'} ${task.name}`}
+                onChange={(enabled) => onEnabledChange(task, enabled)}
+              />
+              <Button
+                type="text"
+                icon={<Pencil size={15} />}
+                aria-label={`编辑 ${task.name}`}
+                onClick={() => onEdit(task)}
+              />
+              <Button
+                type="text"
+                danger
+                icon={<Trash2 size={15} />}
+                aria-label={`删除 ${task.name}`}
+                onClick={() => onRemove(task)}
+              />
+            </>
+          }
+        />
       ))}
     </section>
   );

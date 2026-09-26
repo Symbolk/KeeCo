@@ -132,7 +132,6 @@ import {
   usePauseCollaborationRun,
   useContinueCollaborationRun,
   useResumeCollaborationRun,
-  useRetryCollaborationRun,
   useSendCollaborationMessage,
   useSelfAgentGrants,
   useSelfExecutionModels,
@@ -199,6 +198,7 @@ import {
   collaborationAssistantSearchItems,
   collaborationRunUserInputSearchItems
 } from './CollaborationRunMessages';
+import { CollaborationTrajectory } from './CollaborationTrajectory';
 import { collaborationRunIsWaitingForEvent } from './CollaborationEventWait';
 import {
   groupCollaborationHumanHelpTurns,
@@ -511,7 +511,6 @@ function AgentPageContent({
   const pauseRun = usePauseCollaborationRun();
   const continueRun = useContinueCollaborationRun();
   const resumeRun = useResumeCollaborationRun();
-  const retryRun = useRetryCollaborationRun();
   const [collaborations, setCollaborations] = useState<WorkspaceCollaboration[]>([]);
   const [activeCollaborationKey, setActiveCollaborationKey] = useState<string>();
   const [historyGroupMode, setHistoryGroupMode] = useState<CollaborationHistoryGroupMode>('time');
@@ -638,6 +637,7 @@ function AgentPageContent({
   const [workspaceWidth, setWorkspaceWidth] = useState<number>();
   const [workspaceExplicitOpen, setWorkspaceExplicitOpen] = useState(false);
   const [workspaceView, setWorkspaceView] = useState<CollaborationWorkspaceView>('messages');
+  const [conversationMode, setConversationMode] = useState<'chat' | 'trajectory'>('chat');
   const [matterDetailSelection, setMatterDetailSelection] = useState<{
     collaborationId: string;
     matterId: string;
@@ -866,6 +866,7 @@ function AgentPageContent({
       (!routeCid || collaboration.collaborationId === routeCid)
   );
   const activeCollaborationId = routeCid || activeCollaboration?.collaborationId;
+  useEffect(() => setConversationMode('chat'), [activeCollaborationId]);
   const clearEntryDraft = useEntryDraft({
     scope:
       authUser?.tenantId && authUser.id ? entryDraftKey(authUser.tenantId, authUser.id) : undefined,
@@ -1355,7 +1356,7 @@ function AgentPageContent({
   const restoringRunPlugins = Boolean(
     (routeCid && !activeCollaboration && collaborationHistory.isLoading) ||
     (activeCollaboration?.activeRunId &&
-      (runQuery.isLoading || (runQuery.isFetching && !currentRun?.plugins)))
+      (runQuery.isLoading || (runQuery.isFetching && !currentRun)))
   );
   useEffect(() => {
     setRuntimePluginCount(undefined);
@@ -1783,7 +1784,7 @@ function AgentPageContent({
     !cancelRun.isPending &&
     Boolean(activeCollaboration?.activeRunId || startRun.isPending);
   const pauseControlPending = pauseRun.isPending || continueRun.isPending;
-  const recoveryControlPending = resumeRun.isPending || retryRun.isPending;
+  const recoveryControlPending = resumeRun.isPending;
   const composerCommands = useMemo<AgentInputComposerCommand[]>(
     () => [
       {
@@ -1810,7 +1811,6 @@ function AgentPageContent({
     !cancelRun.isPending &&
     Boolean(activeCollaboration?.activeRunId);
   const canResume = runAllowsAction(currentRun, 'resume') && !recoveryControlPending;
-  const canRetry = runAllowsAction(currentRun, 'retry') && !recoveryControlPending;
   const runUsage = currentRun?.usage;
   const participantNames = [
     ...new Set((currentRun?.steps ?? []).map((step) => step.agentName).filter(Boolean))
@@ -1965,7 +1965,9 @@ function AgentPageContent({
     });
     setPluginCombination((value) => ({
       ...value,
-      collaborationPluginIds: [...new Set([...value.collaborationPluginIds, 'keeco.office.office'])]
+      collaborationPluginIds: value.collaborationPluginIds.filter(
+        (pluginId) => pluginId !== 'keeco.office.office'
+      )
     }));
     clearOfficeAgentRequest?.();
     composerInputRef.current?.focus();
@@ -3201,10 +3203,12 @@ function AgentPageContent({
               modelParameterProfileRevision: selectedModelParameterProfile?.revision
             }
           : {}),
-        capabilityMode: submittedOfficeReferences.length ? 'manual' : capabilityMode,
-        plugins: submittedOfficeReferences.length
-          ? { collaborationPluginIds: ['keeco.office.office'], agentOverrides: [] }
-          : normalizeCombination(pluginCombination)
+        capabilityMode:
+          submittedOfficeReferences.length || !selectedAgentIds.length ? 'auto' : capabilityMode,
+        plugins:
+          submittedOfficeReferences.length || !selectedAgentIds.length
+            ? { collaborationPluginIds: [], agentOverrides: [] }
+            : normalizeCombination(pluginCombination)
       } as const;
       const fingerprint = JSON.stringify(runRequest);
       if (admissionIdentityRef.current?.fingerprint !== fingerprint) {
@@ -3459,20 +3463,6 @@ function AgentPageContent({
     } catch (error) {
       message.warning(
         collaborationRequestFeedback(error, '恢复结果尚未确认，请核对最新状态后重试')
-      );
-    }
-  }
-
-  async function requestRetry() {
-    if (!currentRun || !runAllowsAction(currentRun, 'retry') || recoveryControlPending) return;
-    try {
-      await retryRun.mutateAsync({
-        collaborationId: currentRun.collaborationId,
-        runId: currentRun.runId
-      });
-    } catch (error) {
-      message.warning(
-        collaborationRequestFeedback(error, '重试结果尚未确认，请核对最新状态后重试')
       );
     }
   }
@@ -4059,6 +4049,8 @@ function AgentPageContent({
               collaboratorsOpen={workspaceView === 'members'}
               citationsOpen={headerOverlay === 'citations'}
               workspace={workspaceView}
+              conversationMode={conversationMode}
+              onConversationModeChange={setConversationMode}
               usageOpen={headerOverlay === 'usage'}
               mattersCount={selectedMatterQuery.data?.matters.length ?? 0}
               artifactsCount={
@@ -4270,12 +4262,13 @@ function AgentPageContent({
                       ref={taskContentRef}
                       className="agent-home-task-content"
                       role="log"
-                      aria-label="协作消息"
+                      aria-label={conversationMode === 'chat' ? '协作消息' : '协作过程'}
                       onScroll={handleCollaborationContentScroll}
                     >
                       <div
                         ref={transcriptScroll.contentRef}
                         className="collaboration-transcript-content"
+                        hidden={conversationMode === 'trajectory'}
                       >
                         {collaborationState?.hasMoreRuns ? (
                           <div className="collaboration-history-loader">
@@ -4333,7 +4326,6 @@ function AgentPageContent({
                             onCopy={copyCollaborationMessage}
                             onEdit={editCollaborationMessage}
                             onToggleReference={toggleMessageReference}
-                            onOpenPlugins={() => changeWorkspace('plugins')}
                             onStopWaiting={requestStopWaiting}
                             stoppingWait={cancelRun.isPending}
                             onHumanHelpSubmit={(answer) => void submitRun(answer)}
@@ -4399,7 +4391,6 @@ function AgentPageContent({
                                 />
                               )}
                               renderMatterTags={renderMessageMatterTags}
-                              onOpenPlugins={() => changeWorkspace('plugins')}
                               onStopWaiting={requestStopWaiting}
                               stoppingWait={cancelRun.isPending}
                               statusContent={
@@ -4425,34 +4416,20 @@ function AgentPageContent({
                             />
                           </>
                         )}
-                        {currentRun &&
-                        (runAllowsAction(currentRun, 'retry') ||
-                          runAllowsAction(currentRun, 'resume')) ? (
+                        {currentRun && runAllowsAction(currentRun, 'resume') ? (
                           <div
                             className="collaboration-run-recovery-actions"
                             role="group"
                             aria-label="运行恢复操作"
                           >
-                            {runAllowsAction(currentRun, 'retry') ? (
-                              <Button
-                                size="small"
-                                loading={retryRun.isPending}
-                                disabled={!canRetry}
-                                onClick={() => void requestRetry()}
-                              >
-                                重试本轮
-                              </Button>
-                            ) : null}
-                            {runAllowsAction(currentRun, 'resume') ? (
-                              <Button
-                                size="small"
-                                loading={resumeRun.isPending}
-                                disabled={!canResume}
-                                onClick={() => void requestResume()}
-                              >
-                                恢复执行
-                              </Button>
-                            ) : null}
+                            <Button
+                              size="small"
+                              loading={resumeRun.isPending}
+                              disabled={!canResume}
+                              onClick={() => void requestResume()}
+                            >
+                              恢复执行
+                            </Button>
                           </div>
                         ) : null}
                         {composerCommandTurns
@@ -4497,6 +4474,17 @@ function AgentPageContent({
                             </div>
                           ))}
                       </div>
+                      {conversationMode === 'trajectory' ? (
+                        <CollaborationTrajectory
+                          runs={[
+                            ...priorRuns,
+                            ...(currentRun
+                              ? [{ ...currentRun, message: activeCollaboration.prompt }]
+                              : [])
+                          ]}
+                          onOpen={changeWorkspace}
+                        />
+                      ) : null}
                     </div>
                   </div>
                 </div>
@@ -4935,6 +4923,10 @@ function AgentPageContent({
                 ) : (
                   <PluginCombinationModal
                     open
+                    directCollaboration={
+                      !directAgentId &&
+                      !selectedParticipants.some((participant) => participant.kind === 'agent')
+                    }
                     capabilityMode={capabilityMode}
                     onCapabilityModeChange={setCapabilityMode}
                     combination={pluginCombination}

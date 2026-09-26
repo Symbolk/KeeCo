@@ -103,7 +103,12 @@ describe('16 operations over the Document authority', () => {
     expect(digest).toBeTypeOf('string');
     const caps = (await service.invoke(actor, 'capabilities', '{}', '')) as {
       formats: Record<string, { available: boolean }>;
-      formatCapabilities: Array<{ format: string; commands?: string[] }>;
+      formatCapabilities: Array<{
+        format: string;
+        commands?: string[];
+        commandSchemas?: Record<string, Record<string, unknown>>;
+        tableWorkflow?: string;
+      }>;
       themes: Record<string, unknown>;
       layouts: string[];
     };
@@ -114,6 +119,20 @@ describe('16 operations over the Document authority', () => {
       'patchSourceRange',
       'replaceSourceText'
     ]);
+    const docx = caps.formatCapabilities.find((entry) => entry.format === 'docx');
+    expect(docx?.commandSchemas?.insertTable).toMatchObject({
+      required: ['type', 'rows', 'columns'],
+      additionalProperties: false,
+      properties: {
+        rows: { type: 'integer', minimum: 1, maximum: 20 },
+        columns: { type: 'integer', minimum: 1, maximum: 10 }
+      }
+    });
+    expect(docx?.commandSchemas?.setTextBody).toMatchObject({
+      required: ['type', 'blockId', 'text'],
+      additionalProperties: false
+    });
+    expect(docx?.tableWorkflow).toContain('Inspect the saved revision');
     expect(caps.themes).toHaveProperty('business');
     expect(caps.layouts).toContain('cover');
   });

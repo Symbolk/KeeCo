@@ -41,6 +41,8 @@ import { AppSidebar } from './AppSidebar';
 import { appSidebarCollapsedStorageKey } from './appNav';
 import { AppHeaderSearchProvider, AppHeaderSearchSlot } from './AppHeaderSearch';
 import { isSandboxWorkspacePath } from './sandboxWorkspaceRoutes';
+import { isDesktopHome } from '../../shared/systemAppearance/preferences';
+import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
 
 const { Content } = Layout;
 type HeaderDropdownKey = 'account';
@@ -60,8 +62,8 @@ const headerNavCatalog: AppHeaderNavItem[] = [
   {
     key: 'aaas',
     to: '/market',
-    label: '集市',
-    description: '浏览智能体、模型、技能与插件',
+    label: '插件•技能',
+    description: '浏览智能体、模型、插件、技能与工作流',
     icon: Store
   },
   {
@@ -161,6 +163,8 @@ function readStoredSidebarCollapsed(): boolean {
 }
 
 export default function AppLayout() {
+  const windowContext = useDesktopWindow();
+  const embedded = Boolean(windowContext?.embedded);
   const { t } = useTranslation();
   const { message } = App.useApp();
   const navigate = useNavigate();
@@ -195,7 +199,12 @@ export default function AppLayout() {
   const isDeckHome = isDeckHomePath(location.pathname);
   const isAuthoringWorkspace = isMarketAuthoringPath(location.pathname);
   const isFocusedSurface = isMarketFocusedSurfacePath(location.pathname);
-  const showAppNav = !isSandboxWorkspace && !isFocusedSurface;
+  const isOsDesktop = isDesktopHome(location);
+  const showAppNav =
+    !isSandboxWorkspace &&
+    !isFocusedSurface &&
+    !isOsDesktop &&
+    (!embedded || isDeckHome || location.pathname === '/settings');
 
   useLayoutEffect(() => {
     // Each collaboration starts with an icon rail; manual expansion remains available.
@@ -529,7 +538,7 @@ export default function AppLayout() {
               isDeckHome ? ' app-site-shell-deck-home' : ''
             }${isFocusedSurface ? ' app-site-shell-focused-surface' : ''}${
               showAppNav ? ' app-site-shell-with-sidebar' : ''
-            }${showAppNav && mobileNavOpen ? ' is-mobile-nav-open' : ''}`}
+            }${showAppNav && mobileNavOpen ? ' is-mobile-nav-open' : ''}${isOsDesktop ? ' app-site-shell-os-desktop' : ''}${embedded ? ' app-site-shell-in-window' : ''}`}
             style={siteStyle}
           >
             {isSandboxWorkspace ? (
@@ -664,6 +673,7 @@ export default function AppLayout() {
                     />
                   ) : null}
                   <AppSidebar
+                    embedded={embedded}
                     collapsed={mobileNavOpen ? false : sidebarCollapsed}
                     mobileOpen={mobileNavOpen}
                     account={sidebarAccount}
@@ -699,7 +709,7 @@ export default function AppLayout() {
                 </PageErrorBoundary>
               </Content>
             </div>
-            <AgentWorkspaceDock hidden={isWorkspaceHome || !user} />
+            <AgentWorkspaceDock hidden={isOsDesktop || isWorkspaceHome || !user} />
             <PlatformFeedback variant="host" open={feedbackOpen} onOpenChange={setFeedbackOpen} />
             <Modal
               title={appSiteConfig.header.signOut}

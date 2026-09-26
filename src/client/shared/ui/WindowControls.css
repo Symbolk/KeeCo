@@ -1,0 +1,77 @@
+.system-window-controls {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 0;
+}
+.system-window-controls > button {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 40px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.system-window-controls > button:hover {
+  background: #8491a426;
+}
+.system-window-controls > .system-window-close:hover {
+  background: #c42b1c;
+  color: white;
+}
+.system-window-controls > button:focus-visible {
+  outline: 2px solid var(--app-primary, #7257e8);
+  outline-offset: 2px;
+}
+.controls-macos {
+  gap: 2px;
+}
+.controls-macos > button {
+  width: 22px;
+  height: 28px;
+  border-radius: 6px;
+  color: #442a16;
+}
+.controls-macos > button::before {
+  content: '';
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--window-control-color);
+  box-shadow: inset 0 0 0 0.7px #00000018;
+}
+.controls-macos > button > svg {
+  position: relative;
+  width: 9px;
+  height: 9px;
+  opacity: 0;
+}
+.controls-macos:hover > button > svg,
+.controls-macos > button:focus-visible > svg {
+  opacity: 0.85;
+}
+.controls-macos > button:hover {
+  background: transparent;
+  color: #442a16;
+}
+.controls-macos > .system-window-close {
+  order: -1;
+  --window-control-color: #ff5f57;
+}
+.controls-macos > .system-window-minimize {
+  --window-control-color: #febc2e;
+}
+.controls-macos > .system-window-maximize {
+  --window-control-color: #28c840;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .system-window-controls > button {
+    transition: background-color 120ms ease;
+  }
+}

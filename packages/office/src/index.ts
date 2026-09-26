@@ -40,6 +40,12 @@ export {
 export { OFFICE_TOOLS } from './tools.js';
 export { ComputeHost, type ComputeHostOptions, type ComputeJob } from './worker-host.js';
 export {
+  OfficeHost,
+  createOfficePlugin,
+  createDocumentOfficePlugin,
+  type OfficePluginOptions
+} from './plugin.js';
+export {
   validateImage,
   isPng,
   isJpeg,
@@ -49,6 +55,9 @@ export {
 } from './images.js';
 export {
   reviewScopeValid,
+  xlsxCellPosition,
+  xlsxRangeBounds,
+  xlsxScopeContainsCell,
   scopeAuthorizeCommand,
   scopesAuthorize,
   scopeCanListProposal,

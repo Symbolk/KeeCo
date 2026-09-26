@@ -8,7 +8,8 @@ import {
   collaborationHostAnchor,
   collaborationInteractionAnchor,
   collaborationRunUserInputSearchItems,
-  collaborationStepAnchor
+  collaborationStepAnchor,
+  officeResultEvidenceWarning
 } from './CollaborationRunMessages';
 
 afterEach(cleanup);
@@ -622,6 +623,71 @@ function run(): CollaborationRunView {
   };
 }
 
+it('marks a claimed Office document as unverified until this run has its actual receipt', () => {
+  const value = run();
+  const documentId = `office-${'a'.repeat(40)}`;
+  value.message = '创建一份代码文档';
+  value.steps = [];
+  value.result = { answer: `已创建文档 ${documentId}。` };
+  value.officeEvidence = { totalCalls: 0, truncated: false, receipts: [] };
+  const { rerender } = render(<CollaborationRunMessages run={value} history />);
+  expect(screen.getByRole('note', { name: 'Office 回执核验' }).textContent).toContain(
+    '没有与它对应的 Office 插件回执'
+  );
+  const claimedResult = screen.getByText(`已创建文档 ${documentId}。`);
+  expect(
+    screen.getByRole('note', { name: 'Office 回执核验' }).compareDocumentPosition(claimedResult) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
+
+  value.officeEvidence = {
+    totalCalls: 1,
+    truncated: false,
+    receipts: [
+      {
+        callId: 'call-1',
+        operation: 'create',
+        documentId,
+        version: 1,
+        digest: `sha256:${'b'.repeat(64)}`,
+        format: 'code'
+      }
+    ]
+  };
+  rerender(<CollaborationRunMessages run={{ ...value }} history />);
+  expect(screen.queryByRole('note', { name: 'Office 回执核验' })).toBeNull();
+  value.officeEvidence = { totalCalls: 1, truncated: true, receipts: [] };
+  rerender(<CollaborationRunMessages run={{ ...value }} history />);
+  expect(screen.queryByRole('note', { name: 'Office 回执核验' })).toBeNull();
+});
+
+it('does not count an Office inspection as proof of a document write', () => {
+  const value = run();
+  value.message = '创建一份文档';
+  value.steps = [];
+  value.result = { answer: '文档已经创建完成。' };
+  value.officeEvidence = {
+    totalCalls: 1,
+    truncated: false,
+    receipts: [
+      {
+        callId: 'call-1',
+        operation: 'inspect',
+        documentId: `office-${'a'.repeat(40)}`,
+        version: 1,
+        digest: `sha256:${'b'.repeat(64)}`,
+        format: 'docx'
+      }
+    ]
+  };
+  expect(officeResultEvidenceWarning(value, '文档已经创建完成。')).toContain(
+    '没有成功的 Office 创建或修改回执'
+  );
+  expect(
+    officeResultEvidenceWarning(value, '上一轮声称已创建文档是错误的；当时未实际发起 create 调用。')
+  ).toBeNull();
+});
+
 describe('CollaborationRunMessages', () => {
   it.each([false, true])(
     'explains an unmet condition once with its recorded clock (timeline=%s)',
@@ -985,8 +1051,32 @@ describe('CollaborationRunMessages', () => {
     expect(screen.queryByRole('group', { name: '智能体协作' })).toBeNull();
     expect(screen.getByText('KeeCo')).toBeTruthy();
     expect(
+      document.querySelector('.collaboration-message-avatar.is-host')?.getAttribute('src')
+    ).toBe('/collaboration/keeco-ai-avatar.svg');
+    expect(
       screen.getByLabelText('任务结果').querySelector('.agent-home-assistant-reply')?.textContent
     ).toBe('简洁的回复');
+  });
+
+  it('uses the KeeCo avatar for a direct native model step', () => {
+    const value = run();
+    value.steps = [
+      {
+        ...value.steps[0]!,
+        agentName: 'KeeCo',
+        output: { answer: '您好！' },
+        agentLoop: undefined
+      }
+    ];
+    value.result = { answer: '您好！' };
+    const { container } = render(<CollaborationRunMessages run={value} />);
+    const author = container.querySelector('[data-message-author="KeeCo"]');
+    expect(author).toBeTruthy();
+    expect(author?.querySelector('.collaboration-message-avatar.is-host img')).toBeNull();
+    expect(
+      author?.querySelector('img.collaboration-message-avatar.is-host')?.getAttribute('src')
+    ).toBe('/collaboration/keeco-ai-avatar.svg');
+    expect(container.textContent).not.toContain('模型执行');
   });
 
   it('keeps a historical task compact while its result stays available', () => {
@@ -1393,8 +1483,12 @@ describe('CollaborationRunMessages', () => {
       }
     ];
     render(<CollaborationRunMessages run={value} streaming />);
-    expect(screen.getByText('第一轮思考')).toBeTruthy();
-    expect(screen.getByText('第二轮思考')).toBeTruthy();
+    const agent = document.getElementById(
+      collaborationStepAnchor(value.runId, value.steps[0]!.id)
+    )!;
+    const thoughts = within(agent).getByRole('region', { name: '思考过程内容' });
+    expect(thoughts.textContent).toContain('第一轮思考\n第二轮思考');
+    expect(agent.querySelectorAll('.collaboration-inline-think')).toHaveLength(1);
     expect(screen.queryByLabelText('reasoning')).toBeNull();
   });
 
@@ -1516,7 +1610,7 @@ describe('CollaborationRunMessages', () => {
     const message = document.getElementById(collaborationStepAnchor(value.runId, 'search'))!;
     expect(message).toBeTruthy();
     expect(screen.queryByLabelText('reasoning')).toBeNull();
-    expect(within(message).getByRole('region', { name: '思考摘要内容' }).textContent).toContain(
+    expect(within(message).getByRole('region', { name: '思考过程内容' }).textContent).toContain(
       '先核对文档基线'
     );
     expect(screen.getByText(/再写第一页/)).toBeTruthy();
@@ -1637,6 +1731,73 @@ describe('CollaborationRunMessages', () => {
     expect(screen.getByText('提出修改')).toBeTruthy();
     expect(screen.queryByText(/Inspect the latest resource/u)).toBeNull();
     expect(screen.queryByText(/演示文稿|proposal-1|office_/u)).toBeNull();
+  });
+
+  it('combines adjacent tool-only turns without folding the whole execution', () => {
+    const value = run();
+    value.result = undefined;
+    value.steps = [
+      {
+        ...value.steps[0]!,
+        output: undefined,
+        outputDeltas: [],
+        agentLoop: {
+          status: 'succeeded',
+          turns: [
+            {
+              number: 1,
+              steps: [
+                {
+                  activityId: 'inspect',
+                  kind: 'tool',
+                  status: 'succeeded',
+                  subject: 'KeeCo Office',
+                  operation: 'office_inspect',
+                  title: '查看文档',
+                  startedAt: '2026-08-28T00:00:01Z'
+                }
+              ]
+            },
+            {
+              number: 2,
+              steps: [
+                {
+                  activityId: 'search',
+                  kind: 'tool',
+                  status: 'succeeded',
+                  subject: '模型原生搜索',
+                  operation: 'search_web',
+                  title: '检索资料',
+                  startedAt: '2026-08-28T00:00:02Z'
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ];
+    const { container, rerender } = render(<CollaborationRunMessages run={value} />);
+    const group = container.querySelector<HTMLDetailsElement>('.collaboration-tool-group');
+    expect(group).toBeTruthy();
+    expect(group?.open).toBe(false);
+    expect(group?.querySelector('summary')?.textContent).toContain('工具调用 · 2 次');
+    expect(container.querySelectorAll('.collaboration-tool-group')).toHaveLength(1);
+    fireEvent.click(group!.querySelector('summary')!);
+    expect(group?.open).toBe(true);
+    expect(group?.querySelectorAll('li[data-activity-id]')).toHaveLength(2);
+
+    value.steps[0]!.outputDeltas = [
+      {
+        kind: 'reasoning',
+        turn: 1,
+        sequence: 2,
+        text: '先核对结果。',
+        createdAt: '2026-08-28T00:00:01.500Z'
+      }
+    ];
+    rerender(<CollaborationRunMessages run={{ ...value }} />);
+    expect(container.querySelector('.collaboration-tool-group')).toBeNull();
+    expect(screen.getByText('先核对结果。')).toBeTruthy();
   });
 
   it('shows planning and delegated evidence while actions stay on the reply', () => {

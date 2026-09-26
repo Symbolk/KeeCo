@@ -2,6 +2,7 @@ import { Alert, Button, Checkbox, Empty, Input, Modal, type InputRef } from 'ant
 import {
   Ban,
   Check,
+  FileText,
   Plug,
   Plus,
   Search,
@@ -23,7 +24,6 @@ import {
   PluginContractFilter,
   pluginContractSearchText
 } from '@tlaic/shared/pluginMarket';
-import { useResponsiveModalWidth } from '@tlaic/shared/ui';
 import { PluginDetailPanel } from './PluginDetailDrawer';
 import { ExecutionPluginFacts } from './pluginPresentation';
 import { pluginSupportsConfiguration } from './pluginConfigurationPresentation';
@@ -51,6 +51,8 @@ interface PluginCombinationModalProps extends Omit<
   'enabled' | 'searchInputRef'
 > {
   open: boolean;
+  /** Direct collaboration uses native capabilities, not Agent plugin pins. */
+  directCollaboration?: boolean;
   capabilityMode?: 'auto' | 'manual';
   onCapabilityModeChange?: (mode: 'auto' | 'manual') => void;
   title?: string;
@@ -59,6 +61,7 @@ interface PluginCombinationModalProps extends Omit<
 
 export function PluginCombinationModal({
   open,
+  directCollaboration = false,
   capabilityMode,
   onCapabilityModeChange,
   combination,
@@ -69,8 +72,15 @@ export function PluginCombinationModal({
   onClose,
   onInspectPlugin
 }: PluginCombinationModalProps) {
-  const modalWidth = useResponsiveModalWidth('min(820px, 88vw)');
   const searchInputRef = useRef<InputRef>(null);
+  const [directoryTab, setDirectoryTab] = useState<'installed' | 'recommended' | 'community'>(
+    'installed'
+  );
+
+  useEffect(() => {
+    if (open) setDirectoryTab('installed');
+  }, [open]);
+
   return (
     <Modal
       className="plugin-combination-modal"
@@ -82,12 +92,12 @@ export function PluginCombinationModal({
           </span>
           <span>
             <strong>{title}</strong>
-            <small>选择工具与能力，随时调整</small>
+            {!directCollaboration ? <small>选择工具与能力，随时调整</small> : null}
           </span>
         </div>
       }
       open={open}
-      width={modalWidth}
+      width="clamp(900px, 60vw, 1100px)"
       centered
       footer={null}
       onCancel={onClose}
@@ -96,7 +106,7 @@ export function PluginCombinationModal({
       }}
     >
       <div className="plugin-combination-modal__body is-planning is-market-open">
-        {onCapabilityModeChange ? (
+        {onCapabilityModeChange && !directCollaboration ? (
           <Alert
             type="info"
             title={
@@ -112,28 +122,155 @@ export function PluginCombinationModal({
             description="根据任务调用你有权使用且已就绪的工具，无需预先选择。关闭后仅使用手动选择的插件。"
           />
         ) : null}
-        <PluginCombinationPanel
-          enabled={open}
-          searchInputRef={searchInputRef}
-          combination={combination}
-          agents={agents}
-          defaultMode={defaultMode}
-          onChange={onChange}
-          onInspectPlugin={onInspectPlugin}
-        />
-        <footer className="plugin-combination-footer">
-          <span>
-            <span className="plugin-selection-count">
-              {combination.collaborationPluginIds.length}
+        <section className="plugin-combination-directory" aria-label="协作插件目录">
+          <div className="plugin-combination-directory__tabs" role="tablist" aria-label="插件来源">
+            <button
+              type="button"
+              role="tab"
+              id="plugin-directory-installed-tab"
+              aria-controls="plugin-directory-content"
+              aria-selected={directoryTab === 'installed'}
+              onClick={() => setDirectoryTab('installed')}
+            >
+              {directCollaboration ? '官方内置' : '已安装'}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="plugin-directory-recommended-tab"
+              aria-controls="plugin-directory-content"
+              aria-selected={directoryTab === 'recommended'}
+              onClick={() => setDirectoryTab('recommended')}
+            >
+              推荐
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="plugin-directory-community-tab"
+              aria-controls="plugin-directory-content"
+              aria-selected={directoryTab === 'community'}
+              onClick={() => setDirectoryTab('community')}
+            >
+              社区发现
+            </button>
+          </div>
+          <div
+            id="plugin-directory-content"
+            role="tabpanel"
+            aria-labelledby={`plugin-directory-${directoryTab}-tab`}
+            className="plugin-combination-directory__content"
+          >
+            {directoryTab === 'community' ? (
+              <div className="plugin-combination-community-empty">
+                <Plug size={24} aria-hidden />
+                <strong>社区插件暂未接入</strong>
+                <p>社区目前还没有可用插件，接入后会显示在这里。</p>
+              </div>
+            ) : directoryTab === 'recommended' ? (
+              <div className="plugin-combination-community-empty">
+                <Plug size={24} aria-hidden />
+                <strong>暂无推荐插件</strong>
+                <p>推荐目录尚未接入，已可用的插件请在左侧标签查看。</p>
+              </div>
+            ) : directCollaboration ? (
+              <DirectCollaborationPluginDirectory enabled={open} searchInputRef={searchInputRef} />
+            ) : (
+              <PluginCombinationPanel
+                enabled={open}
+                searchInputRef={searchInputRef}
+                combination={combination}
+                agents={agents}
+                defaultMode={defaultMode}
+                onChange={onChange}
+                onInspectPlugin={onInspectPlugin}
+              />
+            )}
+          </div>
+        </section>
+        <footer className={`plugin-combination-footer${directCollaboration ? ' is-native' : ''}`}>
+          {!directCollaboration ? (
+            <span>
+              <span className="plugin-selection-count">
+                {combination.collaborationPluginIds.length}
+              </span>
+              {capabilityMode === 'auto' ? ' 个手动选择，其他能力按需调用' : ' 个插件用于本次协作'}
             </span>
-            {capabilityMode === 'auto' ? ' 个手动选择，其他能力按需调用' : ' 个插件用于本次协作'}
-          </span>
+          ) : null}
           <Button type="primary" onClick={onClose}>
             完成
           </Button>
         </footer>
       </div>
     </Modal>
+  );
+}
+
+function DirectCollaborationPluginDirectory({
+  enabled,
+  searchInputRef
+}: {
+  enabled: boolean;
+  searchInputRef?: Ref<InputRef>;
+}) {
+  const catalog = useCollaborationPluginCatalog({ enabled });
+  const [search, setSearch] = useState('');
+  const officePlugins = (catalog.data?.items ?? []).filter(
+    (plugin) => plugin.pluginKey === 'keeco-office' && plugin.availability === 'ready'
+  );
+  const matchingPlugins = officePlugins.filter((plugin) =>
+    `${plugin.name} ${plugin.summary} ${plugin.providerName}`
+      .toLocaleLowerCase()
+      .includes(search.trim().toLocaleLowerCase())
+  );
+
+  return (
+    <div className="plugin-combination-native">
+      <Input
+        ref={searchInputRef}
+        className="plugin-combination-native__search"
+        allowClear
+        aria-label="搜索已安装协作插件"
+        prefix={<Search size={18} strokeWidth={1.75} aria-hidden />}
+        placeholder="搜索插件名称或用途…"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+      />
+      <div className="plugin-combination-native__results" aria-live="polite">
+        {catalog.error ? (
+          <Alert
+            type="warning"
+            showIcon
+            title="暂时无法读取已安装插件"
+            description="请稍后重试，当前状态不能代表插件不可用。"
+          />
+        ) : catalog.isLoading ? (
+          <div className="plugin-combination-native__status">正在读取已安装插件…</div>
+        ) : matchingPlugins.length ? (
+          <ul className="plugin-combination-native__list">
+            {matchingPlugins.map((plugin) => (
+              <li key={plugin.id} className="plugin-combination-native__item">
+                <span className="plugin-combination-native__icon">
+                  <FileText size={23} strokeWidth={1.7} aria-hidden />
+                </span>
+                <div className="plugin-combination-native__copy">
+                  <strong>{plugin.name}</strong>
+                  <p>{plugin.summary}</p>
+                  <span className="plugin-combination-native__tag">Cordis · 原生能力</span>
+                </div>
+                <span className="plugin-combination-native__meta">KeeCo · 按需调用</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="plugin-combination-native__status">
+            {search.trim()
+              ? '没有找到匹配的已安装插件'
+              : '当前没有可用于直接协作的插件；安装并启用 KeeCo Office 后会显示在这里。'}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 

@@ -2,6 +2,7 @@ import { newEntityId } from '@keeco/ids';
 import type { ModelClient, ModelGenerateRequest } from '@keeco/agent-runtime';
 import {
   createDispatchModelClient,
+  createAdHocModelCall,
   createMeteredModelClient,
   createTracedModelClient,
   type AuthorizedModelBinding,
@@ -98,5 +99,60 @@ export function createGovernedDispatchModelClient(
           }
         }
       : {})
+  });
+}
+
+/** Authenticated ad-hoc model calls use the same provider quota and usage ledger. */
+export function createGovernedAdHocModelCall(
+  options: Parameters<typeof createAdHocModelCall>[0] & {
+    quotaGuard: QuotaGuard;
+    usageMeter: UsageMeter | null;
+    traceSink: TraceSink | null;
+    onError?: (message: string) => void;
+  }
+): ReturnType<typeof createAdHocModelCall> {
+  return createAdHocModelCall({
+    ...options,
+    onQuota: async (binding) => {
+      if (binding.provider.rpmLimit === null || binding.provider.rpmLimit < 1) return;
+      await options.quotaGuard.enforceRequest({
+        tenantId: binding.model.tenantId,
+        subject: `provider:${binding.provider.id}:rpm`,
+        limit: binding.provider.rpmLimit,
+        windowMs: 60_000
+      });
+    },
+    wrap: (inner, binding, principal, request) => {
+      const requestId = governedModelRequestId(request);
+      let client: ModelClient = inner;
+      if (options.usageMeter)
+        client = createMeteredModelClient(client, options.usageMeter, {
+          tenantId: principal.tenantId,
+          subjectUserId: principal.userId,
+          requestId,
+          modelCatalogId: binding.model.id,
+          modelId: binding.model.modelId,
+          routeId: binding.route.id,
+          providerId: binding.provider.id,
+          protocol: binding.route.protocol
+        });
+      if (options.traceSink)
+        client = createTracedModelClient(
+          client,
+          {
+            tenantId: principal.tenantId,
+            userId: principal.userId,
+            requestId,
+            modelCatalogId: binding.model.id,
+            modelId: binding.model.modelId,
+            upstreamModel: binding.route.upstreamModelId,
+            providerId: binding.provider.id,
+            providerName: binding.provider.name,
+            protocol: binding.route.protocol
+          },
+          { sink: options.traceSink, onError: (message) => options.onError?.(message) }
+        );
+      return client;
+    }
   });
 }

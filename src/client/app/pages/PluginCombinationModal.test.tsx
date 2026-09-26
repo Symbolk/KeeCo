@@ -27,13 +27,17 @@ const catalogItems: ExecutionPluginCatalogItemView[] = Array.from({ length: 16 }
 }));
 let catalogError: Error | null = null;
 let catalogLoading = false;
+let catalogHookCallCount = 0;
 
 vi.mock('@tlaic/shared/hooks', () => ({
-  useCollaborationPluginCatalog: () => ({
-    data: { items: catalogItems },
-    isLoading: catalogLoading,
-    error: catalogError
-  })
+  useCollaborationPluginCatalog: () => {
+    catalogHookCallCount += 1;
+    return {
+      data: { items: catalogItems },
+      isLoading: catalogLoading,
+      error: catalogError
+    };
+  }
 }));
 
 const observerCallbacks: IntersectionObserverCallback[] = [];
@@ -80,6 +84,7 @@ function revealNextMarketPage() {
 beforeEach(() => {
   catalogError = null;
   catalogLoading = false;
+  catalogHookCallCount = 0;
   stubMarketIntersectionObserver();
 });
 
@@ -140,8 +145,73 @@ it('keeps the automatic-capability notice, catalog, and footer in separate layou
   const body = document.querySelector('.plugin-combination-modal__body')!;
   expect(body.children).toHaveLength(3);
   expect(body.children[0].classList.contains('ant-alert')).toBe(true);
-  expect(body.children[1].classList.contains('plugin-combination-workspace')).toBe(true);
+  expect(body.children[1].classList.contains('plugin-combination-directory')).toBe(true);
+  expect(body.children[1].querySelector('.plugin-combination-workspace')).toBeTruthy();
   expect(body.children[2].classList.contains('plugin-combination-footer')).toBe(true);
+});
+
+it('shows an active Cordis Office plugin in direct collaboration without Agent selection', async () => {
+  const office: ExecutionPluginCatalogItemView = {
+    ...catalogItems[0],
+    id: 'keeco-office',
+    pluginKey: 'keeco-office',
+    name: 'KeeCo Office',
+    summary: '在 Document 中创建、检查、修改、导出 Office 文档。'
+  };
+  catalogItems.push(office);
+  const onChange = vi.fn();
+  try {
+    render(
+      <AntApp>
+        <PluginCombinationModal
+          open
+          directCollaboration
+          combination={{ collaborationPluginIds: [], agentOverrides: [] }}
+          onChange={onChange}
+          onClose={vi.fn()}
+        />
+      </AntApp>
+    );
+    expect(screen.getByRole('tab', { name: '官方内置' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: '已装配' })).toBeNull();
+    expect(screen.getByRole('tab', { name: '推荐' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '社区发现' })).toBeTruthy();
+    expect(screen.getByText('KeeCo Office')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '添加' })).toBeNull();
+    expect(screen.queryByText('已安装的 Cordis 插件按需接入协作')).toBeNull();
+    expect(screen.queryByText(/这里展示当前可用于直接协作/)).toBeNull();
+    expect(screen.queryByText('已安装插件由协作运行时按需调用')).toBeNull();
+    fireEvent.change(screen.getByRole('textbox', { name: '搜索已安装协作插件' }), {
+      target: { value: '没有匹配' }
+    });
+    expect(screen.getByText('没有找到匹配的已安装插件')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: '社区发现' }));
+    expect(screen.getByText('社区插件暂未接入')).toBeTruthy();
+    expect(screen.queryByText('KeeCo Office')).toBeNull();
+    const callsAtCommunity = catalogHookCallCount;
+    fireEvent.click(screen.getByRole('tab', { name: '推荐' }));
+    expect(screen.getByText('暂无推荐插件')).toBeTruthy();
+    expect(catalogHookCallCount).toBe(callsAtCommunity);
+    expect(onChange).not.toHaveBeenCalled();
+  } finally {
+    catalogItems.pop();
+  }
+});
+
+it('does not claim Office is available when its live catalog projection is absent', () => {
+  render(
+    <AntApp>
+      <PluginCombinationModal
+        open
+        directCollaboration
+        combination={{ collaborationPluginIds: [], agentOverrides: [] }}
+        onChange={vi.fn()}
+        onClose={vi.fn()}
+      />
+    </AntApp>
+  );
+  expect(screen.getByText(/安装并启用 KeeCo Office 后会显示在这里/)).toBeTruthy();
+  expect(screen.queryByText('KeeCo Office')).toBeNull();
 });
 
 describe('PluginCombinationModal market', () => {

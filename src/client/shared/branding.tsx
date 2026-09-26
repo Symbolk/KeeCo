@@ -11,6 +11,7 @@ import { apiBaseUrl, apiRemove, apiQuery, apiUpdate, apiURL } from './api/client
 import { CLIENT_APP_HEADER, getClientApp } from './api/clientApp';
 import { ApiError, readErrorMessage } from './api/errors';
 import brandLogoUrl from './assets/keeco-logo.png';
+import brandLogoDarkUrl from './assets/keeco-logo-dark.png';
 import logoMarkUrl from './assets/logo-mark.png';
 
 export type BrandingAssetSlot = 'logo' | 'logo_dark' | 'logo_mark' | 'favicon' | 'login_background';
@@ -177,8 +178,9 @@ export function resolveBrandingAsset(
 }
 
 export function defaultBrandingAsset(slot: BrandingAssetSlot): string {
-  if (slot === 'logo_dark') return brandLogoUrl;
-  if (slot === 'logo_mark' || slot === 'favicon') return logoMarkUrl;
+  if (slot === 'logo_dark') return brandLogoDarkUrl;
+  if (slot === 'logo_mark') return logoMarkUrl;
+  if (slot === 'favicon') return '/favicon.ico';
   if (slot === 'login_background') return '';
   return brandLogoUrl;
 }

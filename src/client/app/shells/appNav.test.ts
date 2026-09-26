@@ -36,14 +36,15 @@ describe('appNav', () => {
 
   it('treats the workbench home as the new-collaboration entry', () => {
     const home = appNavItems.find((item) => item.key === 'new-collaboration');
-    expect(isAppRootNavActive(home!, '/')).toBe(true);
+    expect(isAppRootNavActive(home!, '/')).toBe(false);
     expect(isAppRootNavActive(home!, '/agent')).toBe(true);
     expect(isAppRootNavActive(home!, '/aaas')).toBe(false);
     expect(isAppRootNavActive(home!, '/', '?cid=collaboration-1')).toBe(false);
     expect(isAppRootNavActive(home!, '/agent', '?id=grant-primary&cid=collaboration-1')).toBe(
       false
     );
-    expect(appNavSelectedKey('/')).toBe('new-collaboration');
+    expect(appNavSelectedKey('/')).toBe('desktop');
+    expect(home?.to).toBe('/agent');
     expect(appNavSelectedKey('/', '?cid=collaboration-1')).toBeUndefined();
     expect(appNavSelectedKey('/', '?purpose=conversion')).toBe('conversion');
     expect(appNavSelectedKey('/', '?purpose=automation')).toBe('automation');

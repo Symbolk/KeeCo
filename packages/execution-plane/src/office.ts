@@ -99,6 +99,14 @@ export interface OfficeExecutorRuntime {
   close(): Promise<void>;
 }
 
+export type OfficeInvocationPort = Pick<OfficeService, 'invokeWithContext'>;
+
+/** The Agent adapter borrows a Cordis-owned Office service. */
+export interface OfficeExecutorBinding {
+  executor: PluginOperationExecutor;
+  service: OfficeInvocationPort;
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -146,7 +154,7 @@ function officeContextOf(
 }
 
 async function runOfficeOperation(
-  service: OfficeService,
+  service: OfficeInvocationPort,
   operation: Operation,
   context: PluginOperationContext
 ): Promise<Record<string, unknown>> {
@@ -167,6 +175,30 @@ export function createOfficePluginExecutor(options: OfficeExecutorOptions): Offi
     compute: options.compute,
     installationAuthorizer: options.installationAuthorizer
   });
+  const executor = officeExecutor(service, options.pluginKey, options.version);
+  return {
+    executor,
+    service,
+    close: () => service.close()
+  };
+}
+
+/** Binds Agent tool calls to an already mounted Cordis Office service. */
+export function createOfficePluginExecutorForHost(
+  service: OfficeInvocationPort,
+  options: Pick<OfficeExecutorOptions, 'pluginKey' | 'version'> = {}
+): OfficeExecutorBinding {
+  return {
+    executor: officeExecutor(service, options.pluginKey, options.version),
+    service
+  };
+}
+
+function officeExecutor(
+  service: OfficeInvocationPort,
+  pluginKey = OFFICE_PLUGIN_KEY,
+  version = '1.1.0'
+): PluginOperationExecutor {
   const operations: PluginOperation[] = OPERATIONS.map((name) => ({
     name,
     // Office effects are first-party: every mutation commits through the
@@ -181,25 +213,21 @@ export function createOfficePluginExecutor(options: OfficeExecutorOptions): Offi
     handler: (context) => runOfficeOperation(service, name, context)
   }));
   return {
-    executor: {
-      pluginKey: options.pluginKey ?? OFFICE_PLUGIN_KEY,
-      version: options.version ?? '1.1.0',
-      description:
-        'KeeCo first-party Office tools over the Document authority. Call capabilities to check which formats and operations are currently available.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          arguments: {
-            type: 'object',
-            description:
-              'Office controls for the selected operation. capabilities: {}; create: {title,theme}; inspect: {documentId}; transact: {documentId,baseVersion,baseDigest,commands}; export: {documentId,baseVersion,baseDigest}. Use capabilities and inspect to discover supported commands and current versions. Identity and installation fields are forbidden.'
-          }
-        },
-        required: ['arguments']
+    pluginKey,
+    version,
+    description:
+      'KeeCo first-party Office tools over the Document authority. Call capabilities to check which formats and operations are currently available.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        arguments: {
+          type: 'object',
+          description:
+            'Office controls for the selected operation. capabilities: {}; create: {title,theme}; inspect: {documentId}; transact: {documentId,baseVersion,baseDigest,commands}; export: {documentId,baseVersion,baseDigest}. Use capabilities and inspect to discover supported commands and current versions. Identity and installation fields are forbidden.'
+        }
       },
-      operations
+      required: ['arguments']
     },
-    service,
-    close: () => service.close()
+    operations
   };
 }

@@ -35,6 +35,46 @@ function fixture(sheetXml?: string): Uint8Array {
 }
 
 describe('XLSX read computation', () => {
+  test('edits paired empty worksheet elements without treating them as self-closing tags', () => {
+    const engine = new XlsxFormatEngine();
+    const source = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetViews></sheetViews><cols></cols><sheetData></sheetData><mergeCells></mergeCells></worksheet>`
+    );
+    const edited = engine.apply(source, [
+      { type: 'freezePanes', sheetId: 's5', frozenRows: 1, frozenColumns: 0 },
+      { type: 'setColumnWidth', sheetId: 's5', column: 'B', width: 18 },
+      { type: 'setRowHeight', sheetId: 's5', row: 2, height: 24 },
+      { type: 'setTableCell', sheetId: 's5', cell: 'B2', value: '现场验收' },
+      { type: 'mergeCells', sheetId: 's5', range: 'C1:D1' }
+    ]);
+    expect(edited.metadata).toMatchObject({
+      sheets: [
+        {
+          cells: [{ cell: 'B2', value: '现场验收' }],
+          frozenRows: 1,
+          mergedCells: ['C1:D1'],
+          rowHeights: { 2: 24 },
+          columnWidths: { B: 18 }
+        }
+      ]
+    });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(edited.document).part('xl/worksheets/sheet9.xml')
+    );
+    expect(xml).toContain('<sheetData><row r="2"');
+    expect(xml).toContain('<cols><col min="2"');
+    expect(xml).toContain('<mergeCells count="1"><mergeCell ref="C1:D1"/></mergeCells>');
+    expect(engine.inspect(edited.document).metadata).toMatchObject(edited.metadata);
+
+    const pairedRow = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"></row></sheetData></worksheet>`
+    );
+    expect(
+      engine.apply(pairedRow, [{ type: 'setTableCell', sheetId: 's5', cell: 'A1', number: 7 }])
+        .metadata
+    ).toMatchObject({ sheets: [{ cells: [{ cell: 'A1', value: '7' }] }] });
+  });
+
   test('creates an interoperable blank workbook and preserves it through edit and export', () => {
     const engine = new XlsxFormatEngine();
     const created = engine.create('  Q3 & <预算>  ');
@@ -83,7 +123,10 @@ describe('XLSX read computation', () => {
     });
     expect(engine.create('').metadata).toMatchObject({ title: '未命名工作簿' });
     expect(() => engine.create('bad\u0000title')).toThrow(/invalid XML text/);
-    expect(engine.capabilities()).toMatchObject({ available: false, commands: [] });
+    expect(engine.capabilities()).toMatchObject({
+      available: true,
+      commands: expect.arrayContaining(['setTableCell', 'setCellFormula', 'setRangeValues'])
+    });
   });
 
   test('resolves workbook relationships, shared strings, formulas and a bounded window', () => {
@@ -103,7 +146,7 @@ describe('XLSX read computation', () => {
           columnCount: 3,
           cells: [
             { cell: 'A1', value: 'Hello', formula: '' },
-            { cell: 'B1', value: '3', formula: 'A2+1', calculation: 'deferred' },
+            { cell: 'B1', value: '3', formula: 'A2+1', calculation: 'calculated' },
             {
               cell: 'C1',
               value: 'Inline',
@@ -170,6 +213,48 @@ describe('XLSX read computation', () => {
     );
   });
 
+  test('calculates safe live formulas without trusting stale caches or unsupported expressions', () => {
+    const engine = new XlsxFormatEngine();
+    const source = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>3</v></c><c r="B1"><v>50</v></c><c r="C1"><f>A1*B1</f><v>999</v></c><c r="D1"><f>(C1+5)/5</f></c><c r="E1"><f>SUM(A1:B1)</f><v>53</v></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>4</t></is></c><c r="B2"><f>A2*2</f><v>8</v></c><c r="C2"><f>D2+1</f></c><c r="D2"><f>C2+1</f></c><c r="E2"><f>1/0</f></c></row></sheetData></worksheet>`
+    );
+    expect(engine.inspect(source).metadata).toMatchObject({
+      sheets: [
+        {
+          cells: [
+            { cell: 'A1', value: '3' },
+            { cell: 'B1', value: '50' },
+            { cell: 'C1', value: '150', rawValue: '999', calculation: 'calculated' },
+            { cell: 'D1', value: '31', calculation: 'calculated' },
+            { cell: 'E1', calculation: 'deferred' },
+            { cell: 'A2', value: '4' },
+            { cell: 'B2', calculation: 'deferred' },
+            { cell: 'C2', calculation: 'deferred' },
+            { cell: 'D2', calculation: 'deferred' },
+            { cell: 'E2', calculation: 'deferred' }
+          ]
+        }
+      ]
+    });
+    const edited = engine.apply(source, [
+      { type: 'setTableCell', sheetId: 's5', cell: 'A1', number: 4 }
+    ]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(edited.document).part('xl/worksheets/sheet9.xml')
+    );
+    expect(xml).toContain('<f>A1*B1</f><v>200</v>');
+    expect(xml).toContain('<f>(C1+5)/5</f><v>41</v>');
+    expect(xml).toContain('<f>SUM(A1:B1)</f><v/>');
+    const cells = (
+      edited.metadata['sheets'] as Array<{ cells: Array<Record<string, unknown>> }>
+    )[0]!.cells;
+    expect(cells.find((cell) => cell['cell'] === 'C1')).toMatchObject({
+      value: '200',
+      rawValue: '200',
+      calculation: 'calculated'
+    });
+  });
+
   test('rejects invalid worksheet targets and keeps sparse sheets read-only', () => {
     const engine = new XlsxFormatEngine();
     const content = fixture(
@@ -210,11 +295,11 @@ describe('XLSX read computation', () => {
         {
           cells: [
             { cell: 'A1', value: 'Hello' },
-            { cell: 'B1', value: '', formula: 'A2+1', calculation: 'deferred' },
+            { cell: 'B1', value: '3', rawValue: '3', formula: 'A2+1', calculation: 'calculated' },
             { cell: 'C1', value: 'Updated', format: { bold: true, fontName: 'Arial' } },
             { cell: 'A2', value: '2' },
             { cell: 'B2', value: '4' },
-            { cell: 'D2', formula: 'B2*2', calculation: 'deferred' }
+            { cell: 'D2', value: '8', rawValue: '8', formula: 'B2*2', calculation: 'calculated' }
           ]
         }
       ]
@@ -224,7 +309,8 @@ describe('XLSX read computation', () => {
     );
     expect(sheetXml).toContain('r="C1" s="1"');
     expect(sheetXml).toContain('<f>B2*2</f>');
-    expect(sheetXml).not.toContain('<f>A2+1</f><v>3</v>');
+    expect(sheetXml).toContain('<f>A2+1</f><v>3</v>');
+    expect(sheetXml).toContain('<f>B2*2</f><v>8</v>');
     expect(
       new TextDecoder().decode(new OoxmlPackage(edited.document).part('xl/workbook.xml'))
     ).toContain('calcMode="auto" fullCalcOnLoad="1" forceFullCalc="1"');
@@ -464,7 +550,7 @@ describe('XLSX read computation', () => {
             { cell: 'A1', value: 'Changed' },
             { cell: 'C1', value: 'TRUE', format: { bold: true, fontName: 'Arial' } },
             { cell: 'A2', value: '42' },
-            { cell: 'B2', value: '', formula: 'A2*2', calculation: 'deferred' },
+            { cell: 'B2', value: '84', rawValue: '84', formula: 'A2*2', calculation: 'calculated' },
             { cell: 'C2', value: 'FALSE' }
           ]
         }
@@ -594,7 +680,15 @@ describe('XLSX read computation', () => {
       engine.apply(protectedBook, [{ type: 'setTableCell', sheetId: 's5', cell: 'A1', number: 2 }])
     ).toThrow(/read-only/);
     expect(() =>
-      engine.apply(original, [{ type: 'sortRange', sheetId: 's5', range: 'A1:B2' }])
+      engine.apply(original, [
+        {
+          type: 'sortRange',
+          sheetId: 's5',
+          range: 'A1:B2',
+          column: 'A',
+          direction: 'ascending'
+        }
+      ])
     ).toThrow(/not implemented/);
   });
 });
@@ -651,6 +745,65 @@ describe('XLSX worksheet structure edits', () => {
     );
   });
 
+  test('deletes a standalone worksheet and remaps workbook views and filter indexes', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture(blank);
+    const added = engine.apply(original, [{ type: 'addSheet', name: 'Keep' }]);
+    const filtered = engine.apply(added.document, [
+      { type: 'setAutoFilter', sheetId: 's6', range: 'A1:B2', enabled: true }
+    ]);
+    const archive = new OoxmlPackage(filtered.document);
+    const workbook = new TextDecoder().decode(archive.part('xl/workbook.xml'));
+    const withView = archive.replace(
+      'xl/workbook.xml',
+      bytes(
+        workbook.replace(
+          '<sheets>',
+          '<bookViews><workbookView activeTab="1" firstSheet="1"/></bookViews><sheets>'
+        )
+      )
+    );
+    const result = engine.apply(withView, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    expect(result.metadata).toMatchObject({
+      statistics: { sheets: 1 },
+      sheets: [{ sheetId: 's6', name: 'Keep' }]
+    });
+    const updated = new OoxmlPackage(result.document);
+    expect(updated.has('xl/worksheets/sheet9.xml')).toBe(false);
+    expect(updated.has('xl/worksheets/sheet1.xml')).toBe(true);
+    const updatedBook = new TextDecoder().decode(updated.part('xl/workbook.xml'));
+    expect(updatedBook).toContain('activeTab="0" firstSheet="0"');
+    expect(updatedBook).toContain('localSheetId="0"');
+    expect(updatedBook).not.toContain('name="Data"');
+    expect(new TextDecoder().decode(updated.part('xl/_rels/workbook.xml.rels'))).not.toContain(
+      'rId8'
+    );
+    expect(new TextDecoder().decode(updated.part('[Content_Types].xml'))).not.toContain(
+      '/xl/worksheets/sheet9.xml'
+    );
+    expect(
+      parseZip(result.document).entries.find((entry) => entry.name === 'custom/unknown.bin')
+        ?.localRecord
+    ).toEqual(
+      parseZip(original).entries.find((entry) => entry.name === 'custom/unknown.bin')?.localRecord
+    );
+  });
+
+  test('deleting a filtered worksheet removes its local name but preserves other sheets', () => {
+    const engine = new XlsxFormatEngine();
+    const added = engine.apply(fixture(blank), [{ type: 'addSheet', name: 'Temporary' }]);
+    const filtered = engine.apply(added.document, [
+      { type: 'setAutoFilter', sheetId: 's6', range: 'A1:B2', enabled: true }
+    ]);
+    const result = engine.apply(filtered.document, [{ type: 'deleteSheet', sheetId: 's6' }]);
+    expect(result.metadata).toMatchObject({ sheets: [{ sheetId: 's5', name: 'Data' }] });
+    const archive = new OoxmlPackage(result.document);
+    expect(new TextDecoder().decode(archive.part('xl/workbook.xml'))).not.toContain(
+      '_xlnm._FilterDatabase'
+    );
+    expect(archive.has('xl/worksheets/sheet1.xml')).toBe(false);
+  });
+
   test('rejects duplicate, invalid and reference-bearing structure edits', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture(blank);
@@ -681,5 +834,44 @@ describe('XLSX worksheet structure edits', () => {
     expect(() =>
       engine.apply(protectedBook, [{ type: 'renameSheet', sheetId: 's5', name: 'Other' }])
     ).toThrow(/protected/);
+    expect(() => engine.apply(original, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
+      /visible worksheet/
+    );
+    const withHidden = new OoxmlPackage(
+      engine.apply(original, [{ type: 'addSheet', name: 'Hidden' }]).document
+    );
+    const hiddenBook = new TextDecoder()
+      .decode(withHidden.part('xl/workbook.xml'))
+      .replace('name="Hidden" sheetId="6"', 'name="Hidden" sheetId="6" state="hidden"');
+    expect(() =>
+      engine.apply(withHidden.replace('xl/workbook.xml', bytes(hiddenBook)), [
+        { type: 'deleteSheet', sheetId: 's5' }
+      ])
+    ).toThrow(/visible worksheet/);
+    expect(() => engine.apply(original, [{ type: 'deleteSheet', sheetId: 's99' }])).toThrow(
+      /not found/
+    );
+    expect(() => engine.apply(fixture(), [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
+      /formulas/
+    );
+    const related = new OoxmlPackage(
+      engine.apply(original, [{ type: 'addSheet', name: 'Related' }]).document
+    ).replaceParts({
+      'xl/worksheets/_rels/sheet1.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`)
+    });
+    expect(() => engine.apply(related, [{ type: 'deleteSheet', sheetId: 's6' }])).toThrow(
+      /related parts/
+    );
+    const sharedPart = new OoxmlPackage(
+      engine.apply(original, [{ type: 'addSheet', name: 'Shared' }]).document
+    ).replace(
+      'xl/workbook.xml',
+      bytes(
+        `<workbook xmlns="${SHEET}" xmlns:r="${REL}"><sheets><sheet name="Data" sheetId="5" r:id="rId8"/><sheet name="Shared" sheetId="6" r:id="rId8"/></sheets></workbook>`
+      )
+    );
+    expect(() => engine.apply(sharedPart, [{ type: 'deleteSheet', sheetId: 's6' }])).toThrow(
+      /shared/
+    );
   });
 });

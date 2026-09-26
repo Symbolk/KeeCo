@@ -117,6 +117,8 @@ vi.mock('@monaco-editor/react', () => ({
   )
 }));
 
+vi.mock('../../../ui/monacoWorkers', () => ({ installMonacoWorkers: vi.fn() }));
+
 afterEach(cleanup);
 
 function OperationReloadProbe({ onCapture }: { onCapture: (spy: MockInstance) => void }) {
@@ -1137,13 +1139,16 @@ describe('WorkflowCanvas render', () => {
     // 删除意图：分支列表回到两个默认意图，未识别分支不受影响。
     // 列表字段提交后 FlowGram 可能重挂整个节点表单，因此从当前 DOM 重新取按钮。
     fireEvent.click(screen.getByRole('button', { name: '删除意图3' }));
-    await waitFor(() => {
-      expect(latestIntentDetector()?.intents.map(({ name }) => name)).toEqual([
-        'refund',
-        'complaint'
-      ]);
-      expect(latestIntentDetector()?.defaultPort).toBe('other');
-    });
+    await waitFor(
+      () => {
+        expect(latestIntentDetector()?.intents.map(({ name }) => name)).toEqual([
+          'refund',
+          'complaint'
+        ]);
+        expect(latestIntentDetector()?.defaultPort).toBe('other');
+      },
+      { timeout: 5_000 }
+    );
     // 列表结构编辑会让 FlowGram 表单引擎在 jsdom 下同步重渲染整个画布，
     // 单次点击的渲染成本被放大到秒级（真实浏览器为毫秒级），因此显式放宽超时。
   }, 30_000);
@@ -2810,11 +2815,11 @@ describe('WorkflowCanvas render', () => {
         throw new Error('fixture requires knowledge retrieval');
       }
       pluginCall.config.pluginCall = {
-        pluginBindingId: 'skill-retrieve',
+        pluginBindingId: 'plugin-retrieve',
         operation: 'retrieve'
       };
       knowledgeRetrieve.config.knowledgeRetrieve = {
-        pluginBindingId: 'skill-retrieve',
+        pluginBindingId: 'plugin-retrieve',
         operation: 'retrieve'
       };
       spec.graph.nodes.push(pluginCall, knowledgeRetrieve);
@@ -2837,12 +2842,12 @@ describe('WorkflowCanvas render', () => {
                 revisionDigest: `sha256:${'a'.repeat(64)}`
               },
               {
-                bindingId: 'skill-retrieve',
+                bindingId: 'plugin-retrieve',
                 dependencyId: 'retrieve',
                 projectId: 'retrieve',
-                name: '知识检索技能',
+                name: '知识检索插件',
                 description: '检索知识',
-                kind: 'skill',
+                kind: 'plugin',
                 operations: ['retrieve'],
                 revisionDigest: `sha256:${'b'.repeat(64)}`
               }
@@ -2874,7 +2879,7 @@ describe('WorkflowCanvas render', () => {
       within(pluginOptions as HTMLElement).getByRole('option', { name: /通用调用插件/ })
     ).toBeTruthy();
     expect(
-      within(pluginOptions as HTMLElement).getByRole('option', { name: /知识检索技能/ })
+      within(pluginOptions as HTMLElement).getByRole('option', { name: /知识检索插件/ })
     ).toBeTruthy();
     const operationSelect = within(pluginForm).getByRole('combobox', {
       name: '执行操作'
@@ -2908,7 +2913,7 @@ describe('WorkflowCanvas render', () => {
     expect(knowledgeOptions).toBeTruthy();
     await waitFor(() => {
       expect(
-        within(knowledgeOptions as HTMLElement).getByRole('option', { name: /知识检索技能/ })
+        within(knowledgeOptions as HTMLElement).getByRole('option', { name: /知识检索插件/ })
       ).toBeTruthy();
       expect(
         within(knowledgeOptions as HTMLElement).queryByRole('option', { name: /通用调用插件/ })

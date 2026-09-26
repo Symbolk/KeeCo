@@ -65,9 +65,10 @@ export default defineConfig(() => {
   const port = settings.server?.port ?? 4310;
   const apiProxy = {
     target: resolveApiProxyTarget(`http://${host}:${port}`),
-    // Use the target host for TLS SNI and Host routing when the browser-facing
-    // development origin differs from the configured API proxy target.
-    changeOrigin: true,
+    // Preserve the browser-facing Host for WebSocket upgrades. The API checks
+    // Origin against Host, so rewriting Host to the proxy target would reject
+    // authenticated collaboration streams from the Vite development origin.
+    changeOrigin: false,
     configure: allowHttpDevelopmentSessionCookies,
     ws: true,
     xfwd: true

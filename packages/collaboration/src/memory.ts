@@ -1,4 +1,16 @@
 import { newEntityId } from '@keeco/ids';
+import type { CollaborationWork } from '@keeco/contracts';
+import {
+  CollaborationWorkError,
+  decideWork,
+  workActor,
+  workEvent,
+  workMutationDigest,
+  workRequestKey,
+  type CollaborationWorkActor,
+  type WorkMutation,
+  type WorkMutationResult
+} from './work.js';
 import type {
   CollaborationEventRow,
   CollaborationRecord,
@@ -43,6 +55,82 @@ import {
  * alias internal state.
  */
 export class InMemoryCollaborationStore implements CollaborationStore {
+  private works = new Map<string, CollaborationWork>();
+  private workReceipts = new Map<string, { digest: string; work: CollaborationWork }>();
+
+  async acceptWorkParticipation(
+    actor: CollaborationWorkActor,
+    collaborationId: string,
+    now: Date
+  ): Promise<ParticipantRecord> {
+    const member = workActor(
+      actor,
+      collaborationId,
+      this.collaborations.get(collaborationId) ?? null,
+      [...this.participants.values()],
+      true
+    );
+    if (member.status === 'invited') {
+      member.membershipVersion = (member.membershipVersion ?? 1) + 1;
+      member.status = 'active';
+      member.updatedAt = now;
+      this.emit(
+        collaborationId,
+        'participant.accepted',
+        { participantId: member.id, principalId: actor.userId },
+        now
+      );
+    }
+    return structuredClone(member);
+  }
+
+  async readWorks(
+    actor: CollaborationWorkActor,
+    collaborationId: string,
+    afterId: string | null,
+    limit: number
+  ): Promise<CollaborationWork[]> {
+    workActor(actor, collaborationId, this.collaborations.get(collaborationId) ?? null, [
+      ...this.participants.values()
+    ]);
+    return structuredClone(
+      [...this.works.values()]
+        .filter(
+          (work) =>
+            work.collaborationId === collaborationId && (afterId === null || work.id > afterId)
+        )
+        .sort((a, b) => (a.id < b.id ? -1 : 1))
+        .slice(0, limit)
+    );
+  }
+
+  async mutateWork(input: WorkMutation): Promise<WorkMutationResult> {
+    // No await in this critical section: state, receipt and event become visible together.
+    const collaboration = this.collaborations.get(input.collaborationId) ?? null;
+    const participants = [...this.participants.values()];
+    workActor(input.actor, input.collaborationId, collaboration, participants);
+    const key = workRequestKey(input);
+    const digest = workMutationDigest(input);
+    const prior = this.workReceipts.get(key);
+    if (prior) {
+      if (prior.digest !== digest) throw new CollaborationWorkError('work_conflict');
+      return { duplicate: true, work: structuredClone(prior.work) };
+    }
+    const evidence = 'evidence' in input.input ? input.input.evidence : undefined;
+    const work = decideWork(input, {
+      collaboration,
+      participants,
+      current: this.works.get(input.workId) ?? null,
+      dependencies: [...this.works.values()],
+      evidenceRun: evidence ? (this.runs.get(evidence.runId) ?? null) : null
+    });
+    this.works.set(work.id, structuredClone(work));
+    this.workReceipts.set(key, { digest, work: structuredClone(work) });
+    const event = workEvent(input, work);
+    this.emit(input.collaborationId, event.type, event.payload, input.now);
+    return { duplicate: false, work: structuredClone(work) };
+  }
+
   private contexts = new Map<string, CollaborationContextSnapshot>();
   private contextProjections = new Map<string, CollaborationContextProjection>();
   private collaborations = new Map<string, CollaborationRecord>();
@@ -133,6 +221,7 @@ export class InMemoryCollaborationStore implements CollaborationStore {
     };
     this.collaborations.set(record.id, record);
     const owner: ParticipantRecord = {
+      membershipVersion: 1,
       id: newEntityId(),
       collaborationId: record.id,
       principalType: 'human',
@@ -320,6 +409,7 @@ export class InMemoryCollaborationStore implements CollaborationStore {
         existing.principalId === input.principalId
       ) {
         if (existing.status === 'removed') {
+          existing.membershipVersion = (existing.membershipVersion ?? 1) + 1;
           existing.status = participantStatusOnAdd(input.actorType);
           existing.role = input.role;
           existing.participantScope = input.participantScope;
@@ -340,6 +430,7 @@ export class InMemoryCollaborationStore implements CollaborationStore {
       }
     }
     const participant: ParticipantRecord = {
+      membershipVersion: 1,
       id: input.participantId,
       collaborationId: input.collaborationId,
       principalType: input.principalType,
@@ -397,6 +488,7 @@ export class InMemoryCollaborationStore implements CollaborationStore {
         p.status !== 'removed'
     );
     if (!record) return null;
+    record.membershipVersion = (record.membershipVersion ?? 1) + 1;
     record.status = 'removed';
     record.updatedAt = input.now;
     return record;
@@ -499,11 +591,13 @@ export class InMemoryCollaborationStore implements CollaborationStore {
     const snapshot = input.captureContext
       ? contextSnapshot(
           input.contextPolicy === 'isolated' ? [] : this.contextItems(input.collaborationId),
-          input.contextPolicy
+          input.contextPolicy,
+          input.officeReviews
         )
       : null;
     const run: OuterRunRecord = {
       ...(input.runtimeMode ? { runtimeMode: structuredClone(input.runtimeMode) } : {}),
+      ...(input.officeReviews ? { officeReviews: structuredClone(input.officeReviews) } : {}),
       ...(input.model ? { model: structuredClone(input.model) } : {}),
       ...(snapshot
         ? { context: { kind: 'collaboration' as const, id: input.runId, digest: snapshot.digest } }

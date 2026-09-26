@@ -11,7 +11,8 @@ export type PluginTrust = 'trusted' | 'untrusted';
 export type PluginPackageStatus = 'available' | 'withdrawn';
 export type PluginScopeKind = 'tenant' | 'workspace' | 'user';
 export type PluginDesiredState = 'enabled' | 'disabled' | 'uninstalled';
-export type PluginObservedState = 'installed_disabled' | 'active' | 'failed' | 'tombstoned';
+export type PluginObservedState =
+  'installed_disabled' | 'activating' | 'active' | 'releasing' | 'failed' | 'tombstoned';
 
 /** Dependency declaration inside a package manifest (legacy DependencyRef). */
 export interface PluginDependency {
@@ -47,6 +48,15 @@ export interface PluginInstallationRecord {
   readonly observedState: PluginObservedState;
   readonly controlVersion: number;
   readonly idempotencyKey: string;
+  /** Frozen package closure resolved at installation; older rows may lack a lock. */
+  readonly dependencyLock?: readonly {
+    readonly packageId: string;
+    readonly sourceNamespace: string;
+    readonly packageKey: string;
+    readonly version: string;
+    readonly digest: string;
+    readonly installOrder: number;
+  }[];
   readonly activatedAt: string | null;
   readonly revokedAt: string | null;
   readonly revokeReason: string | null;
@@ -62,6 +72,7 @@ export type PluginPlatformErrorCode =
   | 'plugin_dependency_cycle'
   | 'plugin_dependency_missing'
   | 'plugin_dependency_conflict'
+  | 'plugin_peer_conflict'
   | 'plugin_untrusted_activation'
   | 'plugin_activation_failed'
   | 'plugin_release_failed'

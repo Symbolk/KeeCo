@@ -120,6 +120,7 @@ const existingSkill: TenantSkillView = {
   latestRevisionId: 'tenant-summary-skill-revision',
   latestRevisionNumber: 1,
   latestRevisionDigest: `sha256:${'9'.repeat(64)}`,
+  latestPublicationDigest: `sha256:${'8'.repeat(64)}`,
   latestRevisionStatus: 'ready',
   latestRevisionRevoked: false,
   operations: ['summarize'],
@@ -403,11 +404,25 @@ describe('PluginConfigSection', () => {
     );
   });
 
-  it('does not change the existing skill picker while introducing plugin provenance', () => {
-    renderSection(vi.fn(), [existingSkill]);
+  it('pins a Skill as an executable instruction dependency without a plugin provider', () => {
+    const onChange = renderSection(vi.fn(), [existingSkill]);
 
     fireEvent.click(screen.getByRole('button', { name: '技能市场' }));
     expect(screen.getByText('总结技能')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /总结技能/ }));
+
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pluginBindings: [],
+        dependencyRequirements: expect.arrayContaining([
+          {
+            id: existingSkill.id,
+            kind: 'skill',
+            revisionDigest: existingSkill.latestPublicationDigest
+          }
+        ])
+      })
+    );
   });
 
   it('uses the Agent relation as the only workflow source of truth after creation', () => {

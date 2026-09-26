@@ -1,7 +1,7 @@
 // P19 acceptance batch 17 — the agent-center residual/long-tail surface over
 // the assembled stack: the catalog list reads (agents/releases/grants answer
-// honest pages), the favorite/releases-grants writes answer the accepted
-// receipt, grants/update 404s an unknown grant honestly, grants/upgrade
+// honest pages), the retired favorite route 404s, releases-grants writes
+// answer the accepted receipt, grants/update 404s an unknown grant, grants/upgrade
 // schedules, and launch + sandbox-package install answer the documented
 // bounded 503 (execution plane / sandbox fleet adapter not composed).
 // Exit 0 = every assertion held.
@@ -72,14 +72,12 @@ if (grants.status !== 200 || !Array.isArray(grants.json?.['data'])) {
   fail(`grants list: ${grants.status}`);
 }
 
-// ---- write receipts
+// ---- retired favorite route and write receipts
 const favorite = await call('POST', '/api/self/v1/agent-center/agents/favorite/update', cookie, {
   agentId: `batch17-${runKey}`,
   favorite: true
 });
-if (favorite.status !== 200 || favorite.json?.['status'] !== 'accepted') {
-  fail(`favorite update: ${favorite.status}`);
-}
+if (favorite.status !== 404) fail(`retired favorite route: ${favorite.status}`);
 const releaseGrant = await call('POST', '/api/v1/agent-center/releases/grants', cookie, {
   releaseId: `batch17-${runKey}`
 });

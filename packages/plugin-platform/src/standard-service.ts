@@ -17,7 +17,7 @@ import type {
   StandardAcquisition,
   StandardControl
 } from './standard-types.js';
-import { StandardPluginError } from './standard-types.js';
+import { StandardPluginError, StandardResourceDrainPending } from './standard-types.js';
 
 const hash = (bytes: Uint8Array | string): string =>
   `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
@@ -56,6 +56,7 @@ export interface StandardPluginServiceOptions {
 export class StandardPluginService {
   readonly durability: StandardPluginStore['standardDurability'];
   private readonly now: () => Date;
+  private standardTransitionCursor: { tenantId: string; installationId: string } | null = null;
   constructor(
     private readonly store: StandardPluginStore,
     private readonly options: StandardPluginServiceOptions
@@ -500,35 +501,37 @@ export class StandardPluginService {
     for (const component of snapshot.revision.components) this.owner(component.kind);
     await this.authorize(actor, 'enable', { installationId: id });
     const operationId = newEntityId();
-    await this.store.transactStandard(actor.tenantId, (state) => {
-      const { row, control } = installation(state, id);
-      cas(row, expectedControlVersion);
-      if (row.observedState === 'tombstoned') fail('conflict', 'Installation revoked');
-      if (
-        control.phase !== 'idle' ||
-        row.observedState === 'active' ||
-        control.acquisitions.some((value) => !value.released)
-      )
-        fail('operation_pending', 'Release existing resources before enabling');
-      row.controlVersion++;
-      row.desiredState = 'enabled';
-      row.observedState = 'installed_disabled';
-      row.lastError = null;
-      row.updatedAt = this.now().toISOString();
-      control.phase = 'activating';
-      control.operation = 'enable';
-      control.operationId = operationId;
-      control.acquisitions = revision(state, row.packageId).components.map((component) => ({
-        key: `${id}:${row.controlVersion}:${component.id}`,
-        componentId: component.id,
-        packageId: row.packageId,
-        controlVersion: row.controlVersion,
-        resourceId: null,
-        released: false
-      }));
-      this.audit(state, actor, 'enable_requested', row);
+    return this.store.withStandardTransitionLock(actor.tenantId, id, async () => {
+      await this.store.transactStandard(actor.tenantId, (state) => {
+        const { row, control } = installation(state, id);
+        cas(row, expectedControlVersion);
+        if (row.observedState === 'tombstoned') fail('conflict', 'Installation revoked');
+        if (
+          control.phase !== 'idle' ||
+          row.observedState === 'active' ||
+          control.acquisitions.some((value) => !value.released)
+        )
+          fail('operation_pending', 'Release existing resources before enabling');
+        row.controlVersion++;
+        row.desiredState = 'enabled';
+        row.observedState = 'installed_disabled';
+        row.lastError = null;
+        row.updatedAt = this.now().toISOString();
+        control.phase = 'activating';
+        control.operation = 'enable';
+        control.operationId = operationId;
+        control.acquisitions = revision(state, row.packageId).components.map((component) => ({
+          key: `${id}:${row.controlVersion}:${component.id}`,
+          componentId: component.id,
+          packageId: row.packageId,
+          controlVersion: row.controlVersion,
+          resourceId: null,
+          released: false
+        }));
+        this.audit(state, actor, 'enable_requested', row, { operationId });
+      });
+      return this.finishEnable(actor, id, operationId);
     });
-    return this.finishEnable(actor, id, operationId);
   }
   private async finishEnable(
     actor: StandardActor,
@@ -660,13 +663,18 @@ export class StandardPluginService {
         fail('conflict', 'Upgrade must preserve package identity');
       row.controlVersion++;
       row.desiredState = operation === 'revoke' ? 'uninstalled' : 'disabled';
+      row.observedState = 'releasing';
       row.updatedAt = this.now().toISOString();
       control.phase = 'releasing';
       control.operation = operation;
       control.operationId = operationId;
       control.targetPackageId = targetPackageId;
       control.reason = reason;
-      this.audit(state, actor, `${operation}_requested`, row, { targetPackageId, reason });
+      this.audit(state, actor, `${operation}_requested`, row, {
+        operationId,
+        targetPackageId,
+        reason
+      });
     });
     return this.finishRelease(actor, id, operationId);
   }
@@ -676,40 +684,92 @@ export class StandardPluginService {
     operationId: string
   ): Promise<PluginInstallationRecord> {
     try {
-      const snapshot = await this.inspect(actor, id);
+      return await this.store.withStandardTransitionLock(actor.tenantId, id, () =>
+        this.finishReleaseLocked(actor, id, operationId, false)
+      );
+    } catch (error) {
+      if (
+        error instanceof StandardPluginError &&
+        error.code === 'operation_pending' &&
+        error.message === 'Transition is owned by another process'
+      )
+        return this.store.transactStandard(actor.tenantId, (state) => {
+          const { row, control } = installation(state, id);
+          if (control.operationId !== operationId) fail('cas_conflict', 'Release superseded');
+          return row;
+        });
+      throw error;
+    }
+  }
+  private async finishReleaseLocked(
+    actor: StandardActor,
+    id: string,
+    operationId: string,
+    trustedCleanup: boolean
+  ): Promise<PluginInstallationRecord> {
+    try {
+      const snapshot = trustedCleanup
+        ? await this.store.transactStandard(actor.tenantId, (state) => {
+            const { row, control } = installation(state, id);
+            return { installation: row, control, revision: revision(state, row.packageId) };
+          })
+        : await this.inspect(actor, id);
+      // A second process may have completed the operation while waiting for the lock.
+      if (snapshot.control.phase === 'idle' && snapshot.control.operationId === null)
+        return snapshot.installation;
+      if (snapshot.control.operationId !== operationId) fail('cas_conflict', 'Release superseded');
+      const pending = [];
       for (const acquisition of snapshot.control.acquisitions.filter((row) => !row.released)) {
-        await this.authorize(
-          actor,
-          snapshot.control.operation as 'disable' | 'revoke' | 'upgrade',
-          { installationId: id }
-        );
+        if (!trustedCleanup)
+          await this.authorize(
+            actor,
+            snapshot.control.operation as 'disable' | 'revoke' | 'upgrade',
+            { installationId: id }
+          );
         const rev = await this.store.transactStandard(actor.tenantId, (state) =>
           revision(state, acquisition.packageId)
         );
         const ctx = this.context(actor, id, acquisition, rev);
+        pending.push({ acquisition, ctx, owner: this.owner(ctx.component.kind) });
+      }
+      // A pinned Skill can keep an entire package in use. Ask every owner
+      // before releasing the first component, so a later drain refusal does
+      // not strand an earlier component of that same package.
+      for (const item of pending) await item.owner.prepareRelease?.(item.ctx);
+      for (const { acquisition, ctx, owner } of pending) {
         // Release does not need available bytes; revoked/deleted assets must not prevent cleanup.
-        await this.owner(ctx.component.kind).release(ctx);
+        await owner.release(ctx);
         await this.store.transactStandard(actor.tenantId, (state) => {
           const { control } = installation(state, id);
           if (control.operationId !== operationId) fail('cas_conflict', 'Release superseded');
           control.acquisitions.find((row) => row.key === acquisition.key)!.released = true;
         });
       }
-      await this.authorize(actor, snapshot.control.operation as 'disable' | 'revoke' | 'upgrade', {
-        installationId: id
-      });
+      if (!trustedCleanup)
+        await this.authorize(
+          actor,
+          snapshot.control.operation as 'disable' | 'revoke' | 'upgrade',
+          {
+            installationId: id
+          }
+        );
       if (snapshot.control.targetPackageId) {
         const rev = await this.store.transactStandard(actor.tenantId, (state) =>
           revision(state, snapshot.control.targetPackageId!)
         );
         await this.checkAssets(actor, rev.assets);
       }
-      await this.authorize(actor, snapshot.control.operation as 'disable' | 'revoke' | 'upgrade', {
-        installationId: id,
-        ...(snapshot.control.targetPackageId
-          ? { targetPackageId: snapshot.control.targetPackageId }
-          : {})
-      });
+      if (!trustedCleanup)
+        await this.authorize(
+          actor,
+          snapshot.control.operation as 'disable' | 'revoke' | 'upgrade',
+          {
+            installationId: id,
+            ...(snapshot.control.targetPackageId
+              ? { targetPackageId: snapshot.control.targetPackageId }
+              : {})
+          }
+        );
       return await this.store.transactStandard(actor.tenantId, (state) => {
         const { row, control } = installation(state, id);
         if (
@@ -734,6 +794,28 @@ export class StandardPluginService {
         return row;
       });
     } catch (error) {
+      if (error instanceof StandardResourceDrainPending) {
+        // The owner still serves sealed work. Keep the durable release target
+        // and let recovery retry after the remaining work reaches a terminal state.
+        return this.store.transactStandard(actor.tenantId, (state) => {
+          const { row, control } = installation(state, id);
+          if (control.operationId !== operationId) fail('cas_conflict', 'Release superseded');
+          control.phase = 'releasing';
+          row.observedState = 'releasing';
+          row.lastError = null;
+          row.updatedAt = this.now().toISOString();
+          if (
+            !state.audits.some(
+              (audit) =>
+                audit.installationId === id &&
+                audit.action === 'release_draining' &&
+                audit.detail.controlVersion === row.controlVersion
+            )
+          )
+            this.audit(state, actor, 'release_draining', row, { operationId });
+          return row;
+        });
+      }
       await this.store
         .transactStandard(actor.tenantId, (state) => {
           const { row, control } = installation(state, id);
@@ -762,6 +844,111 @@ export class StandardPluginService {
     if (current.control.phase === 'releasing' || current.control.phase === 'release_failed')
       return this.finishRelease(actor, id, current.control.operationId!);
     return current.installation;
+  }
+  /** Internal recovery only: clean interrupted activation or finish a durable release. */
+  async reconcileTransitions(limit = 50): Promise<{
+    completed: number;
+    draining: number;
+    failed: { tenantId: string; installationId: string; message: string }[];
+  }> {
+    const result = {
+      completed: 0,
+      draining: 0,
+      failed: [] as { tenantId: string; installationId: string; message: string }[]
+    };
+    const targets = await this.store.pendingStandardTransitions(
+      limit,
+      this.standardTransitionCursor ?? undefined
+    );
+    for (const target of targets) {
+      this.standardTransitionCursor = target;
+      try {
+        const row = await this.store.withStandardTransitionLock(
+          target.tenantId,
+          target.installationId,
+          async () => {
+            const pending = await this.store.transactStandard(target.tenantId, (state) => {
+              const { row, control } = installation(state, target.installationId);
+              if (!control.operationId || !control.operation) return null;
+              const initiatingAction =
+                control.phase === 'activating' || control.phase === 'activation_failed'
+                  ? 'enable_requested'
+                  : control.phase === 'releasing'
+                    ? `${control.operation}_requested`
+                    : null;
+              if (!initiatingAction) return null;
+              const requested = state.audits.findLast(
+                (audit) =>
+                  audit.installationId === row.id &&
+                  (audit.action === initiatingAction ||
+                    (control.phase === 'releasing' &&
+                      audit.action === 'activation_cleanup_requested')) &&
+                  audit.detail.controlVersion === row.controlVersion &&
+                  (audit.detail.operationId === undefined ||
+                    audit.detail.operationId === control.operationId)
+              );
+              if (!requested)
+                return fail('operation_pending', 'Transition has no initiating audit');
+              // Older API processes did not hold this lock during activation.
+              // Their in-flight work cannot be distinguished from a crash here.
+              if (
+                (control.phase === 'activating' || control.phase === 'activation_failed') &&
+                requested.detail.operationId !== control.operationId
+              )
+                return null;
+              const actor: StandardActor = {
+                tenantId: target.tenantId,
+                subjectId: requested.actorId,
+                subjectKind: requested.actorKind
+              };
+              if (control.phase === 'activating' || control.phase === 'activation_failed') {
+                const failedOperationId = control.operationId;
+                const operationId = newEntityId();
+                row.controlVersion++;
+                row.desiredState = 'disabled';
+                row.observedState = 'releasing';
+                row.lastError = null;
+                row.updatedAt = this.now().toISOString();
+                control.phase = 'releasing';
+                control.operation = 'disable';
+                control.operationId = operationId;
+                control.targetPackageId = null;
+                control.reason = 'Interrupted activation cleanup';
+                this.audit(state, actor, 'activation_cleanup_requested', row, {
+                  operationId,
+                  failedOperationId,
+                  initiatedBy: 'system'
+                });
+                return { actor, operationId };
+              }
+              return { actor, operationId: control.operationId };
+            });
+            if (!pending) return null;
+            return this.finishReleaseLocked(
+              pending.actor,
+              target.installationId,
+              pending.operationId,
+              true
+            );
+          }
+        );
+        if (!row) continue;
+        if (row.observedState === 'releasing') result.draining++;
+        else result.completed++;
+      } catch (error) {
+        if (
+          error instanceof StandardPluginError &&
+          error.code === 'operation_pending' &&
+          error.message === 'Transition is owned by another process'
+        )
+          continue;
+        result.failed.push({
+          ...target,
+          message: error instanceof Error ? error.message : 'unknown release failure'
+        });
+      }
+    }
+    return result;
   }
   /** Consumer fence: call immediately before each invocation, not merely once at activation. */
   async authorizeComponent(

@@ -118,6 +118,7 @@ export function classifyGeminiFinish(
 export function settleTurn(turn: ProviderTurn, usage?: ProviderUsage): ProviderTurn {
   const next: ProviderTurn = {
     content: turn.content,
+    ...(turn.reasoning ? { reasoning: turn.reasoning } : {}),
     toolCalls: turn.toolCalls,
     finishReason: turn.finishReason
   };

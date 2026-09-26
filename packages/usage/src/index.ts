@@ -24,7 +24,11 @@ export {
 export { InMemoryUsageOutboxStore } from './outbox-memory.js';
 export { PgUsageOutboxStore } from './outbox-pg.js';
 export { NonModelUsageError, NonModelUsageMeter, normalizeNonModelEvent } from './nonmodel.js';
-export { NonModelUsageMetering, type NonModelUsageLedger } from './nonmodel-metering.js';
+export {
+  NonModelUsageMetering,
+  type NonModelUsageLedger,
+  type NonModelUsageMeteringOptions
+} from './nonmodel-metering.js';
 export {
   LegacyUsageImportError,
   importLegacyUsage,

@@ -1,3 +1,4 @@
+import { Context } from 'cordis';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -334,7 +335,7 @@ describePg('persisted preferences through production API and independent worker'
 
       const defaults = new PgCollaborationDefaultsStore(pool);
       await defaults.write({ tenantId: owner.tenantId, userId: owner.userId }, initial);
-      worker = await composeExecutionWorker({ config });
+      worker = await composeExecutionWorker({ context: new Context(), config });
       const scope = { tenantId: owner.tenantId, workspaceId: config.runtime.workspaceId };
       const principal = {
         subjectKind: 'user' as const,
@@ -372,7 +373,7 @@ describePg('persisted preferences through production API and independent worker'
       const accepted = await store.getEntryPlan(collaborationId, ref.planId, ref.planRevision);
       expect((await store.getOuterRun(accepted!.confirmedRunId!))?.innerRunId).toBeNull();
       await worker.close();
-      worker = await composeExecutionWorker({ config });
+      worker = await composeExecutionWorker({ context: new Context(), config });
       const unavailableDefaults = {
         read: vi.fn().mockRejectedValue(new Error('settings offline')),
         write: defaults.write.bind(defaults)

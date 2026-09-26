@@ -1,0 +1,32 @@
+{
+  "name": "@keeco/plugins",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@keeco/skills": "0.1.0",
+    "@cordisjs/plugin-loader": "1.0.0-rc.7",
+    "@keeco/agent-context": "0.1.0",
+    "@keeco/automation": "0.1.0",
+    "@keeco/conversion": "0.1.0",
+    "@keeco/identity": "0.1.0",
+    "@keeco/memory": "0.1.0",
+    "@keeco/memory-workbench": "0.1.0",
+    "@keeco/model-gateway": "0.1.0",
+    "@keeco/monitor": "0.1.0",
+    "@keeco/office": "0.1.0",
+    "@keeco/tags": "0.1.0",
+    "@keeco/websearch": "0.1.0",
+    "cordis": "4.0.0-rc.10",
+    "pg": "8.23.0"
+  }
+}

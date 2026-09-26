@@ -27,10 +27,6 @@ export const queryKeys = {
     selfInstallations: (params?: unknown) =>
       ['self', 'agentCenter', 'grants', params ?? 'all'] as const,
     selfAgents: (params?: unknown) => ['self', 'agentCenter', 'agents', params ?? 'all'] as const,
-    selfMineAgents: (params?: unknown) =>
-      ['self', 'agentCenter', 'agents', 'mine', params ?? 'all'] as const,
-    selfDiscoverAgents: (params?: unknown) =>
-      ['self', 'agentCenter', 'agents', 'discover', params ?? 'all'] as const,
     tenantAgents: (params?: unknown) =>
       ['tenant', 'agentCenter', 'agents', params ?? 'all'] as const
   },
@@ -199,6 +195,7 @@ export const queryKeys = {
   },
   selfSkills: {
     skills: ['self', 'skills'] as const,
+    standardPackages: ['self', 'skills', 'standard-packages'] as const,
     skill: (id: string) => ['self', 'skills', id] as const,
     skillRevisions: (revisionId: string) => ['self', 'skills', 'revisions', revisionId] as const,
     skillAsset: (digest: string) => ['self', 'skills', 'assets', digest] as const

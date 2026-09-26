@@ -1937,7 +1937,7 @@ function paragraphTextPatches(
     const wordPrefix = paragraph.prefix;
     const run = wordPrefix ? `${wordPrefix}:r` : 'r';
     const markup = `<${run}>${textParts(updatedText, wordPrefix)}</${run}>`;
-    if (paragraph.closeStart === paragraph.openEnd) {
+    if (documentPart[paragraph.openEnd - 2] === 47) {
       const start = paragraph.openEnd - 2;
       return [
         { start, end: paragraph.openEnd, bytes: encode(`>${markup}</${paragraph.rawName}>`) }
@@ -2004,7 +2004,32 @@ export class DocxFormatEngine {
         'setPageLayout',
         'setParagraphStyle',
         'setRunStyle'
-      ]
+      ],
+      commandSchemas: {
+        insertTable: {
+          type: 'object',
+          required: ['type', 'rows', 'columns'],
+          additionalProperties: false,
+          properties: {
+            type: { const: 'insertTable' },
+            afterBlockId: { type: 'string', pattern: '^(?:p[1-9]\\d{0,9})?$' },
+            rows: { type: 'integer', minimum: 1, maximum: 20 },
+            columns: { type: 'integer', minimum: 1, maximum: 10 }
+          }
+        },
+        setTextBody: {
+          type: 'object',
+          required: ['type', 'blockId', 'text'],
+          additionalProperties: false,
+          properties: {
+            type: { const: 'setTextBody' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            text: { type: 'string' }
+          }
+        }
+      },
+      tableWorkflow:
+        'insertTable creates empty cells. Inspect the saved revision for each table-cell paragraph blockId, then write cell text with setTextBody using the new version and digest.'
     };
   }
 

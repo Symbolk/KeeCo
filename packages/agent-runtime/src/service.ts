@@ -4,18 +4,18 @@ import { GraphRunDriver, hasGraphDriverState, type GraphExecutionPort } from './
 import type { ExecutionReceipt, RunBudget, RunSubmit, SideEffect } from '@keeco/contracts';
 import { runBudgetSchema, toolApprovalModeSchema } from '@keeco/contracts';
 import {
-  applyModelResponse,
-  applyToolReceipts,
-  initialDriverState,
+  defaultAgentDriver,
+  type AgentDriver,
+  type DriverAction,
   isDriverState,
-  nextDriverAction,
   type DriverState,
   type DriverTranscriptEntry,
   type ModelResponse
 } from './domain/driver.js';
 import { prepareToolInput, toolUserArguments, validateToolArguments } from './domain/toolInput.js';
 import type { CallRecord, RunFailureCode, RunRecord } from './domain/state.js';
-import type { DispatchClaim, RunScope, RunStore } from './store/port.js';
+import { RunCompositionAdmissionError } from './store/port.js';
+import type { DispatchClaim, RunScope, RunStore, SubmitOutcome } from './store/port.js';
 import type {
   ExecutionBinding,
   ExecutionPrincipal,
@@ -41,11 +41,13 @@ import {
   MODEL_CAPABILITY_ID,
   PLUGIN_CAPABILITY_PREFIX,
   admissibleCapabilityTarget,
+  capabilitySideEffect,
   targetSatisfiesRequirements,
+  type ExecutionRuntimeContext,
   type ExecutionTarget,
   type ToolCapability
 } from './execution/target.js';
-import type { ModelToolSpec } from './execution/model.js';
+import type { ModelStreamDelta, ModelToolSpec } from './execution/model.js';
 import {
   passthroughAgentContextComposer,
   type AgentContextAssembly,
@@ -56,6 +58,17 @@ import {
 } from './context.js';
 
 const PROCESS_SHUTDOWN_ABORT = new Error('agent runtime process shutdown');
+
+/** One coalesced slice of model text for a collaboration run. */
+export interface ModelOutputPublication {
+  /** Outer run id carried by the native run's collaboration context. */
+  contextId: string;
+  /** Native task id. The collaboration projection uses this as the step id. */
+  stepId: string;
+  turn: number;
+  channel: 'answer' | 'reasoning';
+  text: string;
+}
 
 export interface ServiceObservation {
   layer: 'L1' | 'L2' | 'L3';
@@ -68,8 +81,12 @@ export interface ServiceObservation {
 }
 
 export interface AgentRunServiceOptions {
+  /** Trusted pure strategy; its identity is recorded in persisted driver state. */
+  driver?: AgentDriver;
   contextReader?: RunContextReader;
   store: RunStore;
+  /** A process may only advance Runs whose sealed composition it owns. */
+  canServeRun?: (run: RunRecord) => boolean;
   /** Execution targets in preference order; the first supporting a capability wins. */
   targets: ExecutionTarget[];
   authority: string;
@@ -95,6 +112,11 @@ export interface AgentRunServiceOptions {
   now?: () => Date;
   makeId?: (prefix: string) => string;
   onObservation?: (observation: ServiceObservation) => void;
+  /**
+   * Collaboration runs publish model text as it arrives. The callback must
+   * not fail the model call; the ledger result remains the authority.
+   */
+  onModelDelta?: (publication: ModelOutputPublication) => Promise<void>;
   defaultBudget?: RunBudget;
   /** Pre-dispatch admission policy for tool calls; defaults to the run's declared tool set. */
   admission?: ToolAdmissionPolicy;
@@ -246,6 +268,7 @@ const DEFAULT_BUDGET: RunBudget = DEFAULT_RUN_BUDGET;
  */
 export class AgentRunService {
   private readonly store: RunStore;
+  private readonly canServeRun: (run: RunRecord) => boolean;
   private readonly targets: ExecutionTarget[];
   private readonly authority: string;
   private readonly scopeValue: RunScope;
@@ -267,9 +290,11 @@ export class AgentRunService {
   private readonly now: () => Date;
   private readonly makeId: (prefix: string) => string;
   private readonly onObservation: (observation: ServiceObservation) => void;
+  private readonly onModelDelta: ((publication: ModelOutputPublication) => Promise<void>) | null;
   private readonly defaultBudget: RunBudget;
   private readonly admission: ToolAdmissionPolicy;
   private readonly context: AgentContextComposer;
+  private readonly driver: AgentDriver;
   private readonly graph: GraphRunDriver | null;
   private readonly resolver: SubmissionResolver | null;
   private readonly revalidator: DispatchRevalidator | null;
@@ -288,6 +313,7 @@ export class AgentRunService {
   constructor(options: AgentRunServiceOptions) {
     this.contextReader = options.contextReader ?? null;
     this.store = options.store;
+    this.canServeRun = options.canServeRun ?? (() => true);
     this.targets = options.targets;
     this.authority = options.authority;
     this.scopeValue = options.scope;
@@ -301,9 +327,13 @@ export class AgentRunService {
     this.now = options.now ?? (() => new Date());
     this.makeId = options.makeId ?? (() => newEntityId());
     this.onObservation = options.onObservation ?? (() => undefined);
+    this.onModelDelta = options.onModelDelta ?? null;
     this.defaultBudget = options.defaultBudget ?? DEFAULT_BUDGET;
     this.admission = options.admission ?? runDeclaredToolsAdmissionPolicy();
     this.context = options.context ?? passthroughAgentContextComposer;
+    this.driver = options.driver ?? defaultAgentDriver;
+    if (!this.driver.id || !this.driver.version)
+      throw new Error('Agent driver requires an identity and version');
     this.resolver = options.resolver ?? null;
     this.revalidator = options.revalidator ?? null;
     this.instructions = options.instructions ?? null;
@@ -529,31 +559,42 @@ export class AgentRunService {
         message: 'Graph execution adapter is unavailable'
       };
     const budget = runBudgetSchema.parse({ ...this.defaultBudget, ...input.budget });
-    const result = await this.store.submitRun({
-      runId: this.makeId('run'),
-      taskId: this.makeId('task'),
-      tenantId: scope.tenantId,
-      workspaceId: scope.workspaceId,
-      authority: this.authority,
-      idempotencyKey: input.idempotencyKey,
-      idempotencyDigest: AgentRunService.digest(
-        input,
+    let result: SubmitOutcome;
+    try {
+      result = await this.store.submitRun({
+        runId: this.makeId('run'),
+        taskId: this.makeId('task'),
+        tenantId: scope.tenantId,
+        workspaceId: scope.workspaceId,
+        authority: this.authority,
+        idempotencyKey: input.idempotencyKey,
+        idempotencyDigest: AgentRunService.digest(
+          input,
+          principal,
+          history.history ? history.history.digest : null,
+          approvalMode,
+          context?.context,
+          context?.model
+        ),
+        prompt: input.prompt,
+        tools: input.tools ?? [],
+        budget,
+        binding: binding.binding,
         principal,
-        history.history ? history.history.digest : null,
-        approvalMode,
-        context?.context,
-        context?.model
-      ),
-      prompt: input.prompt,
-      tools: input.tools ?? [],
-      budget,
-      binding: binding.binding,
-      principal,
-      history: history.history,
-      ...(context?.context ? { context: context.context } : {}),
-      ...(approvalMode ? { approvalMode } : {}),
-      now: this.now()
-    });
+        history: history.history,
+        ...(context?.context ? { context: context.context } : {}),
+        ...(approvalMode ? { approvalMode } : {}),
+        now: this.now()
+      });
+    } catch (error) {
+      if (error instanceof RunCompositionAdmissionError)
+        return {
+          outcome: 'refused',
+          reason: 'missing_service',
+          message: 'The published plugin composition is not ready on this node'
+        };
+      throw error;
+    }
     if (
       result.outcome === 'duplicate' &&
       this.resolver &&
@@ -701,9 +742,16 @@ export class AgentRunService {
    * checkpoint → first call).
    */
   private async initializeRun(run: RunRecord): Promise<void> {
+    if (!this.canServeRun(run)) return;
     if (this.graph && (await this.graph.initialize(run))) return;
     if (run.binding?.graph) throw new Error('A sealed graph cannot fall back to the agent loop');
-    const initial = initialDriverState(run.input.prompt);
+    let initial: DriverState;
+    try {
+      initial = this.pinDriver(this.driver.initialize(run.input.prompt));
+    } catch {
+      await this.failRun(run, 'internal_error', 'Agent driver initialization failed');
+      return;
+    }
     const started = await this.store.commitDriver({
       runId: run.id,
       expectedVersion: run.driverVersion,
@@ -728,6 +776,7 @@ export class AgentRunService {
   async step(runId: string): Promise<void> {
     for (let guard = 0; guard < 64; guard++) {
       const run = await this.store.getRun(runId);
+      if (run && !this.canServeRun(run)) return;
       if (run && hasGraphDriverState(run.driverState)) {
         if (!this.graph) throw new Error('Persisted graph execution requires its graph adapter');
         await this.graph.step(runId);
@@ -736,8 +785,15 @@ export class AgentRunService {
       if (run?.binding?.graph && run.status === 'running')
         throw new Error('A sealed graph requires versioned graph driver state');
       if (!run || run.status !== 'running' || !isDriverState(run.driverState)) return;
+      if (!(await this.acceptDriver(run))) return;
       const state = run.driverState;
-      const action = nextDriverAction(state);
+      let action: DriverAction;
+      try {
+        action = this.driver.next(structuredClone(state));
+      } catch {
+        await this.failRun(run, 'internal_error', 'Agent driver decision failed');
+        return;
+      }
       if (action.action === 'await-receipts') return;
       if (action.action === 'complete') {
         const done = await this.store.advanceDriver(
@@ -919,14 +975,29 @@ export class AgentRunService {
           ...action.transcript
         ];
         let assembled: AgentContextAssembly;
+        const contextController = new AbortController();
+        const contextControllers = this.inflight.get(runId) ?? new Set<AbortController>();
+        this.inflight.set(runId, contextControllers);
+        contextControllers.add(contextController);
+        const tools = this.toolSpecs(
+          toolIds,
+          binding?.targetRequirements ?? null,
+          binding?.tools ?? null
+        );
         try {
           assembled = await this.context.assemble({
             runId,
             iteration: action.iteration,
             transcript: combinedTranscript,
+            principal: run.input.principal ?? null,
+            scope: { tenantId: run.tenantId, workspaceId: run.workspaceId },
+            ...(run.input.context ? { reference: run.input.context } : {}),
+            tools,
+            signal: contextController.signal,
             ...(skills.length > 0 ? { skills } : {})
           });
         } catch (error) {
+          if (contextController.signal.aborted) return;
           this.observe({
             layer: 'L2',
             level: 'error',
@@ -937,7 +1008,11 @@ export class AgentRunService {
           });
           await this.failRun(run, 'internal_error', 'Context assembly failed');
           return;
+        } finally {
+          contextControllers.delete(contextController);
+          if (contextControllers.size === 0) this.inflight.delete(runId);
         }
+        if (contextController.signal.aborted) return;
         const committed = await this.store.commitDriver({
           runId,
           expectedVersion: run.driverVersion,
@@ -958,16 +1033,16 @@ export class AgentRunService {
                   sourceEntryCount: assembled.sourceEntryCount,
                   compactedEntryCount: assembled.compactedEntryCount,
                   sourceCharacterCount: assembled.sourceCharacterCount,
-                  assembledCharacterCount: assembled.assembledCharacterCount
+                  assembledCharacterCount: assembled.assembledCharacterCount,
+                  ...(assembled.contributions ? { contributions: assembled.contributions } : {}),
+                  ...(assembled.estimatedInputTokens !== undefined
+                    ? { estimatedInputTokens: assembled.estimatedInputTokens }
+                    : {})
                 },
                 ...(assembled.instructions.length > 0
                   ? { instructions: [...assembled.instructions] }
                   : {}),
-                tools: this.toolSpecs(
-                  toolIds,
-                  binding?.targetRequirements ?? null,
-                  binding?.tools ?? null
-                ),
+                tools,
                 round: action.iteration
               },
               idempotencyKey: `${runId}:model:g${run.leaseGeneration}:${action.iteration}`,
@@ -1067,7 +1142,11 @@ export class AgentRunService {
               ),
               input: prepared.input,
               idempotencyKey,
-              sideEffect: this.sideEffectOf(tool.name, run.binding?.targetRequirements ?? null),
+              sideEffect: this.sideEffectOf(
+                tool.name,
+                prepared.input,
+                run.binding?.targetRequirements ?? null
+              ),
               deadlineAt: null
             }))
           });
@@ -1137,13 +1216,12 @@ export class AgentRunService {
    */
   private sideEffectOf(
     capabilityId: string,
+    input: Readonly<Record<string, unknown>>,
     requirements: ExecutionBinding['targetRequirements'] | null
   ): SideEffect {
     if (capabilityId === MODEL_CAPABILITY_ID) return 'none';
-    return (
-      this.admissibleTarget(capabilityId, requirements)?.capability?.sideEffect ??
-      'external-unknown'
-    );
+    const capability = this.admissibleTarget(capabilityId, requirements)?.capability;
+    return capability ? capabilitySideEffect(capability, input) : 'external-unknown';
   }
 
   /**
@@ -1230,6 +1308,7 @@ export class AgentRunService {
         if (this.closing) break;
         const claim = await this.store.claimDispatch({
           skipUnserviceable: this.skipUnserviceable,
+          canServeRun: this.canServeRun,
           workerId: this.workerId,
           leaseTtlMs: this.leaseTtlMs,
           now: this.now(),
@@ -1276,6 +1355,20 @@ export class AgentRunService {
 
   /** Executes one claimed attempt: gates, heartbeat-renewed execution, receipt. */
   private async executeClaim(claim: DispatchClaim): Promise<void> {
+    if (isDriverState(claim.run.driverState) && !this.matchesDriver(claim.run.driverState)) {
+      await this.store.applyReceipt({
+        attemptId: claim.attempt.id,
+        receipt: {
+          attemptId: claim.attempt.id,
+          leaseGeneration: claim.attempt.generation,
+          outcome: 'failed',
+          error: { code: 'driver_unavailable', message: 'Pinned decision strategy is unavailable' }
+        },
+        now: this.now()
+      });
+      await this.acceptDriver(claim.run);
+      return;
+    }
     if (claim.command.target.id === 'unassigned') {
       // The binding's target requirements admit no execution target here:
       // zero external calls, the fact recorded as a failed attempt.
@@ -1488,7 +1581,7 @@ export class AgentRunService {
           ...claim.command,
           input: { ...claim.command.input, invocation: invocationOf(claim, claim.attempt) }
         },
-        { signal: controller.signal }
+        this.modelStreamRuntime(claim, controller.signal)
       );
     } catch (error) {
       if (this.closing || controller.signal.reason === PROCESS_SHUTDOWN_ABORT) return;
@@ -1500,6 +1593,63 @@ export class AgentRunService {
     }
     if (this.closing || controller.signal.reason === PROCESS_SHUTDOWN_ABORT) return;
     await this.submitReceipt(claim.attempt.id, receipt);
+  }
+
+  /**
+   * Collaboration model calls stream. Chunks are coalesced so a token does
+   * not become its own durable event, then flushed before the receipt.
+   */
+  private modelStreamRuntime(claim: DispatchClaim, signal: AbortSignal): ExecutionRuntimeContext {
+    const publish = this.onModelDelta;
+    const contextId =
+      claim.call.kind === 'model' && claim.run.input.context?.kind === 'collaboration'
+        ? claim.run.input.context.id
+        : null;
+    if (!publish || !contextId) return { signal };
+    const round = claim.call.input['round'];
+    const turn = typeof round === 'number' && Number.isSafeInteger(round) && round >= 1 ? round : 1;
+    const publication = {
+      contextId,
+      stepId: claim.call.taskId,
+      turn
+    };
+    let pending = '';
+    let pendingChannel: ModelOutputPublication['channel'] = 'answer';
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let chain = Promise.resolve();
+    const flushPending = (): void => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      if (!pending) return;
+      const text = pending;
+      pending = '';
+      const channel = pendingChannel;
+      chain = chain.then(() => publish({ ...publication, channel, text }).catch(() => undefined));
+    };
+    const append = (channel: ModelOutputPublication['channel'], text: string): void => {
+      if (!text) return;
+      if (pending && pendingChannel !== channel) flushPending();
+      pendingChannel = channel;
+      pending += text;
+      if (pending.length >= 64) flushPending();
+      else if (!timer) {
+        timer = setTimeout(flushPending, 40);
+        timer.unref?.();
+      }
+    };
+    return {
+      signal,
+      onModelDelta: (delta: ModelStreamDelta) => {
+        if (typeof delta.reasoning === 'string') append('reasoning', delta.reasoning);
+        if (typeof delta.text === 'string') append('answer', delta.text);
+      },
+      flushModelDeltas: async () => {
+        flushPending();
+        await chain;
+      }
+    };
   }
 
   /**
@@ -1636,7 +1786,14 @@ export class AgentRunService {
       arguments: toolUserArguments(input)
     });
     if (!decision.admitted) return failed(decision.code, decision.message);
-    if (capability && capability.sideEffect !== claim.call.sideEffect) {
+    if (
+      capability &&
+      capabilitySideEffect(capability, input) !== claim.call.sideEffect &&
+      // Calls persisted before per-operation classification retain the old
+      // conservative bound. They may finish with their existing approval;
+      // a new read classified as 'none' can never turn into a write here.
+      capability.sideEffect !== claim.call.sideEffect
+    ) {
       return failed(
         'tool_effect_changed',
         'Tool side-effect declaration changed after call admission'
@@ -1748,8 +1905,9 @@ export class AgentRunService {
     if (!run || run.status !== 'running' || !isDriverState(run.driverState)) return;
     if (settled.generation !== run.leaseGeneration) return;
     const state: DriverState = run.driverState;
+    if (!(await this.acceptDriver(run))) return;
     if (settled.kind === 'model') {
-      const action = nextDriverAction(state);
+      const action = this.driver.next(structuredClone(state));
       if (action.action !== 'create-model-call' || settled.input.round !== action.iteration) return;
       if (settled.status !== 'succeeded') {
         const code: RunFailureCode =
@@ -1763,7 +1921,7 @@ export class AgentRunService {
         return;
       }
       await this.applyDriverTransition(state, run.driverVersion, runId, (current) =>
-        applyModelResponse(current, response)
+        this.driver.modelSettled(current, response)
       );
       await this.step(runId);
       return;
@@ -1781,6 +1939,7 @@ export class AgentRunService {
   private async settleToolRoundIfClosed(runId: string): Promise<void> {
     const run = await this.store.getRun(runId);
     if (!run || run.status !== 'running' || !isDriverState(run.driverState)) return;
+    if (!(await this.acceptDriver(run))) return;
     const state: DriverState = run.driverState;
     if (state.phase !== 'tools' || state.pendingTools.length === 0) return;
     const open = await this.store.listCalls(runId, ['intended', 'dispatched']);
@@ -1818,12 +1977,12 @@ export class AgentRunService {
         succeeded: call.status === 'succeeded',
         output:
           call.status === 'succeeded'
-            ? this.toolOutputText(call)
+            ? this.toolOutputText(call, run)
             : `tool failed: ${call.error?.code ?? call.status}`
       };
     });
     await this.applyDriverTransition(state, run.driverVersion, runId, (current) =>
-      applyToolReceipts(current, outcomes)
+      this.driver.toolsSettled(current, outcomes)
     );
     await this.step(runId);
   }
@@ -1847,26 +2006,64 @@ export class AgentRunService {
     };
   }
 
-  private toolOutputText(call: CallRecord): string {
+  private toolOutputText(call: CallRecord, run: RunRecord): string {
     const text = call.result?.['text'];
-    if (typeof text === 'string') return text;
-    return JSON.stringify(call.result ?? {});
+    const content = typeof text === 'string' ? text : JSON.stringify(call.result ?? {});
+    if (
+      content.length <= 16000 ||
+      !run.binding?.tools.some((tool) => tool.capability === 'agent.result')
+    )
+      return content;
+    return JSON.stringify({
+      kind: 'tool-result-excerpt',
+      callId: call.id,
+      totalCharacters: content.length,
+      content: content.slice(0, 12000),
+      nextOffset: 12000,
+      continuation:
+        'Read the remaining committed result with agent.result using callId and nextOffset.'
+    });
   }
 
   /** One optimistic driver-state write; a lost race means someone else advanced. */
+  private pinDriver(state: DriverState): DriverState {
+    if (!isDriverState(state)) throw new Error('Agent driver returned invalid state');
+    return { ...state, strategy: { id: this.driver.id, version: this.driver.version } };
+  }
+
+  private async acceptDriver(run: RunRecord): Promise<boolean> {
+    if (!isDriverState(run.driverState)) return false;
+    if (this.matchesDriver(run.driverState)) return true;
+    await this.failRun(
+      run,
+      'internal_error',
+      'Agent driver version unavailable; refusing strategy drift'
+    );
+    return false;
+  }
+
+  private matchesDriver(state: DriverState): boolean {
+    const selected = state.strategy === undefined ? defaultAgentDriver : state.strategy;
+    return !!selected && selected.id === this.driver.id && selected.version === this.driver.version;
+  }
+
   private async applyDriverTransition(
     state: DriverState,
     expectedVersion: number,
     runId: string,
     transition: (state: DriverState) => DriverState
   ): Promise<void> {
+    let next: DriverState;
     try {
-      await this.store.advanceDriver(
-        runId,
-        expectedVersion,
-        { driverState: transition(state) },
-        this.now()
-      );
+      next = this.pinDriver(transition(structuredClone(state)));
+    } catch {
+      const run = await this.store.getRun(runId);
+      if (run?.status === 'running' && run.driverVersion === expectedVersion)
+        await this.failRun(run, 'internal_error', 'Agent driver transition failed');
+      return;
+    }
+    try {
+      await this.store.advanceDriver(runId, expectedVersion, { driverState: next }, this.now());
     } catch (error) {
       this.observe({
         layer: 'L2',
@@ -1927,6 +2124,7 @@ export class AgentRunService {
     for (const runId of active) {
       const run = await this.store.getRun(runId);
       if (!run) continue;
+      if (!this.canServeRun(run)) continue;
       if (
         this.skipUnserviceable &&
         !this.selectExecutionTarget({ capabilityId: MODEL_CAPABILITY_ID }, run)
@@ -1958,7 +2156,11 @@ export class AgentRunService {
       }
       // 'canceling': the lease scan below converges it.
     }
-    const actions = await this.store.recoverExpired({ now: this.now(), limit });
+    const actions = await this.store.recoverExpired({
+      now: this.now(),
+      limit,
+      canServeRun: this.canServeRun
+    });
     const affected = [
       ...new Set(
         actions

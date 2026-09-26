@@ -28,6 +28,7 @@ pgSuite('standard plugin PostgreSQL persistence and atomicity', () => {
       await pool.query('INSERT INTO p25d_ownership VALUES ($1)', [marker]);
       for (const path of [
         'migrations/0012_plugin_platform.sql',
+        'migrations/0122_plugin_transition_states.sql',
         'migrations/0014_artifacts.sql',
         'docs/verification/P25d-install-schema.sql'
       ])

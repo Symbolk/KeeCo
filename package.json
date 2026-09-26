@@ -55,6 +55,7 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/node": "^24.0.0",
+    "@types/semver": "7.8.0",
     "@types/pg": "8.23.1",
     "ajv": "8.20.0",
     "eslint": "10.10.0",

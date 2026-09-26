@@ -58,7 +58,46 @@ export function reviewScopeValid(scope: ReviewScope): boolean {
     },
     annotationId: scope.annotationId ?? ''
   };
-  return validGrant(grant);
+  return (
+    validGrant(grant) &&
+    (scope.format !== 'xlsx' || !scope.cell || xlsxCellPosition(scope.cell) !== null)
+  );
+}
+
+export function xlsxCellPosition(cell: string): { row: number; column: number } | null {
+  const match = /^([A-Z]{1,3})([1-9][0-9]{0,6})$/.exec(cell);
+  if (!match) return null;
+  let column = 0;
+  for (const letter of match[1]!) column = column * 26 + letter.charCodeAt(0) - 64;
+  const row = Number(match[2]);
+  return column <= 16_384 && row <= 1_048_576 ? { row, column } : null;
+}
+
+export function xlsxRangeBounds(
+  range: string
+): { top: number; left: number; bottom: number; right: number } | null {
+  const [first, last, extra] = range.split(':');
+  if (!first || extra !== undefined) return null;
+  const start = xlsxCellPosition(first);
+  const end = xlsxCellPosition(last ?? first);
+  if (!start || !end || start.row > end.row || start.column > end.column) return null;
+  return { top: start.row, left: start.column, bottom: end.row, right: end.column };
+}
+
+export function xlsxScopeContainsCell(scope: ReviewScope, sheetId: string, cell: string): boolean {
+  if (scope.format !== 'xlsx' || (scope.sheetId && scope.sheetId !== sheetId)) return false;
+  const position = xlsxCellPosition(cell);
+  if (!position) return false;
+  if (scope.cell) return scope.cell === cell;
+  if (!scope.range) return true;
+  const bounds = xlsxRangeBounds(scope.range);
+  return Boolean(
+    bounds &&
+    position.row >= bounds.top &&
+    position.row <= bounds.bottom &&
+    position.column >= bounds.left &&
+    position.column <= bounds.right
+  );
 }
 
 export function scopeMatchesRevision(scope: ReviewScope, document: DocumentRevision): boolean {
@@ -93,6 +132,11 @@ export interface ScopedCommand {
   elementId?: string;
   blockId?: string;
   blockIds?: string[];
+  sheetId?: string;
+  cell?: string;
+  range?: string;
+  startCharacter?: number;
+  endCharacter?: number;
 }
 
 export interface PdfInspectTarget {
@@ -234,6 +278,34 @@ export function scopeAuthorizeCommand(
       ].includes(command.type)
     );
   }
+  if (scope.format === 'code' || scope.format === 'markdown' || scope.format === 'text') {
+    return (
+      command.type === 'patchSourceRange' &&
+      Number.isInteger(command.startCharacter) &&
+      Number.isInteger(command.endCharacter) &&
+      command.startCharacter! >= (scope.startCharacter ?? 0) &&
+      command.endCharacter! <= (scope.endCharacter ?? 0) &&
+      command.endCharacter! >= command.startCharacter!
+    );
+  }
+  if (scope.format === 'xlsx') {
+    if (!scope.sheetId) return true;
+    if (command.sheetId !== scope.sheetId) return false;
+    if (!scope.cell && !scope.range) return true;
+    if (command.type === 'setTableCell' || command.type === 'setCellFormula')
+      return Boolean(command.cell && xlsxScopeContainsCell(scope, command.sheetId, command.cell));
+    if (command.type !== 'setRangeValues' || !command.range) return false;
+    const target = xlsxRangeBounds(command.range);
+    const selected = xlsxRangeBounds(scope.range ?? scope.cell ?? '');
+    return Boolean(
+      target &&
+      selected &&
+      target.top >= selected.top &&
+      target.left >= selected.left &&
+      target.bottom <= selected.bottom &&
+      target.right <= selected.right
+    );
+  }
   // Formats whose engines are pending P14-5c keep the seam; nothing passes.
   return false;
 }
@@ -256,6 +328,16 @@ export function scopesAuthorize(
     case 'inspect': {
       if (matching.some((scope) => scope.format === 'pdf'))
         return resolvePdfReviewTarget(matching, documentId, target) !== undefined;
+      if (matching.some((scope) => scope.format === 'xlsx')) {
+        if (!target) return true;
+        const sheetId = target['sheetId'];
+        return (
+          typeof sheetId === 'string' &&
+          matching.some(
+            (scope) => scope.format === 'xlsx' && (!scope.sheetId || scope.sheetId === sheetId)
+          )
+        );
+      }
       // Legacy readTarget: a whole-deck scope sees any target; a narrowed
       // scope must exactly own the requested slide/element.
       if (!target) return matching.some((scope) => scope.format !== 'docx' || !scope.blockId);

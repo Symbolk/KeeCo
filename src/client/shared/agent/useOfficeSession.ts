@@ -13,6 +13,7 @@ import {
   type OfficeOperation,
   type OfficeProposalSummary
 } from '../api/office';
+import { pptTextCommands } from './officeTextEdit';
 
 export interface OfficeSource {
   attachmentId?: string;
@@ -20,6 +21,44 @@ export interface OfficeSource {
   name: string;
 }
 type Pending = { operation: OfficeOperation; input: Record<string, unknown>; key: string };
+type Draft = { staged: Record<string, OfficeCommand[]>; values: Record<string, string> };
+
+function canStageDuringSave(
+  format: OfficeDocument['format'] | undefined,
+  key: string,
+  commands: OfficeCommand[],
+  partialSource: boolean
+): boolean {
+  const types = (allowed: string[]) => commands.every((command) => allowed.includes(command.type));
+  if (format === 'docx') {
+    if (key.startsWith('block:')) return types(['setTextBody']);
+    if (key.startsWith('format:')) return types(['setParagraphStyle']);
+    if (key.startsWith('run:')) return types(['setRunStyle']);
+  }
+  if (format === 'xlsx') {
+    if (key.startsWith('cell:')) return types(['setTableCell', 'setCellFormula']);
+    if (key.startsWith('cell-format:')) return types(['setCellStyle']);
+    if (key.startsWith('range-format:')) return types(['setRangeStyle']);
+    if (key.startsWith('paste:')) return types(['setRangeValues']);
+  }
+  if (isSourceDocumentFormat(format) && key === 'source-window' && !partialSource)
+    return types(['patchSourceRange']);
+  return false;
+}
+
+function cellValueCommand(key: string, value: string): OfficeCommand {
+  const [, sheetId, cell] = key.split(':');
+  if (value.startsWith('='))
+    return { type: 'setCellFormula', sheetId, cell, formula: value.slice(1) };
+  return {
+    type: 'setTableCell',
+    sheetId,
+    cell,
+    ...(/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) && value.length < 16
+      ? { number: Number(value) }
+      : { value })
+  };
+}
 
 /** Shared human/agent edit session. Only the native plugin commits bytes;
  * drafts stay attached to the inspected baseline until explicitly saved. */
@@ -27,7 +66,6 @@ export function useOfficeSession(source: OfficeSource) {
   const [document, setDocument] = useState<OfficeDocument>();
   const [staged, setStaged] = useState<Record<string, OfficeCommand[]>>({});
   const [values, setValues] = useState<Record<string, string>>({});
-  type Draft = { staged: Record<string, OfficeCommand[]>; values: Record<string, string> };
   const draft = useRef<Draft>({ staged: {}, values: {} });
   const draftPast = useRef<Draft[]>([]);
   const draftFuture = useRef<Draft[]>([]);
@@ -42,15 +80,21 @@ export function useOfficeSession(source: OfficeSource) {
   const [conflict, setConflict] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [awaitingRefresh, setAwaitingRefresh] = useState(false);
+  const [sourceRebasePending, setSourceRebasePending] = useState(false);
   const [retry, setRetry] = useState(0);
   const [capabilities, setCapabilities] = useState<OfficeCapabilities>();
   const current = useRef(document);
-  const dirty = !awaitingRefresh && Object.values(staged).some((commands) => commands.length > 0);
+  const dirty =
+    !awaitingRefresh &&
+    (sourceRebasePending || Object.values(staged).some((commands) => commands.length > 0));
   const dirtyRef = useRef(dirty);
   const pending = useRef<Pending | undefined>(undefined);
   const stagedSourceBaseline = useRef<{ version: number; digest: string } | undefined>(undefined);
   const acknowledged = useRef<OfficeDocument | undefined>(undefined);
   const requestLock = useRef(false);
+  const activeOperation = useRef<OfficeOperation | undefined>(undefined);
+  const inFlightEdits = useRef<Draft>({ staged: {}, values: {} });
+  const sourceRebasePendingRef = useRef(false);
   const mounted = useRef(true);
   const generation = useRef(0);
   const openIdentity = useRef({ id: '', key: '' });
@@ -88,29 +132,37 @@ export function useOfficeSession(source: OfficeSource) {
     };
   }, []);
 
-  const accept = useCallback((view: OfficeDocument) => {
-    const previous = current.current;
-    current.current = view;
-    dirtyRef.current = false;
-    setDocument(view);
-    setStaged({});
-    setValues({});
-    draft.current = { staged: {}, values: {} };
-    draftPast.current = [];
-    draftFuture.current = [];
-    setError('');
-    setConflict(false);
-    setUncertain(false);
-    setAwaitingRefresh(false);
-    acknowledged.current = undefined;
-    stagedSourceBaseline.current = undefined;
-    if (previous?.documentId !== view.documentId || previous?.version !== view.version)
-      window.dispatchEvent(
-        new CustomEvent('office-document-updated', {
-          detail: { documentId: view.documentId, version: view.version }
-        })
-      );
-  }, []);
+  const accept = useCallback(
+    (view: OfficeDocument, resumed: Draft = { staged: {}, values: {} }) => {
+      const previous = current.current;
+      current.current = view;
+      dirtyRef.current = Object.values(resumed.staged).some((commands) => commands.length > 0);
+      setDocument(view);
+      setStaged(resumed.staged);
+      setValues(resumed.values);
+      draft.current = resumed;
+      draftPast.current = [];
+      draftFuture.current = [];
+      setError('');
+      setConflict(false);
+      setUncertain(false);
+      setAwaitingRefresh(false);
+      const rebaseSource =
+        isSourceDocumentFormat(view.format) && Boolean(resumed.staged['source-window']);
+      dirtyRef.current ||= rebaseSource;
+      sourceRebasePendingRef.current = rebaseSource;
+      setSourceRebasePending(rebaseSource);
+      acknowledged.current = undefined;
+      stagedSourceBaseline.current = undefined;
+      if (previous?.documentId !== view.documentId || previous?.version !== view.version)
+        window.dispatchEvent(
+          new CustomEvent('office-document-updated', {
+            detail: { documentId: view.documentId, version: view.version }
+          })
+        );
+    },
+    []
+  );
 
   useEffect(() => {
     const requestGeneration = ++generation.current;
@@ -163,7 +215,9 @@ export function useOfficeSession(source: OfficeSource) {
       if (view.version < acknowledged.current.version) {
         throw new Error('刚保存的内容尚未载入，请稍后重试。');
       }
-      accept(view);
+      const resumed = inFlightEdits.current;
+      inFlightEdits.current = { staged: {}, values: {} };
+      accept(view, resumed);
       return;
     }
     if (view.version < baseline.version) return;
@@ -184,11 +238,12 @@ export function useOfficeSession(source: OfficeSource) {
       if (polling || window.document.visibilityState === 'hidden') return;
       polling = true;
       try {
-        const queue = await listOfficeProposals(document.documentId);
-        if (active) setProposals(queue);
-        if (active) await refresh();
-      } catch {
-        /* Keep prior queue; an offline poll must not discard review state. */
+        await Promise.allSettled([
+          listOfficeProposals(document.documentId).then((queue) => {
+            if (active) setProposals(queue);
+          }),
+          refresh()
+        ]);
       } finally {
         polling = false;
       }
@@ -198,8 +253,16 @@ export function useOfficeSession(source: OfficeSource) {
     window.addEventListener('focus', poll);
     const onDocumentUpdated = (event: Event) => {
       const detail = (event as CustomEvent<{ documentId: string; version?: number }>).detail;
-      if (detail?.documentId === document.documentId && detail.version !== current.current?.version)
-        void poll();
+      if (detail?.documentId !== document.documentId) return;
+      if (
+        detail.version !== undefined &&
+        current.current?.version !== undefined &&
+        detail.version <= current.current.version
+      )
+        return;
+      // A Collaboration receipt is an explicit revision signal. Read Document
+      // immediately even if the proposal endpoint is unavailable or the tab is hidden.
+      void refresh().catch(() => undefined);
     };
     window.addEventListener('office-document-updated', onDocumentUpdated);
     return () => {
@@ -215,7 +278,32 @@ export function useOfficeSession(source: OfficeSource) {
     commands: OfficeCommand[],
     value?: string | Record<string, string>
   ) => {
-    if (requestLock.current || uncertain || conflict || acknowledged.current) return;
+    const editingDuringSave =
+      requestLock.current &&
+      activeOperation.current === 'transact' &&
+      canStageDuringSave(
+        current.current?.format,
+        key,
+        commands,
+        Boolean(current.current?.result?.inspect?.partial)
+      );
+    if (
+      (requestLock.current && !editingDuringSave) ||
+      uncertain ||
+      conflict ||
+      (acknowledged.current && !editingDuringSave)
+    )
+      return;
+    // A user may type back to the old inspected text while an earlier value
+    // is being saved. That is still a new edit relative to the in-flight revision.
+    const effectiveCommands =
+      editingDuringSave && !commands.length && typeof value === 'string'
+        ? key.startsWith('block:')
+          ? [{ type: 'setTextBody' as const, blockId: key.slice('block:'.length), text: value }]
+          : key.startsWith('cell:')
+            ? [cellValueCommand(key, value)]
+            : commands
+        : commands;
     const wasDirty = Object.values(draft.current.staged).some((items) => items.length > 0);
     draftPast.current = [...draftPast.current.slice(-39), draft.current];
     draftFuture.current = [];
@@ -223,7 +311,7 @@ export function useOfficeSession(source: OfficeSource) {
     const ordered = { ...draft.current.staged };
     delete ordered[key];
     const next = {
-      staged: { ...ordered, [key]: commands },
+      staged: { ...ordered, [key]: effectiveCommands },
       values: {
         ...draft.current.values,
         ...(typeof value === 'string' ? { [key]: value } : (value ?? {}))
@@ -239,23 +327,73 @@ export function useOfficeSession(source: OfficeSource) {
       if (!nextDirty) stagedSourceBaseline.current = undefined;
     }
     draft.current = next;
-    dirtyRef.current = nextDirty;
+    dirtyRef.current = nextDirty || sourceRebasePendingRef.current;
     setStaged(next.staged);
     setValues(next.values);
+    if (editingDuringSave) {
+      inFlightEdits.current.staged[key] = effectiveCommands;
+      if (typeof value === 'string') inFlightEdits.current.values[key] = value;
+      else if (value) Object.assign(inFlightEdits.current.values, value);
+    }
+  };
+
+  const rebaseSource = (
+    version: number,
+    digest: string,
+    commands: OfficeCommand[],
+    value: string
+  ): boolean => {
+    if (
+      !sourceRebasePendingRef.current ||
+      requestLock.current ||
+      current.current?.version !== version ||
+      current.current.digest !== digest
+    )
+      return false;
+    stage('source-window', commands, value);
+    stagedSourceBaseline.current = commands.length ? { version, digest } : undefined;
+    sourceRebasePendingRef.current = false;
+    setSourceRebasePending(false);
+    dirtyRef.current = commands.length > 0;
+    return true;
   };
 
   // Real-time editing (WPS-style): every finished gesture commits its own
   // atomic revision immediately. Commands fired while a request is in flight
   // queue per key and the newest one wins, so rapid clicks never pile up.
-  const queued = useRef(new Map<string, OfficeCommand[]>());
+  const queued = useRef(new Map<string, { commands: OfficeCommand[]; value?: string }>());
   const applyRef = useRef<(key: string, commands: OfficeCommand[], value?: string) => void>(
     () => {}
   );
   const drainQueue = () => {
-    const entry = queued.current.entries().next();
-    if (entry.done) return;
-    queued.current.delete(entry.value[0]);
-    applyRef.current(entry.value[0], entry.value[1]);
+    while (queued.current.size) {
+      const [key, queuedEdit] = queued.current.entries().next().value!;
+      queued.current.delete(key);
+      let commands = queuedEdit.commands;
+      if (key.startsWith('text:') && queuedEdit.value !== undefined) {
+        const element = current.current?.result?.inspect?.slides
+          ?.flatMap((slide) => slide.elements ?? [])
+          .find((item) => item.elementId === key.slice('text:'.length));
+        if (!element) {
+          const remaining = new Map([[key, queuedEdit], ...queued.current]);
+          setStaged((previous) => ({
+            ...previous,
+            ...Object.fromEntries(
+              [...remaining].map(([draftKey, item]) => [draftKey, item.commands])
+            )
+          }));
+          dirtyRef.current = true;
+          queued.current.clear();
+          setConflict(true);
+          setError('此幻灯片元素已被更改，本地文字已保留。请核对后再保存。');
+          return;
+        }
+        commands = pptTextCommands(element, queuedEdit.value);
+      }
+      if (!commands.length) continue;
+      applyRef.current(key, commands, queuedEdit.value);
+      return;
+    }
   };
   const apply = (
     key: string,
@@ -271,7 +409,7 @@ export function useOfficeSession(source: OfficeSource) {
     if (value !== undefined) setValues((previous) => ({ ...previous, [key]: value }));
     if (requestLock.current || pending.current) {
       if (expected) return Promise.resolve(false);
-      queued.current.set(key, commands);
+      queued.current.set(key, { commands, value });
       return undefined;
     }
     return (async () => {
@@ -290,7 +428,12 @@ export function useOfficeSession(source: OfficeSource) {
       }
       if (saved) drainQueue();
       else if (!pending.current) {
-        setStaged((previous) => ({ ...previous, ...Object.fromEntries(queued.current) }));
+        setStaged((previous) => ({
+          ...previous,
+          ...Object.fromEntries(
+            [...queued.current].map(([queuedKey, item]) => [queuedKey, item.commands])
+          )
+        }));
         queued.current.clear();
       }
       return saved;
@@ -301,7 +444,10 @@ export function useOfficeSession(source: OfficeSource) {
   const execute = async (request: Pending): Promise<boolean> => {
     if (requestLock.current) return false;
     const priorVersion = current.current?.version;
+    const resumingPending = pending.current?.key === request.key;
     requestLock.current = true;
+    activeOperation.current = request.operation;
+    if (!resumingPending) inFlightEdits.current = { staged: {}, values: {} };
     pending.current = request;
     setBusy(request.operation);
     setError('');
@@ -332,14 +478,29 @@ export function useOfficeSession(source: OfficeSource) {
           redoVersions.current = [];
         }
         acknowledged.current = result;
-        const view = result.result?.inspect
-          ? result
-          : await invokeOffice('inspect', { documentId: result.documentId });
-        if (mounted.current) accept(view);
+        // A mutation receipt may include metadata under `result.inspect` without
+        // the full slide/block/sheet model. Never mount that partial view as the
+        // editable document: it can leave the PPT canvas loading indefinitely.
+        const view = await invokeOffice('inspect', { documentId: result.documentId });
+        if (
+          view.documentId !== result.documentId ||
+          view.version < result.version ||
+          (view.version === result.version && view.digest !== result.digest)
+        ) {
+          throw new Error('刚保存的内容尚未载入，请稍后重试。');
+        }
+        const resumed = inFlightEdits.current;
+        inFlightEdits.current = { staged: {}, values: {} };
+        if (mounted.current) accept(view, resumed);
       }
       if (mounted.current) {
         setUncertain(false);
-        setProposals(await listOfficeProposals(result.documentId).catch(() => proposals));
+        void listOfficeProposals(result.documentId)
+          .then((queue) => {
+            if (mounted.current && current.current?.documentId === result.documentId)
+              setProposals(queue);
+          })
+          .catch(() => undefined);
       }
       return true;
     } catch (reason) {
@@ -371,12 +532,19 @@ export function useOfficeSession(source: OfficeSource) {
       return false;
     } finally {
       requestLock.current = false;
+      activeOperation.current = undefined;
       if (mounted.current) setBusy('');
     }
   };
 
   const run = async (operation: OfficeOperation, extra: Record<string, unknown> = {}) => {
-    if (!document || conflict || requestLock.current || acknowledged.current)
+    if (
+      !document ||
+      conflict ||
+      requestLock.current ||
+      acknowledged.current ||
+      sourceRebasePendingRef.current
+    )
       return Promise.resolve(false);
     if (pending.current) return execute(pending.current);
     if (dirty && operation !== 'transact') {
@@ -520,7 +688,9 @@ export function useOfficeSession(source: OfficeSource) {
     conflict,
     uncertain,
     awaitingRefresh,
+    sourceRebasePending,
     stage,
+    rebaseSource,
     undo,
     redo,
     canUndo: dirty || Boolean(document && document.version >= 2),

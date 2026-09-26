@@ -64,6 +64,27 @@ type Fact = {
   primary?: CollaborationPrimaryItemIdentity;
 };
 
+function publishedDeltaText(deltas: CollaborationRunOutputDeltaView[] | undefined): string {
+  return (deltas ?? [])
+    .filter((delta) => (delta.kind === 'answer' || delta.kind === 'message') && delta.text)
+    .sort((left, right) => left.turn - right.turn || left.sequence - right.sequence)
+    .map((delta) => delta.text)
+    .join('');
+}
+
+function lastTurnAnswer(deltas: CollaborationRunOutputDeltaView[] | undefined): string {
+  const answer = (deltas ?? []).filter(
+    (delta) => (delta.kind === 'answer' || delta.kind === 'message') && delta.text
+  );
+  const turn = answer.reduce((latest, delta) => Math.max(latest, delta.turn), 0);
+  return answer
+    .filter((delta) => delta.turn === turn)
+    .sort((left, right) => left.sequence - right.sequence)
+    .map((delta) => delta.text)
+    .join('')
+    .trim();
+}
+
 /**
  * Project existing message facts; run/agent grouping never determines their
  * position. Active authors with no publications yet still get one compact
@@ -76,6 +97,20 @@ export function collaborationMessageTimeline(
 ): CollaborationTimelineMessage[] {
   const facts: Fact[] = [];
   const replies = attributedCollaborationTaskReplies(run);
+  const hostAnswer = collaborationResultText(run.result);
+  const stepStreams = run.steps
+    .map((step) => publishedDeltaText(step.outputDeltas))
+    .filter((text) => text.length > 0);
+  const stepFinalAnswers = run.steps.map((step) => lastTurnAnswer(step.outputDeltas));
+  // The settled host answer is the same publication the steps already streamed.
+  // Showing it again would duplicate the live reply when the run completes.
+  const hostShownBySteps =
+    hostAnswer.length > 0 &&
+    (stepFinalAnswers.some((answer) => answer === hostAnswer) ||
+      (stepStreams.length > 0 &&
+        (stepStreams.length === 1
+          ? hostAnswer.startsWith(stepStreams[0]!)
+          : hostAnswer === stepStreams.join('\n\n'))));
   const sources = [
     {
       stepId: '',
@@ -126,10 +161,22 @@ export function collaborationMessageTimeline(
     }
     own.sort((a, b) => compareCollaborationTimestamps(a.createdAt, b.createdAt));
     const prose = own.filter((fact) => fact.delta?.kind === 'message');
-    const content = collaborationResultText(source.output);
-    const result = replies.some(
-      (reply) => (reply.stepId || '') === source.stepId && reply.content === content
+    const stepText = publishedDeltaText(source.deltas).trim();
+    const settledOnStep =
+      Boolean(source.stepId) &&
+      !collaborationResultText(source.output) &&
+      stepStreams.length === 1 &&
+      stepText === stepStreams[0] &&
+      hostAnswer.startsWith(stepText);
+    const finalAnswerOnStep = Boolean(
+      source.stepId && hostShownBySteps && lastTurnAnswer(source.deltas) === hostAnswer
     );
+    const content =
+      collaborationResultText(source.output) ||
+      (settledOnStep || finalAnswerOnStep ? hostAnswer : '');
+    const result =
+      finalAnswerOnStep ||
+      replies.some((reply) => (reply.stepId || '') === source.stepId && reply.content === content);
     const streamed = prose
       .map((fact) => fact.delta!.text)
       .join('')
@@ -155,6 +202,7 @@ export function collaborationMessageTimeline(
     } else if (
       content &&
       (source.stepId || result) &&
+      !(hostShownBySteps && !source.stepId) &&
       partial &&
       content.startsWith(partial) &&
       last?.delta
@@ -174,7 +222,7 @@ export function collaborationMessageTimeline(
         result,
         primary: result ? replyPrimary(source.stepId) : undefined
       });
-    } else if (content && (source.stepId || result)) {
+    } else if (content && (source.stepId || result) && !(hostShownBySteps && !source.stepId)) {
       own.push({
         id: `${source.stepId || 'host'}:output`,
         stepId: source.stepId,

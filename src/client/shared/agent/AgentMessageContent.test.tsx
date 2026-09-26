@@ -81,7 +81,7 @@ describe('AgentMessageContent', () => {
     expect(container.querySelectorAll('br')).toHaveLength(3);
   });
 
-  it('keeps tables in the message column without a horizontal scroll hint', () => {
+  it('keeps wide tables keyboard-scrollable within the message column', () => {
     render(
       <AgentMessageContent
         content={
@@ -90,7 +90,7 @@ describe('AgentMessageContent', () => {
       />
     );
     const table = screen.getByRole('region', { name: '表格' });
-    expect(table.tabIndex).toBe(-1);
+    expect(table.tabIndex).toBe(0);
     expect(table.getAttribute('aria-describedby')).toBeNull();
     expect(screen.queryByText('左右滑动查看完整表格')).toBeNull();
   });

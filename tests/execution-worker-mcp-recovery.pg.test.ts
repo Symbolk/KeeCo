@@ -1,3 +1,4 @@
+import { Context } from 'cordis';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,6 +11,7 @@ import { createPool, migrate } from '@keeco/storage';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../apps/api/src/app.js';
 import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
+import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
 
 const databaseConfig = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
@@ -118,7 +120,11 @@ describePg('independent worker standard MCP ownership (PostgreSQL)', () => {
 
       await app.app.close();
       app = undefined;
-      worker = await composeExecutionWorker({ config });
+      worker = await composeExecutionWorker({
+        context: new Context(),
+        config,
+        mountOffice: cordisOfficeMount()
+      });
       await worker.runOnce();
 
       // Inspect the real service's assembled target: it is the same target

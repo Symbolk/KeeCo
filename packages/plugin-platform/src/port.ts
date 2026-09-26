@@ -19,7 +19,8 @@ export interface InstallationPatch {
 /**
  * Persistence port. `updateInstallation` is compare-and-swap on
  * control_version: it returns false (and writes nothing) when the stored
- * version differs — concurrent lifecycle operations never interleave.
+ * version differs. Cross-installation dependency transitions use the
+ * reservation methods below; per-row CAS alone is insufficient for those.
  * `findByIdempotencyKey` backs replay: the first write wins.
  */
 export interface PluginPlatformStore {
@@ -46,6 +47,22 @@ export interface PluginPlatformStore {
     id: string,
     expectedControlVersion: number,
     patch: InstallationPatch
+  ): Promise<boolean>;
+  /** Atomically verify pinned dependencies and reserve activation. */
+  reserveEnable(
+    tenantId: string,
+    id: string,
+    expectedControlVersion: number,
+    updatedAt: string
+  ): Promise<boolean>;
+  /** Atomically verify no live dependent and reserve resource release. */
+  reserveRelease(
+    tenantId: string,
+    id: string,
+    expectedControlVersion: number,
+    updatedAt: string,
+    desiredState?: 'disabled' | 'uninstalled',
+    revokeReason?: string | null
   ): Promise<boolean>;
   listInstallations(tenantId: string): Promise<PluginInstallationRecord[]>;
 }

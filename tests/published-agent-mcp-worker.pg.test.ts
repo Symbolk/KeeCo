@@ -1,3 +1,4 @@
+import { Context } from 'cordis';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -22,6 +23,7 @@ import { describe, expect, it } from 'vitest';
 import { buildApp } from '../apps/api/src/app.js';
 import { publishedAgentResolverOf } from '../apps/api/src/collaboration-agents.js';
 import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
+import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 const pluginSchema = 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json';
@@ -294,7 +296,11 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
 
       await api.app.close();
       api = undefined;
-      worker = await composeExecutionWorker({ config });
+      worker = await composeExecutionWorker({
+        context: new Context(),
+        config,
+        mountOffice: cordisOfficeMount()
+      });
       await worker.runOnce(); // recover the API-owned MCP binding before run admission
       const collaborationStore = new PgCollaborationStore(pool);
       const runs = new PgRunStore(pool);
@@ -351,7 +357,9 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
           break;
         }
       }
-      expect(waiting?.status).toBe('waiting_input');
+      expect(waiting?.status, JSON.stringify(await collab.getOuterRun(submitted.run.id))).toBe(
+        'waiting_input'
+      );
       expect(peer.calls).toHaveLength(0);
       if (!waiting?.waiting?.interactionId) throw new Error('Native approval was not projected');
       const interactionId = waiting.waiting.interactionId;
@@ -390,7 +398,11 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
       // A new owner instance must be able to resume the exact installation and
       // published Agent pin; the first worker's in-memory MCP session is gone.
       await worker.close();
-      worker = await composeExecutionWorker({ config });
+      worker = await composeExecutionWorker({
+        context: new Context(),
+        config,
+        mountOffice: cordisOfficeMount()
+      });
       await worker.runOnce();
       collab = new CollaborationService({
         store: collaborationStore,
@@ -547,7 +559,11 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
       // An unobserved remote effect remains fenced even after another worker
       // takes over the MCP installation; recovery must not resend tools/call.
       await worker.close();
-      worker = await composeExecutionWorker({ config });
+      worker = await composeExecutionWorker({
+        context: new Context(),
+        config,
+        mountOffice: cordisOfficeMount()
+      });
       await worker.runOnce();
       expect(peer.calls.filter((call) => call.name === 'hang')).toHaveLength(1);
       expect((await collaborationStore.getOuterRun(inFlight.id))?.status).toBe('cancelled');

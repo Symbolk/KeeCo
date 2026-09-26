@@ -139,6 +139,13 @@ export function createAdHocModelCall(deps: {
   readonly store: ModelCatalogStore;
   readonly policy: ModelAccessPolicy;
   readonly credentials: ProviderCredentialResolver;
+  readonly onQuota?: (binding: AuthorizedModelBinding, principal: ModelPrincipal) => Promise<void>;
+  readonly wrap?: (
+    client: ModelClient,
+    binding: AuthorizedModelBinding,
+    principal: ModelPrincipal,
+    request: ModelGenerateRequest
+  ) => ModelClient;
 }): (input: {
   readonly tenantId: string;
   readonly userId: string;
@@ -147,10 +154,13 @@ export function createAdHocModelCall(deps: {
     readonly transcript: unknown[];
     readonly tools: unknown[];
     readonly stream: boolean;
+    readonly instructions?: readonly string[];
+    readonly signal?: AbortSignal;
   };
 }) => Promise<{
   content?: string | null;
   usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number };
+  modelFingerprint: string;
 }> {
   return async (input) => {
     const principal: ModelPrincipal = { tenantId: input.tenantId, userId: input.userId };
@@ -160,11 +170,26 @@ export function createAdHocModelCall(deps: {
       principal,
       input.modelIdentifier
     );
+    await deps.onQuota?.(binding, principal);
     const client = createBoundModelClient({
       binding,
       credentials: deps.credentials,
       currentProvider: (providerId) => deps.store.getProvider(principal.tenantId, providerId)
     });
-    return client.generate(input.generate as Parameters<ModelClient['generate']>[0]);
+    const request = input.generate as ModelGenerateRequest;
+    const effective = deps.wrap?.(client, binding, principal, request) ?? client;
+    const response = await effective.generate(request);
+    return {
+      ...response,
+      modelFingerprint: modelSemanticDigest({
+        identifier: input.modelIdentifier,
+        modelCatalogId: binding.model.id,
+        routeId: binding.route.id,
+        providerId: binding.provider.id,
+        routeProtocol: binding.route.protocol,
+        upstreamModelId: binding.route.upstreamModelId,
+        providerBaseUrl: binding.provider.baseUrl
+      })
+    };
   };
 }

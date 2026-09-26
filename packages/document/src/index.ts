@@ -10,3 +10,5 @@ export {
   type LegacyDocumentImportOptions,
   type LegacyDocumentImportReport
 } from './legacy-import.js';
+
+export * from './plugin.js';

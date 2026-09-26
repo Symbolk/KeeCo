@@ -1,14 +1,29 @@
 import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
-import type { AgentRunService, RunRecord, RunStore, CallRecord } from '@keeco/agent-runtime';
+import type {
+  AgentRunService,
+  RunRecord,
+  RunStore,
+  CallRecord,
+  ExecutionBinding,
+  ExecutionPublicationService
+} from '@keeco/agent-runtime';
 import { z } from 'zod';
+import type { AgentRuntimeTrigger } from './agent-runtime-sessions.js';
 
 export interface AgentExecutionRoutesOptions {
   pool: Pool;
   ledger?: RunStore;
   runs?: AgentRunService;
   workspaceId?: string;
+  /** Production runtime-session adapter; absent keeps the honest 501. */
+  runtimeTrigger?: AgentRuntimeTrigger | null;
+  /**
+   * Cordis-native publication derivation (docs/plans/2026-09-24-plugin-revision-cordis-design.md);
+   * absent keeps the honest 409 placeholder.
+   */
+  publications?: ExecutionPublicationService | null;
   resolveActor(request: FastifyRequest): { tenantId: string; userId: string } | null;
 }
 const query = z.strictObject({ executionID: z.string().min(1).max(256) });
@@ -221,6 +236,36 @@ export function registerAgentExecutionRoutes(
       return fail(reply, 409, canceled.reason, 'Execution changed or is terminal.');
     return reply.send(wire({ ...execution, run: canceled.run }));
   };
+  /** Frozen plugin-snapshot projection shared by the plugins read and the derive response. */
+  const pluginItemsOf = (binding: ExecutionBinding) => {
+    const bound = new Map(
+      binding.tools
+        .filter((tool) => tool.plugin)
+        .map((tool) => [tool.plugin!.installationId, tool.plugin!])
+    );
+    return [...bound.values()].map((plugin) => ({
+      id: plugin.installationId,
+      installationHandle: plugin.installationId,
+      packageKey: plugin.packageKey,
+      pluginKey: plugin.packageKey,
+      contract: 'plugin.invoke',
+      category: 'tool',
+      name: plugin.packageKey,
+      summary: '',
+      providerName: '',
+      availability: 'unavailable',
+      configurationRequired: false,
+      configurationStatus: 'not_required',
+      configurationRevision: plugin.packageDigest,
+      selectable: false,
+      removable: false,
+      statusDetail: 'Frozen publication snapshot; current authorization is checked at execution.',
+      abilities: binding.tools
+        .filter((tool) => tool.plugin?.installationId === plugin.installationId)
+        .flatMap((tool) => tool.operations.map((operation) => ({ id: operation, kind: 'tool' }))),
+      surfaces: []
+    }));
+  };
   const plugins = async (request: FastifyRequest, reply: FastifyReply) => {
     const execution = await read(request, reply);
     if (!execution) return reply;
@@ -231,36 +276,10 @@ export function registerAgentExecutionRoutes(
         'execution_authority_unavailable',
         'Historical execution has no connected execution authority.'
       );
-    const bound = new Map(
-      execution.run.binding?.tools
-        .filter((tool) => tool.plugin)
-        .map((tool) => [tool.plugin!.installationId, tool.plugin!])
-    );
     return reply.send({
       revision: execution.run.leaseGeneration + 1,
       revisionToken: execution.run.binding?.closureDigest ?? '',
-      items: [...bound.values()].map((plugin) => ({
-        id: plugin.installationId,
-        installationHandle: plugin.installationId,
-        packageKey: plugin.packageKey,
-        pluginKey: plugin.packageKey,
-        contract: 'plugin.invoke',
-        category: 'tool',
-        name: plugin.packageKey,
-        summary: '',
-        providerName: '',
-        availability: 'unavailable',
-        configurationRequired: false,
-        configurationStatus: 'not_required',
-        configurationRevision: plugin.packageDigest,
-        selectable: false,
-        removable: false,
-        statusDetail: 'Frozen publication snapshot; current authorization is checked at execution.',
-        abilities: execution.run
-          .binding!.tools.filter((tool) => tool.plugin?.installationId === plugin.installationId)
-          .flatMap((tool) => tool.operations.map((operation) => ({ id: operation, kind: 'tool' }))),
-        surfaces: []
-      })),
+      items: execution.run.binding ? pluginItemsOf(execution.run.binding) : [],
       availableItems: []
     });
   };
@@ -276,22 +295,66 @@ export function registerAgentExecutionRoutes(
         'execution_authority_unavailable',
         'Historical execution has no connected execution authority.'
       );
-    return fail(
-      reply,
-      409,
-      'execution_configuration_immutable',
-      'Running executions retain their approved publication; publish a new configuration for a new execution.'
-    );
+    const publications = options.publications ?? null;
+    if (!publications) {
+      return fail(
+        reply,
+        409,
+        'execution_configuration_immutable',
+        'Running executions retain their approved publication; publish a new configuration for a new execution.'
+      );
+    }
+    const actor = options.resolveActor(request);
+    if (!actor) {
+      return fail(reply, 401, 'authentication_required', 'Authentication is required.');
+    }
+    // Cordis-native revision (2026-09-24 design): derive the NEXT publication
+    // from this run's sealed closure. The in-flight run keeps its own
+    // publication and runs it to completion; the derived generation becomes
+    // the default binding for NEW triggers. Nothing is hot-swapped.
+    const derived = await publications.deriveFromExecution({
+      run: execution.run,
+      baseExecutionId: String(execution.row['id']),
+      actor
+    });
+    if (!derived.ok) {
+      return fail(
+        reply,
+        derived.reason === 'forbidden' ? 403 : 409,
+        derived.reason,
+        derived.message
+      );
+    }
+    return reply.code(201).send({
+      revision: execution.run.leaseGeneration + derived.publication.generation,
+      revisionToken: derived.publication.closureDigest,
+      items: pluginItemsOf(derived.publication.binding),
+      availableItems: []
+    });
   };
   const trigger = async (request: FastifyRequest, reply: FastifyReply) => {
-    if (!options.resolveActor(request))
-      return fail(reply, 401, 'authentication_required', 'Authentication is required.');
-    return fail(
-      reply,
-      501,
-      'runtime_session_not_migrated',
-      'Manual execution requires the production runtime session adapter.'
-    );
+    const actor = options.resolveActor(request);
+    if (!actor) return fail(reply, 401, 'authentication_required', 'Authentication is required.');
+    const adapter = options.runtimeTrigger ?? null;
+    if (!adapter)
+      return fail(
+        reply,
+        501,
+        'runtime_session_not_migrated',
+        'Manual execution requires the production runtime session adapter.'
+      );
+    const result = await adapter.trigger(actor, request.body);
+    if (!result.ok) return fail(reply, result.status, result.code, result.message);
+    const execution = await read(request, reply, result.executionId);
+    if (!execution) return reply;
+    if (!execution.run)
+      return fail(
+        reply,
+        503,
+        'execution_authority_unavailable',
+        'Execution authority unavailable.'
+      );
+    return reply.code(201).send({ ...wire(execution), created: true });
   };
   app.post('/api/v1/agent-executions', trigger);
   app.post('/api/runtime/v1/agent-executions', trigger);

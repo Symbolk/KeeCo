@@ -49,7 +49,7 @@ describePg('artifact wiring (PostgreSQL + filesystem blobs)', () => {
     const setup = createPool(fileConfig.database, () => {});
     try {
       await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-      await setup.query('TRUNCATE artifacts');
+      await setup.query('DELETE FROM artifacts');
     } finally {
       await setup.end();
     }

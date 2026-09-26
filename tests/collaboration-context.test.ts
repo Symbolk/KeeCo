@@ -21,6 +21,7 @@ import {
   InMemoryCollaborationStore,
   PgCollaborationStore,
   approvalDecisionDigest,
+  contextSnapshot,
   type CollaborationStore,
   type OuterRunRecord
 } from '@keeco/collaboration';
@@ -34,6 +35,20 @@ const principal: ExecutionPrincipal = {
 };
 const outerPrincipal = { subjectKind: 'user' as const, subjectId: 'owner', source: 'ws-session' };
 const history = `Keep the opening fact. ${'very long shared history '.repeat(200)} Keep the final fact.`;
+
+it('keeps Office grant digests stable after JSONB reorders object keys', () => {
+  const grant = {
+    documentId: 'office-document',
+    version: 3,
+    digest: 'a'.repeat(64),
+    format: 'docx',
+    blockId: 'p3'
+  };
+  const original = contextSnapshot([], 'smart', [grant]);
+  const reordered = Object.fromEntries(Object.entries(grant).reverse()) as typeof grant;
+  expect(contextSnapshot([], 'smart', [reordered]).digest).toBe(original.digest);
+});
+
 for (const backend of ['memory', 'pg'] as const) {
   const suite =
     backend === 'pg' && !existsSync('.local/test-database.yaml') ? describe.skip : describe;

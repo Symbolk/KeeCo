@@ -382,6 +382,8 @@ export interface AgentInputComposerProps {
   onModelProviderSelect?: (providerId: string) => void;
   modelsLoading?: boolean;
   modelsError?: string;
+  /** Let a parent handle submission when the model catalog requires an action such as login. */
+  allowSubmitWithModelError?: boolean;
   onModelsReload?: () => void;
   modelId?: string;
   onModelChange?: (modelId: string) => void;
@@ -434,6 +436,7 @@ export function AgentInputComposer({
   onModelProviderSelect,
   modelsLoading = false,
   modelsError,
+  allowSubmitWithModelError = false,
   onModelsReload,
   modelParameters = {},
   onModelParameterChange = () => undefined,
@@ -1096,7 +1099,7 @@ export function AgentInputComposer({
   const interruptAction = Boolean(execution?.busy && (submitPending || !hasComposerContent));
   const normalSubmitDisabled = Boolean(
     submitDisabled ||
-    (enabled.model && modelsError) ||
+    (enabled.model && modelsError && !allowSubmitWithModelError) ||
     submitPending ||
     inputDisabled ||
     !hasComposerContent ||

@@ -1,21 +1,17 @@
 import { collaborationRequestFeedback } from './collaborationRequestFeedback';
 import { Button, Checkbox, Modal } from 'antd';
-import { AppstoreOutlined } from '@ant-design/icons';
 import { Brain, UserRound } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { CollaboratorView, ExecutionPluginCatalogItemView } from '@tlaic/shared/api';
+import type { CollaboratorView } from '@tlaic/shared/api';
 import { ApiError } from '@tlaic/shared/api';
-import { useCollaborationPluginCatalog } from '@tlaic/shared/hooks';
 import { useResponsiveModalWidth } from '@tlaic/shared/ui';
 import { CollaborationAvatar } from './collaborationAvatar';
 import {
-  combinationFromSelectedPluginIds,
   collaboratorCopyKey,
   copyCollaborationWorkspace,
   hasCopyableMemoryText,
   isLockedCopyCollaborator,
   loadCollaborationCopySnapshot,
-  pluginIdsFromCombination,
   sourceCollaborationPreview,
   type CollaborationCopyResult,
   type CollaborationCopySource,
@@ -39,13 +35,11 @@ export function CollaborationCopyModal({
   onCopied: (result: CollaborationCopyResult) => void;
 }) {
   const modalWidth = useResponsiveModalWidth('28vw');
-  const catalog = useCollaborationPluginCatalog({ enabled: open });
   const [snapshot, setSnapshot] = useState<CollaborationCopySnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [selectedCollaboratorKeys, setSelectedCollaboratorKeys] = useState<string[]>([]);
-  const [selectedPluginIds, setSelectedPluginIds] = useState<string[]>([]);
   const [includeMemory, setIncludeMemory] = useState(false);
 
   useEffect(() => {
@@ -65,10 +59,8 @@ export function CollaborationCopyModal({
     })
       .then((next) => {
         if (cancelled) return;
-        const pluginIds = pluginIdsFromCombination(next.plugins);
         setSnapshot(next);
         setSelectedCollaboratorKeys(next.collaborators.map(collaboratorCopyKey));
-        setSelectedPluginIds(pluginIds);
         setIncludeMemory(hasCopyableMemoryText(next.memoryText));
       })
       .catch((cause) => {
@@ -97,14 +89,6 @@ export function CollaborationCopyModal({
   const lockedCollaborators = collaboratorOptions.filter((item) => item.locked);
   const selectableCollaborators = collaboratorOptions.filter((item) => !item.locked);
   const selectableCollaboratorKeys = selectableCollaborators.map((item) => item.key);
-  const pluginOptions = useMemo(
-    () =>
-      pluginIdsFromCombination(snapshot?.plugins).map((id) => ({
-        id,
-        label: pluginCopyLabel(id, catalog.data?.items)
-      })),
-    [catalog.data?.items, snapshot?.plugins]
-  );
   const memoryAvailable = hasCopyableMemoryText(snapshot?.memoryText ?? '');
   const selectedCollaboratorCount = selectedCollaboratorKeys.length;
   const copyTitle = source?.title
@@ -122,12 +106,6 @@ export function CollaborationCopyModal({
     setSelectedCollaboratorKeys(checked ? [...locked, ...selectableCollaboratorKeys] : locked);
   }
 
-  function togglePlugin(id: string, checked: boolean) {
-    setSelectedPluginIds((current) =>
-      checked ? [...new Set([...current, id])] : current.filter((item) => item !== id)
-    );
-  }
-
   async function handleCopy() {
     if (!source?.collaborationId || !snapshot || loading || submitting) return;
     setSubmitting(true);
@@ -143,7 +121,7 @@ export function CollaborationCopyModal({
         currentUserId,
         selection: {
           collaborators: selectedCollaborators,
-          plugins: combinationFromSelectedPluginIds(snapshot.plugins, selectedPluginIds),
+          plugins: { collaborationPluginIds: [], agentOverrides: [] },
           includeMemory
         }
       });
@@ -161,9 +139,6 @@ export function CollaborationCopyModal({
   const someCollaboratorsSelected = selectableCollaboratorKeys.some((key) =>
     selectedCollaboratorKeys.includes(key)
   );
-  const allPluginsSelected =
-    pluginOptions.length > 0 && pluginOptions.every((item) => selectedPluginIds.includes(item.id));
-  const somePluginsSelected = pluginOptions.some((item) => selectedPluginIds.includes(item.id));
 
   return (
     <Modal
@@ -218,39 +193,6 @@ export function CollaborationCopyModal({
               </CopyChoiceRow>
             ))}
             {collaboratorOptions.length ? null : (
-              <p className="collaboration-copy-modal-empty">无</p>
-            )}
-          </CopyChoiceSection>
-          <CopyChoiceSection
-            icon={<AppstoreOutlined aria-hidden />}
-            title="插件"
-            countLabel={
-              pluginOptions.length > 1
-                ? `${selectedPluginIds.length}/${pluginOptions.length}`
-                : undefined
-            }
-            selectAllLabel="全选插件"
-            allSelected={allPluginsSelected}
-            someSelected={somePluginsSelected}
-            canSelectAll={pluginOptions.length > 1}
-            onToggleAll={(checked) =>
-              setSelectedPluginIds(checked ? pluginOptions.map((item) => item.id) : [])
-            }
-          >
-            {pluginOptions.length ? (
-              pluginOptions.map((item) => (
-                <CopyChoiceRow
-                  key={item.id}
-                  checked={selectedPluginIds.includes(item.id)}
-                  label={item.label}
-                  onChange={(checked) => togglePlugin(item.id, checked)}
-                >
-                  <span className="collaboration-copy-plugin-mark" aria-hidden>
-                    <AppstoreOutlined />
-                  </span>
-                </CopyChoiceRow>
-              ))
-            ) : (
               <p className="collaboration-copy-modal-empty">无</p>
             )}
           </CopyChoiceSection>
@@ -385,11 +327,4 @@ function collaboratorCopyLabel(
     return collaborator.principal.type === 'human' ? '协作者' : collaborator.principal.id;
   }
   return collaborator.displayName;
-}
-
-function pluginCopyLabel(
-  pluginId: string,
-  items: ExecutionPluginCatalogItemView[] | undefined
-): string {
-  return items?.find((item) => item.id === pluginId)?.name ?? pluginId;
 }

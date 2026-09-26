@@ -1,4 +1,4 @@
-import { Bold, Italic, Link2, Plus, Table2, Trash2, Underline } from 'lucide-react';
+import { Bold, ChevronDown, Italic, Link2, Plus, Table2, Trash2, Underline } from 'lucide-react';
 import {
   useEffect,
   useLayoutEffect,
@@ -13,7 +13,12 @@ import { OfficeColorPicker } from './OfficeStylePickers';
 import type { OfficeSession } from './useOfficeSession';
 import { useOfficeSheetWindow } from './useOfficeSheetWindow';
 import { sheetCellPosition } from './officeSheetWindow';
-import { OfficeWordText, wordSelectionFormat, type WordTextRange } from './OfficeWordText';
+import {
+  OfficeWordText,
+  wordFontFamily,
+  wordSelectionFormat,
+  type WordTextRange
+} from './OfficeWordText';
 import { OfficeWordTools, officeWordPages } from './OfficeWordTools';
 import { OfficeSheetTools } from './OfficeSheetTools';
 import { OfficeRibbon } from './OfficeRibbon';
@@ -119,12 +124,49 @@ export function OfficeTextEditor({
   const [tableRows, setTableRows] = useState(3);
   const [tableColumns, setTableColumns] = useState(3);
   const blocks = session.document?.result?.inspect?.blocks ?? [];
+  const pendingParagraphFocus = useRef<{ blockId: string; nextBlockId?: string } | undefined>(
+    undefined
+  );
   const locked = Boolean(
     session.busy || session.conflict || session.uncertain || session.awaitingRefresh
+  );
+  // Saving the previous revision must not freeze the caret or keystrokes.
+  // The session retains any text typed in flight and saves it on the next revision.
+  const textLocked = Boolean(
+    (session.busy && session.busy !== 'transact') ||
+    session.conflict ||
+    session.uncertain ||
+    session.awaitingRefresh
   );
   const paragraphIds = blocks
     .filter((block) => block.type === 'paragraph')
     .map((block) => block.blockId);
+  useEffect(() => {
+    const pending = pendingParagraphFocus.current;
+    if (!pending || locked) return;
+    const position = blocks.findIndex((block) => block.blockId === pending.blockId);
+    const inserted = blocks[position + 1];
+    if (
+      position < 0 ||
+      !inserted ||
+      inserted.blockId === pending.nextBlockId ||
+      inserted.type !== 'paragraph'
+    )
+      return;
+    const target = [
+      ...(wordRoot.current?.querySelectorAll<HTMLElement>('[data-office-block]') ?? [])
+    ].find((element) => element.dataset.officeBlock === inserted.blockId);
+    const editor = target?.querySelector<HTMLElement>('[role="textbox"]');
+    if (!editor) return;
+    pendingParagraphFocus.current = undefined;
+    editor.focus();
+    const range = document.createRange();
+    range.selectNodeContents(editor);
+    range.collapse(true);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }, [blocks, locked]);
   const [referenceBlockIds, setReferenceBlockIds] = useState<string[]>([]);
   const referenceAnchor = useRef('');
   useEffect(() => {
@@ -198,7 +240,7 @@ export function OfficeTextEditor({
     ? wordSelectionFormat(selectedBlock, textRange, runChanges(selectedBlock.blockId))
     : {};
   const formatLocked =
-    locked || !selectedBlock || selectedBlock.editable === false || selectedBlock.truncated;
+    textLocked || !selectedBlock || selectedBlock.editable === false || selectedBlock.truncated;
   const setFormat = (change: Record<string, unknown>) => {
     if (!selectedBlock || formatLocked) return;
     if (
@@ -233,6 +275,24 @@ export function OfficeTextEditor({
         blockId: selectedBlock.blockId
       }
     ]);
+  };
+  const navigateParagraph = (blockId: string, direction: 'previous' | 'next'): boolean => {
+    const position = paragraphIds.indexOf(blockId);
+    const targetId = paragraphIds[position + (direction === 'previous' ? -1 : 1)];
+    if (position < 0 || !targetId) return false;
+    const target = [
+      ...(wordRoot.current?.querySelectorAll<HTMLElement>('[data-office-block]') ?? [])
+    ].find((element) => element.dataset.officeBlock === targetId);
+    const editor = target?.querySelector<HTMLElement>('[role="textbox"]');
+    if (!editor || editor.getAttribute('aria-disabled') === 'true') return false;
+    editor.focus();
+    const range = document.createRange();
+    range.selectNodeContents(editor);
+    range.collapse(direction === 'next');
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    return true;
   };
   const renderParagraph = (block: DocxBlock) => {
     const key = `block:${block.blockId}`;
@@ -291,6 +351,36 @@ export function OfficeTextEditor({
           block={block}
           runChanges={runChanges(block.blockId)}
           onRange={setTextRange}
+          onNavigate={(direction) => navigateParagraph(block.blockId, direction)}
+          onSplit={(range, currentText) => {
+            if (locked || block.table || block.editable === false || block.truncated) return false;
+            const characters = [...currentText];
+            const before = characters.slice(0, range.start).join('');
+            const after = characters.slice(range.start + range.count).join('');
+            const currentStyle = String(style.style || block.style || 'Normal');
+            const nextStyle = /^(title|heading\s*[1-9])$/i.test(currentStyle)
+              ? 'Normal'
+              : currentStyle;
+            const nextBlockId =
+              blocks[blocks.findIndex((item) => item.blockId === block.blockId) + 1]?.blockId;
+            pendingParagraphFocus.current = { blockId: block.blockId, nextBlockId };
+            void session
+              .run('transact', {
+                commands: [
+                  { type: 'setTextBody', blockId: block.blockId, text: before },
+                  {
+                    type: 'insertParagraph',
+                    afterBlockId: block.blockId,
+                    style: nextStyle,
+                    text: after
+                  }
+                ]
+              })
+              .then((saved) => {
+                if (!saved) pendingParagraphFocus.current = undefined;
+              });
+            return true;
+          }}
           className={`office-word-paragraph is-${String(style.style || block.style || 'normal')
             .toLowerCase()
             .replace(/\s/g, '')}`}
@@ -302,13 +392,13 @@ export function OfficeTextEditor({
               style.underline === undefined ? undefined : style.underline ? 'underline' : 'none',
             textAlign: style.align as CSSProperties['textAlign'],
             color: style.textColor as string | undefined,
-            fontFamily: [style.fontEa, style.fontLatin].filter(Boolean).join(', ') || undefined,
+            fontFamily: wordFontFamily(style),
             lineHeight: style.lineSpacingPercent ? style.lineSpacingPercent / 100 : undefined,
             textIndent: style.firstLineChars ? `${style.firstLineChars}em` : undefined,
             marginTop: style.spaceBeforePt ? `${style.spaceBeforePt}pt` : undefined,
             marginBottom: style.spaceAfterPt ? `${style.spaceAfterPt}pt` : undefined
           }}
-          disabled={locked || Boolean(block.truncated) || block.editable === false}
+          disabled={textLocked || Boolean(block.truncated) || block.editable === false}
           value={text}
           onFocus={() => {
             if (selected !== block.blockId) setTextRange({ start: 0, count: 0 });
@@ -340,13 +430,9 @@ export function OfficeTextEditor({
         onChange={setRibbon}
         label="文档功能区"
       />
-      {onReferenceSelections ? (
+      {onReferenceSelections && selectedReferenceBlocks.length ? (
         <div className="office-word-reference-toolbar" role="toolbar" aria-label="段落引用">
-          <span>
-            {selectedReferenceBlocks.length
-              ? `已选 ${selectedReferenceBlocks.length} 段`
-              : '选择段落后可引用到对话'}
-          </span>
+          <span>已选 {selectedReferenceBlocks.length} 段</span>
           <button
             type="button"
             disabled={
@@ -465,72 +551,78 @@ export function OfficeTextEditor({
             />
           </OfficeColorPicker>
         </div>
-        <div className="office-edit-toolbar-group" hidden={ribbon !== '开始'}>
-          <select
-            aria-label="中文字体"
-            disabled={formatLocked}
-            value={String(format.fontEa || '')}
-            onChange={(event) => setRun({ fontEa: event.target.value })}
-          >
-            <option value="">中文字体</option>
-            {format.fontEa && !EA_FONTS.includes(format.fontEa) ? (
-              <option value={format.fontEa}>{format.fontEa}</option>
-            ) : null}
-            {EA_FONTS.map((font) => (
-              <option key={font} value={font}>
-                {font}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="西文字体"
-            disabled={formatLocked}
-            value={String(format.fontLatin || '')}
-            onChange={(event) => setRun({ fontLatin: event.target.value })}
-          >
-            <option value="">西文字体</option>
-            {format.fontLatin && !LATIN_FONTS.includes(format.fontLatin) ? (
-              <option value={format.fontLatin}>{format.fontLatin}</option>
-            ) : null}
-            {LATIN_FONTS.map((font) => (
-              <option key={font} value={font}>
-                {font}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="段落行距"
-            disabled={formatLocked}
-            value={String(format.lineSpacingPercent || 100)}
-            onChange={(event) => setFormat({ lineSpacingPercent: Number(event.target.value) })}
-          >
-            {LINE_SPACING.map((value) => (
-              <option key={value} value={value}>
-                行距 {value}%
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="首行缩进"
-            disabled={formatLocked}
-            value={String(format.firstLineChars || 0)}
-            onChange={(event) => setFormat({ firstLineChars: Number(event.target.value) })}
-          >
-            <option value={0}>无首行缩进</option>
-            <option value={2}>首行缩进 2 字</option>
-          </select>
-          <select
-            aria-label="段落对齐"
-            disabled={formatLocked}
-            value={String(format.align || 'left')}
-            onChange={(event) => setFormat({ align: event.target.value })}
-          >
-            <option value="left">左对齐</option>
-            <option value="center">居中</option>
-            <option value="right">右对齐</option>
-            <option value="justify">两端对齐</option>
-          </select>
-        </div>
+        <details className="office-word-more-format" hidden={ribbon !== '开始'}>
+          <summary aria-label="更多段落格式">
+            更多格式
+            <ChevronDown size={13} aria-hidden />
+          </summary>
+          <div className="office-edit-toolbar-group">
+            <select
+              aria-label="中文字体"
+              disabled={formatLocked}
+              value={String(format.fontEa || '')}
+              onChange={(event) => setRun({ fontEa: event.target.value })}
+            >
+              <option value="">中文字体</option>
+              {format.fontEa && !EA_FONTS.includes(format.fontEa) ? (
+                <option value={format.fontEa}>{format.fontEa}</option>
+              ) : null}
+              {EA_FONTS.map((font) => (
+                <option key={font} value={font}>
+                  {font}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="西文字体"
+              disabled={formatLocked}
+              value={String(format.fontLatin || '')}
+              onChange={(event) => setRun({ fontLatin: event.target.value })}
+            >
+              <option value="">西文字体</option>
+              {format.fontLatin && !LATIN_FONTS.includes(format.fontLatin) ? (
+                <option value={format.fontLatin}>{format.fontLatin}</option>
+              ) : null}
+              {LATIN_FONTS.map((font) => (
+                <option key={font} value={font}>
+                  {font}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="段落行距"
+              disabled={formatLocked}
+              value={String(format.lineSpacingPercent || 100)}
+              onChange={(event) => setFormat({ lineSpacingPercent: Number(event.target.value) })}
+            >
+              {LINE_SPACING.map((value) => (
+                <option key={value} value={value}>
+                  行距 {value}%
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="首行缩进"
+              disabled={formatLocked}
+              value={String(format.firstLineChars || 0)}
+              onChange={(event) => setFormat({ firstLineChars: Number(event.target.value) })}
+            >
+              <option value={0}>无首行缩进</option>
+              <option value={2}>首行缩进 2 字</option>
+            </select>
+            <select
+              aria-label="段落对齐"
+              disabled={formatLocked}
+              value={String(format.align || 'left')}
+              onChange={(event) => setFormat({ align: event.target.value })}
+            >
+              <option value="left">左对齐</option>
+              <option value="center">居中</option>
+              <option value="right">右对齐</option>
+              <option value="justify">两端对齐</option>
+            </select>
+          </div>
+        </details>
         <div className="office-edit-toolbar-group" hidden={ribbon !== '插入'}>
           <button
             type="button"
@@ -627,7 +719,6 @@ export function OfficeTextEditor({
             </div>
           </details>
         </div>
-        <span className="office-edit-hint">选中文字设置格式 · 直接编辑正文</span>
       </div>
       <OfficeWordTools
         session={session}
@@ -746,6 +837,10 @@ export function OfficeSheetEditor({
   const [sheetName, setSheetName] = useState('');
   const [pendingSheetName, setPendingSheetName] = useState('');
   const inspect = session.document?.result?.inspect;
+  const xlsxCommands = session.capabilities?.formatCapabilities?.find(
+    (item) => item.format === 'xlsx'
+  )?.commands;
+  const styleLocked = !xlsxCommands?.includes('setCellStyle');
   const sheets = session.document?.result?.inspect?.sheets ?? [];
   const sheet = sheets.find((item) => item.sheetId === activeSheet) ?? sheets[0];
   useEffect(() => {
@@ -782,6 +877,15 @@ export function OfficeSheetEditor({
     sheet?.editable === false ||
     !sheetWindow.sheet
   );
+  const cellLocked = Boolean(
+    (session.busy && session.busy !== 'transact') ||
+    session.conflict ||
+    session.uncertain ||
+    session.awaitingRefresh ||
+    inspect?.editable === false ||
+    sheet?.editable === false ||
+    !sheetWindow.sheet
+  );
   useEffect(() => {
     if (focus?.sheetId) setActiveSheet(focus.sheetId);
   }, [focus?.sheetId]);
@@ -804,7 +908,7 @@ export function OfficeSheetEditor({
     : 0;
   const referenceSelectedCells = () => {
     if (!onReferenceSelections || session.dirty || locked || !range) return;
-    if (selectedCellCount > 16) {
+    if (selectedCellCount > 1) {
       const reference = selectionForTarget?.({
         sheetId: sheet.sheetId,
         range: range.address,
@@ -873,6 +977,7 @@ export function OfficeSheetEditor({
   });
   const format = cellFormat(activeCell);
   const setFormat = (change: XlsxCellFormat) => {
+    if (styleLocked) return;
     if (range && (range.left !== range.right || range.top !== range.bottom)) {
       const key = `range-format:${sheet.sheetId}:${range.address}`;
       session.stage(key, [
@@ -933,12 +1038,13 @@ export function OfficeSheetEditor({
         hidden={ribbon !== '开始'}
         aria-label="工作簿编辑工具"
       >
+        {styleLocked ? <small>单元格格式暂不可用；单元格内容和公式仍可编辑。</small> : null}
         <div className="office-edit-toolbar-group">
           <button
             type="button"
             aria-label="单元格加粗"
             aria-pressed={Boolean(format.bold)}
-            disabled={locked}
+            disabled={cellLocked || styleLocked}
             onClick={() => setFormat({ bold: !format.bold })}
           >
             <Bold size={14} />
@@ -947,7 +1053,7 @@ export function OfficeSheetEditor({
             type="button"
             aria-label="单元格斜体"
             aria-pressed={Boolean(format.italic)}
-            disabled={locked}
+            disabled={cellLocked || styleLocked}
             onClick={() => setFormat({ italic: !format.italic })}
           >
             <Italic size={14} />
@@ -958,7 +1064,7 @@ export function OfficeSheetEditor({
             min={1}
             max={409}
             value={format.fontSizePt || 11}
-            disabled={locked}
+            disabled={cellLocked || styleLocked}
             onChange={(event) => {
               const size = Number(event.target.value);
               if (size >= 1 && size <= 409) setFormat({ fontSizePt: size });
@@ -968,7 +1074,7 @@ export function OfficeSheetEditor({
             type="button"
             aria-label="单元格下划线"
             aria-pressed={Boolean(format.underline)}
-            disabled={locked}
+            disabled={cellLocked || styleLocked}
             onClick={() => setFormat({ underline: !format.underline })}
           >
             <Underline size={14} />
@@ -978,7 +1084,7 @@ export function OfficeSheetEditor({
           <select
             aria-label="单元格字体"
             value={format.fontName || ''}
-            disabled={locked}
+            disabled={cellLocked || styleLocked}
             onChange={(event) => setFormat({ fontName: event.target.value })}
           >
             <option value="">字体</option>
@@ -994,34 +1100,34 @@ export function OfficeSheetEditor({
           <OfficeColorPicker
             label="单元格文字颜色"
             value={format.textColor || '#263445'}
-            disabled={locked}
+            disabled={cellLocked || styleLocked}
             onChange={(color) => setFormat({ textColor: color || '#263445' })}
           >
             <ColorTrigger
               label="单元格文字颜色"
               value={format.textColor}
               fallback="#263445"
-              disabled={locked}
+              disabled={cellLocked || styleLocked}
             />
           </OfficeColorPicker>
           <OfficeColorPicker
             label="单元格填充颜色"
             value={format.fillColor}
             allowTransparent
-            disabled={locked}
+            disabled={cellLocked || styleLocked}
             onChange={(color) => setFormat({ fillColor: color || 'transparent' })}
           >
             <ColorTrigger
               label="单元格填充颜色"
               value={format.fillColor}
               fallback="#ffffff"
-              disabled={locked}
+              disabled={cellLocked || styleLocked}
             />
           </OfficeColorPicker>
           <select
             aria-label="单元格边框"
             value={format.border || ''}
-            disabled={locked}
+            disabled={cellLocked || styleLocked}
             onChange={(event) => setFormat({ border: event.target.value })}
           >
             <option value="">无边框</option>
@@ -1032,7 +1138,7 @@ export function OfficeSheetEditor({
           <select
             aria-label="单元格对齐"
             value={format.align || 'left'}
-            disabled={locked}
+            disabled={cellLocked || styleLocked}
             onChange={(event) => setFormat({ align: event.target.value })}
           >
             <option value="left">左对齐</option>
@@ -1042,7 +1148,7 @@ export function OfficeSheetEditor({
           <select
             aria-label="单元格数字格式"
             value={numberFormat}
-            disabled={locked}
+            disabled={cellLocked || styleLocked}
             onChange={(event) => setFormat({ numberFormat: event.target.value })}
           >
             <option value="">常规</option>
@@ -1152,7 +1258,7 @@ export function OfficeSheetEditor({
             <Link2 size={13} aria-hidden />
             引用选中单元格
           </button>
-          {selectedCellCount > 16 ? <small role="status">将作为一个区域引用</small> : null}
+          {selectedCellCount > 1 ? <small role="status">将作为一个区域引用</small> : null}
         </div>
       ) : null}
       <div className="office-formula-bar">
@@ -1182,7 +1288,7 @@ export function OfficeSheetEditor({
         <input
           aria-label="单元格值或公式"
           value={valueOf(activeCell)}
-          disabled={locked}
+          disabled={cellLocked}
           onChange={(event) => change(activeCell, event.target.value)}
         />
         {cells.get(activeCell)?.formula && cells.get(activeCell)?.calculation === 'deferred' ? (
@@ -1226,7 +1332,7 @@ export function OfficeSheetEditor({
       <div
         className="office-grid-scroll"
         onPaste={(event) => {
-          if (locked) return;
+          if (cellLocked) return;
           const text = event.clipboardData.getData('text/plain');
           if (!text.includes('\t') && !text.includes('\n')) return;
           event.preventDefault();
@@ -1333,7 +1439,7 @@ export function OfficeSheetEditor({
                         <CellInput
                           data-cell={cell}
                           aria-label={`${sheet.name} ${cell}`}
-                          disabled={locked || value?.truncated || Boolean(merge && !fullMerge)}
+                          disabled={cellLocked || value?.truncated || Boolean(merge && !fullMerge)}
                           value={
                             activeCell === cell ||
                             session.values[`cell:${sheet.sheetId}:${cell}`] !== undefined

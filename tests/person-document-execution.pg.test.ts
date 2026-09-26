@@ -6,6 +6,12 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { Context, type Fiber } from 'cordis';
+import {
+  CollaborationContextService,
+  CollaborationService,
+  PgCollaborationStore
+} from '@keeco/collaboration';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { PgRunStore, type ExecutionPrincipal } from '@keeco/agent-runtime';
@@ -14,7 +20,8 @@ import {
   AccountParticipationService,
   LoginThrottle
 } from '@keeco/identity';
-import { composeExecutionWorker } from '@keeco/execution-plane';
+import { COLLABORATION_OFFICE_CAPABILITY, composeExecutionWorker } from '@keeco/execution-plane';
+import { createOfficePlugin, type OfficeHost } from '@keeco/office';
 import { buildApp } from '../apps/api/src/app.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
@@ -38,7 +45,9 @@ describePg('personal and shared Document execution through production assemblies
       };
       requests.push(parsed);
       const hasResult = parsed.messages.some((message) => message.role === 'tool');
-      const tool = parsed.tools?.[0]?.function.name;
+      const tool =
+        parsed.tools?.find((entry) => entry.function.name === COLLABORATION_OFFICE_CAPABILITY)
+          ?.function.name ?? parsed.tools?.[0]?.function.name;
       const message = hasResult
         ? { role: 'assistant', content: 'Document created from the observed tool result.' }
         : {
@@ -81,10 +90,18 @@ describePg('personal and shared Document execution through production assemblies
     });
     let built: Awaited<ReturnType<typeof buildApp>> | undefined;
     let worker: Awaited<ReturnType<typeof composeExecutionWorker>> | undefined;
+    const officeRoot = new Context();
+    const officeFibers = new Set<Fiber>();
+    let firstOfficeHost: OfficeHost | undefined;
     try {
       await migrate(pool, resolve('migrations'), schema);
       built = await buildApp(config);
       const app = built.app;
+      const system = await app.inject({ url: '/api/v1/system' });
+      expect(system.statusCode).toBe(200);
+      expect(system.json().components).toContainEqual(
+        expect.objectContaining({ id: 'office-cordis', state: 'active' })
+      );
       async function register(name: string) {
         const response = await app.inject({
           method: 'POST',
@@ -141,9 +158,6 @@ describePg('personal and shared Document execution through production assemblies
         ).toBe(200);
       }
       await model(person.id, false);
-      await installOffice(pool, person.tenantId);
-      const alpha = await approvedOfficeAgent(pool, person.tenantId, person.id, 'personal-alpha');
-      const beta = await approvedOfficeAgent(pool, person.tenantId, person.id, 'personal-beta');
       const collaboration = await app.inject({
         method: 'POST',
         url: '/api/v1/collaborations',
@@ -151,35 +165,164 @@ describePg('personal and shared Document execution through production assemblies
         payload: { kind: 'group', purpose: 'general', title: 'Research', ownerId: person.id }
       });
       expect(collaboration.statusCode).toBe(201);
-      const submitted = await app.inject({
+      const collaborationId = collaboration.json().collaboration.collaborationId as string;
+      const native = await app.inject({
         method: 'POST',
-        url: `/api/v1/collaborations/${collaboration.json().collaboration.collaborationId}/runs`,
+        url: `/api/v1/collaborations/${collaborationId}/runs`,
         headers: { cookie: person.cookie },
-        payload: {
-          requestKey: 'office-api',
-          prompt: 'Create a document',
-          agents: [alpha.agentId, beta.agentId]
-        }
+        payload: { requestKey: 'office-native', prompt: 'Create a document in this collaboration' }
       });
-      expect(submitted.statusCode, submitted.body).toBe(202);
+      expect(native.statusCode, native.body).toBe(202);
       await expect
         .poll(
           async () =>
             (
               await pool.query(
-                "SELECT count(*)::int AS count FROM agent_runs WHERE status='succeeded'"
+                'SELECT count(*)::int AS count FROM document_revisions WHERE tenant_id=$1 AND owner_user_id=$2',
+                [person.tenantId, person.id]
               )
             ).rows[0].count,
           { timeout: 10000 }
         )
-        .toBe(2);
+        .toBe(1);
+      await expect
+        .poll(
+          async () =>
+            (
+              await pool.query<{ capability_id: string; status: string }>(
+                `SELECT c.capability_id,c.status FROM agent_calls c
+                 JOIN collaboration_runs r ON r.inner_run_id=c.run_id
+                 WHERE r.collaboration_id=$1 AND r.request_key='office-native' AND c.kind='tool'`,
+                [collaborationId]
+              )
+            ).rows[0]?.status,
+          { timeout: 10000 }
+        )
+        .toBe('succeeded');
+      const nativeRunId = (
+        await pool.query<{ id: string }>(
+          "SELECT id FROM collaboration_runs WHERE collaboration_id=$1 AND request_key='office-native'",
+          [collaborationId]
+        )
+      ).rows[0]!.id;
+      await expect
+        .poll(
+          async () =>
+            (
+              await pool.query<{ status: string }>(
+                'SELECT status FROM collaboration_runs WHERE id=$1',
+                [nativeRunId]
+              )
+            ).rows[0]?.status,
+          { timeout: 10000 }
+        )
+        .toBe('succeeded');
+      const projection = await app.inject({
+        method: 'POST',
+        url: '/api/v1/collaboration-resources/reconcile',
+        headers: { cookie: person.cookie },
+        payload: { collaborationId, runIds: [nativeRunId] }
+      });
+      expect(projection.statusCode, projection.body).toBe(200);
+      const nativeResources = await app.inject({
+        url: `/api/v1/collaboration-resources?collaborationId=${collaborationId}`,
+        headers: { cookie: person.cookie }
+      });
+      expect(nativeResources.statusCode, nativeResources.body).toBe(200);
+      expect(nativeResources.json().data).toContainEqual(
+        expect.objectContaining({
+          runId: nativeRunId,
+          type: 'presentation',
+          source: expect.objectContaining({
+            kind: 'document',
+            name: 'Generated research.pptx',
+            version: 1
+          })
+        })
+      );
+      const nativeActivities = await app.inject({
+        url: `/api/v1/collaboration-activities?collaborationId=${collaborationId}&runId=${nativeRunId}`,
+        headers: { cookie: person.cookie }
+      });
+      expect(nativeActivities.statusCode, nativeActivities.body).toBe(200);
+      const nativeCallIds = (
+        await pool.query<{ id: string; kind: string }>(
+          `SELECT c.id,c.kind FROM agent_calls c
+           JOIN collaboration_runs r ON r.inner_run_id=c.run_id
+           WHERE r.id=$1 AND c.kind IN ('model','tool')`,
+          [nativeRunId]
+        )
+      ).rows;
+      const modelCallId = nativeCallIds.find((call) => call.kind === 'model')?.id;
+      const officeCallId = nativeCallIds.find((call) => call.kind === 'tool')?.id;
+      expect(modelCallId).toBeDefined();
+      expect(officeCallId).toBeDefined();
+      const correlation = (
+        await pool.query<{
+          id: string;
+          kind: string;
+          task_id: string;
+          generation: string;
+          round: string;
+        }>(
+          `SELECT id,kind,task_id,generation,input->>'round' AS round
+           FROM agent_calls WHERE id IN ($1,$2) ORDER BY kind`,
+          [modelCallId, officeCallId]
+        )
+      ).rows;
+      expect(correlation).toHaveLength(2);
+      expect(correlation[1]?.task_id).toBe(correlation[0]?.task_id);
+      expect(correlation[1]?.generation).toBe(correlation[0]?.generation);
+      expect(Number(correlation[1]?.round)).toBe(Number(correlation[0]?.round) + 1);
+      const officeActivity = nativeActivities
+        .json()
+        .activities.find(
+          (item: { activity: { activityId: string } }) =>
+            item.activity.activityId === `call:${officeCallId}`
+        )?.activity;
+      expect(officeActivity).toMatchObject({
+        kind: 'tool',
+        subject: COLLABORATION_OFFICE_CAPABILITY,
+        operation: 'create'
+      });
+      const detailSections = officeActivity.details as {
+        label: string;
+        items: { label: string; text: string }[][];
+      }[];
+      expect(detailSections.map((section) => section.label)).toEqual(
+        expect.arrayContaining(['触发模型调用', 'Document 回执', 'Cordis 插件作用域'])
+      );
+      expect(detailSections.find((section) => section.label === '触发模型调用')?.items[0]).toEqual(
+        expect.arrayContaining([
+          { label: '调用 ID', text: modelCallId },
+          { label: '状态', text: 'succeeded' },
+          { label: '尝试次数', text: '1' }
+        ])
+      );
+      expect(JSON.stringify(officeActivity)).not.toContain('protocol-fixture-key');
+      // The native Collaboration path has already succeeded before any Agent
+      // publication or tenant Agent-plugin installation exists.
+      await installOffice(pool, person.tenantId);
+      const alpha = await approvedOfficeAgent(pool, person.tenantId, person.id, 'personal-alpha');
+      const submitted = await app.inject({
+        method: 'POST',
+        url: `/api/v1/collaborations/${collaborationId}/runs`,
+        headers: { cookie: person.cookie },
+        payload: {
+          requestKey: 'office-api',
+          prompt: 'Create a document',
+          agents: [alpha.agentId]
+        }
+      });
+      expect(submitted.statusCode).toBe(400);
+      expect(submitted.json().error.code).toBe('PLUGIN_PLAN_REQUIRED');
       const docs = (
         await pool.query<{ document_id: string; content: Buffer }>(
           'SELECT document_id,content FROM document_revisions WHERE tenant_id=$1 AND owner_user_id=$2',
           [person.tenantId, person.id]
         )
       ).rows;
-      expect(docs).toHaveLength(2);
+      expect(docs).toHaveLength(1);
       expect(docs[0]!.content.subarray(0, 2).toString()).toBe('PK');
       const documentId = docs[0]!.document_id;
       const inspect = await app.inject({
@@ -270,7 +413,24 @@ describePg('personal and shared Document execution through production assemblies
       const sharedAgent = await approvedOfficeAgent(pool, team.id, team.contextId, 'shared-office');
       await app.close();
       built = undefined;
-      worker = await composeExecutionWorker({ config });
+      worker = await composeExecutionWorker({
+        context: new Context(),
+        config,
+        mountOffice: async (options) => {
+          const scope = officeRoot.isolate('office');
+          const fiber = scope.plugin(createOfficePlugin(options));
+          officeFibers.add(fiber);
+          await fiber;
+          firstOfficeHost ??= scope.office;
+          return {
+            host: scope.office,
+            release: async () => {
+              await fiber.dispose();
+              officeFibers.delete(fiber);
+            }
+          };
+        }
+      });
       const ledger = new PgRunStore(pool);
       const principal = (tenantId: string, id: string): ExecutionPrincipal => ({
         tenantId,
@@ -296,6 +456,46 @@ describePg('personal and shared Document execution through production assemblies
         }
         throw new Error('Worker run did not settle');
       };
+      const collaborationStore = new PgCollaborationStore(pool);
+      const nativePreflight = await worker.service.prepareModelSelection(
+        {
+          idempotencyKey: 'office-worker-native-probe',
+          prompt: 'Create an Office document from the independent worker',
+          tools: [COLLABORATION_OFFICE_CAPABILITY]
+        },
+        { principal: principal(person.tenantId, person.id) }
+      );
+      expect(nativePreflight.outcome, JSON.stringify(nativePreflight)).toBe('resolved');
+      const workerCollaboration = new CollaborationService({
+        store: collaborationStore,
+        runs: worker.service,
+        runLedger: ledger,
+        scope: { tenantId: person.tenantId, workspaceId: config.runtime.workspaceId },
+        context: new CollaborationContextService(collaborationStore),
+        nativeTools: [COLLABORATION_OFFICE_CAPABILITY]
+      });
+      const workerNative = await workerCollaboration.submitRun({
+        collaborationId,
+        requestKey: 'office-worker-native',
+        prompt: 'Create an Office document from the independent worker',
+        principal: { subjectKind: 'user', subjectId: person.id, source: 'http-session' }
+      });
+      expect(workerNative.outcome, JSON.stringify(workerNative)).toBe('created');
+      if (workerNative.outcome !== 'created' || !workerNative.run.innerRunId)
+        throw new Error(
+          `Worker-native Collaboration was not admitted: ${JSON.stringify(workerNative)}`
+        );
+      expect((await settle(workerNative.run.innerRunId)).status).toBe('succeeded');
+      expect((await workerCollaboration.reconcile(workerNative.run.id))?.status).toBe('succeeded');
+      expect(
+        (
+          await pool.query(
+            `SELECT 1 FROM agent_calls c JOIN collaboration_runs r ON r.inner_run_id=c.run_id
+             WHERE r.id=$1 AND c.capability_id=$2 AND c.status='succeeded'`,
+            [workerNative.run.id, COLLABORATION_OFFICE_CAPABILITY]
+          )
+        ).rowCount
+      ).toBe(1);
       const sharedRun = await submit('shared-worker', team.id, team.contextId, sharedAgent);
       expect((await settle(sharedRun)).status).toBe('succeeded');
       expect(
@@ -356,8 +556,11 @@ describePg('personal and shared Document execution through production assemblies
         ).rows.map((row) => Number(row.version))
       ).toEqual([1, 2]);
       await worker.close();
+      expect(firstOfficeHost?.released).toBe(true);
+      expect(officeFibers.size).toBe(0);
       worker = undefined;
       const noOffice = await composeExecutionWorker({
+        context: new Context(),
         config: configSchema.parse({ ...config, artifacts: null })
       });
       try {
@@ -371,6 +574,7 @@ describePg('personal and shared Document execution through production assemblies
       }
     } finally {
       await worker?.close();
+      await Promise.allSettled([...officeFibers].map((fiber) => fiber.dispose()));
       await built?.app.close();
       await new Promise<void>((done, reject) =>
         provider.close((error) => (error ? reject(error) : done()))

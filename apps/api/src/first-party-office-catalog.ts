@@ -46,7 +46,9 @@ export class FirstPartyOfficeCatalog
   constructor(
     private readonly platform: PluginPlatformService,
     private readonly executor: OfficeExecutorDescription | null,
-    private readonly fallback: (PluginCatalog & PackageProviderSourceResolver & PluginBinder) | null
+    private readonly fallback:
+      (PluginCatalog & PackageProviderSourceResolver & PluginBinder) | null,
+    private readonly isOfficeActive: () => boolean = () => true
   ) {}
 
   async listPlugins(audience: PluginAudience, limit: number): Promise<readonly AgentPluginView[]> {
@@ -128,6 +130,7 @@ export class FirstPartyOfficeCatalog
   private async officeProjection(audience: PluginAudience): Promise<OfficeProjection | null> {
     const executor = this.executor;
     if (
+      !this.isOfficeActive() ||
       !executor ||
       executor.pluginKey !== OFFICE_PACKAGE_KEY ||
       executor.version !== OFFICE_PACKAGE_VERSION
@@ -151,7 +154,7 @@ export class FirstPartyOfficeCatalog
         item.desiredState === 'enabled' &&
         item.observedState === 'active' &&
         item.revokedAt === null &&
-        this.platform.isOwnedActive(item.id) &&
+        this.platform.isReadyForUse(item.id) &&
         (item.scopeKind === 'tenant' ||
           (item.scopeKind === 'user' && item.scopeId === audience.userId) ||
           (item.scopeKind === 'workspace' && audience.workspaceIds.includes(item.scopeId ?? '')))

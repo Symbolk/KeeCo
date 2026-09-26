@@ -17,6 +17,7 @@ import type {
   ParticipantRecord
 } from './domain.js';
 import { canTransitionOuter, isTerminalOuter } from './domain.js';
+import type { CollaborationWorkStore } from './work.js';
 import type {
   CollaborationContextItem,
   CollaborationContextSnapshot,
@@ -79,6 +80,7 @@ export type RenameCollaborationResult =
 export interface CreateOuterRunInput {
   runtimeMode?: OuterRunRecord['runtimeMode'];
   model?: OuterRunRecord['model'];
+  officeReviews?: OuterRunRecord['officeReviews'];
   runId: string;
   collaborationId: string;
   scope: CollabScope;
@@ -108,7 +110,7 @@ export type AdmitEntryPlanResult =
   | { outcome: 'admitted'; plan: EntryPlanRecord; run: OuterRunRecord; created: boolean }
   | { outcome: 'rejected'; reason: string };
 
-export interface CollaborationStore {
+export interface CollaborationStore extends CollaborationWorkStore {
   createCollaboration(input: CreateCollaborationInput): Promise<CollaborationRecord>;
 
   /** Atomically bind a first-turn request digest to a generated collaboration ID. */

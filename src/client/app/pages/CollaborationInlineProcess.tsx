@@ -1,10 +1,17 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { ChevronRight, Lightbulb } from 'lucide-react';
+import { ChevronRight, Lightbulb, Wrench } from 'lucide-react';
 import { processLineSummary } from './useProcessDisclosure';
 import type { CollaborationRunView } from '@tlaic/shared/api';
 import type { CollaborationAssistantMessage } from './collaborationMessageTimeline';
-import { buildCollaborationProcessStream } from './collaborationInvocationGroups';
-import { CollaborationRunInvocationTrace } from './CollaborationRunInvocationTrace';
+import {
+  buildCollaborationProcessStream,
+  type CollaborationProcessEntry
+} from './collaborationInvocationGroups';
+import {
+  CollaborationRunInvocationTrace,
+  officeGenerationActivities
+} from './CollaborationRunInvocationTrace';
+import type { CollaborationRunInvocationItem } from './collaborationRunActivityItems';
 import './CollaborationInlineProcess.css';
 import { useCollaborationTypewriter } from './useCollaborationTypewriter';
 
@@ -26,16 +33,44 @@ export function CollaborationInlineProcess({
     message.deltas.filter((delta) => delta.kind === 'reasoning' || Boolean(renderMessage)),
     message.invocations
   );
+  if (entries.length === 0) return null;
+  const displayEntries: (
+    | CollaborationProcessEntry
+    | {
+        kind: 'tool-group';
+        id: string;
+        calls: CollaborationRunInvocationItem[];
+        entryCount: number;
+      }
+  )[] = [];
+  for (const entry of entries) {
+    if (entry.kind !== 'call' && entry.kind !== 'plugin') {
+      displayEntries.push(entry);
+      continue;
+    }
+    const calls = entry.kind === 'plugin' ? entry.calls : [entry.item];
+    const previous = displayEntries.at(-1);
+    if (previous?.kind === 'tool-group') {
+      previous.calls.push(...calls);
+      previous.entryCount += 1;
+    } else
+      displayEntries.push({
+        kind: 'tool-group',
+        id: calls[0]!.id,
+        calls: [...calls],
+        entryCount: 1
+      });
+  }
   return (
     <div className="collaboration-inline-process">
-      {entries.map((entry, index) => {
-        const latest = active && index === entries.length - 1;
+      {displayEntries.map((entry, index) => {
+        const latest = active && index === displayEntries.length - 1;
         if (entry.kind === 'reasoning') {
           return (
             <details key={entry.id} open={latest} className="collaboration-inline-think">
-              <summary aria-label="思考摘要">
+              <summary aria-label="思考过程">
                 <Lightbulb size={14} aria-hidden />
-                <span>思考摘要</span>
+                <span>思考过程</span>
                 <span className="collaboration-inline-preview" aria-hidden>
                   · {processLineSummary(entry.text, latest).slice(0, 96)}
                 </span>
@@ -47,6 +82,33 @@ export function CollaborationInlineProcess({
         }
         if (entry.kind === 'message')
           return <div key={entry.id}>{renderMessage?.(entry.text, latest)}</div>;
+        if (entry.kind === 'tool-group') {
+          if (entry.entryCount === 1)
+            return (
+              <CollaborationRunInvocationTrace
+                key={entry.id}
+                run={run}
+                items={entry.calls}
+                running={running}
+              />
+            );
+          const failed = entry.calls.some((call) => call.status === 'failed');
+          return (
+            <details
+              key={entry.id}
+              className="collaboration-tool-group"
+              open={officeGenerationActivities(entry.calls).size > 0 || undefined}
+            >
+              <summary>
+                <Wrench size={14} aria-hidden />
+                <span>工具调用 · {entry.calls.length} 次</span>
+                {failed ? <span>· 含异常</span> : null}
+                <ChevronRight size={14} aria-hidden className="collaboration-inline-chevron" />
+              </summary>
+              <CollaborationRunInvocationTrace run={run} items={entry.calls} running={running} />
+            </details>
+          );
+        }
         return (
           <CollaborationRunInvocationTrace
             key={entry.kind === 'plugin' ? entry.id : entry.item.id}
@@ -74,7 +136,7 @@ function ThinkingText({ text, active }: { text: string; active: boolean }) {
       ref={body}
       tabIndex={0}
       role="region"
-      aria-label="思考摘要内容"
+      aria-label="思考过程内容"
       className={active ? 'is-streaming' : undefined}
       onScroll={() => {
         const node = body.current;

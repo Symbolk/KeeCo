@@ -1,23 +1,31 @@
 import { documentDigest } from '@keeco/document';
-import {
-  OfficeServiceError,
-  isMutation,
-  type OfficeService,
-  type OfficeErrorCode
-} from '@keeco/office';
-import { isOfficeOperation } from '@keeco/execution-plane';
+import { OfficeServiceError, isMutation, type OfficeErrorCode } from '@keeco/office';
+import { isOfficeOperation, type OfficeInvocationPort } from '@keeco/execution-plane';
 import { PluginToolFailure, type PluginToolInvoker } from './plugin-tools.js';
 export {
   createOfficePluginExecutor,
+  createOfficePluginExecutorForHost,
   firstPartyOfficeAuthorizer,
   officeAttachmentsFromDocumentHost,
   isOfficeOperation,
   OFFICE_PLUGIN_KEY
 } from '@keeco/execution-plane';
-export type { OfficeExecutorOptions, OfficeExecutorRuntime } from '@keeco/execution-plane';
+export type {
+  OfficeExecutorOptions,
+  OfficeExecutorRuntime,
+  OfficeExecutorBinding,
+  OfficeInvocationPort
+} from '@keeco/execution-plane';
 
 /** Frontend `invokeOffice` installation id (src/client/shared/api/office.ts). */
 export const OFFICE_HTTP_INSTALLATION = 'deployment:keeco.office.office';
+
+export interface OfficeDocumentRevisionNotice {
+  tenantId: string;
+  ownerUserId: string;
+  documentId: string;
+  version: number;
+}
 
 const OFFICE_HTTP_ERROR_STATUS: Record<OfficeErrorCode, number> = {
   invalid_request: 400,
@@ -55,7 +63,12 @@ export function officeHttpEnvelope(payload: unknown): Record<string, unknown> {
     ...(typeof version === 'number' ? { version } : {}),
     ...(typeof digest === 'string' ? { digest } : {}),
     ...(typeof format === 'string' ? { format } : {}),
-    ...(typeof sourceName === 'string' ? { name: sourceName } : {}),
+    ...(typeof rest['attachmentId'] === 'string' ? { attachmentId: rest['attachmentId'] } : {}),
+    ...(typeof rest['name'] === 'string'
+      ? { name: rest['name'] }
+      : typeof sourceName === 'string'
+        ? { name: sourceName }
+        : {}),
     ...(Array.isArray(proposals) ? { proposals } : {}),
     result
   };
@@ -88,7 +101,11 @@ function officeHttpFailure(error: unknown): never {
  * so confirm/reject are allowed. Unknown installations stay 404 — this port
  * does not invent results for other plugins.
  */
-export function createOfficePluginToolInvoker(service: OfficeService): PluginToolInvoker {
+export function createOfficePluginToolInvoker(
+  service: OfficeInvocationPort,
+  onDocumentRevision?: (revision: OfficeDocumentRevisionNotice) => Promise<void>,
+  onProjectionFailure?: () => void
+): PluginToolInvoker {
   return {
     async invokePluginTool(invocation) {
       if (invocation.installationId !== OFFICE_HTTP_INSTALLATION) {
@@ -116,6 +133,28 @@ export function createOfficePluginToolInvoker(service: OfficeService): PluginToo
           JSON.stringify(invocation.input),
           key
         );
+        if (
+          mutation &&
+          onDocumentRevision &&
+          isPlainRecord(payload) &&
+          typeof payload['documentId'] === 'string' &&
+          typeof payload['version'] === 'number' &&
+          Number.isSafeInteger(payload['version']) &&
+          payload['version'] > 0
+        ) {
+          try {
+            await onDocumentRevision({
+              tenantId: invocation.tenantId,
+              ownerUserId: invocation.actorUserId,
+              documentId: payload['documentId'],
+              version: payload['version']
+            });
+          } catch {
+            // The Document commit already succeeded. Preserve that response;
+            // durable projection/read repair will retry catalog convergence.
+            onProjectionFailure?.();
+          }
+        }
         return officeHttpEnvelope(payload);
       } catch (error) {
         officeHttpFailure(error);

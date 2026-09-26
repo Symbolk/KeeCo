@@ -1,0 +1,483 @@
+.desktop-workspace {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  color: var(--app-text, #1b2044);
+  background: #cddcf4 url('/desktop/alpine-workspace.png') center / cover;
+}
+.desktop-workspace.workspace-windows {
+  background-image: url('/desktop/blue-bloom.png');
+}
+.desktop-workspace-home {
+  height: 100%;
+  overflow: auto;
+}
+.desktop-workspace.has-active-window .desktop-workspace-home {
+  filter: saturate(0.88);
+}
+.desktop-workspace.has-active-window .desktop-workspace-home::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #c9d6ec24;
+  pointer-events: none;
+}
+.desktop-workspace-switchbar {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 5px;
+  border: 1px solid #ffffffc9;
+  border-radius: var(--system-popup-radius, 14px);
+  background: color-mix(in srgb, var(--app-surface, #fff) 88%, transparent);
+  box-shadow: 0 4px 20px #2136531a;
+  backdrop-filter: blur(28px);
+}
+.desktop-workspace-switchbar :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: var(--system-control-radius, 8px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.desktop-workspace-switchbar :is(button, a):hover {
+  background: var(--app-primary-soft, #eeebff);
+}
+.workspace-open-apps {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+}
+.workspace-open-apps button[aria-pressed='true'] {
+  color: var(--app-primary, #654bff);
+  background: var(--app-primary-soft, #eae6ff);
+}
+.desktop-application-artwork {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  background-image: url('/desktop/application-icons-transparent.png');
+  background-size: 300% 300%;
+  background-repeat: no-repeat;
+}
+.workspace-open-apps .desktop-application-artwork {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+.workspace-home-button {
+  flex-shrink: 0;
+}
+.workspace-apps-button {
+  border-left: 1px solid var(--app-border, #dde2ee) !important;
+  flex-shrink: 0;
+}
+.desktop-application-window {
+  position: absolute;
+  inset: 80px max(32px, 6vw) 36px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid #ffffffdc;
+  border-radius: var(--system-popup-radius, 14px);
+  overflow: hidden;
+  background: var(--app-surface, #fafdff);
+  box-shadow:
+    0 28px 90px #23395b38,
+    0 5px 18px #23395b22;
+}
+.desktop-application-window[hidden] {
+  display: none;
+}
+.desktop-application-window.is-maximized {
+  inset: 68px 12px 12px;
+}
+.desktop-window-titlebar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 46px;
+  padding: 0 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--app-border, #dfe5f0) 65%, transparent);
+  background: color-mix(in srgb, var(--app-surface, #fff) 80%, #b9c5e2);
+  color: var(--app-heading, #1a2045);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.desktop-window-titlebar:active {
+  cursor: grabbing;
+}
+.desktop-window-titlebar > .desktop-application-artwork {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+}
+.desktop-window-titlebar strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.desktop-window-context {
+  margin-left: 8px;
+  font-size: 11px;
+  color: var(--app-muted, #77819c);
+}
+.desktop-window-controls {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+}
+.desktop-window-titlebar button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--system-control-radius, 7px);
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.desktop-window-titlebar button:hover {
+  background: #798eab20;
+}
+.desktop-window-titlebar .window-close-button:hover {
+  background: #df3e52;
+  color: #fff;
+}
+.desktop-window-titlebar .window-back-button {
+  display: none;
+}
+.desktop-window-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  position: relative;
+}
+.desktop-window-loading {
+  padding: 40px;
+  color: var(--app-muted);
+}
+.workspace-applications-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding-top: 12px;
+}
+.workspace-application-choice {
+  position: relative;
+}
+.workspace-application-choice > button:first-child {
+  width: 100%;
+  min-height: 130px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  background: var(--app-surface-alt, #f4f6fc);
+  border: 1px solid transparent;
+  border-radius: var(--system-card-radius, 14px);
+  padding: 14px 8px;
+  color: inherit;
+  cursor: pointer;
+}
+.workspace-application-choice > button:first-child:hover {
+  border-color: var(--app-primary);
+  background: var(--app-primary-soft);
+}
+.workspace-application-choice small {
+  font-size: 11px;
+  color: var(--app-muted, #73809a);
+}
+.workspace-application-choice > .ant-btn {
+  position: absolute;
+  right: 3px;
+  top: 3px;
+}
+.desktop-workspace :is(button, a):focus-visible {
+  outline: 2px solid var(--app-primary, #7257e8);
+  outline-offset: 2px;
+}
+/* Existing product modules live inside the window, with local navigation only. */
+.desktop-window-content .app-site-shell.app-site-shell-in-window {
+  min-height: 100%;
+  height: 100%;
+  max-height: 100%;
+  overflow: hidden;
+  background: var(--app-surface);
+  --app-header-height: 42px;
+}
+.app-site-shell-in-window > .app-site-body {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+}
+.app-site-shell-in-window .app-site-content {
+  min-width: 0;
+  min-height: 0;
+  max-width: none;
+  overflow: auto;
+  padding: 0;
+}
+.app-site-shell-in-window .app-site-content-workspace {
+  overflow: hidden;
+}
+.app-site-shell-in-window > .app-header-topbar {
+  display: none;
+}
+.app-site-shell-in-window .app-app-sidebar {
+  background: var(--system-surface-tonal);
+  --app-app-sidebar-width: 220px;
+}
+.app-site-shell-in-window .app-app-sidebar.is-collapsed {
+  --app-app-sidebar-width: 56px;
+}
+.app-site-shell-in-window .app-app-sidebar-brand.is-window-local .app-app-sidebar-logo {
+  display: none;
+}
+.app-site-shell-in-window .app-app-sidebar-brand.is-window-local {
+  grid-template-columns: minmax(0, 1fr) 32px;
+}
+.app-site-shell-in-window .app-app-sidebar-brand.is-window-local .app-app-sidebar-brand-lead {
+  display: none;
+}
+.app-site-shell-in-window .app-app-sidebar.is-collapsed .app-app-sidebar-brand-lead {
+  display: block;
+}
+.app-site-shell-in-window .app-app-sidebar.is-collapsed .app-app-sidebar-toggle {
+  opacity: 1;
+}
+.app-site-shell-in-window .app-app-sidebar-collaborations {
+  flex: 1;
+  min-height: 0;
+}
+.app-site-shell-in-window :is(.matters-page, .memory-workbench-page, .knowledge-hub-page) {
+  min-height: 100%;
+}
+.app-site-shell-in-window .app-page-container-scrollable {
+  height: 100%;
+  max-height: 100%;
+}
+html.theme-dark .desktop-application-window {
+  border-color: #7387a440;
+  box-shadow: 0 28px 90px #0008;
+}
+html.theme-dark .desktop-workspace-switchbar {
+  border-color: #7387a440;
+}
+@media (max-width: 767px) {
+  .desktop-workspace-switchbar {
+    top: 8px;
+    max-width: calc(100% - 16px);
+    width: calc(100% - 16px);
+  }
+  .workspace-open-apps {
+    flex: 1;
+  }
+  .workspace-open-apps button {
+    padding-inline: 7px;
+  }
+  .workspace-open-apps button span:not(.desktop-application-artwork) {
+    display: none;
+  }
+  .desktop-application-window,
+  .desktop-application-window.is-maximized {
+    inset: 60px 0 0;
+    border-radius: var(--system-card-radius) var(--system-card-radius) 0 0;
+    border-bottom: 0;
+  }
+  .desktop-window-titlebar {
+    height: 48px;
+    flex-basis: 48px;
+    cursor: default;
+    touch-action: auto;
+  }
+  .desktop-window-titlebar .window-back-button {
+    display: grid;
+  }
+  .desktop-window-context {
+    display: none;
+  }
+  .desktop-window-titlebar button {
+    width: 36px;
+    height: 36px;
+  }
+  .app-site-shell-in-window > .app-header-topbar {
+    display: flex;
+    min-height: 40px;
+    padding: 0 14px;
+    position: relative;
+  }
+  .app-site-shell-in-window .app-app-sidebar {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    height: 100%;
+    max-width: 82%;
+  }
+  .app-site-shell-in-window .app-mobile-nav-dismiss {
+    position: absolute;
+  }
+  .workspace-applications-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .workspace-application-choice strong {
+    font-size: 12px;
+  }
+  .workspace-application-choice small {
+    font-size: 10px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .desktop-workspace * {
+    scroll-behavior: auto;
+  }
+}
+.desktop-application-dock {
+  position: absolute;
+  z-index: 55;
+  bottom: 12px;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100% - 32px);
+  padding: 9px 14px 8px;
+  border: 1px solid #ffffffa1;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--app-surface, #fff) 55%, transparent);
+  box-shadow:
+    0 8px 28px #28365725,
+    inset 0 1px 0 #fff9;
+  backdrop-filter: blur(30px) saturate(1.4);
+}
+.desktop-application-dock > :is(button, a) {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 52px;
+  padding: 0 2px 4px;
+  border: 0;
+  background: none;
+  color: var(--app-heading, #293559);
+  text-decoration: none;
+  font: inherit;
+  cursor: pointer;
+}
+.desktop-application-dock .desktop-application-artwork,
+.desktop-dock-home img {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  transition: transform 0.15s ease;
+}
+.desktop-dock-home img {
+  padding: 0;
+  background: transparent;
+  object-fit: contain;
+}
+.desktop-application-dock > :is(button, a):hover :is(.desktop-application-artwork, img) {
+  transform: translateY(-5px) scale(1.08);
+}
+.desktop-application-dock > :is(button, a) > span:last-of-type {
+  font-size: 10px;
+  white-space: nowrap;
+}
+.desktop-application-dock button[aria-pressed='true'] {
+  color: var(--app-primary, #654bff);
+}
+.desktop-application-dock button i {
+  position: absolute;
+  bottom: -3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--app-primary, #654bff);
+}
+.desktop-dock-separator {
+  width: 1px;
+  height: 45px;
+  background: #778aaa35;
+  margin: 0 3px;
+}
+.workspace-macos .desktop-application-window {
+  bottom: 100px;
+}
+.workspace-macos .desktop-application-window.is-maximized {
+  bottom: 100px;
+}
+.workspace-macos .os-desktop {
+  padding-bottom: 115px;
+}
+@media (max-width: 767px) {
+  .desktop-application-dock {
+    gap: 5px;
+    padding-inline: 8px;
+    overflow-x: auto;
+    max-width: calc(100% - 16px);
+  }
+  .desktop-application-dock > :is(button, a) {
+    flex-shrink: 0;
+    min-width: 48px;
+  }
+  .desktop-dock-separator {
+    flex-shrink: 0;
+  }
+}
+
+.workspace-macos .desktop-window-controls {
+  order: -1;
+  margin-left: 0;
+  margin-right: 8px;
+}
+.desktop-window-titlebar .controls-macos > button {
+  width: 22px;
+  height: 28px;
+}
+.desktop-window-titlebar .controls-windows > button {
+  width: 44px;
+  height: 38px;
+  border-radius: 0;
+}
+.workspace-windows .desktop-window-controls {
+  margin-right: -12px;
+}
+.desktop-window-titlebar .system-window-close:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+.desktop-window-titlebar .controls-macos > button:hover {
+  background: transparent;
+  color: #442a16;
+}

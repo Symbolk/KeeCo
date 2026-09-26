@@ -6,6 +6,28 @@ import { z } from 'zod';
 const host = z.enum(['127.0.0.1', '::1', '0.0.0.0']);
 const port = z.number().int().min(1).max(65535);
 
+/** Validated infrastructure limits shared by API and worker context plugins. */
+export const agentContextSettingsSchema = z
+  .strictObject({
+    maxCharacters: z.number().int().min(256).max(2_000_000).default(65_536),
+    summaryCharacters: z.number().int().min(64).max(32_768).default(4_096),
+    maxInputTokens: z.number().int().min(256).max(2_000_000).optional(),
+    reservedOutputTokens: z.number().int().nonnegative().default(0),
+    contributorTimeoutMs: z.number().int().min(1).max(60_000).default(10_000)
+  })
+  .refine((value) => value.summaryCharacters < value.maxCharacters, {
+    message: 'summaryCharacters must be smaller than maxCharacters',
+    path: ['summaryCharacters']
+  })
+  .refine(
+    (value) =>
+      value.maxInputTokens === undefined || value.reservedOutputTokens < value.maxInputTokens,
+    {
+      message: 'reservedOutputTokens must be smaller than maxInputTokens',
+      path: ['reservedOutputTokens']
+    }
+  );
+
 /**
  * S3-compatible object storage connection (RustFS self-hosted path-style /
  * Alibaba Cloud OSS virtual-hosted). Credentials are operator secrets and
@@ -54,6 +76,7 @@ export const configSchema = z.strictObject({
     .prefault({}),
   runtime: z
     .strictObject({
+      context: agentContextSettingsSchema.prefault({}),
       authority: z.string().min(1).max(200).default('keeco-local'),
       workerId: z.string().min(1).max(200).default('gateway-local'),
       leaseTtlMs: z.number().int().min(1_000).max(3_600_000).default(120_000),

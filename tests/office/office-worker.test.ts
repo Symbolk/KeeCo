@@ -121,15 +121,30 @@ describe('bounded compute worker host', () => {
         expect.objectContaining({ cell: 'B2', value: '7', rawValue: '7', formula: '' })
       ])
     );
+    const structured = await host.run<{
+      document: Uint8Array;
+      metadata: { sheets: Array<{ sheetId: string; name: string }> };
+    }>({
+      operation: 'apply',
+      format: 'xlsx',
+      content: edited.document,
+      commands: JSON.stringify([
+        { type: 'addSheet', name: 'Second' },
+        { type: 'deleteSheet', sheetId: 's1' }
+      ])
+    });
+    expect(structured.metadata.sheets).toEqual([
+      expect.objectContaining({ sheetId: 's2', name: 'Second' })
+    ]);
     const exported = await host.run<{ document: Uint8Array }>({
       operation: 'export',
       format: 'xlsx',
-      content: edited.document
+      content: structured.document
     });
-    expect(exported.document).toEqual(edited.document);
+    expect(exported.document).toEqual(structured.document);
   });
 
-  test('runs bounded workbook window and search computation without advertising editing', async () => {
+  test('runs bounded workbook window and search computation with supported cell editing', async () => {
     const host = makeHost();
     const sheetNs = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
     const relNs = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -207,7 +222,7 @@ describe('bounded compute worker host', () => {
       operation: 'capabilities',
       format: 'xlsx'
     });
-    expect(capabilities.metadata.available).toBe(false);
+    expect(capabilities.metadata.available).toBe(true);
   });
 
   test('a hanging compute is terminated at its deadline and cannot report late', async () => {

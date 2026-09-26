@@ -1,29 +1,12 @@
+import { Button, Card, Col, Flex, Row, Tabs, Skeleton, Spin } from 'antd';
 import {
-  App,
-  Avatar,
-  Button,
-  Card,
-  Col,
-  Flex,
-  Row,
-  Tabs,
-  Skeleton,
-  Spin,
-  Tag,
-  Typography
-} from 'antd';
-import {
-  ArrowUpRight,
   BadgeCheck,
   Bot,
   Download,
   Flame,
-  Heart,
   LayoutGrid,
   MessageSquareText,
   Pencil,
-  Play,
-  Plug,
   Server,
   Sparkles,
   TerminalSquare,
@@ -38,14 +21,12 @@ import { EnterpriseCatalogSurface } from '@tlaic/shared/pluginMarket';
 import { WorkflowCreateModal } from '@tlaic/shared/authoring/agentWorkflow/components/WorkflowCreateModal';
 import { hasPermission, useAuth } from '@tlaic/shared/auth';
 import { formatFullDateTime, resolveAgentEffectiveProfile } from '@tlaic/shared/domain';
-import {
-  useAaasDiscoverAgents,
-  useAaasMineAgents,
-  useSelfWorkflows,
-  useSetAgentFavorite
-} from '@tlaic/shared/hooks';
+import { useAaasAgents, useSelfWorkflows } from '@tlaic/shared/hooks';
 import {
   CreateActionsDropdown,
+  CatalogBrowseControls,
+  CatalogViewControls,
+  CatalogItem,
   OpenSkillImportDrawer,
   ProPageContainer,
   QueryState,
@@ -53,12 +34,7 @@ import {
 } from '@tlaic/shared/ui';
 import { useTranslation } from 'react-i18next';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
-import {
-  agentLaunchPath,
-  agentMentionNavigationState,
-  isRegularPlatformNativeAgent,
-  type AgentLaunchSummary
-} from '../agentLaunchNavigation';
+import { agentMentionNavigationState, type AgentLaunchSummary } from '../agentLaunchNavigation';
 import {
   marketPathForTab,
   marketAgentEditorHref,
@@ -69,14 +45,12 @@ import {
   marketplaceTabFromPath,
   marketplaceTabItems
 } from './marketRoutes';
-import { MarketplaceTagFilter, type MarketplaceTagOption } from './MarketplaceTagFilter';
+import type { CatalogBrowseOption } from '@tlaic/shared/ui';
 import MaasPage from './MaasPage';
 import SkillsHubPage from './SkillsHubPage';
 import { CollaborationThemeProvider } from './CollaborationThemeProvider';
 import './MarketPage.css';
 import './PluginLibraryPage.css';
-
-const { Text, Paragraph } = Typography;
 
 type AgentListTagId = 'all' | 'popular' | 'official' | 'selfBuilt';
 
@@ -94,15 +68,10 @@ interface AaasAgent {
   sourceLabel: string;
   rating?: number;
   usage: number;
-  favorite: boolean;
   authoringId?: string;
-  launchMode?: string;
-  launchRoute?: string;
-  runtimeProvider?: string;
-  runtimeClass?: string;
 }
 
-const listTagOptions: MarketplaceTagOption<AgentListTagId>[] = [
+const listTagOptions: CatalogBrowseOption<AgentListTagId>[] = [
   { label: '全部', value: 'all', icon: LayoutGrid },
   { label: '热门', value: 'popular', icon: Flame },
   { label: '官方', value: 'official', icon: BadgeCheck },
@@ -188,7 +157,7 @@ function MarketPageContent() {
 
   return (
     <ProPageContainer
-      className={`aaas-page${activeTab === 'plugins' ? ' collaboration-theme plugin-library-surface' : ''}`}
+      className={`aaas-page${activeTab === 'plugins' ? ' collaboration-theme' : ''}`}
       scrollable
     >
       <div className="aaas-market-header">
@@ -204,17 +173,19 @@ function MarketPageContent() {
         />
         <CreateActionsDropdown actions={createActions} buttonClassName="aaas-create-button" />
       </div>
-      {activeTab === 'models' ? (
-        <MaasPage embedded />
-      ) : activeTab === 'plugins' ? (
-        <PluginLibraryPanel />
-      ) : activeTab === 'skills' ? (
-        <SkillsHubPage embedded />
-      ) : activeTab === 'workflows' ? (
-        <WorkflowMarketplacePanel />
-      ) : (
-        <AgentMarketplacePanel />
-      )}
+      <div className="market-catalog-content">
+        {activeTab === 'models' ? (
+          <MaasPage embedded />
+        ) : activeTab === 'plugins' ? (
+          <PluginLibraryPanel />
+        ) : activeTab === 'skills' ? (
+          <SkillsHubPage embedded />
+        ) : activeTab === 'workflows' ? (
+          <WorkflowMarketplacePanel />
+        ) : (
+          <AgentMarketplacePanel />
+        )}
+      </div>
       <OpenSkillImportDrawer open={skillImportOpen} onClose={() => setSkillImportOpen(false)} />
       <WorkflowCreateModal
         open={activeTab === 'workflows' && searchParams.get('create') === 'workflow'}
@@ -240,15 +211,6 @@ function PluginLibraryPanel() {
 
   return (
     <section className="plugin-library-page">
-      <header className="plugin-library-intro">
-        <span className="plugin-library-intro__icon" aria-hidden>
-          <Plug size={23} strokeWidth={1.7} />
-        </span>
-        <div>
-          <h1>插件库</h1>
-          <p>发现工具与能力，在协作中按需搭配。</p>
-        </div>
-      </header>
       <EnterpriseCatalogSurface
         tenantId={user.tenantId}
         canManage={hasPermission(user.roles ?? [], 'tenant.manage')}
@@ -262,37 +224,32 @@ function PluginLibraryPanel() {
 
 function AgentMarketplacePanel() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const { message } = App.useApp();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { t } = useTranslation();
   const signedIn = useSignedIn();
   const [activeListTag, setActiveListTag] = useState<AgentListTagId>('all');
+  const [sort, setSort] = useState<'default' | 'popular' | 'name'>('default');
+  const [layout, setLayout] = useState<'list' | 'grid'>('list');
   const deferredSearch = useDeferredValue(searchParams.get('keyword')?.trim() ?? '');
 
-  const mineQuery = useAaasMineAgents(deferredSearch, { enabled: signedIn });
-  const discoverQuery = useAaasDiscoverAgents(deferredSearch, { enabled: signedIn });
-  const setFavoriteRequest = useSetAgentFavorite();
-
-  const mineAgents = useMemo(
-    () => (mineQuery.data ?? []).map((view) => agentFromView(view, true)),
-    [mineQuery.data]
-  );
-  const discoverAgents = useMemo(
-    () => (discoverQuery.data ?? []).map((view) => agentFromView(view)),
-    [discoverQuery.data]
-  );
+  const agentsQuery = useAaasAgents(deferredSearch, { enabled: signedIn });
 
   const catalogAgents = useMemo(() => {
-    const seen = new Set<string>();
-    const items: AaasAgent[] = [];
-    for (const agent of [...mineAgents, ...discoverAgents]) {
-      if (seen.has(agent.id)) continue;
-      seen.add(agent.id);
-      items.push(agent);
-    }
-    if (activeListTag === 'all') return items;
-    return items.filter((agent) => agent.listTags.includes(activeListTag));
-  }, [activeListTag, discoverAgents, mineAgents]);
+    const items = (agentsQuery.data ?? []).map((view) =>
+      agentFromView(view, view.listTags?.includes('mine') ?? false)
+    );
+    const filtered =
+      activeListTag === 'all'
+        ? items
+        : items.filter((agent) => agent.listTags.includes(activeListTag));
+    return filtered.sort((left, right) =>
+      sort === 'popular'
+        ? right.usage - left.usage || left.name.localeCompare(right.name, 'zh-CN')
+        : sort === 'name'
+          ? left.name.localeCompare(right.name, 'zh-CN')
+          : 0
+    );
+  }, [activeListTag, agentsQuery.data, sort]);
 
   function openAgent(agent: AaasAgent) {
     const summary: AgentLaunchSummary = {
@@ -301,11 +258,7 @@ function AgentMarketplacePanel() {
       subtitle: agent.subtitle,
       avatarUrl: agent.avatarUrl
     };
-    if (isRegularPlatformNativeAgent(agent)) {
-      navigate('/', { state: agentMentionNavigationState(summary) });
-      return;
-    }
-    navigate(agentLaunchPath(agent.id), { state: { agent: summary } });
+    navigate('/agent', { state: agentMentionNavigationState(summary) });
   }
 
   function editAgent(agent: AaasAgent) {
@@ -313,35 +266,42 @@ function AgentMarketplacePanel() {
     navigate(marketAgentEditorHref(agent.authoringId));
   }
 
-  async function toggleFavorite(agent: AaasAgent) {
-    try {
-      const result = await setFavoriteRequest.mutateAsync({
-        id: agent.id,
-        body: { favorite: !agent.favorite }
-      });
-      void message.success(result.favorite ? '已收藏到我的智能体' : '已取消收藏');
-    } catch (error) {
-      void message.error((error as Error).message || '收藏状态更新失败');
-    }
-  }
-
   return (
     <Flex vertical gap={20} className="aaas-workspace">
-      <MarketplaceTagFilter
-        ariaLabel="智能体标签"
+      <CatalogBrowseControls
+        searchLabel="搜索智能体"
+        searchPlaceholder="搜索智能体名称、描述或标签"
+        searchValue={searchParams.get('keyword') ?? ''}
+        onSearchChange={(value) => {
+          const next = new URLSearchParams(searchParams);
+          if (value) next.set('keyword', value);
+          else next.delete('keyword');
+          setSearchParams(next, { replace: true });
+        }}
+        filterLabel="智能体标签"
         options={listTagOptions}
         value={activeListTag}
-        onChange={setActiveListTag}
+        onFilterChange={setActiveListTag}
+        searchActions={
+          <CatalogViewControls
+            label="智能体目录"
+            sort={sort}
+            sortOptions={[
+              { value: 'default', label: '默认排序' },
+              { value: 'popular', label: '最多使用' },
+              { value: 'name', label: '名称排序' }
+            ]}
+            onSortChange={setSort}
+            layout={layout}
+            onLayoutChange={setLayout}
+          />
+        }
       />
 
-      <Spin
-        spinning={
-          signedIn && (mineQuery.isFetching || discoverQuery.isFetching) && !mineQuery.isLoading
-        }
-      >
+      <Spin spinning={signedIn && agentsQuery.isFetching && !agentsQuery.isLoading}>
         <QueryState
-          isLoading={signedIn && (mineQuery.isLoading || discoverQuery.isLoading)}
-          error={signedIn ? (mineQuery.error ?? discoverQuery.error) : null}
+          isLoading={signedIn && agentsQuery.isLoading}
+          error={signedIn ? agentsQuery.error : null}
           data={signedIn ? catalogAgents : []}
           isEmpty={(data) => data.length === 0}
           empty={
@@ -352,18 +312,15 @@ function AgentMarketplacePanel() {
               ? '没有找到匹配的智能体'
               : '暂无可使用的智能体'
           }
-          onRetry={() => {
-            void mineQuery.refetch();
-            void discoverQuery.refetch();
-          }}
+          onRetry={() => void agentsQuery.refetch()}
           skeleton={<AgentGridSkeleton count={4} />}
         >
           {(data) => (
             <section className="aaas-section" aria-label="智能体目录">
               <AgentCardGrid
                 agents={data}
+                layout={layout}
                 onLaunch={openAgent}
-                onFavorite={toggleFavorite}
                 onEdit={editAgent}
               />
             </section>
@@ -376,20 +333,20 @@ function AgentMarketplacePanel() {
 
 function AgentCardGrid({
   agents,
+  layout,
   onLaunch,
-  onFavorite,
   onEdit
 }: {
   agents: AaasAgent[];
+  layout: 'list' | 'grid';
   onLaunch: (agent: AaasAgent) => void;
-  onFavorite: (agent: AaasAgent) => void;
   onEdit: (agent: AaasAgent) => void;
 }) {
   return (
-    <Row gutter={[16, 16]} className="aaas-agent-grid">
+    <Row gutter={[16, 16]} className="aaas-agent-grid" data-layout={layout}>
       {agents.map((agent) => (
         <Col key={agent.id} xs={24} sm={12} lg={8} xl={6} xxl={6}>
-          <AgentCard agent={agent} onLaunch={onLaunch} onFavorite={onFavorite} onEdit={onEdit} />
+          <AgentCard agent={agent} onLaunch={onLaunch} onEdit={onEdit} />
         </Col>
       ))}
     </Row>
@@ -398,11 +355,13 @@ function AgentCardGrid({
 
 function WorkflowMarketplacePanel() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { t } = useTranslation();
   const signedIn = useSignedIn();
   const keyword = searchParams.get('keyword')?.trim().toLocaleLowerCase() ?? '';
   const [activeTag, setActiveTag] = useState('all');
+  const [sort, setSort] = useState<'default' | 'recent' | 'name'>('default');
+  const [layout, setLayout] = useState<'list' | 'grid'>('list');
   const workflowsQuery = useSelfWorkflows({ enabled: signedIn });
   const tagOptions = useMemo(
     () => workflowTagOptions(workflowsQuery.data ?? []),
@@ -416,26 +375,58 @@ function WorkflowMarketplacePanel() {
 
   const workflows = useMemo(() => {
     const items = workflowsQuery.data ?? [];
-    return items.filter((item) => {
-      const tags = workflowCardTags(item);
-      const matchesKeyword =
-        !keyword ||
-        [item.name, item.description ?? '', ...tags.flatMap((tag) => [tag.value, tag.label])]
-          .join('\n')
-          .toLocaleLowerCase()
-          .includes(keyword);
-      const matchesTag = activeTag === 'all' || tags.some((tag) => tag.value === activeTag);
-      return matchesKeyword && matchesTag;
-    });
-  }, [activeTag, keyword, workflowsQuery.data]);
+    return items
+      .filter((item) => {
+        const tags = workflowCardTags(item);
+        const matchesKeyword =
+          !keyword ||
+          [item.name, item.description ?? '', ...tags.flatMap((tag) => [tag.value, tag.label])]
+            .join('\n')
+            .toLocaleLowerCase()
+            .includes(keyword);
+        const matchesTag = activeTag === 'all' || tags.some((tag) => tag.value === activeTag);
+        return matchesKeyword && matchesTag;
+      })
+      .sort((left, right) =>
+        sort === 'recent'
+          ? (right.updatedAt ?? '').localeCompare(left.updatedAt ?? '') ||
+            left.name.localeCompare(right.name, 'zh-CN')
+          : sort === 'name'
+            ? left.name.localeCompare(right.name, 'zh-CN')
+            : 0
+      );
+  }, [activeTag, keyword, sort, workflowsQuery.data]);
 
   return (
     <section className="aaas-section" aria-label="工作流目录">
-      <MarketplaceTagFilter
-        ariaLabel="工作流标签"
+      <CatalogBrowseControls
+        searchLabel="搜索工作流"
+        searchPlaceholder="搜索工作流名称、描述或节点"
+        searchValue={searchParams.get('keyword') ?? ''}
+        onSearchChange={(value) => {
+          const next = new URLSearchParams(searchParams);
+          if (value) next.set('keyword', value);
+          else next.delete('keyword');
+          setSearchParams(next, { replace: true });
+        }}
+        filterLabel="工作流标签"
         options={tagOptions}
         value={activeTag}
-        onChange={setActiveTag}
+        onFilterChange={setActiveTag}
+        searchActions={
+          <CatalogViewControls
+            label="工作流目录"
+            sort={sort}
+            sortOptions={[
+              { value: 'default', label: '默认排序' },
+              { value: 'recent', label: '最近更新' },
+              { value: 'name', label: '名称排序' }
+            ]}
+            onSortChange={setSort}
+            layout={layout}
+            onLayoutChange={setLayout}
+          />
+        }
       />
       <QueryState
         isLoading={signedIn && workflowsQuery.isLoading}
@@ -451,7 +442,7 @@ function WorkflowMarketplacePanel() {
         }}
       >
         {(data) => (
-          <div className="aaas-plugin-grid">
+          <div className="aaas-plugin-grid" data-layout={layout}>
             {data.map((workflow) => (
               <WorkflowMarketCard
                 key={workflow.id}
@@ -467,88 +458,34 @@ function WorkflowMarketplacePanel() {
 }
 
 function WorkflowMarketCard({ workflow, onOpen }: { workflow: Workflow; onOpen: () => void }) {
-  const status = workflowReleaseStatusView(workflow.releaseStatus);
-  const nodeCount = workflow.graph?.nodeCount ?? 0;
-  const description = workflow.description?.trim();
   const tags = workflowCardTags(workflow);
-  const visibleTags = tags.slice(0, 3);
-  const extraTags = tags.length - visibleTags.length;
-
+  const nodeCount = workflow.graph?.nodeCount ?? 0;
   return (
-    <Card
-      className="market-plugin-card aaas-plugin-card"
-      variant="outlined"
-      styles={{ body: { padding: 0 } }}
-      onClick={onOpen}
-    >
-      <div className="market-plugin-card-inner">
-        <Flex className="market-plugin-head" gap={12} align="center">
-          <Avatar
-            className="market-plugin-avatar market-plugin-avatar-skill"
-            shape="square"
-            size={48}
-            icon={<Sparkles size={22} strokeWidth={1.75} />}
-          />
-          <div className="market-plugin-copy">
-            <Flex className="market-plugin-title-row" gap={8} align="center">
-              <Text className="market-plugin-name" strong ellipsis={{ tooltip: workflow.name }}>
-                {workflow.name}
-              </Text>
-              <Tag
-                className={`market-plugin-status market-plugin-status-${status.tone}`}
-                variant="filled"
-              >
-                {status.label}
-              </Tag>
-            </Flex>
-            <Text className="market-plugin-key" type="secondary">
-              {nodeCount > 0 ? `${nodeCount} 个节点` : '尚未编排节点'}
-            </Text>
-          </div>
-        </Flex>
-        <div className="market-plugin-body">
-          <Paragraph
-            className="market-plugin-description"
-            type="secondary"
-            ellipsis={{ rows: 3, tooltip: description || '暂无描述' }}
-          >
-            {description || '暂无描述'}
-          </Paragraph>
-        </div>
-        <div className="market-plugin-tags" aria-label={`${workflow.name}的标签`}>
-          {visibleTags.map((tag) => (
-            <Tag key={tag.value} className="market-plugin-tag" variant="filled">
-              <span className="market-plugin-tag-label">{tag.label}</span>
-              {tag.count > 1 ? <span className="market-plugin-tag-count">{tag.count}</span> : null}
-            </Tag>
-          ))}
-          {extraTags > 0 ? (
-            <Tag className="market-plugin-tag market-plugin-tag-more" variant="filled">
-              +{extraTags}
-            </Tag>
-          ) : null}
-        </div>
-        <Flex className="market-plugin-footer" gap={8} align="center" justify="space-between">
-          <Text type="secondary">
-            {workflow.updatedAt ? `更新于 ${formatFullDateTime(workflow.updatedAt)}` : ''}
-          </Text>
-        </Flex>
-        <div className="market-plugin-actions">
-          <Button
-            className="market-plugin-open-button"
-            type="primary"
-            size="small"
-            icon={<ArrowUpRight size={14} />}
-            onClick={(event) => {
-              event.stopPropagation();
-              onOpen();
-            }}
-          >
-            打开编排
-          </Button>
-        </div>
-      </div>
-    </Card>
+    <CatalogItem
+      className="aaas-plugin-card market-plugin-card"
+      actionsClassName="market-plugin-actions"
+      item={{
+        title: workflow.name,
+        description: workflow.description?.trim() || '暂无描述',
+        icon: <Sparkles size={22} strokeWidth={1.75} />,
+        source: '工作流',
+        tags: tags.map((tag) => tag.label),
+        tagCounts: Object.fromEntries(tags.map((tag) => [tag.label, tag.count])),
+        status: workflowReleaseStatusView(workflow.releaseStatus).label,
+        meta: (
+          <>
+            <span>{nodeCount > 0 ? `${nodeCount} 个节点` : '尚未编排节点'}</span>
+            {workflow.updatedAt ? ` · 更新于 ${formatFullDateTime(workflow.updatedAt)}` : ''}
+          </>
+        )
+      }}
+      onOpen={onOpen}
+      actions={
+        <Button size="small" onClick={onOpen}>
+          打开编排
+        </Button>
+      }
+    />
   );
 }
 
@@ -558,7 +495,7 @@ interface WorkflowCardTag {
   count: number;
 }
 
-function workflowTagOptions(workflows: readonly Workflow[]): MarketplaceTagOption[] {
+function workflowTagOptions(workflows: readonly Workflow[]): CatalogBrowseOption[] {
   const options = new Map<string, string>();
   for (const workflow of workflows) {
     for (const tag of workflowCardTags(workflow)) {
@@ -628,150 +565,46 @@ function AgentGridSkeleton({ count }: { count: number }) {
 
 function AgentCard({
   agent,
-  onFavorite,
   onLaunch,
   onEdit
 }: {
   agent: AaasAgent;
   onLaunch: (agent: AaasAgent) => void;
-  onFavorite: (agent: AaasAgent) => void;
   onEdit: (agent: AaasAgent) => void;
 }) {
   const Icon = agent.icon;
-  const statusBadge = resolveStatusBadge(agent);
-  const allPluginTags = agent.tags.filter(
-    (tag) => !Object.values(agentListTagLabels).includes(tag) && tag !== '我的'
-  );
-  const pluginTags = allPluginTags.slice(0, 3);
-  const extraPluginTags = allPluginTags.length - pluginTags.length;
-
   return (
-    <Card
+    <CatalogItem
       className="aaas-agent-card"
-      variant="outlined"
-      styles={{ body: { padding: 0 } }}
-      onClick={() => {
-        onLaunch(agent);
+      actionsClassName="aaas-agent-actions"
+      ariaLabel={`在写作中使用 ${agent.name}`}
+      item={{
+        title: agent.name,
+        description: agent.description || agent.subtitle || '暂无描述',
+        icon: agent.avatarUrl ? <img src={agent.avatarUrl} alt="" /> : <Icon size={22} />,
+        source: agent.publisher || '平台',
+        tags: agent.tags.filter(
+          (tag) => !Object.values(agentListTagLabels).includes(tag) && tag !== '我的'
+        ),
+        status: resolveStatusBadge(agent)?.label,
+        meta: `使用 ${formatCompactNumber(agent.usage)} 次`
       }}
-    >
-      <Button
-        className={`aaas-favorite-button${agent.favorite ? ' aaas-favorite-button-active' : ''}`}
-        type="text"
-        size="small"
-        aria-label={agent.favorite ? '取消收藏' : '收藏智能体'}
-        aria-pressed={agent.favorite}
-        icon={
-          <Heart
-            className="aaas-favorite-icon"
-            size={16}
-            strokeWidth={2}
-            fill={agent.favorite ? 'currentColor' : 'none'}
-          />
-        }
-        onClick={(event) => {
-          event.stopPropagation();
-          onFavorite(agent);
-        }}
-      />
-
-      <div className="aaas-agent-card-inner">
-        <Flex className="aaas-agent-head" gap={12} align="center">
-          <Avatar
-            className="aaas-agent-avatar"
-            shape="square"
-            size={48}
-            src={agent.avatarUrl}
-            icon={!agent.avatarUrl ? <Icon size={22} /> : undefined}
-          />
-          <div className="aaas-agent-copy">
-            <Flex className="aaas-agent-title-row" gap={8} align="center">
-              <Text className="aaas-agent-name" strong ellipsis={{ tooltip: agent.name }}>
-                {agent.name}
-              </Text>
-              {statusBadge ? (
-                <Tag
-                  className={`aaas-agent-badge aaas-agent-badge-${statusBadge.tone}`}
-                  variant="filled"
-                >
-                  {statusBadge.label}
-                </Tag>
-              ) : null}
-            </Flex>
-            {agent.subtitle ? (
-              <Text
-                className="aaas-agent-subtitle"
-                type="secondary"
-                ellipsis={{ tooltip: agent.subtitle }}
-              >
-                {agent.subtitle}
-              </Text>
-            ) : null}
-          </div>
-        </Flex>
-
-        <div className="aaas-agent-body">
-          <Paragraph
-            className="aaas-agent-description"
-            type="secondary"
-            ellipsis={{ rows: 3, tooltip: agent.description }}
-          >
-            {agent.description || '暂无描述'}
-          </Paragraph>
-        </div>
-
-        <div className="aaas-agent-tags" aria-label={`${agent.name}的插件标签`}>
-          {pluginTags.map((tag) => (
-            <Tag key={tag} className="aaas-plugin-tag" variant="filled">
-              <span className="aaas-plugin-tag-label">{tag}</span>
-            </Tag>
-          ))}
-          {extraPluginTags > 0 ? (
-            <Tag className="aaas-plugin-tag aaas-plugin-tag-more" variant="filled">
-              +{extraPluginTags}
-            </Tag>
-          ) : null}
-        </div>
-
-        <Flex className="aaas-agent-footer" justify="space-between" gap={12} align="center">
-          <Text className="aaas-agent-usage" type="secondary">
-            使用 {formatCompactNumber(agent.usage)} 次
-          </Text>
-          <Text
-            className="aaas-agent-from"
-            type="secondary"
-            ellipsis={{ tooltip: agent.publisher || '平台' }}
-          >
-            来自: {agent.publisher || '平台'}
-          </Text>
-        </Flex>
-
-        <div className="aaas-agent-actions">
+      onOpen={() => onLaunch(agent)}
+      actions={
+        <>
           {agent.authoringId ? (
             <Button
               className="aaas-edit-button"
+              size="small"
               icon={<Pencil size={14} />}
-              onClick={(event) => {
-                event.stopPropagation();
-                onEdit(agent);
-              }}
+              onClick={() => onEdit(agent)}
             >
               编辑
             </Button>
           ) : null}
-          <Button
-            className="aaas-launch-button"
-            type="primary"
-            icon={<Play size={14} />}
-            onClick={(event) => {
-              event.stopPropagation();
-              onLaunch(agent);
-            }}
-          >
-            立即体验
-          </Button>
-        </div>
-      </div>
-    </Card>
+        </>
+      }
+    />
   );
 }
 
@@ -816,12 +649,7 @@ function agentFromView(view: AaasAgentView, owned = false): AaasAgent {
     sourceLabel: resolveSourceLabel(view.source, listTags, view),
     rating: hasRating(view.rating) ? view.rating : undefined,
     usage: view.usageCount ?? 0,
-    favorite: Boolean(view.favorite),
-    authoringId: owned ? view.agentDefinitionId?.trim() || undefined : undefined,
-    launchMode: view.launchMode?.trim() || undefined,
-    launchRoute: view.launchRoute?.trim() || undefined,
-    runtimeProvider: view.runtimeProvider?.trim() || undefined,
-    runtimeClass: view.runtimeClass?.trim() || undefined
+    authoringId: owned ? view.agentDefinitionId?.trim() || undefined : undefined
   };
 }
 

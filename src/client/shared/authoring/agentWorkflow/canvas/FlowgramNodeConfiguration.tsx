@@ -2,7 +2,7 @@ import { JsonCodeEditor, PromptEditor, VariableSelector } from '@flowgram.ai/for
 import { type IJsonSchema } from '@flowgram.ai/json-schema';
 import { Field, type FieldRenderProps } from '@flowgram.ai/free-layout-editor';
 import Editor, { type BeforeMount } from '@monaco-editor/react';
-import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
+import { installMonacoWorkers } from '../../../ui/monacoWorkers';
 import type { AuthorizedModelAuthoringView, MemberGovernanceItem } from '@tlaic/shared/api';
 import type {
   AgentCallConfig,
@@ -1058,16 +1058,7 @@ function ModelInstructionsControl({
   );
 }
 
-const preparePlainTextMonaco: BeforeMount = () => {
-  const monacoWindow = window as Window & {
-    MonacoEnvironment?: {
-      getWorker(_moduleId: string, _label: string): Worker;
-    };
-  };
-  monacoWindow.MonacoEnvironment ??= {
-    getWorker: () => new EditorWorker()
-  };
-};
+const preparePlainTextMonaco: BeforeMount = installMonacoWorkers;
 
 export function patchModelParameters<T extends ModelCallConfig>(
   value: T,

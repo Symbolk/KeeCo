@@ -71,6 +71,12 @@ export function useCollaborationTranscriptScroll({
     hidden
   });
   const [hasNewProgress, setHasNewProgress] = useState(false);
+  const progressVisible = useRef(false);
+  const updateProgress = useCallback((visible: boolean) => {
+    if (progressVisible.current === visible) return;
+    progressVisible.current = visible;
+    setHasNewProgress(visible);
+  }, []);
   const anchor = useRef<{ element: Element; offset: number } | null>(null);
   const captureAnchor = useCallback(() => {
     const node = viewportRef.current;
@@ -96,8 +102,8 @@ export function useCollaborationTranscriptScroll({
       node.scrollTop = node.scrollHeight;
       reading.current.top = node.scrollTop;
     }
-    setHasNewProgress(false);
-  }, []);
+    updateProgress(false);
+  }, [updateProgress]);
 
   const pauseFollowing = useCallback(() => {
     reading.current.following = false;
@@ -119,8 +125,8 @@ export function useCollaborationTranscriptScroll({
       return;
     }
     reading.current.following = distance <= 56;
-    if (reading.current.following) setHasNewProgress(false);
-  }, [captureAnchor]);
+    if (reading.current.following) updateProgress(false);
+  }, [captureAnchor, updateProgress]);
 
   useLayoutEffect(() => {
     const state = reading.current;
@@ -135,9 +141,9 @@ export function useCollaborationTranscriptScroll({
       state.top = 0;
       anchor.current = null;
       state.pendingHistoryAdjustment = false;
-      setHasNewProgress(false);
+      updateProgress(false);
     } else if (changedRevision && !state.following) {
-      setHasNewProgress(true);
+      updateProgress(true);
     }
     if (!changedCollaboration && prependedHistory && !state.following) {
       state.pendingHistoryAdjustment = true;
@@ -157,7 +163,7 @@ export function useCollaborationTranscriptScroll({
       captureAnchor();
     }
     if (state.following) jumpToLatest();
-  }, [collaborationId, historyKey, revision, hidden, jumpToLatest, captureAnchor]);
+  }, [collaborationId, historyKey, revision, hidden, jumpToLatest, captureAnchor, updateProgress]);
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current;

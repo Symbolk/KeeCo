@@ -3,6 +3,7 @@ import {
   BookOpen,
   Brain,
   CalendarClock,
+  House,
   LayoutGrid,
   SquarePen,
   Workflow,
@@ -22,11 +23,18 @@ export interface AppRootNavItem {
 
 export const appNavItems: AppRootNavItem[] = [
   {
+    key: 'desktop',
+    label: '桌面',
+    description: '回到 KeeCo 工作空间',
+    icon: House,
+    to: '/'
+  },
+  {
     key: 'new-collaboration',
     label: '发起协作',
-    description: '回到工作台并发起一项新协作',
+    description: '进入协作空间，开始一项新协作',
     icon: SquarePen,
-    to: '/',
+    to: '/agent',
     action: 'new-collaboration'
   },
   {
@@ -47,7 +55,7 @@ export const appNavItems: AppRootNavItem[] = [
   {
     key: 'market',
     label: '插件•技能',
-    description: '浏览智能体、模型、技能与插件',
+    description: '浏览智能体、模型、插件、技能与工作流',
     icon: LayoutGrid,
     to: '/market'
   },
@@ -79,11 +87,12 @@ export const appNavPlanningCopy: Record<Exclude<AppRootNavAction, 'new-collabora
 };
 
 export function isAppRootNavActive(item: AppRootNavItem, pathname: string, search = ''): boolean {
+  if (item.key === 'desktop') return pathname === '/' && !search;
   const purpose = new URLSearchParams(search).get('purpose')?.trim();
   if (item.key === 'new-collaboration') {
     const cid = new URLSearchParams(search).get('cid')?.trim();
     if (cid || purpose === 'conversion' || purpose === 'automation') return false;
-    return pathname === '/' || pathname === '/agent';
+    return pathname === '/agent' || (pathname === '/' && Boolean(search));
   }
   if (item.key === 'automation' && pathname === '/' && purpose === 'automation') return true;
   if (item.key === 'market') {

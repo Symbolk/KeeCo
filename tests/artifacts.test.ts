@@ -253,7 +253,7 @@ describe.runIf(existsSync(databaseConfig))('artifact service (pg meta)', () => {
       pool = createPool(config.database, () => {});
       await migrate(pool, resolve('migrations'), config.database.schema);
     }
-    await pool.query('TRUNCATE artifacts');
+    await pool.query('DELETE FROM artifacts');
   });
 
   it('runs the upload/read/remove/idempotency contract against postgres', async () => {

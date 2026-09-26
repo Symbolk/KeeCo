@@ -476,7 +476,7 @@ const markdownComponents: Components = {
 function MarkdownTable({ children, ...props }: TableHTMLAttributes<HTMLTableElement>) {
   return (
     <div className="agent-message-table-block">
-      <div className="agent-message-table" role="region" aria-label="表格">
+      <div className="agent-message-table" role="region" aria-label="表格" tabIndex={0}>
         <table {...props}>{children}</table>
       </div>
     </div>

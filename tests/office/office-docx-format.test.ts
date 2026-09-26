@@ -97,6 +97,24 @@ describe('Word format computation', () => {
     });
   });
 
+  test('fills an empty report paragraph without corrupting its XML', () => {
+    const engine = new DocxFormatEngine();
+    const created = engine.create('协作接入验证文档', 'report');
+    const edited = engine.apply(created.document, [
+      { type: 'setTextBody', blockId: 'p3', text: 'Cordis Office 已在协作中装载。' }
+    ]);
+    expect((edited.metadata['blocks'] as Array<Record<string, unknown>>)[2]).toMatchObject({
+      blockId: 'p3',
+      text: 'Cordis Office 已在协作中装载。',
+      editable: true
+    });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(edited.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:p w14:paraId="00000003"><w:r>');
+    expect(xml).toContain('</w:r></w:p>');
+  });
+
   test('replaces a scalar range without flattening unaffected runs or unknown parts', () => {
     const engine = new DocxFormatEngine();
     const original = documentFixture();

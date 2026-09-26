@@ -13,6 +13,7 @@
     "dist"
   ],
   "dependencies": {
+    "@keeco/config": "0.1.0",
     "@keeco/agent-runtime": "0.1.0",
     "cordis": "4.0.0-rc.10",
     "zod": "4.6.5"

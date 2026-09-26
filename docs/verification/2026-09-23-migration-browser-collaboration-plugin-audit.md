@@ -862,3 +862,30 @@ replacement by that fixture is therefore the most likely explanation for the sha
 not inspected. Repeating the shared-account check at `localhost:4310` gives it a separate
 host-only cookie and avoids this test collision. The isolated fixture's cookie naming/host
 should be separated before concurrent browser tests are treated as session-lifetime evidence.
+
+## Read-only model and plugin-package reconciliation follow-up
+
+The shared database still has 109 legacy users, 4/37/37/37 legacy model providers/models/routes/
+grants, and 11 legacy package/revision pairs. KeeCo has 132 identity users, 23/56/73/40 model
+rows, and 15 packages. All 115 legacy model-table IDs are present in KeeCo; their tenant changed
+from `7Qx4mN9pL2aZ` to `local`. The four provider credential references compare equal in SQL;
+no credential value was printed. For common columns other than tenant ID, providers and models
+have no differences. One route has changed `protocol_capabilities` and `updated_at`; all 37
+legacy tenant grants changed status from `enabled` to `active`, while their `subject_id` still
+names the old tenant. The status change agrees with the current resolver's `active` check, but
+the route change and tenant-grant subject semantics need an explicit review before cutover.
+
+The existing import CLI's dry-run returned `applyBlocked: true` and classified every matched
+row as `conflict`, despite the completed import batch retaining the same plan digest. Its
+comparison intentionally requires unchanged tenant IDs and cannot be used as a post-remap
+reconciliation or re-applied to this shared target. The new
+`scripts/migrate-data/reconcile-model-catalog.mjs` runs one repeatable-read, read-only
+transaction, compares matched IDs and common fields, and reports counts and tenant mappings
+without row IDs or credential values. It makes no repair or cutover decision.
+
+The 11 legacy packages consist of ten active and one archived `platform` MCP descriptors;
+their manifests name old HTTPS streamable-MCP endpoints and `platform-policy://` grants.
+They are not standard-package source archives or verified current runtime bindings. None was
+copied or made executable. The 52 global `system` offers remain deferred per the owner's
+decision. The `local` KeeCo package count now includes the in-progress first-party Office
+package from a parallel task, which is outside this follow-up's write scope.

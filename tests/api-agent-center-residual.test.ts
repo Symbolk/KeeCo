@@ -7,12 +7,15 @@ import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { registerResidualRoutes } from '../apps/api/src/residual.js';
 import { registerLongtailRoutes } from '../apps/api/src/longtail.js';
+import { registerAgentCenterRoutes } from '../apps/api/src/agent-center.js';
+import type { SessionPrincipal } from '../apps/api/src/session-auth.js';
 
 /**
  * Agent-center residual + long-tail surface against real PostgreSQL: the
  * catalog reads answer pages, unimplemented commands explicitly fail,
- * grants/update 404s an unknown grant, grants/upgrade refuses, and
- * launch + sandbox-package install answer the documented bounded 503.
+ * grants/update 404s an unknown grant, grants/upgrade refuses,
+ * launch + sandbox-package install answer the documented bounded 503, and
+ * the retired favorite toggle is not served.
  * Live-stack verification of the same contract lives in
  * scripts/acceptance/p19-live-batch17-agent-center.mjs.
  */
@@ -34,6 +37,12 @@ describePg('agent-center residual + long-tail surface (PostgreSQL)', () => {
     await migrate(pool, resolve('migrations'), fileConfig.database.schema);
 
     const app: FastifyInstance = Fastify({ logger: false });
+    app.decorateRequest('sessionPrincipal', null);
+    app.addHook('onRequest', async (request) => {
+      request.sessionPrincipal = {
+        user: { tenantId: 'local', id: 'usr-agent-center-test' }
+      } as unknown as SessionPrincipal;
+    });
     const options = {
       pool,
       resolveActor: () => ({ tenantId: 'local', userId: 'usr-agent-center-test' }),
@@ -41,6 +50,10 @@ describePg('agent-center residual + long-tail surface (PostgreSQL)', () => {
     };
     registerResidualRoutes(app, options);
     registerLongtailRoutes(app, options);
+    registerAgentCenterRoutes(app, {
+      service: { listAgents: async () => [] } as never,
+      lifecycle: { listInstallations: async () => [] } as never
+    });
     cleanup.push(() => app.close());
     await app.ready();
 
@@ -55,11 +68,10 @@ describePg('agent-center residual + long-tail surface (PostgreSQL)', () => {
 
     const favorite = await app.inject({
       method: 'POST',
-      url: '/api/self/v1/agent-center/agents/favorite/update',
-      payload: { agentId: 'it-agent', favorite: true }
+      url: '/api/self/v1/agent-center/agents/favorite/update?id=it-agent',
+      payload: { favorite: true }
     });
-    expect(favorite.statusCode).toBe(501);
-    expect(favorite.json().error.code).toBe('business_operation_not_implemented');
+    expect(favorite.statusCode).toBe(404);
 
     const releaseGrant = await app.inject({
       method: 'POST',

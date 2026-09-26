@@ -1,28 +1,40 @@
-import { CollaborationContextService, PgCollaborationStore } from '@keeco/collaboration';
+import { createBudgetPlugin } from './budget-plugin.js';
+import {
+  CollaborationContextService,
+  PgCollaborationStore,
+  createCollaborationOutputPublisher
+} from '@keeco/collaboration';
 import type { AutomationHost, AutomationExecutionPort } from '@keeco/automation';
 import { NativeAutomationExecution } from './automation.js';
-import { agentContextConfigSchema, compactAgentContext } from '@keeco/agent-context';
-import { QuotaGuard, createPgRateWindows } from '@keeco/quota';
-import { RedisNamespace, connectRedis, createRateLimiter } from '@keeco/redis';
+import { agentContextConfigSchema, agentContextPlugin } from '@keeco/agent-context';
+import { agentMemoryContributor } from './agent-memory-context.js';
+import { createWorkerMemory } from './worker-memory.js';
+import { createNativeAgentToolsPlugin } from './native-agent-tools.js';
+import { createAgentDriverPlugin, createAgentLoopPlugin } from './agent-run-plugin.js';
 import {
-  PgUsageStore,
-  PgUsageOutboxStore,
-  ResilientUsageStore,
-  UsageOutboxFlusher,
-  UsageMeter
-} from '@keeco/usage';
+  BoundCredentialCodec,
+  PgPolicyStore,
+  PgWebSearchAudit,
+  createWebSearchPlugin,
+  createWebSearchUsageAdapter
+} from '@keeco/websearch';
+import { createPgRateWindows } from '@keeco/quota';
+import { RedisNamespace, connectRedis, createRateLimiter } from '@keeco/redis';
+import { PgUsageStore, PgUsageOutboxStore } from '@keeco/usage';
 import { createGatewayTraceSink } from '@keeco/traces';
 import { createGovernedDispatchModelClient } from './model-governance.js';
-import { PgDocumentStore } from '@keeco/document';
-import { ComputeHost } from '@keeco/office';
+import { createCollaborationOfficeTarget } from './collaboration-office.js';
+import { createDocumentPlugin, PgDocumentStore } from '@keeco/document';
+import type { OfficeHost, OfficePluginOptions } from '@keeco/office';
 import { DocumentHostAttachments } from './document-attachments.js';
 import {
-  createOfficePluginExecutor,
+  createOfficePluginExecutorForHost,
   firstPartyOfficeAuthorizer,
   officeAttachmentsFromDocumentHost
 } from './office.js';
 import type { Pool } from 'pg';
 import type { AppConfig } from '@keeco/config';
+import type { Context, Fiber, Plugin } from 'cordis';
 import { createPool } from '@keeco/storage';
 import {
   AgentRunService,
@@ -36,6 +48,7 @@ import {
   builtinTestCapabilities,
   createPluginTarget,
   createRunHistoryReader,
+  runMatchesComposition,
   type ExecutionTarget,
   type ModelClient,
   type ServiceObservation
@@ -64,7 +77,6 @@ import {
 } from '@keeco/model-gateway';
 import { PgSkillStore, SkillService } from '@keeco/skills';
 import {
-  PluginPlatformService,
   PgPluginPlatformStore,
   StandardPluginService,
   type StandardAuthority
@@ -95,6 +107,7 @@ import {
   serviceAccountLivenessAuthorityOf,
   skillAuthorityOf
 } from './adapters.js';
+import { createExecutionScopedTarget } from './execution-plugin-scope.js';
 
 /**
  * O06/P17 independent execution worker. The API process and this worker are
@@ -118,9 +131,25 @@ import {
  */
 
 export interface ExecutionWorkerOptions {
+  /** Root Context belongs to application bootstrap, including programmatic hosts. */
+  context: Context;
   config: AppConfig;
+  /** Exact locally prepared publication; null is the unpublished static profile. */
+  compositionAdmission?: { scope: string; localPublicationId: string | null };
+  /** Bootstrap checks its exact local composition against the durable pointer. */
+  beforePass?: (pool: Pool) => Promise<void>;
+  /** Production bootstrap mounts trusted worker capabilities through its checked Loader profile. */
+  mountCapability?: (
+    scope: Context,
+    registration: { name: string; plugin: Plugin; config?: unknown }
+  ) => Promise<Fiber>;
   /** Application bootstrap owns official plugin composition and Fiber disposal. */
   mountAutomation?: (execution: AutomationExecutionPort, pool: Pool) => Promise<AutomationHost>;
+  /** Production bootstrap mounts the trusted Cordis Office service and owns its Fiber. */
+  mountOffice?: (options: OfficePluginOptions) => Promise<{
+    host: OfficeHost;
+    release(): Promise<void>;
+  }>;
   /**
    * Test/dev seam mirroring the API's options.modelClient: replaces the
    * catalog dispatch client entirely. Never set in production composition.
@@ -185,9 +214,13 @@ export async function composeExecutionWorker(
     throw new Error(
       'The execution worker requires database configuration in YAML; without the shared ledger it would be a second in-process runtime, not a worker'
     );
+  const databaseConfig = config.database;
+  if (config.artifacts && !options.mountOffice)
+    throw new Error('Execution worker requires the application Cordis Office mount');
+  if (!options.context) throw new Error('Execution worker requires the application Cordis Context');
   const log = options.onLog ?? (() => undefined);
   const pool = createPool(config.database, () => log('Database connection lost'));
-  const runStore = new PgRunStore(pool);
+  const runStore = new PgRunStore(pool, options.compositionAdmission);
   const scope = { tenantId: config.runtime.tenantId, workspaceId: config.runtime.workspaceId };
 
   // Model client: the SAME dispatch rule as the API — per-generate principal
@@ -219,25 +252,41 @@ export async function composeExecutionWorker(
         connectTimeoutMs: config.redis.connectTimeoutMs
       })
     : null;
-  const quotaGuard = new QuotaGuard(
-    redisConnection
+  const budgetScope = options.context.isolate('budget').isolate('document');
+  const budgetPlugin = createBudgetPlugin({
+    windows: redisConnection
       ? createRateLimiter(redisConnection, new RedisNamespace(config.redis!.keyPrefix))
-      : createPgRateWindows(pool)
-  );
-  const usageOutbox = new PgUsageOutboxStore(pool);
-  const usageLedger = new ResilientUsageStore(new PgUsageStore(pool), usageOutbox);
-  const usageFlusher = new UsageOutboxFlusher(usageOutbox, usageLedger);
-  const usageMeter = new UsageMeter(
-    usageLedger,
-    catalogStore
+      : createPgRateWindows(pool),
+    usage: { store: new PgUsageStore(pool), outbox: new PgUsageOutboxStore(pool) },
+    pricing: catalogStore
       ? {
           pricingFor: async ({ tenantId, modelCatalogId }) =>
             modelCatalogId
               ? ((await catalogStore.getModel(tenantId, modelCatalogId))?.pricing ?? null)
               : null
         }
-      : null
-  );
+      : null,
+    onError: log
+  });
+  const budgetFiber = options.mountCapability
+    ? await options.mountCapability(budgetScope, {
+        name: '@keeco/execution-plane/budget',
+        plugin: budgetPlugin
+      })
+    : budgetScope.plugin(budgetPlugin);
+  await budgetFiber;
+  const budgetHost = budgetScope.budget;
+  const quotaGuard = budgetHost.quota;
+  const usageMeter = budgetHost.meter;
+  const documentPlugin = createDocumentPlugin(new PgDocumentStore(pool));
+  const documentFiber = options.mountCapability
+    ? await options.mountCapability(budgetScope, {
+        name: '@keeco/document',
+        plugin: documentPlugin
+      })
+    : budgetScope.plugin(documentPlugin);
+  await documentFiber;
+  const documentHost = budgetScope.document;
   const traceSink = createGatewayTraceSink(pool);
   const modelClient: ModelClient =
     options.modelClient ??
@@ -297,21 +346,53 @@ export async function composeExecutionWorker(
           ? new FsBlobStore(config.artifacts.directory)
           : null;
   const artifacts = artifactMeta && blobStore ? new ArtifactService(artifactMeta, blobStore) : null;
-  const officeCompute = artifacts ? new ComputeHost() : null;
-  const office =
-    artifacts && artifactMeta && officeCompute
-      ? createOfficePluginExecutor({
-          store: new PgDocumentStore(pool),
+  const officeOptions =
+    artifacts && artifactMeta
+      ? {
+          store: documentHost.store,
           attachments: officeAttachmentsFromDocumentHost(
             new DocumentHostAttachments(artifacts, artifactMeta)
           ),
-          compute: (job, signal) => officeCompute.run(job, signal),
           installationAuthorizer: firstPartyOfficeAuthorizer()
-        })
+        }
       : null;
+  const officeMount = officeOptions ? await options.mountOffice!(officeOptions) : null;
+  const office = officeMount ? createOfficePluginExecutorForHost(officeMount.host) : null;
+  const collaborationOfficeTarget = officeOptions
+    ? createCollaborationOfficeTarget({
+        pool,
+        invoke: async (context, operation, body, key) => {
+          const mounted = await options.mountOffice!(officeOptions);
+          let result: unknown;
+          let invocationFailure: unknown;
+          try {
+            result = await mounted.host.invokeWithContext(context, operation, body, key);
+          } catch (cause) {
+            invocationFailure = cause;
+          }
+          let releaseFailure: unknown;
+          try {
+            await mounted.release();
+            if (!mounted.host.released)
+              throw new Error('Collaboration Office Cordis scope was not released');
+          } catch (cause) {
+            releaseFailure = cause;
+          }
+          if (invocationFailure && releaseFailure)
+            throw new AggregateError(
+              [invocationFailure, releaseFailure],
+              'Collaboration Office invocation and scope release failed'
+            );
+          if (invocationFailure) throw invocationFailure;
+          if (releaseFailure) throw releaseFailure;
+          return result;
+        }
+      })
+    : null;
   const targets: ExecutionTarget[] = [
     new LocalTrustedTarget(modelClient, builtinTestCapabilities()),
     createPluginTarget(office ? [office.executor] : []),
+    ...(collaborationOfficeTarget ? [collaborationOfficeTarget] : []),
     ...(sandbox ? [sandbox] : [])
   ];
 
@@ -319,6 +400,7 @@ export async function composeExecutionWorker(
   let resolver: ExecutionBindingAuthority | null = null;
   let lifecycle: AgentLifecycleService | null = null;
   let installedMcp: InstalledMcpOwner | null = null;
+  let webAuthorization: IdentityAuthorizationService | null = null;
   if (!options.trustedLocal) {
     const identityStore = new PgIdentityStore(pool);
     const identity = new IdentityService({
@@ -340,14 +422,15 @@ export async function composeExecutionWorker(
       transactor: identityTransactor,
       audit: identityAudit
     });
+    webAuthorization = userAuthorization;
     const serviceAccounts = new ServiceAccountService({
       store: new PgServiceAccountStore(pool),
       authorization: userAuthorization,
       transactor: identityTransactor,
       audit: identityAudit
     });
+    const pluginPlatformStore = new PgPluginPlatformStore(pool);
     if (artifacts && secretsBox) {
-      const standardStore = new PgPluginPlatformStore(pool);
       const standardAuthority: StandardAuthority = {
         authorize: (actor, action, _target) =>
           userAuthorization
@@ -403,7 +486,7 @@ export async function composeExecutionWorker(
         onOwnerDiagnostic: (event) =>
           log(`installed MCP ${event.name} (${event.bindingId}): ${event.message}`)
       });
-      standardPluginsRef.current = new StandardPluginService(standardStore, {
+      standardPluginsRef.current = new StandardPluginService(pluginPlatformStore, {
         artifacts,
         authority: standardAuthority,
         owners: { 'mcp-server': installedMcp }
@@ -433,17 +516,116 @@ export async function composeExecutionWorker(
           ? modelAuthorityOf(catalogStore, modelPolicy, catalogCredentials)
           : null,
       skills: skillAuthorityOf(skills),
-      plugins: new PluginPlatformService(new PgPluginPlatformStore(pool)),
+      plugins: pluginPlatformStore,
       targets,
       scope
     });
   }
 
-  usageFlusher.start();
-  const collaborationContext = new CollaborationContextService(new PgCollaborationStore(pool), {
+  // Execution-side Cordis composition root: every plugin dispatch composes an
+  // isolated Fiber subtree scoped by the sealed binding digest and disposes it
+  // after the attempt (docs/plans/2026-09-24-plugin-revision-cordis-design.md).
+  // The application owns the root; this worker releases only its own fibers.
+  const executionRoot = budgetScope;
+  targets[1] = createExecutionScopedTarget({
+    root: executionRoot,
+    inner: targets[1]!,
+    onScopeEvent: (event) =>
+      log(
+        `execution plugin scope ${event.kind}: ${event.scope} ${event.capabilityId}` +
+          (event.message ? ` (${event.message})` : '')
+      )
+  });
+
+  const collaborationStore = new PgCollaborationStore(pool);
+  const collaborationContext = new CollaborationContextService(collaborationStore, {
     allowTrustedLocal: !resolver
   });
-  const service = new AgentRunService({
+  const contextScope = executionRoot
+    .isolate('agentContext')
+    .isolate('nativeAgentTools')
+    .isolate('agentRuns')
+    .isolate('agentDriver')
+    .isolate('websearch');
+  const contextConfig = agentContextConfigSchema.parse(config.runtime.context);
+  const contextFiber = options.mountCapability
+    ? await options.mountCapability(contextScope, {
+        name: '@keeco/agent-context',
+        plugin: agentContextPlugin,
+        config: contextConfig
+      })
+    : contextScope.plugin(agentContextPlugin, contextConfig);
+  await contextFiber;
+  const memory = options.trustedLocal ? null : createWorkerMemory(pool);
+  if (memory) {
+    contextFiber.ctx.effect(
+      () =>
+        contextScope.agentContext.addContributor(
+          agentMemoryContributor(memory, collaborationStore)
+        ),
+      'worker-memory-context'
+    );
+    contextFiber.ctx.effect(
+      () => async () => {
+        memory.close();
+        await memory.drain();
+      },
+      'worker-memory'
+    );
+  }
+  const nonModelUsage = budgetHost.nonModel!;
+  const webFiber =
+    secretsBox && webAuthorization
+      ? await (async () => {
+          const plugin = createWebSearchPlugin({
+            store: new PgPolicyStore(pool, databaseConfig.schema),
+            audit: new PgWebSearchAudit(pool, databaseConfig.schema),
+            credentials: new BoundCredentialCodec(secretsBox),
+            usage: createWebSearchUsageAdapter(nonModelUsage.meter),
+            rate: quotaGuard,
+            authorization: {
+              async authorize(actor, operation) {
+                const decision = await webAuthorization!.authorize({
+                  subjectId: actor.subject.id,
+                  subjectKind: actor.subject.kind,
+                  scope: { kind: 'tenant', tenantId: actor.tenantId },
+                  permission:
+                    operation === 'websearch.manage' ? 'websearch.manage' : 'workspace.access'
+                });
+                return decision.allowed;
+              }
+            }
+          });
+          return options.mountCapability
+            ? options.mountCapability(contextScope, { name: '@keeco/websearch', plugin })
+            : contextScope.plugin(plugin);
+        })()
+      : null;
+  if (webFiber) await webFiber;
+  const nativeToolPlugin = createNativeAgentToolsPlugin({
+    store: runStore,
+    memoryContexts: collaborationStore,
+    ...(memory ? { memory: () => memory } : {}),
+    ...(webFiber ? { web: () => contextScope.websearch.service } : {}),
+    ...(resolver ? { instructions: () => resolver } : {})
+  });
+  const nativeToolFiber = options.mountCapability
+    ? await options.mountCapability(contextScope, {
+        name: '@keeco/execution-plane/native-tools',
+        plugin: nativeToolPlugin
+      })
+    : contextScope.plugin(nativeToolPlugin);
+  await nativeToolFiber;
+  targets.push(contextScope.nativeAgentTools.target);
+  const driverPlugin = createAgentDriverPlugin();
+  const driverFiber = options.mountCapability
+    ? await options.mountCapability(contextScope, {
+        name: '@keeco/execution-plane/agent-driver',
+        plugin: driverPlugin
+      })
+    : contextScope.plugin(driverPlugin);
+  await driverFiber;
+  const agentRunPlugin = createAgentLoopPlugin({
     contextReader: collaborationContext,
     store: runStore,
     targets,
@@ -452,9 +634,12 @@ export async function composeExecutionWorker(
     principalScope: true,
     skipUnserviceable: true,
     history: createRunHistoryReader(runStore),
-    context: {
-      assemble: async (request) => compactAgentContext(request, agentContextConfigSchema.parse({}))
-    },
+    ...(options.compositionAdmission
+      ? {
+          canServeRun: (run) =>
+            runMatchesComposition(run, options.compositionAdmission!.localPublicationId)
+        }
+      : {}),
     workerId: config.runtime.workerId,
     leaseTtlMs: config.runtime.leaseTtlMs,
     maxConcurrentAttempts: config.runtime.maxConcurrentAttempts,
@@ -462,8 +647,18 @@ export async function composeExecutionWorker(
       ? { leaseRenewIntervalMs: config.runtime.leaseRenewIntervalMs }
       : {}),
     ...(resolver ? { resolver, revalidator: resolver, instructions: resolver } : {}),
-    ...(options.onObservation ? { onObservation: options.onObservation } : {})
+    ...(options.onObservation ? { onObservation: options.onObservation } : {}),
+    onModelDelta: createCollaborationOutputPublisher(collaborationStore)
   });
+  const agentRunFiber = options.mountCapability
+    ? await options.mountCapability(contextScope, {
+        name: '@keeco/execution-plane/agent-runs',
+        plugin: agentRunPlugin
+      })
+    : contextScope.plugin(agentRunPlugin);
+  await agentRunFiber;
+  const agentRunHost = contextScope.agentRuns;
+  const service = agentRunHost.runs;
 
   const automation =
     options.mountAutomation && resolver && lifecycle
@@ -487,6 +682,12 @@ export async function composeExecutionWorker(
   const enqueuePass = (): Promise<number> => {
     if (closed) return Promise.reject(new Error('Execution worker is closed'));
     const next = pass.then(async () => {
+      let admitNewWork = true;
+      try {
+        await options.beforePass?.(pool);
+      } catch {
+        admitNewWork = false;
+      }
       const automationFailures: unknown[] = [];
       const schedule = async () => {
         try {
@@ -495,15 +696,15 @@ export async function composeExecutionWorker(
           automationFailures.push(error);
         }
       };
-      await schedule();
-      if (installedMcp) {
+      if (admitNewWork) await schedule();
+      if (admitNewWork && installedMcp) {
         const resumed = await installedMcp.resumeRecoverable();
         for (const failure of resumed.failed)
           log(`installed MCP resume failed (${failure.id}): ${failure.code}`);
       }
       await service.recover();
       const dispatched = await service.dispatchAll();
-      await schedule();
+      if (admitNewWork) await schedule();
       if (automationFailures.length)
         throw new AggregateError(
           automationFailures,
@@ -574,73 +775,104 @@ export async function composeExecutionWorker(
         // MCP release persists a suspended binding and confirms transport
         // cleanup. The shared pool must stay open until that receipt settles.
         const mcpRelease = installedMcp ? await Promise.allSettled([installedMcp.close()]) : [];
-        let flushFailure: unknown;
+        // Borrowers release before the shared pool. A failed borrower must
+        // remain visible but must not skip the pool's own release.
+        let borrowerFailure: unknown;
         try {
-          await usageFlusher.close();
+          await reportResourceCleanup(
+            [
+              ...automationRelease.flatMap((result) =>
+                result.status === 'rejected'
+                  ? [
+                      {
+                        name: 'automation',
+                        close: async () => {
+                          throw result.reason;
+                        }
+                      }
+                    ]
+                  : []
+              ),
+              ...mcpRelease.flatMap((result) =>
+                result.status === 'rejected'
+                  ? [
+                      {
+                        name: 'installed-mcp',
+                        close: async () => {
+                          throw result.reason;
+                        }
+                      }
+                    ]
+                  : []
+              ),
+              ...(sandbox ? [{ name: 'sandbox', close: () => sandbox.close() }] : []),
+              {
+                name: 'agent-runs',
+                close: async () => {
+                  await agentRunFiber.dispose();
+                  if (!agentRunHost.released) throw new Error('Agent run cleanup not confirmed');
+                }
+              },
+              { name: 'native-agent-tools', close: () => nativeToolFiber.dispose() },
+              { name: 'agent-context', close: () => contextFiber.dispose() },
+              { name: 'agent-driver', close: () => driverFiber.dispose() },
+              ...(webFiber ? [{ name: 'websearch', close: () => webFiber.dispose() }] : []),
+
+              ...(officeMount
+                ? [
+                    {
+                      name: 'office-cordis-fiber',
+                      close: async () => {
+                        await officeMount.release();
+                        if (!officeMount.host.released)
+                          throw new Error('Office Cordis resource release was not acknowledged');
+                      }
+                    }
+                  ]
+                : [])
+            ],
+            log
+          );
         } catch (error) {
-          flushFailure = error;
+          borrowerFailure = error;
         }
-        // F4: the sandbox owns a child process tree — its close must confirm
-        // containment and a failure must stay visible, never masked by (or
-        // masking) the pool ending. Every owned resource reports its release.
-        await reportResourceCleanup(
-          [
-            ...automationRelease.flatMap((result) =>
-              result.status === 'rejected'
-                ? [
-                    {
-                      name: 'automation',
-                      close: async () => {
-                        throw result.reason;
-                      }
-                    }
-                  ]
-                : []
-            ),
-            ...(flushFailure
-              ? [
-                  {
-                    name: 'usage-flusher',
-                    close: async () => {
-                      throw flushFailure;
-                    }
-                  }
-                ]
-              : []),
-            ...mcpRelease.flatMap((result) =>
-              result.status === 'rejected'
-                ? [
-                    {
-                      name: 'installed-mcp',
-                      close: async () => {
-                        throw result.reason;
-                      }
-                    }
-                  ]
-                : []
-            ),
-            ...(sandbox ? [{ name: 'sandbox', close: () => sandbox.close() }] : []),
-            ...(office && officeCompute
-              ? [
-                  {
-                    name: 'office',
-                    close: async () => {
-                      await reportResourceCleanup(
-                        [
-                          { name: 'office-service', close: () => office.close() },
-                          { name: 'office-compute', close: () => officeCompute.dispose() }
-                        ],
-                        log
-                      );
-                    }
-                  }
-                ]
-              : []),
-            ...(redisConnection ? [{ name: 'redis', close: () => redisConnection.close() }] : []),
-            { name: 'pool', close: () => pool.end() }
-          ],
-          log
-        );
+        try {
+          await reportResourceCleanup(
+            [
+              {
+                name: 'document',
+                close: async () => {
+                  await documentHost.close();
+                  await documentFiber.dispose();
+                }
+              },
+              {
+                name: 'budget',
+                close: async () => {
+                  await budgetHost.close();
+                  await budgetFiber.dispose();
+                }
+              },
+              ...(redisConnection ? [{ name: 'redis', close: () => redisConnection.close() }] : [])
+            ],
+            log
+          );
+        } catch (error) {
+          borrowerFailure = borrowerFailure
+            ? new AggregateError([borrowerFailure, error], 'Capability cleanup failed')
+            : error;
+        }
+        let poolFailure: unknown;
+        try {
+          await reportResourceCleanup([{ name: 'pool', close: () => pool.end() }], log);
+        } catch (error) {
+          poolFailure = error;
+        }
+        if (borrowerFailure || poolFailure)
+          throw new AggregateError(
+            [borrowerFailure, poolFailure].filter((error) => error !== undefined),
+            'Execution worker resource cleanup failed'
+          );
       })();
       return closing;
     }

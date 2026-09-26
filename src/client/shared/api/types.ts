@@ -1034,7 +1034,6 @@ export interface AaasAgentView {
   isHot?: boolean;
   isRecommended?: boolean;
   isBeta?: boolean;
-  favorite?: boolean;
   lastUsedAt?: string | null;
   sortOrder: number;
   createdAt: string;
@@ -1060,6 +1059,8 @@ export interface TenantSkillView {
   latestRevisionId?: string;
   latestRevisionNumber: number;
   latestRevisionDigest?: string;
+  /** Executable publication pin, distinct from the skill manifest digest. */
+  latestPublicationDigest?: string;
   latestRevisionStatus?: 'ready' | 'needs_resolution';
   latestRevisionRevoked: boolean;
   /** Stable tenant-unique activation key. Skills only; empty for legacy rows. */
@@ -1068,6 +1069,23 @@ export interface TenantSkillView {
   operations?: string[];
   createdAt: string;
   updatedAt: string;
+}
+
+/** Agent Plugins skill component and its actual KeeCo publication state. */
+export interface StandardPackageSkillView {
+  packageId: string;
+  packageKey: string;
+  packageDigest: string;
+  componentId: string;
+  name: string;
+  description: string;
+  version: string | null;
+  importedAt: string;
+  availability: 'package-only' | 'published';
+  skillId?: string;
+  revisionId?: string;
+  /** Digest consumed by Agent candidate dependency resolution. */
+  publicationDigest?: string;
 }
 
 export interface PluginView {
@@ -1246,16 +1264,6 @@ export interface TenantSkillRevisionRevocationView {
   revisionId: string;
   reasonCode: string;
   createdAt: string;
-}
-
-export interface SetAgentFavoriteRequest {
-  favorite: boolean;
-}
-
-export interface SetAgentFavoriteResult {
-  id: string;
-  favorite: boolean;
-  usageCount?: number;
 }
 
 export interface AgentLaunchResult {
@@ -4605,6 +4613,19 @@ export interface CollaborationRunView {
   planRevision?: number;
   /** Bounded hot activity projection; direct Runs may omit it. */
   activityWindow?: CollaborationRunActivityWindowView;
+  /** Server-verified Office results for this Run, including calls outside the hot trace window. */
+  officeEvidence?: {
+    totalCalls: number;
+    truncated: boolean;
+    receipts: Array<{
+      callId: string;
+      operation: string;
+      documentId: string;
+      version: number;
+      digest: string;
+      format: string;
+    }>;
+  };
   steps: CollaborationRunStepView[];
   /** Owner-scoped file metadata; parsed content is loaded only for preview/model context. */
   attachments?: AgentAttachmentView[];

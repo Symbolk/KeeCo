@@ -386,6 +386,8 @@ export interface OuterRunRecord {
   /** Authorized choice sealed before admission; absent on historical/default runs. */
   model?: ModelSubmissionReference;
   context?: RunContextReference;
+  /** User-selected Document revisions sealed at admission, never model arguments. */
+  officeReviews?: OfficeRunReview[];
   id: string;
   collaborationId: string;
   tenantId: string;
@@ -417,6 +419,31 @@ export interface OuterRunRecord {
   updatedAt: Date;
 }
 
+/** Browser-safe value shape; Office validates its per-format semantics. */
+export interface OfficeRunReview {
+  documentId: string;
+  version: number;
+  digest: string;
+  format: string;
+  slideId?: string;
+  elementId?: string;
+  blockId?: string;
+  sheetId?: string;
+  cell?: string;
+  range?: string;
+  startCharacter?: number;
+  endCharacter?: number;
+  page?: number;
+  region?: {
+    coordinateSpace: string;
+    xMinPt: number;
+    yMinPt: number;
+    xMaxPt: number;
+    yMaxPt: number;
+  };
+  annotationId?: string;
+}
+
 export interface OuterRuntimeModeBinding {
   key: string;
   packageKey: string;
@@ -444,6 +471,8 @@ export interface CollaborationRecord {
 }
 
 export interface ParticipantRecord {
+  /** Present after the work-coordination migration; changes revoke old task assignments/reviews. */
+  membershipVersion?: number;
   id: string;
   collaborationId: string;
   principalType: PrincipalType;

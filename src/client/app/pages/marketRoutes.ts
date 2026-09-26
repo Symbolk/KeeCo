@@ -25,7 +25,13 @@ export const marketplaceTabItems = marketplaceTabs.map((tab) => ({
 }));
 
 export function marketplaceTabFromKey(value: string | null | undefined): MarketplaceTab {
-  if (value === 'models' || value === 'plugins' || value === 'skills' || value === 'workflows') {
+  if (
+    value === 'agents' ||
+    value === 'models' ||
+    value === 'plugins' ||
+    value === 'skills' ||
+    value === 'workflows'
+  ) {
     return value;
   }
   return 'agents';
@@ -40,6 +46,7 @@ export function marketPathForTab(tab: MarketplaceTab): string {
 }
 
 export function marketplaceTabFromPath(pathname: string): MarketplaceTab {
+  if (pathname === marketRootPath) return 'agents';
   if (pathname === marketModelsPath || pathname.startsWith(`${marketModelsPath}/`)) {
     return 'models';
   }
@@ -80,9 +87,14 @@ export function marketSkillHref(skillId: string): string {
   return `${marketSkillDetailPath}?id=${encodeURIComponent(skillId)}`;
 }
 
-export function marketPluginHref(pluginId: string, sourceNamespace?: string): string {
+export function marketPluginHref(
+  pluginId: string,
+  sourceNamespace?: string,
+  packageId?: string
+): string {
   const params = new URLSearchParams({ id: pluginId });
   if (sourceNamespace) params.set('sourceId', sourceNamespace);
+  if (packageId) params.set('packageId', packageId);
   return `${marketPluginDetailPath}?${params.toString()}`;
 }
 
@@ -111,8 +123,4 @@ export function isMarketFocusedSurfacePath(pathname: string): boolean {
     pathname === marketSkillDetailPath ||
     pathname === marketPluginDetailPath
   );
-}
-
-export function agentMarketLaunchPath(agentId: string): string {
-  return `${marketAgentsPath}/launch?id=${encodeURIComponent(agentId)}`;
 }

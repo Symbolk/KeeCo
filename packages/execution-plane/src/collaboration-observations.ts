@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from 'pg';
 import { createHash } from 'node:crypto';
+import { COLLABORATION_OFFICE_CAPABILITY } from './collaboration-office.js';
 import {
   CollaborationObservationError,
   type CollaborationReadActor,
@@ -37,21 +38,35 @@ interface CallRow {
   id: string;
   run_id: string;
   kind: 'model' | 'tool';
+  agent_name: string;
   task_id: string;
   task_status: string;
   turn: string;
+  sequence: string;
   status: string;
   capability_id: string;
   operation: string | null;
+  request_document_id: string | null;
+  request_format: string | null;
+  request_base_version: string | null;
+  request_base_digest: string | null;
+  request_commands: string | null;
+  request_commands_truncated: boolean;
   result_document_id: string | null;
   result_version: string | null;
   result_digest: string | null;
   result_format: string | null;
+  result_cordis_plugin: string | null;
+  result_cordis_loaded: string | null;
+  result_cordis_release: string | null;
   error_code: string | null;
   created_at: Date;
   updated_at: Date;
   started_at: Date | null;
   attempt_count: number;
+  model_call_id: string | null;
+  model_call_status: string | null;
+  model_attempt_count: number | null;
 }
 interface ActivityEvent {
   seq: string;
@@ -88,13 +103,87 @@ const SAFE_ERROR_CODES = new Set([
   'compute_unavailable',
   'unavailable',
   'timed_out',
-  'external_unknown'
+  'external_unknown',
+  'office_unavailable',
+  'office_capability_invalid',
+  'office_invocation_unsealed',
+  'office_collaboration_access_denied',
+  'office_operation_invalid',
+  'office_arguments_invalid',
+  'office_result_invalid'
+]);
+const OFFICE_CAPABILITIES = new Set(['plugin.keeco-office', COLLABORATION_OFFICE_CAPABILITY]);
+const OFFICE_FORMATS = new Set(['docx', 'pptx', 'xlsx', 'pdf', 'markdown', 'text', 'code']);
+const OFFICE_RECEIPT_LIMIT = 128;
+const OFFICE_COMMAND_TYPES = new Set([
+  'replaceText',
+  'replaceAllText',
+  'replaceTextRange',
+  'setTextBody',
+  'setNotes',
+  'insertSlide',
+  'duplicateSlide',
+  'moveSlide',
+  'deleteSlide',
+  'insertImage',
+  'insertChart',
+  'setChartData',
+  'setTransform',
+  'setTableCell',
+  'setElementStyle',
+  'setParagraphProps',
+  'insertTable',
+  'applyTheme',
+  'setThemeColors',
+  'setThemeFonts',
+  'setMasterBackground',
+  'insertTextBox',
+  'deleteElement',
+  'insertParagraph',
+  'deleteParagraph',
+  'setPageLayout',
+  'setParagraphStyle',
+  'setRunStyle',
+  'addSheet',
+  'renameSheet',
+  'deleteSheet',
+  'setCellFormula',
+  'setColumnWidth',
+  'setRowHeight',
+  'mergeCells',
+  'unmergeCells',
+  'setAutoFilter',
+  'setRangeValues',
+  'freezePanes',
+  'patchSourceRange',
+  'replaceSourceText'
 ]);
 
 function safeIdentifier(value: string | null, maxLength = 128): string | null {
   return value && value.length <= maxLength && /^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/u.test(value)
     ? value
     : null;
+}
+
+function officeCommandTypes(call: CallRow): string | null {
+  if (call.request_commands_truncated) return '内容超过展示上限';
+  if (!call.request_commands) return null;
+  try {
+    const commands: unknown = JSON.parse(call.request_commands);
+    if (!Array.isArray(commands) || commands.length < 1 || commands.length > 256)
+      return '命令列表格式无效';
+    const types = commands.map((command: unknown) =>
+      typeof command === 'object' && command !== null && !Array.isArray(command)
+        ? (command as Record<string, unknown>)['type']
+        : null
+    );
+    if (types.some((type) => typeof type !== 'string' || !OFFICE_COMMAND_TYPES.has(type)))
+      return '包含未识别命令';
+    const summary = `${commands.length} 条：${types.join('、')}`;
+    return [...summary].length <= 300 ? summary : `${commands.length} 条：类型列表过长`;
+  } catch {
+    return '命令列表格式无效';
+  }
 }
 
 function callDetails(call: CallRow): NonNullable<CollaborationActivity['details']> {
@@ -116,9 +205,58 @@ function callDetails(call: CallRow): NonNullable<CollaborationActivity['details'
       ]
     }
   ];
+  if (call.kind === 'tool' && call.capability_id === COLLABORATION_OFFICE_CAPABILITY) {
+    const documentId = /^office-[0-9a-f]{40}$/u.test(call.request_document_id ?? '')
+      ? call.request_document_id
+      : null;
+    const format =
+      call.request_format && OFFICE_FORMATS.has(call.request_format) ? call.request_format : null;
+    const baseVersion =
+      call.request_base_version && /^[1-9][0-9]{0,14}$/u.test(call.request_base_version)
+        ? call.request_base_version
+        : null;
+    const baseDigest =
+      call.request_base_digest && /^(?:sha256:)?[0-9a-f]{64}$/u.test(call.request_base_digest)
+        ? call.request_base_digest
+        : null;
+    const commands = officeCommandTypes(call);
+    const summary = [
+      ...(documentId ? [{ label: '目标文档', text: documentId }] : []),
+      ...(format ? [{ label: '格式', text: format }] : []),
+      ...(baseVersion ? [{ label: '基线版本', text: baseVersion }] : []),
+      ...(baseDigest ? [{ label: '基线摘要', text: baseDigest }] : []),
+      ...(commands ? [{ label: '命令类型', text: commands }] : [])
+    ];
+    if (summary.length) details.push({ label: '调用参数摘要', items: [summary] });
+  }
   if (
     call.kind === 'tool' &&
-    call.capability_id === 'plugin.keeco-office' &&
+    (call.capability_id === 'plugin.keeco-office' ||
+      call.capability_id === COLLABORATION_OFFICE_CAPABILITY) &&
+    call.model_call_id &&
+    call.model_call_status &&
+    ['intended', 'dispatched', 'succeeded', 'failed', 'canceled', 'unknown'].includes(
+      call.model_call_status
+    ) &&
+    call.model_attempt_count !== null
+  ) {
+    const modelCallId = safeIdentifier(call.model_call_id);
+    if (modelCallId)
+      details.push({
+        label: '触发模型调用',
+        items: [
+          [
+            { label: '调用 ID', text: modelCallId },
+            { label: '状态', text: call.model_call_status },
+            { label: '尝试次数', text: String(call.model_attempt_count) }
+          ]
+        ]
+      });
+  }
+  if (
+    call.kind === 'tool' &&
+    (call.capability_id === 'plugin.keeco-office' ||
+      call.capability_id === COLLABORATION_OFFICE_CAPABILITY) &&
     call.status === 'succeeded'
   ) {
     const documentId = safeIdentifier(call.result_document_id);
@@ -137,6 +275,24 @@ function callDetails(call: CallRow): NonNullable<CollaborationActivity['details'
     ];
     if (receipt.length) details.push({ label: 'Document 回执', items: [receipt] });
   }
+  if (
+    call.kind === 'tool' &&
+    call.capability_id === COLLABORATION_OFFICE_CAPABILITY &&
+    call.status === 'succeeded' &&
+    call.result_cordis_plugin === 'keeco-office' &&
+    call.result_cordis_loaded === 'true' &&
+    call.result_cordis_release === 'confirmed'
+  )
+    details.push({
+      label: 'Cordis 插件作用域',
+      items: [
+        [
+          { label: '插件', text: 'keeco-office' },
+          { label: '装载', text: '已完成' },
+          { label: '释放', text: '已确认' }
+        ]
+      ]
+    });
   return details;
 }
 
@@ -232,28 +388,73 @@ export class PgCollaborationObservations implements CollaborationObservations {
     );
   }
 
-  private async project(client: PoolClient, run: OuterReference): Promise<CallRow[]> {
-    await client.query(
-      "SELECT pg_advisory_xact_lock(hashtextextended('collaboration-events:' || $1,0))",
-      [run.collaboration_id]
-    );
+  private async project(
+    client: PoolClient,
+    run: OuterReference,
+    skipWhenBusy = false
+  ): Promise<CallRow[]> {
+    const lock = skipWhenBusy
+      ? await client.query<{ locked: boolean }>(
+          "SELECT pg_try_advisory_xact_lock(hashtextextended('collaboration-events:' || $1,0)) AS locked",
+          [run.collaboration_id]
+        )
+      : null;
+    if (!skipWhenBusy)
+      await client.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('collaboration-events:' || $1,0))",
+        [run.collaboration_id]
+      );
     const calls = (
       await client.query<CallRow>(
         `WITH ${nativeRuns}
       SELECT c.id,c.run_id,c.kind,c.status,c.capability_id,c.created_at,c.updated_at,c.attempt_count,
-        c.input->>'operation' AS operation,c.result->>'documentId' AS result_document_id,
+        CASE WHEN r.binding->'agent' IS NULL OR r.binding->'agent'='null'::jsonb
+          THEN 'KeeCo' ELSE '智能体' END AS agent_name,
+        model_call.id AS model_call_id,model_call.status AS model_call_status,
+        model_call.attempt_count AS model_attempt_count,
+        c.input->>'operation' AS operation,
+        CASE WHEN c.capability_id='collaboration.office' THEN c.input->'arguments'->>'documentId' END AS request_document_id,
+        CASE WHEN c.capability_id='collaboration.office' THEN c.input->'arguments'->>'format' END AS request_format,
+        CASE WHEN c.capability_id='collaboration.office' THEN c.input->'arguments'->>'baseVersion' END AS request_base_version,
+        CASE WHEN c.capability_id='collaboration.office' THEN c.input->'arguments'->>'baseDigest' END AS request_base_digest,
+        CASE WHEN c.capability_id='collaboration.office' AND length(c.input->'arguments'->>'commands')<=8192
+          THEN c.input->'arguments'->>'commands' END AS request_commands,
+        CASE WHEN c.capability_id='collaboration.office' THEN coalesce(length(c.input->'arguments'->>'commands')>8192,false)
+          ELSE false END AS request_commands_truncated,
+        c.result->>'documentId' AS result_document_id,
         c.result->>'version' AS result_version,c.result->>'digest' AS result_digest,
-        c.result->>'format' AS result_format,c.error->>'code' AS error_code,
+        c.result->>'format' AS result_format,
+        c.result->'cordisScope'->>'plugin' AS result_cordis_plugin,
+        c.result->'cordisScope'->>'loaded' AS result_cordis_loaded,
+        c.result->'cordisScope'->>'release' AS result_cordis_release,
+        c.error->>'code' AS error_code,
         c.task_id,CASE WHEN t.id IS NOT NULL THEN r.status ELSE NULL END AS task_status,
-        DENSE_RANK() OVER (PARTITION BY c.task_id ORDER BY c.generation,
-          CASE WHEN c.kind='model' THEN (c.input->>'round')::int ELSE 2147483647 END) AS turn,
+        COUNT(*) FILTER (WHERE c.kind='model') OVER (
+          PARTITION BY c.task_id ORDER BY c.generation,c.created_at,c.id
+          ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS turn,
+        ROW_NUMBER() OVER (
+          PARTITION BY c.task_id ORDER BY c.generation,c.created_at,c.id) AS sequence,
         (SELECT MIN(a.dispatched_at) FROM agent_attempts a WHERE a.call_id=c.id) AS started_at
       FROM native_runs n JOIN agent_calls c ON c.run_id=n.native_id
       JOIN agent_runs r ON r.id=n.native_id
-      LEFT JOIN agent_tasks t ON t.id=c.task_id AND t.run_id=c.run_id ORDER BY r.created_at,r.id,c.created_at,c.id`,
+      LEFT JOIN agent_tasks t ON t.id=c.task_id AND t.run_id=c.run_id
+      LEFT JOIN LATERAL (
+        SELECT m.id,m.status,m.attempt_count FROM agent_calls m
+        WHERE c.kind='tool' AND c.capability_id IN ('plugin.keeco-office','collaboration.office')
+          AND m.kind='model' AND m.run_id=c.run_id
+          AND m.task_id=c.task_id AND m.generation=c.generation
+          AND m.result @> jsonb_build_object('toolCalls',
+            jsonb_build_array(jsonb_build_object('id',c.input->>'toolCallId')))
+        ORDER BY m.created_at DESC,m.id DESC LIMIT 1
+      ) model_call ON true
+      ORDER BY r.created_at,r.id,c.created_at,c.id`,
         [run.collaboration_id, run.tenant_id, run.id]
       )
     ).rows;
+    // A snapshot must not occupy a pool connection waiting behind another
+    // projection. The native calls still provide current Office receipts;
+    // the next successful projection catches up the activity event window.
+    if (skipWhenBusy && !lock?.rows[0]?.locked) return calls;
     const previous = new Map(
       (await this.latest(client, run)).map((event) => [event.payload.activityId, event])
     );
@@ -285,15 +486,15 @@ export class PgCollaborationObservations implements CollaborationObservations {
       const prior = previous.get(id);
       if (call.kind === 'model' && !call.task_status)
         throw new Error('Model activity has no durable native task');
-      const coordinates =
-        call.kind === 'model'
-          ? {
-              scope: 'step' as const,
-              stepId: call.task_id,
-              turn: exactNumber(call.turn),
-              sequence: 1
-            }
-          : { scope: 'run' as const };
+      const stepScoped = Boolean(call.task_status && exactNumber(call.turn) > 0);
+      const coordinates = stepScoped
+        ? {
+            scope: 'step' as const,
+            stepId: call.task_id,
+            turn: exactNumber(call.turn),
+            sequence: call.kind === 'model' ? 1 : exactNumber(call.sequence)
+          }
+        : { scope: 'run' as const };
 
       const completed = terminal(call);
       const operation = call.kind === 'tool' ? safeIdentifier(call.operation, 64) : null;
@@ -305,9 +506,9 @@ export class PgCollaborationObservations implements CollaborationObservations {
         });
       const base = {
         activityId: id,
-        parentActivityId: call.kind === 'model' ? call.task_id : `run:${call.run_id}`,
+        parentActivityId: stepScoped ? call.task_id : `run:${call.run_id}`,
         scope: coordinates.scope,
-        ...(call.kind === 'model' ? { sequence: 1 } : {}),
+        ...(stepScoped ? { sequence: coordinates.sequence } : {}),
         kind: call.kind === 'model' ? ('analysis' as const) : ('tool' as const),
         status: (call.status === 'intended'
           ? 'pending'
@@ -418,7 +619,7 @@ export class PgCollaborationObservations implements CollaborationObservations {
     return this.transaction(async (client) => {
       const run = await this.outer(client, runId);
       if (!run) return null;
-      const calls = await this.project(client, run);
+      const calls = await this.project(client, run, true);
       const window = await this.window(client, run);
       const events = new Map(
         (await this.latest(client, run)).map((event) => [event.payload.activityId, event])
@@ -453,7 +654,7 @@ export class PgCollaborationObservations implements CollaborationObservations {
             id: call.task_id,
             role: 'delegate',
             status,
-            agentName: '模型执行',
+            agentName: call.agent_name,
             attempt: call.attempt_count,
             dependsOn: [],
             agentLoop: { status, turns: [] }
@@ -461,20 +662,61 @@ export class PgCollaborationObservations implements CollaborationObservations {
           steps.set(call.task_id, step);
         }
         step.attempt = Math.max(step.attempt, call.attempt_count);
-        if (hot.has(activityId(call.id))) {
-          const event = events.get(activityId(call.id))!;
-          step.agentLoop.turns.push({
-            number: event.payload.turn!,
-            steps: [event.payload.activity]
-          });
-        }
       }
-      for (const step of steps.values()) step.agentLoop.turns.sort((a, b) => a.number - b.number);
+      for (const call of calls) {
+        if (!hot.has(activityId(call.id))) continue;
+        const event = events.get(activityId(call.id));
+        if (event?.payload.scope !== 'step' || !event.payload.stepId || !event.payload.turn)
+          continue;
+        const step = steps.get(event.payload.stepId);
+        if (!step) continue;
+        let turn = step.agentLoop.turns.find((item) => item.number === event.payload.turn);
+        if (!turn) {
+          turn = { number: event.payload.turn, steps: [] };
+          step.agentLoop.turns.push(turn);
+        }
+        turn.steps.push(event.payload.activity);
+      }
+      for (const step of steps.values()) {
+        step.agentLoop.turns.sort((a, b) => a.number - b.number);
+        for (const turn of step.agentLoop.turns)
+          turn.steps.sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
+      }
+      const officeCalls = calls.filter(
+        (call) => call.kind === 'tool' && OFFICE_CAPABILITIES.has(call.capability_id)
+      );
+      const officeReceipts = officeCalls.flatMap((call) => {
+        if (call.status !== 'succeeded') return [];
+        const callId = safeIdentifier(call.id);
+        const operation = safeIdentifier(call.operation, 64);
+        const documentId = safeIdentifier(call.result_document_id);
+        const versionText = call.result_version;
+        const digest = call.result_digest;
+        const format = call.result_format;
+        if (
+          !callId ||
+          !operation ||
+          !documentId ||
+          !versionText ||
+          !/^[1-9][0-9]{0,14}$/u.test(versionText) ||
+          !digest ||
+          !/^(?:sha256:)?[0-9a-f]{64}$/u.test(digest) ||
+          !format ||
+          !OFFICE_FORMATS.has(format)
+        )
+          return [];
+        return [{ callId, operation, documentId, version: Number(versionText), digest, format }];
+      });
       return {
         steps: [...steps.values()],
         activities: window.activityIds
           .map((id) => events.get(id)!.payload.activity)
           .filter((activity) => activity.scope === 'run'),
+        officeEvidence: {
+          totalCalls: officeCalls.length,
+          truncated: officeReceipts.length > OFFICE_RECEIPT_LIMIT,
+          receipts: officeReceipts.slice(-OFFICE_RECEIPT_LIMIT)
+        },
         activityWindow: {
           epoch: window.epoch,
           retained: window.activityIds.length,

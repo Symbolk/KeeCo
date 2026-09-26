@@ -32,6 +32,8 @@ export interface RunRecord {
    * readable); terminal null-binding runs stay readable forever.
    */
   binding: ExecutionBinding | null;
+  /** Null on historical rows; new PostgreSQL submissions seal the admission head. */
+  composition?: { publicationId: string | null; generation: number } | null;
   authority: string;
   status: RunStatus;
   input: {

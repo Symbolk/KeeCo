@@ -129,7 +129,6 @@ describe('CollaborationCopyModal', () => {
     expect(within(dialog).queryByText(/将复制/)).toBeNull();
 
     const collaborators = within(dialog).getByRole('region', { name: '协作者' });
-    const plugins = within(dialog).getByRole('region', { name: '插件' });
     const memory = within(dialog).getByRole('region', { name: '记忆' });
 
     expect(within(collaborators).getByText('所有者')).toBeTruthy();
@@ -138,18 +137,11 @@ describe('CollaborationCopyModal', () => {
     expect(
       (within(collaborators).getByRole('checkbox', { name: '林然' }) as HTMLInputElement).checked
     ).toBe(true);
-    expect(
-      (within(plugins).getByRole('checkbox', { name: '网页检索' }) as HTMLInputElement).checked
-    ).toBe(true);
+    expect(within(dialog).queryByRole('region', { name: '插件' })).toBeNull();
     expect(
       (within(memory).getByRole('checkbox', { name: '记忆' }) as HTMLInputElement).checked
     ).toBe(true);
 
-    fireEvent.click(within(plugins).getByRole('button', { name: '全选插件' }));
-    expect(
-      (within(plugins).getByRole('checkbox', { name: '网页检索' }) as HTMLInputElement).checked
-    ).toBe(false);
-    fireEvent.click(within(plugins).getByRole('checkbox', { name: '网页检索' }));
     fireEvent.click(within(collaborators).getByRole('checkbox', { name: '林然' }));
     fireEvent.click(within(dialog).getByRole('button', { name: '复制' }));
 
@@ -161,7 +153,7 @@ describe('CollaborationCopyModal', () => {
           addedCollaboratorCount: 0,
           memoryCopied: true,
           plugins: {
-            collaborationPluginIds: ['plugin-search'],
+            collaborationPluginIds: [],
             agentOverrides: []
           }
         })

@@ -6,6 +6,12 @@ import {
   type NonModelUsageOutboxStore,
   type NonModelUsageStore
 } from './nonmodel.js';
+import type { NonModelWriteResult } from './nonmodel.js';
+
+export interface NonModelUsageMeteringOptions extends UsageOutboxFlusherOptions {
+  /** Optional owner's admission/drain gate. Replay is never gated as a new charge. */
+  admit?: (work: () => Promise<NonModelWriteResult>) => Promise<NonModelWriteResult>;
+}
 
 /** The non-model facet exposed by InMemoryUsageStore and PgUsageStore (same authority, same pool). */
 export interface NonModelUsageLedger extends NonModelUsageStore {
@@ -26,13 +32,17 @@ export class NonModelUsageMetering {
 
   constructor(
     ledger: NonModelUsageLedger,
-    options: UsageOutboxFlusherOptions = {},
+    options: NonModelUsageMeteringOptions = {},
     now: () => Date = () => new Date()
   ) {
     if (typeof ledger.nonModelOutbox !== 'function' || typeof ledger.recordNonModel !== 'function')
       throw new NonModelUsageError('invalid_event');
     this.outbox = ledger.nonModelOutbox();
-    this.meter = new NonModelUsageMeter(ledger, this.outbox, now);
+    this.meter = new (class extends NonModelUsageMeter {
+      override record(input: NonModelUsageEvent) {
+        return options.admit ? options.admit(() => super.record(input)) : super.record(input);
+      }
+    })(ledger, this.outbox, now);
     this.flusher = new UsageOutboxFlusher<NonModelUsageEvent>(
       this.outbox,
       // The primary ledger write is the only pending → recorded transition;

@@ -1,0 +1,336 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AgentRunService,
+  InMemoryRunStore,
+  LocalTrustedTarget,
+  buildExecutionBinding,
+  type ExecutionPrincipal,
+  type ModelClient
+} from '@keeco/agent-runtime';
+import { NativeAgentTools, type NativeAgentToolOptions } from '@keeco/execution-plane';
+
+const principal: ExecutionPrincipal = {
+  tenantId: 'local',
+  workspaceId: 'default',
+  subject: { kind: 'user', id: 'owner' },
+  source: 'http-session',
+  delegatedBy: null
+};
+function setup(
+  model: ModelClient,
+  store = new InMemoryRunStore(),
+  options: Omit<NativeAgentToolOptions, 'store'> = {}
+) {
+  const target = new NativeAgentTools({ ...options, store });
+  const service = new AgentRunService({
+    store,
+    scope: principal,
+    authority: 'test',
+    targets: [new LocalTrustedTarget(model, []), target],
+    resolver: {
+      async resolveForSubmission({ submission }) {
+        return {
+          ok: true,
+          binding: buildExecutionBinding({
+            principal,
+            agent: null,
+            model: null,
+            tools: (submission.tools ?? []).map((capability) => ({
+              capability,
+              capabilityVersion: '1.0.0',
+              plugin: null,
+              operations: []
+            })),
+            skills: [],
+            budget: { maxCalls: 20, maxAttemptsPerCall: 2, runDeadlineMs: 60000 },
+            compilerVersion: 'test/v1',
+            targetRequirements: {
+              networkPolicy: null,
+              deploymentTarget: null,
+              sandboxProvider: null
+            }
+          })
+        };
+      }
+    },
+    revalidator: {
+      async revalidateForDispatch() {
+        return { ok: true };
+      }
+    }
+  });
+  return { store, service, target };
+}
+
+describe('native Agent tools through the execution ledger', () => {
+  it('passes the sealed actor to the web owner and aborts its work before closing', async () => {
+    let started!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let step = 0;
+    let aborted = false;
+    const { service, target } = setup(
+      {
+        id: 'web-model',
+        async generate() {
+          return step++ === 0
+            ? {
+                content: null,
+                toolCalls: [{ id: 'search', name: 'web.search', arguments: '{"query":"topic"}' }]
+              }
+            : { content: 'stopped', toolCalls: [] };
+        }
+      },
+      new InMemoryRunStore(),
+      {
+        web: () => ({
+          async search(actor, input, signal) {
+            expect(actor).toEqual({
+              tenantId: principal.tenantId,
+              workspaceId: principal.workspaceId,
+              subject: principal.subject
+            });
+            expect(input).toEqual({ query: 'topic' });
+            started();
+            return new Promise((_resolve, reject) => {
+              signal!.addEventListener(
+                'abort',
+                () => {
+                  aborted = true;
+                  reject(signal!.reason);
+                },
+                { once: true }
+              );
+            });
+          },
+          async fetch() {
+            throw new Error('not expected');
+          }
+        })
+      }
+    );
+    await service.submit(
+      { idempotencyKey: 'web-owner', prompt: 'search', tools: ['web.search'] },
+      { principal }
+    );
+    const dispatch = service.dispatchAll();
+    await ready;
+    await target.close();
+    expect(aborted).toBe(true);
+    expect(target.capabilities).toEqual([]);
+    await dispatch;
+  });
+  it('records a plan, reads its durable result and exposes only sealed capabilities', async () => {
+    let step = 0;
+    const model: ModelClient = {
+      id: 'scripted-test',
+      async generate(request) {
+        if (step++ === 0) {
+          expect(request.tools.map((tool) => tool.id)).toEqual([
+            'agent.plan',
+            'agent.capabilities'
+          ]);
+          return {
+            content: null,
+            toolCalls: [
+              {
+                id: 'plan-write',
+                name: 'agent.plan',
+                arguments: JSON.stringify({
+                  steps: [{ text: 'Inspect sources', status: 'in_progress' }]
+                })
+              }
+            ]
+          };
+        }
+        if (step === 2)
+          return {
+            content: null,
+            toolCalls: [{ id: 'plan-read', name: 'agent.plan', arguments: '{}' }]
+          };
+        const result = request.transcript.filter((entry) => entry.role === 'tool').at(-1);
+        expect(JSON.parse(result!.content)).toEqual({
+          steps: [{ text: 'Inspect sources', status: 'in_progress' }]
+        });
+        return { content: 'finished', toolCalls: [] };
+      }
+    };
+    const { service, store } = setup(model);
+    const submitted = await service.submit(
+      {
+        idempotencyKey: 'native-plan',
+        prompt: 'Inspect and report',
+        tools: ['agent.plan', 'agent.capabilities']
+      },
+      { principal }
+    );
+    if (submitted.outcome !== 'created') throw new Error('submission failed');
+    await service.dispatchAll();
+    expect((await store.getRun(submitted.run.id))?.status).toBe('succeeded');
+    expect(
+      (await store.listCalls(submitted.run.id)).filter((call) => call.capabilityId === 'agent.plan')
+    ).toHaveLength(2);
+  });
+
+  it('rejects model-supplied identity instead of accepting another actor', async () => {
+    let step = 0;
+    const { service, store } = setup({
+      id: 'forgery-test',
+      async generate(request) {
+        if (step++ === 0)
+          return {
+            content: null,
+            toolCalls: [{ id: 'forged', name: 'agent.plan', arguments: '{"tenantId":"other"}' }]
+          };
+        expect(
+          request.transcript.some(
+            (entry) => entry.role === 'tool' && entry.content.includes('tenantId')
+          )
+        ).toBe(true);
+        return { content: 'refused', toolCalls: [] };
+      }
+    });
+    const submitted = await service.submit(
+      { idempotencyKey: 'native-forged', prompt: 'test', tools: ['agent.plan'] },
+      { principal }
+    );
+    if (submitted.outcome !== 'created') throw new Error('submission failed');
+    await service.dispatchAll();
+    const call = (await store.listCalls(submitted.run.id)).find((entry) => entry.kind === 'tool');
+    expect(call?.status).toBe('failed');
+    expect(call?.result).toBeNull();
+  });
+
+  it('withdraws native capabilities when their owner closes', () => {
+    const target = new NativeAgentTools({ store: new InMemoryRunStore() });
+    expect(target.canExecute('agent.result')).toBe(true);
+    target.close();
+    expect(target.describeCapability('agent.result')).toBeNull();
+    expect(target.capabilities).toEqual([]);
+  });
+
+  it('keeps large results intact in the ledger and reads their continuation by call identity', async () => {
+    let step = 0;
+    let expected = '';
+    let sourceId = '';
+    const model: ModelClient = {
+      id: 'result-test',
+      async generate(request) {
+        if (step++ === 0) {
+          const steps = Array.from({ length: 25 }, (_, n) => ({
+            text: `${n}:` + 'x'.repeat(900),
+            status: 'pending'
+          }));
+          expected = JSON.stringify({ steps });
+          return {
+            content: null,
+            toolCalls: [
+              { id: 'large-plan', name: 'agent.plan', arguments: JSON.stringify({ steps }) }
+            ]
+          };
+        }
+        const text = request.transcript.filter((entry) => entry.role === 'tool').at(-1)!.content;
+        if (step === 2) {
+          const excerpt = JSON.parse(text);
+          expect(excerpt.kind).toBe('tool-result-excerpt');
+          expect(excerpt.totalCharacters).toBe(expected.length);
+          expect(excerpt.content).toBe(expected.slice(0, 12000));
+          sourceId = excerpt.callId;
+          return {
+            content: null,
+            toolCalls: [
+              {
+                id: 'continue',
+                name: 'agent.result',
+                arguments: JSON.stringify({
+                  callId: sourceId,
+                  offset: excerpt.nextOffset,
+                  maxCharacters: 1000
+                })
+              }
+            ]
+          };
+        }
+        expect(JSON.parse(text)).toMatchObject({
+          content: expected.slice(12000, 13000),
+          nextOffset: 13000
+        });
+        return { content: 'read', toolCalls: [] };
+      }
+    };
+    const { service, store } = setup(model);
+    const submitted = await service.submit(
+      { idempotencyKey: 'large-result', prompt: 'test', tools: ['agent.plan', 'agent.result'] },
+      { principal }
+    );
+    if (submitted.outcome !== 'created') throw new Error('submission failed');
+    await service.dispatchAll();
+    const calls = await store.listCalls(submitted.run.id);
+    expect(JSON.stringify(calls.find((call) => call.id === sourceId)?.result)).toBe(expected);
+    expect((await store.getRun(submitted.run.id))?.status).toBe('succeeded');
+  });
+
+  it('refuses result reads from another run even for the same user', async () => {
+    const store = new InMemoryRunStore();
+    let firstStep = 0;
+    const first = setup(
+      {
+        id: 'source',
+        async generate() {
+          return firstStep++ === 0
+            ? {
+                content: null,
+                toolCalls: [
+                  {
+                    id: 'write',
+                    name: 'agent.plan',
+                    arguments: '{"steps":[{"text":"private task fact","status":"pending"}]}'
+                  }
+                ]
+              }
+            : { content: 'done', toolCalls: [] };
+        }
+      },
+      store
+    );
+    const source = await first.service.submit(
+      { idempotencyKey: 'source', prompt: 'source', tools: ['agent.plan'] },
+      { principal }
+    );
+    if (source.outcome !== 'created') throw new Error('submission failed');
+    await first.service.dispatchAll();
+    const sourceCall = (await store.listCalls(source.run.id)).find((call) => call.kind === 'tool')!;
+    let step = 0;
+    const second = setup(
+      {
+        id: 'reader',
+        async generate() {
+          return step++ === 0
+            ? {
+                content: null,
+                toolCalls: [
+                  {
+                    id: 'read',
+                    name: 'agent.result',
+                    arguments: JSON.stringify({ callId: sourceCall.id })
+                  }
+                ]
+              }
+            : { content: 'done', toolCalls: [] };
+        }
+      },
+      store
+    );
+    const target = await second.service.submit(
+      { idempotencyKey: 'reader', prompt: 'read', tools: ['agent.result'] },
+      { principal }
+    );
+    if (target.outcome !== 'created') throw new Error('submission failed');
+    await second.service.dispatchAll();
+    const attempted = (await store.listCalls(target.run.id)).find((call) => call.kind === 'tool')!;
+    expect(attempted.status).toBe('failed');
+    expect(attempted.error?.message).toContain('tool_result_not_found');
+    expect(attempted.result).toBeNull();
+  });
+});

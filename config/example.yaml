@@ -18,6 +18,14 @@ runtime:
   # Local-trusted tenant/workspace scope until real authentication arrives (S2).
   tenantId: local
   workspaceId: default
+  # API and worker share these context limits. Token count is a conservative
+  # UTF-8 estimate including tool schemas and immutable skill instructions.
+  # context:
+  #   maxCharacters: 65536
+  #   summaryCharacters: 4096
+  #   maxInputTokens: 65536
+  #   reservedOutputTokens: 8192
+  #   contributorTimeoutMs: 10000
 # Enable explicitly to use the isolated development PostgreSQL service.
 # Tables live inside the configured schema only — safe even when the database
 # is shared with an existing system (its public tables stay untouched).

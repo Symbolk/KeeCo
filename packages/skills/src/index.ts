@@ -14,3 +14,8 @@ export { PgSkillStore } from './pg.js';
 export { SkillImportService } from './import.js';
 export type { SkillImportRequest } from './import.js';
 export * from './publication.js';
+export * from './optimization/types.js';
+export * from './optimization/store.js';
+export * from './optimization/service.js';
+export * from './optimization/plugin.js';
+export * from './optimization/admin.js';

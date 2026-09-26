@@ -68,6 +68,40 @@ afterEach(() => {
 });
 
 describe('CollaborationWorkspaceHeader', () => {
+  it('switches between chat and trajectory without changing workspace ownership', () => {
+    const onWorkspaceChange = vi.fn();
+    const onConversationModeChange = vi.fn();
+    render(
+      <CollaborationWorkspaceHeader
+        title="协作"
+        collaboratorCount={1}
+        collaboratorsOpen={false}
+        citationsOpen={false}
+        workspace="messages"
+        conversationMode="trajectory"
+        usageOpen={false}
+        artifactsCount={0}
+        citationsCount={0}
+        memoriesCount={0}
+        searchItems={[]}
+        onToggleCollaborators={vi.fn()}
+        onToggleCitations={vi.fn()}
+        onWorkspaceChange={onWorkspaceChange}
+        onConversationModeChange={onConversationModeChange}
+        onToggleUsage={vi.fn()}
+        onSearchSelect={vi.fn()}
+        onCopy={vi.fn()}
+        onOpenSettings={vi.fn()}
+      />
+    );
+    const tabs = screen.getByRole('navigation', { name: '协作视图' });
+    expect(within(tabs).getByRole('button', { name: '过程' }).getAttribute('aria-current')).toBe(
+      'page'
+    );
+    fireEvent.click(within(tabs).getByRole('button', { name: '聊天' }));
+    expect(onWorkspaceChange).toHaveBeenCalledWith('messages');
+    expect(onConversationModeChange).toHaveBeenCalledWith('chat');
+  });
   it('keeps an actionable authorization reminder outside the composer', () => {
     const onOpen = vi.fn();
     const header = renderHeader({ pendingApproval: { title: '授权创建 DOCX？', onOpen } });
@@ -144,13 +178,11 @@ describe('CollaborationWorkspaceHeader', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent)
-    ).toEqual(['协作成员', '资料', '能力', '记忆', '运行记录', '用量与成本', '协作设置', '复制']);
+    ).toEqual(['协作成员', '资料', '记忆', '运行记录', '用量与成本', '协作设置', '复制']);
 
-    fireEvent.click(within(menu).getByRole('menuitem', { name: '能力' }));
-    expect(onWorkspaceChange).toHaveBeenCalledWith('plugins');
+    expect(within(menu).queryByRole('menuitem', { name: '能力' })).toBeNull();
 
-    openMoreMenu(header);
-    fireEvent.click(screen.getByRole('menuitem', { name: '资料' }));
+    fireEvent.click(within(menu).getByRole('menuitem', { name: '资料' }));
     fireEvent.click(within(header).getByRole('button', { name: '更多' }));
     fireEvent.click(screen.getByRole('menuitem', { name: '用量与成本' }));
     fireEvent.click(within(header).getByRole('button', { name: '更多' }));

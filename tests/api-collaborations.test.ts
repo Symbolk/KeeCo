@@ -236,6 +236,7 @@ describe('collaboration API', () => {
       'run.planning',
       'run.queued',
       'run.started',
+      'output.delta',
       'run.succeeded'
     ]);
     expect(page.head).toBe(page.events.length);

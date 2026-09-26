@@ -1,4 +1,4 @@
-import type { AgentPluginView, TenantSkillView } from '@tlaic/shared/api';
+import type { AgentPluginView } from '@tlaic/shared/api';
 import type {
   WorkflowSpec,
   ConditionBranch,
@@ -31,7 +31,7 @@ export interface WorkflowPluginResource {
   projectId: string;
   name: string;
   description: string;
-  kind: 'plugin' | 'skill' | 'native';
+  kind: 'plugin' | 'native';
   operations: string[];
   revisionDigest: string;
   plugin?: {
@@ -173,14 +173,12 @@ export interface WorkflowStructuredJoinBinding {
 }
 
 export function buildWorkflowPluginResources(
-  plugins: readonly AgentPluginView[],
-  skills: readonly TenantSkillView[]
+  plugins: readonly AgentPluginView[]
 ): WorkflowPluginResource[] {
-  return [...packagePluginResources(plugins), ...skillPluginResources(skills)].sort(
-    (left, right) => {
-      if (left.kind !== right.kind) return left.kind === 'plugin' ? -1 : 1;
-      return left.name.localeCompare(right.name, 'zh-CN');
-    }
+  // A Skill publication is an instruction dependency, not a callable Plugin
+  // definition. GraphPlan requires every PluginCall binding to pin a plugin.
+  return packagePluginResources(plugins).sort((left, right) =>
+    left.name.localeCompare(right.name, 'zh-CN')
   );
 }
 
@@ -515,6 +513,9 @@ export function bindWorkflowPluginDependency(
   const dependencyId = normalizePortableId(binding.projectId);
   const bindingId = normalizePortableId(`${binding.kind}-${binding.projectId}`);
   const revisionDigest = binding.revisionDigest.trim();
+  if (binding.kind !== 'plugin' && binding.kind !== 'native') {
+    throw new Error('工作流节点只能绑定可调用插件');
+  }
   if (!dependencyId || !bindingId) throw new Error('插件引用不能为空');
   if (!validRevisionDigest(revisionDigest)) {
     throw new Error('插件版本摘要无效');
@@ -1130,32 +1131,6 @@ function packagePluginResources(plugins: readonly AgentPluginView[]) {
           componentKey: plugin.componentKey,
           definitionRevisionDigest: plugin.definitionRevisionDigest
         }
-      }
-    ];
-  });
-}
-
-function skillPluginResources(skills: readonly TenantSkillView[]) {
-  return skills.flatMap((project): WorkflowPluginResource[] => {
-    const dependencyId = normalizePortableId(project.id);
-    const bindingId = normalizePortableId(`skill-${project.id}`);
-    const revisionDigest = project.latestRevisionDigest?.trim() ?? '';
-    const runnable =
-      project.status === 'active' &&
-      project.latestRevisionStatus === 'ready' &&
-      !project.latestRevisionRevoked &&
-      validRevisionDigest(revisionDigest);
-    if (!runnable || !dependencyId || !bindingId) return [];
-    return [
-      {
-        bindingId,
-        dependencyId,
-        projectId: project.id,
-        name: project.name,
-        description: project.description,
-        kind: 'skill',
-        operations: normalizePluginOperations(project.operations),
-        revisionDigest
       }
     ];
   });

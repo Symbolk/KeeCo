@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  agentMarketLaunchPath,
   isMarketAuthoringPath,
   isMarketFocusedSurfacePath,
   isMarketPath,
@@ -44,6 +43,9 @@ describe('marketRoutes', () => {
     expect(marketPluginHref('same-key', 'partner')).toBe(
       '/market/plugin?id=same-key&sourceId=partner'
     );
+    expect(marketPluginHref('standard-skill', 'agent-plugins', 'pkg-v1')).toBe(
+      '/market/plugin?id=standard-skill&sourceId=agent-plugins&packageId=pkg-v1'
+    );
     expect(marketAgentEditorHref('agent/1')).toBe('/market/agent?id=agent%2F1');
     expect(marketAgentEditorHref()).toBe('/market/agent');
     expect(marketWorkflowEditorHref('wf/01')).toBe('/market/workflow?id=wf%2F01');
@@ -52,18 +54,13 @@ describe('marketRoutes', () => {
     expect(marketplaceTabFromKey('models')).toBe('models');
     expect(marketplaceTabFromKey('plugins')).toBe('plugins');
     expect(marketplaceTabFromKey('workflows')).toBe('workflows');
+    expect(marketplaceTabFromKey('agents')).toBe('agents');
     expect(marketplaceTabFromKey('unknown')).toBe('agents');
   });
 
-  it('places the user plugin library beside the model catalog', () => {
+  it('shows every catalog tab in the market', () => {
     const keys = marketplaceTabs.map((tab) => tab.key);
     expect(keys).toEqual(['agents', 'models', 'plugins', 'skills', 'workflows']);
-  });
-
-  it('keeps agent launch under the agents catalog', () => {
-    expect(agentMarketLaunchPath('tenant agent/01')).toBe(
-      '/market/agents/launch?id=tenant%20agent%2F01'
-    );
   });
 
   it('recognizes the market tree', () => {

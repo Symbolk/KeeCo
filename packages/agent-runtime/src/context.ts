@@ -1,5 +1,6 @@
 import type { DriverTranscriptEntry } from './domain/driver.js';
 import type { ExecutionPrincipal } from './execution/binding.js';
+import type { ModelToolSpec } from './execution/model.js';
 
 /** Server-issued public context identity; never accepted from RunSubmit wire. */
 export interface RunContextReference {
@@ -35,6 +36,12 @@ export interface AgentContextAssemblyRequest {
    * shapes them, it never invents or fetches content itself.
    */
   skills?: readonly AgentSkillInstruction[];
+  /** Server-owned facts for authorized context contributors; never model arguments. */
+  principal?: ExecutionPrincipal | null;
+  scope?: { readonly tenantId: string; readonly workspaceId: string };
+  reference?: RunContextReference;
+  tools?: readonly ModelToolSpec[];
+  signal?: AbortSignal;
 }
 
 export interface AgentContextAssembly {
@@ -50,6 +57,9 @@ export interface AgentContextAssembly {
   sourceCharacterCount: number;
   assembledCharacterCount: number;
   strategyVersion: string;
+  contributions?: readonly { id: string; version: string; digest: string; characters: number }[];
+  /** Conservative estimate, not provider-reported usage. */
+  estimatedInputTokens?: number;
 }
 
 /**

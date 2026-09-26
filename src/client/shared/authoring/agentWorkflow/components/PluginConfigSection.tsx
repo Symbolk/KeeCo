@@ -89,6 +89,11 @@ function bindingIdFor(kind: PluginSource, projectId: string) {
 }
 
 function selectedPluginIds(spec: AgentSpec, kind: PluginSource) {
+  if (kind === 'skill') {
+    return spec.dependencyRequirements
+      .filter((dependency) => dependency.kind === 'skill')
+      .map((dependency) => dependency.id);
+  }
   const prefix = `${kind}-`;
   return spec.pluginBindings
     .filter((binding) => binding.id.startsWith(prefix))
@@ -121,20 +126,53 @@ function pluginResource(item: AgentPluginView): PluginCatalogResource {
 }
 
 function skillResource(item: TenantSkillView): PluginCatalogResource {
-  const dependencyId =
-    normalizeDependencyId(item.key ?? item.id) ||
-    item.key?.trim().toLowerCase() ||
-    item.id.toLowerCase();
   return {
     projectId: item.id,
-    dependencyId,
+    dependencyId: item.id,
     name: item.name,
     description: item.description,
     operations: item.operations ?? [],
-    revisionDigest: item.latestRevisionDigest,
-    available: !item.latestRevisionRevoked && Boolean(item.latestRevisionDigest),
+    revisionDigest: item.latestPublicationDigest,
+    available:
+      item.status === 'active' &&
+      item.latestRevisionStatus === 'ready' &&
+      !item.latestRevisionRevoked &&
+      Boolean(item.latestPublicationDigest),
     catalogSource: item.catalogSource
   };
+}
+
+function applySkillSelection(
+  spec: AgentSpec,
+  selectedIds: string[],
+  projects: PluginCatalogResource[]
+): AgentSpec {
+  const selected = selectedIds.flatMap((id) => {
+    const project = projects.find((candidate) => candidate.projectId === id);
+    const existing = spec.dependencyRequirements.find(
+      (dependency) => dependency.kind === 'skill' && dependency.id === id
+    );
+    if (existing) return [existing];
+    return project?.available && project.revisionDigest
+      ? [{ id: project.projectId, kind: 'skill' as const, revisionDigest: project.revisionDigest }]
+      : [];
+  });
+  // Older drafts represented Skills as plugin tools. Drop that invalid binding
+  // when the user changes the Skill selection; Skills are instruction pins.
+  const legacyBindings = spec.pluginBindings.filter((binding) => binding.id.startsWith('skill-'));
+  const legacyIds = new Set(legacyBindings.map((binding) => binding.pluginDependencyId));
+  return applyConversationalPluginBindings({
+    ...spec,
+    pluginBindings: spec.pluginBindings.filter((binding) => !binding.id.startsWith('skill-')),
+    dependencyRequirements: [
+      ...spec.dependencyRequirements.filter(
+        (dependency) =>
+          dependency.kind !== 'skill' &&
+          !(dependency.kind === 'plugin' && legacyIds.has(dependency.id))
+      ),
+      ...selected
+    ]
+  });
 }
 
 function projectByDependencyId(projects: PluginCatalogResource[], dependencyId: string) {
@@ -364,18 +402,15 @@ export function PluginConfigSection({
       void message.warning('该插件还没有可用版本');
       return;
     }
-    const dependencyId = project.dependencyId;
+    const dependencyId = picker.kind === 'skill' ? project.projectId : project.dependencyId;
     const current = picker.kind === 'plugin' ? selectedPackagePluginIds : skillIds;
     const next = current.includes(dependencyId)
       ? current.filter((id) => id !== dependencyId)
       : [...current, dependencyId];
     onChange(
-      applyPluginSelection(
-        spec,
-        picker.kind,
-        next,
-        picker.kind === 'plugin' ? pluginProjects : skillProjects
-      )
+      picker.kind === 'skill'
+        ? applySkillSelection(spec, next, skillProjects)
+        : applyPluginSelection(spec, 'plugin', next, pluginProjects)
     );
   }
 
@@ -384,6 +419,45 @@ export function PluginConfigSection({
     projects: PluginCatalogResource[],
     options?: { empty?: boolean; emptyLabel?: string; label?: 'name' | 'id' }
   ) {
+    if (kind === 'skill') {
+      const dependencies = spec.dependencyRequirements.filter((item) => item.kind === 'skill');
+      if (dependencies.length === 0) {
+        if (options?.empty === false) return null;
+        return (
+          <Text type="secondary" className="agent-plugin-empty">
+            {options?.emptyLabel ?? '尚未添加技能'}
+          </Text>
+        );
+      }
+      return (
+        <Space wrap size={[6, 6]} className="agent-plugin-selected">
+          {dependencies.map((dependency) => {
+            const project = projectByDependencyId(projects, dependency.id);
+            return (
+              <Tag
+                key={dependency.id}
+                color="purple"
+                closable={!disabled}
+                title={dependency.id}
+                onClose={() =>
+                  onChange(
+                    applySkillSelection(
+                      spec,
+                      skillIds.filter((id) => id !== dependency.id),
+                      skillProjects
+                    )
+                  )
+                }
+              >
+                {options?.label === 'id'
+                  ? dependency.id
+                  : pluginDisplayName('skill', dependency.id, project)}
+              </Tag>
+            );
+          })}
+        </Space>
+      );
+    }
     const bindings = spec.pluginBindings.filter((binding) => binding.id.startsWith(`${kind}-`));
     if (bindings.length === 0) {
       if (options?.empty === false) return null;
@@ -457,7 +531,7 @@ export function PluginConfigSection({
     const Icon = kind === 'plugin' ? Puzzle : Sparkles;
     const title = kind === 'plugin' ? '插件' : '技能';
     const description =
-      kind === 'plugin' ? '让智能体调用外部插件来实现复杂功能' : '让智能体调用技能完成专项任务';
+      kind === 'plugin' ? '让智能体调用外部插件来实现复杂功能' : '为智能体提供专项技能指令';
     if (layout === 'compact') {
       return (
         <div className="agent-plugin-compact-row" key={kind}>

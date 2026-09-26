@@ -34,7 +34,12 @@ import {
   type ApprovalDecisionInput,
   type ApprovalDecisionResult
 } from '../domain/approval.js';
-import { assertTransition, driverCommitBudgetExceeded, driverCommitRefusal } from './port.js';
+import {
+  assertTransition,
+  driverCommitBudgetExceeded,
+  driverCommitRefusal,
+  RunCompositionAdmissionError
+} from './port.js';
 
 interface RunRow extends QueryResultRow {
   id: string;
@@ -44,6 +49,8 @@ interface RunRow extends QueryResultRow {
   idempotency_key: string;
   idempotency_digest: string;
   binding: unknown;
+  composition_publication_id: string | null;
+  composition_generation: string | number | null;
   status: RunRecord['status'];
   input: RunRecord['input'];
   output: string | null;
@@ -119,6 +126,13 @@ const toRun = (row: RunRow): RunRecord => ({
   idempotencyKey: row.idempotency_key,
   idempotencyDigest: row.idempotency_digest,
   binding: (row.binding as RunRecord['binding']) ?? null,
+  composition:
+    row.composition_generation === null
+      ? null
+      : {
+          publicationId: row.composition_publication_id,
+          generation: num(row.composition_generation)
+        },
   authority: row.authority,
   status: row.status,
   input: row.input,
@@ -192,7 +206,15 @@ const toEvent = (row: EventRow): RunEventRow => ({
  * between intent and dispatch leaves a consistent, recoverable ledger.
  */
 export class PgRunStore implements RunStore {
-  constructor(private readonly pool: Pool) {}
+  constructor(
+    private readonly pool: Pool,
+    private readonly compositionAdmission?: {
+      /** Same scope passed to PgCompositionPublicationStore.publish. */
+      scope: string;
+      /** Null denotes the unpublished static profile. */
+      localPublicationId: string | null;
+    }
+  ) {}
 
   private async withClient<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
@@ -249,12 +271,35 @@ export class PgRunStore implements RunStore {
 
   async submitRun(input: SubmitRunInput): Promise<SubmitOutcome> {
     return this.transaction(async (client) => {
+      let composition: { publicationId: string | null; generation: number } | null = null;
+      if (this.compositionAdmission) {
+        // Publisher takes the same transaction advisory lock before changing
+        // the head. Absence of a row is protected too: a concurrent first
+        // publication cannot slip between the read and Run insert.
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))', [
+          this.compositionAdmission.scope
+        ]);
+        const head = await client.query<{
+          publication_id: string;
+          generation: string | number;
+        }>('SELECT publication_id, generation FROM plugin_composition_heads WHERE scope = $1', [
+          this.compositionAdmission.scope
+        ]);
+        const published = head.rows[0];
+        const publicationId = published?.publication_id ?? null;
+        if (publicationId !== this.compositionAdmission.localPublicationId)
+          throw new RunCompositionAdmissionError();
+        composition = {
+          publicationId,
+          generation: published ? num(published.generation) : 0
+        };
+      }
       const inserted = await client.query<RunRow>(
         `INSERT INTO agent_runs (id, tenant_id, workspace_id, authority, idempotency_key, idempotency_digest,
            status, input, output, failure, budget, usage, lease_generation, barrier, driver_state, driver_version,
-           binding, created_at, updated_at)
+           binding, composition_publication_id, composition_generation, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7::jsonb, NULL, NULL, $8::jsonb, $9::jsonb, 1,
-           $10::jsonb, $11::jsonb, 0, $12::jsonb, $13, $13)
+           $10::jsonb, $11::jsonb, 0, $12::jsonb, $13, $14, $15, $15)
          ON CONFLICT (tenant_id, workspace_id, idempotency_key) DO NOTHING
          RETURNING *`,
         [
@@ -280,6 +325,8 @@ export class PgRunStore implements RunStore {
           JSON.stringify({ active: false, reason: null, targetCheckpointId: null }),
           JSON.stringify(null),
           input.binding === null ? null : JSON.stringify(input.binding),
+          composition?.publicationId ?? null,
+          composition?.generation ?? null,
           input.now
         ]
       );
@@ -635,6 +682,7 @@ export class PgRunStore implements RunStore {
     leaseTtlMs: number;
     now: Date;
     skipUnserviceable?: boolean;
+    canServeRun?: (run: RunRecord) => boolean;
     selectTarget?: (info: { call: CallRecord; run: RunRecord }) => {
       id: string;
       kind: 'local-trusted' | 'sandbox' | 'remote-device';
@@ -649,8 +697,11 @@ export class PgRunStore implements RunStore {
           `SELECT o.id, o.call_id, o.run_id FROM agent_outbox o
            JOIN agent_runs r ON r.id = o.run_id
            WHERE o.claimed = false AND NOT (o.id::text = ANY($1::text[]))
+             ${this.compositionAdmission ? 'AND r.composition_generation IS NOT NULL AND r.composition_publication_id IS NOT DISTINCT FROM $2' : ''}
            ORDER BY o.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`,
-          [skipped]
+          this.compositionAdmission
+            ? [skipped, this.compositionAdmission.localPublicationId]
+            : [skipped]
         );
         const entry = claimed.rows[0];
         if (!entry) return null;
@@ -669,6 +720,14 @@ export class PgRunStore implements RunStore {
         ).rows[0];
         const runRow = await this.loadRunForUpdate(client, entry.run_id);
         if (!callRow || !runRow) return null;
+        if (input.canServeRun && !input.canServeRun(toRun(runRow))) {
+          await client.query(
+            'UPDATE agent_outbox SET claimed = false, claimed_by = NULL, claimed_at = NULL WHERE id = $1',
+            [entry.id]
+          );
+          skipped.push(String(entry.id));
+          continue;
+        }
         if (
           callRow.status !== 'intended' ||
           runRow.status !== 'running' ||
@@ -1069,16 +1128,28 @@ export class PgRunStore implements RunStore {
 
   async listActiveRunIds(limit: number): Promise<string[]> {
     const result = await this.pool.query<{ id: string }>(
-      "SELECT id FROM agent_runs WHERE status IN ('pending', 'running', 'canceling') ORDER BY created_at, id LIMIT $1",
-      [limit]
+      `SELECT id FROM agent_runs WHERE status IN ('pending', 'running', 'canceling')
+         ${this.compositionAdmission ? 'AND composition_generation IS NOT NULL AND composition_publication_id IS NOT DISTINCT FROM $2' : ''}
+       ORDER BY created_at, id LIMIT $1`,
+      this.compositionAdmission ? [limit, this.compositionAdmission.localPublicationId] : [limit]
     );
     return result.rows.map((row) => row.id);
   }
 
-  async recoverExpired(input: { now: Date; limit: number }): Promise<RecoveryAction[]> {
+  async recoverExpired(input: {
+    now: Date;
+    limit: number;
+    canServeRun?: (run: RunRecord) => boolean;
+  }): Promise<RecoveryAction[]> {
     const candidates = await this.pool.query<{ id: string; run_id: string }>(
-      "SELECT id, run_id FROM agent_attempts WHERE status = 'in-flight' AND lease_expires_at <= $1 ORDER BY dispatched_at LIMIT $2",
-      [input.now, input.limit]
+      `SELECT a.id, a.run_id FROM agent_attempts a
+       JOIN agent_runs r ON r.id = a.run_id
+       WHERE a.status = 'in-flight' AND a.lease_expires_at <= $1
+         ${this.compositionAdmission ? 'AND r.composition_generation IS NOT NULL AND r.composition_publication_id IS NOT DISTINCT FROM $3' : ''}
+       ORDER BY a.dispatched_at LIMIT $2`,
+      this.compositionAdmission
+        ? [input.now, input.limit, this.compositionAdmission.localPublicationId]
+        : [input.now, input.limit]
     );
     const actions: RecoveryAction[] = [];
     for (const candidate of candidates.rows) {
@@ -1097,6 +1168,8 @@ export class PgRunStore implements RunStore {
         ).rows[0]!;
         const runRow = await this.loadRunForUpdate(client, attemptRow.run_id);
         if (!runRow) throw new Error('Ledger references missing run');
+        if (input.canServeRun && !input.canServeRun(toRun(runRow)))
+          return { action: 'skipped', runId: attemptRow.run_id };
         await client.query(
           "UPDATE agent_attempts SET status = 'stale', settled_at = $2 WHERE id = $1",
           [attemptRow.id, input.now]

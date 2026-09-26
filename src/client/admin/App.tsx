@@ -1,3 +1,8 @@
+import { useDesktopStyle } from '../shared/systemAppearance/preferences';
+import {
+  createSystemAppearanceTheme,
+  mergeSystemComponents
+} from '../shared/systemAppearance/tokens';
 import { App as AntApp, ConfigProvider, theme as antdTheme } from 'antd';
 import enUS from 'antd/locale/en_US';
 import jaJP from 'antd/locale/ja_JP';
@@ -148,6 +153,8 @@ const stockButtonTokens = {
  *   - 渲染当前路由的 Outlet
  */
 export default function AdminApp() {
+  const { style: systemStyle } = useDesktopStyle();
+  const systemTheme = createSystemAppearanceTheme(systemStyle);
   const { i18n } = useTranslation();
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => readStoredThemeMode());
   const [themePackageId, setThemePackageId] = useState<ThemePackageId>(() =>
@@ -260,36 +267,40 @@ export default function AdminApp() {
           controlHeightSM: 24,
           controlHeightLG: 32,
           fontFamily,
-          fontSize: fontSizePx
+          fontSize: fontSizePx,
+          ...systemTheme.token
         },
-        components: {
-          Card: {
-            headerBg: adminTokens.bgContainer,
-            headerFontSize: Math.max(13, fontSizePx + 1)
+        components: mergeSystemComponents(
+          {
+            Card: {
+              headerBg: adminTokens.bgContainer,
+              headerFontSize: Math.max(13, fontSizePx + 1)
+            },
+            Menu: {
+              // Keep sider/nav menus on the Ant Design default, independent of
+              // the 32px Button/controlHeight used by query and form actions.
+              controlHeight: 40,
+              itemHeight: 40,
+              itemBorderRadius: 8,
+              itemSelectedBg: 'var(--tlaic-color-primary-soft, var(--admin-color-primary-soft))',
+              itemSelectedColor:
+                'var(--tlaic-color-primary-on-soft, var(--admin-color-primary-on-soft))'
+            },
+            Table: {
+              headerBg: adminTokens.bgFill,
+              headerColor: adminTokens.textBody
+            },
+            Input: stockFormControlTokens,
+            InputNumber: stockFormControlTokens,
+            Select: stockFormControlTokens,
+            TreeSelect: stockFormControlTokens,
+            Cascader: stockFormControlTokens,
+            DatePicker: stockFormControlTokens,
+            Mentions: stockFormControlTokens,
+            Button: stockButtonTokens
           },
-          Menu: {
-            // Keep sider/nav menus on the Ant Design default, independent of
-            // the 32px Button/controlHeight used by query and form actions.
-            controlHeight: 40,
-            itemHeight: 40,
-            itemBorderRadius: 8,
-            itemSelectedBg: 'var(--tlaic-color-primary-soft, var(--admin-color-primary-soft))',
-            itemSelectedColor:
-              'var(--tlaic-color-primary-on-soft, var(--admin-color-primary-on-soft))'
-          },
-          Table: {
-            headerBg: adminTokens.bgFill,
-            headerColor: adminTokens.textBody
-          },
-          Input: stockFormControlTokens,
-          InputNumber: stockFormControlTokens,
-          Select: stockFormControlTokens,
-          TreeSelect: stockFormControlTokens,
-          Cascader: stockFormControlTokens,
-          DatePicker: stockFormControlTokens,
-          Mentions: stockFormControlTokens,
-          Button: stockButtonTokens
-        }
+          systemStyle
+        )
       }}
     >
       <AntApp>

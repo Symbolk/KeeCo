@@ -11,6 +11,7 @@ import { inflateRawSync } from 'node:zlib';
 import {
   FORMATS,
   docxEngine,
+  xlsxEngine,
   formatForFilename,
   isOfficeFormat,
   isSourceFormat,
@@ -103,7 +104,7 @@ function response(
   };
 }
 
-function sourceNameFromTitle(title: string, format: 'markdown' | 'text' | 'code'): string {
+function sourceNameFromTitle(title: string, format: OfficeFormat): string {
   if (format === 'code') {
     if (
       Buffer.byteLength(title, 'utf8') > 255 ||
@@ -618,13 +619,12 @@ export class OfficeService {
       }
       if (current.version !== 0) throw conflict();
       let content: Uint8Array;
-      let sourceName = '';
+      let sourceName: string;
       let format: OfficeFormat;
       let createdMetadata: unknown;
       if (operation === 'create') {
         const requested = String(args['format'] ?? 'pptx') as OfficeFormat;
-        if (requested === 'code')
-          sourceName = sourceNameFromTitle(String(args['title'] ?? ''), 'code');
+        sourceName = sourceNameFromTitle(String(args['title'] ?? ''), requested);
         const created = await compute({
           operation: 'create',
           format: requested,
@@ -634,8 +634,6 @@ export class OfficeService {
         content = created.document;
         format = requested;
         createdMetadata = created.metadata;
-        if (format === 'markdown' || format === 'text')
-          sourceName = sourceNameFromTitle(String(args['title'] ?? ''), format);
       } else {
         const attachment = await this.options.attachments.read(
           context.actor,
@@ -768,6 +766,27 @@ export class OfficeService {
           operation: 'inspect',
           content: source.content,
           ...(target ? { pdfTarget: JSON.stringify(target) } : {})
+        });
+        return response(source, format, result.metadata, {});
+      }
+      if (format === 'xlsx') {
+        if (
+          parsed.fields.has('sourceOffset') ||
+          parsed.fields.has('sourceSearch') ||
+          parsed.fields.has('offset') ||
+          parsed.fields.has('contentOffset') ||
+          parsed.fields.has('formulaDependencies')
+        )
+          throw invalidRequest();
+        const target = args['target'];
+        if (target !== undefined && !isPlainObject(target)) throw invalidRequest();
+        const search = args['textSearch'];
+        if (search !== undefined && typeof search !== 'string') throw invalidRequest();
+        const result = await computeForFormat({
+          operation: 'inspect',
+          content: source.content,
+          ...(target ? { sheetTarget: JSON.stringify(target) } : {}),
+          ...(search !== undefined ? { sheetSearch: search } : {})
         });
         return response(source, format, result.metadata, {});
       }
@@ -1359,6 +1378,44 @@ export class OfficeService {
       }
       return covered;
     }
+    if (format === 'code' || format === 'markdown' || format === 'text') {
+      const inspected = await compute({ operation: 'inspect', content: document.content });
+      const characters = isPlainObject(inspected.metadata)
+        ? inspected.metadata['characterCount']
+        : undefined;
+      if (typeof characters !== 'number' || !Number.isInteger(characters)) throw reviewScope();
+      for (const scope of covered) {
+        if (
+          scope.format !== format ||
+          !scopeMatchesRevision(scope, document) ||
+          !Number.isInteger(scope.startCharacter) ||
+          !Number.isInteger(scope.endCharacter) ||
+          scope.endCharacter! > characters
+        )
+          throw reviewScope();
+      }
+      return covered;
+    }
+    if (format === 'xlsx') {
+      const inspected = await compute({ operation: 'inspect', content: document.content });
+      const sheets = isPlainObject(inspected.metadata) ? inspected.metadata['sheets'] : undefined;
+      if (!Array.isArray(sheets)) throw reviewScope();
+      const ids = new Set(
+        sheets
+          .filter((sheet): sheet is Record<string, unknown> => isPlainObject(sheet))
+          .map((sheet) => sheet['sheetId'])
+          .filter((id): id is string => typeof id === 'string')
+      );
+      for (const scope of covered) {
+        if (
+          scope.format !== format ||
+          !scopeMatchesRevision(scope, document) ||
+          (scope.sheetId && !ids.has(scope.sheetId))
+        )
+          throw reviewScope();
+      }
+      return covered;
+    }
     // Slide membership: the scoped slide must exist, and elementIds must
     // belong to the scoped slide in the actual revision.
     const inspect = inspectDocument(openDocument(document.content, nodeHost()));
@@ -1636,12 +1693,19 @@ function capabilitiesView(): Record<string, unknown> {
       composable: descriptor.composable,
       creatable: descriptor.creatable,
       ...(descriptor.name === 'pptx' ? { commands: Object.keys(COMMAND_REGISTRY) } : {}),
-      ...(descriptor.name === 'docx' ? { commands: docxEngine.capabilities()['commands'] } : {}),
+      ...(descriptor.name === 'docx'
+        ? {
+            commands: docxEngine.capabilities()['commands'],
+            commandSchemas: docxEngine.capabilities()['commandSchemas'],
+            tableWorkflow: docxEngine.capabilities()['tableWorkflow']
+          }
+        : {}),
+      ...(descriptor.name === 'xlsx' ? { commands: xlsxEngine.capabilities()['commands'] } : {}),
       ...(isSourceFormat(descriptor.name) && descriptor.available
         ? { commands: ['patchSourceRange', 'replaceSourceText'] }
         : {})
     })),
-    note: 'PPTX, DOCX and source formats are available; XLSX and PDF engines are pending.'
+    note: 'PPTX, DOCX, XLSX and source formats are available; PDF remains pending. XLSX styling and sorting are not mounted.'
   };
 }
 

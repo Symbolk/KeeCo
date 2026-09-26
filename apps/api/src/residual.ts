@@ -1,6 +1,8 @@
 import { OrgSyncError, type OrgSyncService, type OrgSyncInput } from '@keeco/identity';
 import { SkillError, type SkillImportService, type SkillImportRequest } from '@keeco/skills';
 import { GatewaySecurityPolicyService } from '@keeco/model-gateway';
+import { newEntityId } from '@keeco/ids';
+import { z } from 'zod';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import {
@@ -28,6 +30,19 @@ export interface ResidualRouteOptions {
    */
   channelBindingIssuer?: {
     issue(actor: { tenantId: string; userId: string }, provider: string): Promise<string>;
+  } | null;
+  /**
+   * Production runtime-session launcher (legacy agent-center launch). Null
+   * keeps the bounded 503 until the execution plane is composed.
+   */
+  agentLauncher?: {
+    launch(
+      actor: { tenantId: string; userId: string },
+      agentId: string
+    ): Promise<
+      | { ok: true; view: Record<string, unknown> }
+      | { ok: false; status: number; code: string; message: string }
+    >;
   } | null;
 }
 
@@ -193,29 +208,78 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   });
 
   // ==================== misc self surface ====================
-  app.post('/api/self/v1/aaas/requests', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return reply.code(503).send({
-      error: { code: 'aaas_unavailable', message: 'The AaaS plane is not yet composed.' }
-    });
+  // AaaS agent request: durable product-feedback / agent-request record. The
+  // row is the request itself; no execution authority is implied.
+  const aaasRequestBodySchema = z.strictObject({
+    title: z.string().min(1).max(200),
+    description: z.string().min(1).max(10000),
+    category: z.string().min(1).max(120).optional(),
+    source: z.string().min(1).max(120).optional(),
+    contactEmail: z.string().email().max(320).optional()
   });
-
-  app.post('/api/self/v1/agent-center/agents/favorite/update', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return unavailable(reply);
+  app.post('/api/self/v1/aaas/requests', async (request, reply) => {
+    const actor = await auth(request, reply);
+    if (!actor) return reply;
+    const body = aaasRequestBodySchema.safeParse(request.body ?? {});
+    if (!body.success) {
+      return reply.code(400).send({
+        error: { code: 'invalid_request', message: 'A title and description are required.' }
+      });
+    }
+    const id = newEntityId();
+    const row = (
+      await pool.query<QueryResultRow>(
+        `INSERT INTO aaas_agent_requests
+           (id, tenant_id, user_id, title, description, category, source, contact_email)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING *`,
+        [
+          id,
+          actor.tenantId,
+          actor.userId,
+          body.data.title,
+          body.data.description,
+          body.data.category ?? '',
+          body.data.source ?? '',
+          body.data.contactEmail ?? ''
+        ]
+      )
+    ).rows[0]!;
+    return reply.code(201).send({
+      id: String(row['id']),
+      tenantId: String(row['tenant_id']),
+      userId: String(row['user_id']),
+      title: String(row['title']),
+      description: String(row['description']),
+      category: String(row['category']),
+      status: String(row['status']),
+      createdAt: new Date(String(row['created_at'])).toISOString(),
+      updatedAt: new Date(String(row['updated_at'])).toISOString()
+    });
   });
 
   app.post('/api/self/v1/agent-center/agents/launch', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return reply.code(503).send({
-      error: {
-        code: 'agent_launch_unavailable',
-        message: 'Agent launch requires the execution plane.'
-      }
-    });
+    const actor = await auth(request, reply);
+    if (!actor) return reply;
+    const launcher = options.agentLauncher ?? null;
+    if (!launcher)
+      return reply.code(503).send({
+        error: {
+          code: 'agent_launch_unavailable',
+          message: 'Agent launch requires the execution plane.'
+        }
+      });
+    const id = String((request.query as { id?: unknown }).id ?? '').trim();
+    if (id === '' || id.length > 120)
+      return reply
+        .code(400)
+        .send({ error: { code: 'invalid_request', message: 'Agent id is required.' } });
+    const result = await launcher.launch(actor, id);
+    if (!result.ok)
+      return reply
+        .code(result.status)
+        .send({ error: { code: result.code, message: result.message } });
+    return reply.send(result.view);
   });
 
   app.post('/api/self/v1/channel-bindings/issue', async (request, reply) => {

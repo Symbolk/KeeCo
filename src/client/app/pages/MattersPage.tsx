@@ -67,7 +67,7 @@ export default function MattersPage() {
           <h1>事项</h1>
           <p>找到正在推进的工作，把目标、成果与下一步留在一起。</p>
         </div>
-        <Link className="matters-start-link" to="/">
+        <Link className="matters-start-link" to="/agent">
           <SquarePen size={15} aria-hidden />
           发起协作
         </Link>
@@ -156,7 +156,7 @@ export default function MattersPage() {
               ) : cursor ? (
                 <Button onClick={() => movePage('')}>回到最新</Button>
               ) : (
-                <Link to="/">
+                <Link to="/agent">
                   发起协作 <ArrowUpRight size={14} aria-hidden />
                 </Link>
               )}

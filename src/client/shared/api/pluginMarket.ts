@@ -909,6 +909,12 @@ export const pluginMarketApi = {
       signal
     });
   },
+  findStandardPackageRevision(packageKey: string, packageId: string, signal?: AbortSignal) {
+    return apiGet<EnterpriseCatalogEntryLookup>('/api/v1/plugin-market/catalog/entry', {
+      query: { sourceNamespace: 'agent-plugins', packageKey, packageId },
+      signal
+    });
+  },
   listPluginSources(signal?: AbortSignal) {
     return apiGet<PluginSourcesPage>('/api/v1/plugin-market/sources', { signal });
   },

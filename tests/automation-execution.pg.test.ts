@@ -368,7 +368,7 @@ describePg('published automation through API and independent worker', () => {
       "UPDATE automation_runs SET available_at=now()-interval '1 second',lease_until=NULL WHERE task_id=$1",
       [task.id]
     );
-    worker = await composeExecutionWorker({ config, mountAutomation });
+    worker = await composeExecutionWorker({ context: new Context(), config, mountAutomation });
     expect(worker.automation).toBeTruthy();
     await worker.runOnce();
     await pool.query(
@@ -376,15 +376,16 @@ describePg('published automation through API and independent worker', () => {
       [task.id]
     );
     await worker.runOnce();
-    await until(
-      async () =>
-        (
-          await pool.query(
-            "SELECT 1 FROM automation_runs WHERE task_id=$1 AND status='succeeded'",
-            [task.id]
-          )
-        ).rowCount === 1
-    );
+    await until(async () => {
+      // A --once worker returns after dispatch, while the model call can still
+      // be settling. Drive another pass to reconcile that completed Run.
+      await worker!.runOnce();
+      const result = await pool.query(
+        "SELECT 1 FROM automation_runs WHERE task_id=$1 AND status='succeeded'",
+        [task.id]
+      );
+      return result.rowCount === 1;
+    });
     const after = (await pool.query('SELECT id,binding FROM agent_runs')).rows[0]!;
     expect(after).toEqual(before);
     expect(requests).toHaveLength(1);
@@ -397,7 +398,7 @@ describePg('published automation through API and independent worker', () => {
       )
     });
     expect((await pool.query('SELECT 1 FROM agent_executions')).rowCount).toBe(1);
-  });
+  }, 30_000);
 
   it.each(['prepare', 'start'] as const)(
     'a missing local executor during %s leaves the occurrence for a capable worker instead of settling failure',
@@ -405,7 +406,7 @@ describePg('published automation through API and independent worker', () => {
       const task = await create();
       await built!.app.close();
       built = undefined;
-      worker = await composeExecutionWorker({ config, mountAutomation });
+      worker = await composeExecutionWorker({ context: new Context(), config, mountAutomation });
       const store = new PgAutomationStore(pool, () => new Date(Date.now() + 2000));
       const unsupported = new NativeAutomationExecution({
         pool,
@@ -483,7 +484,7 @@ describePg('published automation through API and independent worker', () => {
     built = undefined;
     await pool.query("UPDATE identity_users SET status='disabled' WHERE id=$1", [userId]);
     await until(async () => Date.now() > due.getTime());
-    worker = await composeExecutionWorker({ config, mountAutomation });
+    worker = await composeExecutionWorker({ context: new Context(), config, mountAutomation });
     expect(worker.automation).toBeTruthy();
     await worker.runOnce();
     expect(

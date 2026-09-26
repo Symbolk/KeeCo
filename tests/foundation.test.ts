@@ -96,7 +96,8 @@ describe('official Cordis integration', () => {
   it('activates and releases the managed effect once on repeated close', async () => {
     const runtime = await createPlatformRuntime(10);
     cleanup.push(() => runtime.close());
-    expect(runtime.context.registry.size).toBe(3);
+    // Profile plugins plus the official Loader and the isolate helper it mounts.
+    expect(runtime.context.registry.size).toBe(5);
     expect(runtime.released).toBe(false);
     expect(runtime.agentContext.released).toBe(false);
     await Promise.all([runtime.close(), runtime.close()]);
@@ -128,7 +129,7 @@ describe('official Cordis integration', () => {
     await expect(createPlatformRuntime(0)).rejects.toThrow();
     const recovery = await createPlatformRuntime(10);
     cleanup.push(() => recovery.close());
-    expect(recovery.context.registry.size).toBe(3);
+    expect(recovery.context.registry.size).toBe(5);
     expect(recovery.released).toBe(false);
   });
 });

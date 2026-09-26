@@ -106,11 +106,7 @@ export function registerAgentCenterRoutes(
   app: FastifyInstance,
   options: AgentCenterRouteOptions
 ): void {
-  const listFor = async (
-    request: FastifyRequest,
-    reply: FastifyReply,
-    filter: (view: AgentView, userId: string) => boolean
-  ): Promise<unknown> => {
+  const listAgents = async (request: FastifyRequest, reply: FastifyReply): Promise<unknown> => {
     const principal = request.sessionPrincipal;
     if (!principal) return unauthorized(reply, request);
     const tenantId = principal.user.tenantId;
@@ -118,22 +114,13 @@ export function registerAgentCenterRoutes(
     const agents = (await options.service.listAgents(tenantId)).filter((agent) =>
       executableIds.has(agent.id)
     );
-    const userId = principal.user.id;
-    const data = agents.map(toAgentView).filter((view) => filter(view, userId));
+    const data = agents.map(toAgentView);
     return reply.send({ data, total: data.length, hasMore: false });
   };
 
-  app.get('/api/self/v1/agent-center/agents', async (request, reply) =>
-    listFor(request, reply, () => true)
-  );
-
-  app.get('/api/self/v1/agent-center/agents/mine', async (request, reply) =>
-    listFor(request, reply, (view, userId) => view.ownerUserId === userId)
-  );
-
-  app.get('/api/self/v1/agent-center/agents/discover', async (request, reply) =>
-    listFor(request, reply, () => true)
-  );
+  app.get('/api/self/v1/agent-center/agents', listAgents);
+  app.get('/api/self/v1/agent-center/agents/mine', listAgents);
+  app.get('/api/self/v1/agent-center/agents/discover', listAgents);
 
   app.get('/api/self/v1/agent-center/grants', async (request, reply) => {
     const principal = request.sessionPrincipal;

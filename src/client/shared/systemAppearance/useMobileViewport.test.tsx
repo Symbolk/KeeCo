@@ -46,3 +46,32 @@ it('uses CSS viewport units when VisualViewport is unavailable', () => {
   render(<Probe />);
   expect(document.documentElement.style.getPropertyValue('--mobile-viewport-height')).toBe('');
 });
+
+it('tracks keyboard panning and reopening without accepting transient zero heights', () => {
+  const viewport = Object.assign(new EventTarget(), { height: 800, offsetTop: 0, scale: 1 });
+  vi.stubGlobal('visualViewport', viewport);
+  vi.stubGlobal('innerHeight', 800);
+  const { unmount } = render(<Probe />);
+  const style = document.documentElement.style;
+  act(() => {
+    viewport.height = 350;
+    viewport.offsetTop = 180;
+    viewport.dispatchEvent(new Event('scroll'));
+  });
+  expect(style.getPropertyValue('--mobile-viewport-top')).toBe('180px');
+  expect(style.getPropertyValue('--mobile-viewport-height')).toBe('350px');
+  act(() => {
+    viewport.height = 0;
+    viewport.dispatchEvent(new Event('resize'));
+  });
+  expect(style.getPropertyValue('--mobile-viewport-height')).toBe('350px');
+  act(() => {
+    viewport.height = 800;
+    viewport.offsetTop = 0;
+    viewport.dispatchEvent(new Event('resize'));
+  });
+  expect(style.getPropertyValue('--mobile-viewport-top')).toBe('0px');
+  expect(style.getPropertyValue('--mobile-keyboard-inset')).toBe('0px');
+  unmount();
+  expect(style.getPropertyValue('--mobile-viewport-top')).toBe('');
+});

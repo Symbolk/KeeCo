@@ -68,6 +68,8 @@ export interface SessionInputView {
   id: string;
   inputSeq: number;
   kind: SessionInputKind;
+  text?: string;
+  attachmentVersionIds?: string[];
   status: SessionInputStatus;
   targetRunId: string | null;
   claim: unknown;

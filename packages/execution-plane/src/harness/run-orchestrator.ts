@@ -201,12 +201,17 @@ export class AgentRunOrchestrator {
    * lease — the persisted input waits for the next holder's claim-time
    * reconcile.
    */
-  async deliver(runId: string, inputId: string, text: string): Promise<boolean> {
+  async deliver(
+    runId: string,
+    inputId: string,
+    text: string,
+    mode: 'followup' | 'steer' = 'followup'
+  ): Promise<boolean> {
     const run = this.bridged.get(runId);
     if (!run) return false;
     const bridge = this.ensureBridge()?.bridge;
     if (!bridge) return false;
-    const status = await bridge.deliver(run, inputId, text);
+    const status = await bridge.deliver(run, inputId, text, mode);
     if (status === 'blocked-lost') return false;
     const callback = this.settlementCallbacks.get(runId);
     if (callback) this.armSettlement(runId, run, callback);

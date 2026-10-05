@@ -51,6 +51,8 @@ export interface DriverState {
   finalOutput: string | null;
   /** Durable adoption receipts, committed with the transcript under its version CAS. */
   adoptedSteers?: { inputId: string; text: string }[];
+  /** Accepted supplements awaiting an actual tool dispatch, without waking the loop. */
+  pendingSteers?: { inputId: string; text: string }[];
 }
 
 export const DRIVER_STATE_VERSION = 2;

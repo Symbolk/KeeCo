@@ -86,6 +86,7 @@ export interface UseSessionViewResult {
   stop: () => Promise<void>;
   resume: () => Promise<void>;
   withdraw: (inputId: string) => Promise<void>;
+  editQueued: (inputId: string, text: string) => Promise<void>;
   rename: (title: string) => Promise<void>;
   archive: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -653,12 +654,31 @@ export function useSessionView(sessionId: string | null): UseSessionViewResult {
           expectedControlRevision: state.session.controlRevision,
           inputId
         });
-      } catch {
-        // Claimed meanwhile: the refreshed page shows the truth.
+      } catch (error) {
+        void loadDetail();
+        throw error;
       }
       void loadDetail();
     },
     [sessionId, userId, state.session, loadDetail]
+  );
+
+  const editQueued = useCallback(
+    async (inputId: string, text: string) => {
+      if (!sessionId || !state.session) throw new Error('会话尚未就绪。');
+      try {
+        await sessionControl(sessionId, {
+          controlToken: `edit-${crypto.randomUUID()}`,
+          action: 'edit_queued',
+          expectedControlRevision: state.session.controlRevision,
+          inputId,
+          text
+        });
+      } finally {
+        void loadDetail();
+      }
+    },
+    [sessionId, state.session, loadDetail]
   );
 
   const rename = useCallback(
@@ -689,6 +709,7 @@ export function useSessionView(sessionId: string | null): UseSessionViewResult {
       stop,
       resume,
       withdraw,
+      editQueued,
       rename,
       archive,
       loadOlder,
@@ -704,6 +725,7 @@ export function useSessionView(sessionId: string | null): UseSessionViewResult {
       stop,
       resume,
       withdraw,
+      editQueued,
       rename,
       archive,
       loadDetail,

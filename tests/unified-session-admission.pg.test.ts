@@ -554,3 +554,45 @@ describePg('PgSessionAdmission (US03 admission, evidence, control)', () => {
     expect(accepted).toMatchObject({ outcome: 'accepted', inputSeq: 1 });
   });
 });
+
+describePg('queued input edits', () => {
+  it('preserves structured content, attachments and order, and replays an edit exactly once', async () => {
+    const c = await ctx();
+    const accepted = await c.admission.accept(
+      acceptInput(await newToken(c), {
+        kind: 'queue',
+        content: { text: 'before', extra: 'retain' },
+        attachmentVersionIds: ['attachment']
+      })
+    );
+    if (accepted.outcome !== 'accepted') throw new Error('Admission failed');
+    const before = await c.admission.getInput(scope, accepted.sessionId, accepted.inputId);
+    const intent = {
+      controlToken: 'queue-edit-test',
+      sessionId: accepted.sessionId,
+      tenantId: TENANT,
+      actorType: actor.type,
+      actorId: actor.id,
+      action: 'edit_queued' as const,
+      inputId: accepted.inputId,
+      text: 'after',
+      expectedControlRevision: accepted.controlRevision,
+      scope: 'session' as const,
+      now: new Date()
+    };
+    const result = await c.admission.applyControl(intent);
+    expect(result.outcome).toBe('edited');
+    expect(await c.admission.applyControl(intent)).toEqual(result);
+    expect(await c.admission.applyControl({ ...intent, text: 'different' })).toMatchObject({
+      outcome: 'rejected'
+    });
+    expect(await c.admission.getInput(scope, accepted.sessionId, accepted.inputId)).toMatchObject({
+      ...before,
+      content: { text: 'after', extra: 'retain' },
+      updatedAt: expect.any(Date)
+    });
+    expect(
+      await c.admission.applyControl({ ...intent, controlToken: 'queue-edit-stale' })
+    ).toMatchObject({ outcome: 'control_revision_conflict' });
+  });
+});

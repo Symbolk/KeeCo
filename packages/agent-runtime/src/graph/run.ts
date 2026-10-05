@@ -136,7 +136,10 @@ export class GraphRunDriver {
       // No implicit choice between parallel agents. Leave the input deferred
       // until its target is unambiguous, or let Session report target_settled.
       if (agents.length !== 1) return { outcome: 'run_not_driver' };
-      state.steers = [...(state.steers ?? []), { ...input, requestKey: agents[0]!.key }];
+      state.steers = [
+        ...(state.steers ?? []),
+        { ...input, requestKey: agents[0]!.key, ready: false }
+      ];
       // Revalidate the complete checkpoint, including its byte budget.
       const next = driver.rebase(state, run.leaseGeneration);
       const committed = await store.commitDriver({
@@ -151,7 +154,6 @@ export class GraphRunDriver {
         now: now()
       });
       if (committed.outcome !== 'committed') continue;
-      await this.step(runId);
       return { outcome: 'appended', runId };
     }
     return { outcome: 'steer_conflict' };

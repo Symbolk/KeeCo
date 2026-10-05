@@ -89,6 +89,7 @@ interface CorrelationRow {
 
 /** One `agent_run_inputs` row after migration 0153 (P05 three-state form). */
 interface RunInputRow {
+  readonly delivery_boundary: 'tool' | null;
   readonly input_id: string;
   readonly input_seq: number;
   readonly role: string;
@@ -576,6 +577,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
    * defect, not an update.
    */
   async recordRunInput(input: {
+    readonly deliveryBoundary?: 'tool';
     readonly runId: string;
     readonly inputId: string;
     readonly content: string;
@@ -587,24 +589,32 @@ export class PgRunLedgerPort implements RunLedgerPort {
       await client.query('SELECT id FROM agent_runs WHERE id = $1 FOR UPDATE', [input.runId]);
       const role = input.role ?? 'user';
       const inserted = await client.query<{ input_seq: number }>(
-        `INSERT INTO agent_run_inputs (run_id, input_id, role, content, input_seq)
-         VALUES ($1, $2, $3, $4, (SELECT COALESCE(MAX(input_seq), 0) + 1 FROM agent_run_inputs WHERE run_id = $1))
+        `INSERT INTO agent_run_inputs (run_id, input_id, role, content, delivery_boundary, input_seq)
+         VALUES ($1, $2, $3, $4, $5, (SELECT COALESCE(MAX(input_seq), 0) + 1 FROM agent_run_inputs WHERE run_id = $1))
          ON CONFLICT (run_id, input_id) DO NOTHING
          RETURNING input_seq`,
-        [input.runId, input.inputId, role, input.content]
+        [input.runId, input.inputId, role, input.content, input.deliveryBoundary ?? null]
       );
       if (inserted.rowCount === 1) {
         const inputSeq = inserted.rows[0]!.input_seq;
         await client.query('COMMIT');
-        return { created: true, inputSeq, role, content: input.content };
+        return {
+          created: true,
+          inputSeq,
+          role,
+          content: input.content,
+          ...(input.deliveryBoundary ? { deliveryBoundary: input.deliveryBoundary } : {})
+        };
       }
       const existing = await client.query<RunInputRow>(
-        `SELECT input_id, input_seq, role, content, session_event_seq, accepted_at, processed_at, processed_event_seq, legacy_processed_at, delivered_at, created_at
+        `SELECT input_id, input_seq, role, content, delivery_boundary, session_event_seq, accepted_at, processed_at, processed_event_seq, legacy_processed_at, delivered_at, created_at
          FROM agent_run_inputs WHERE run_id = $1 AND input_id = $2 FOR UPDATE`,
         [input.runId, input.inputId]
       );
       const row = existing.rows[0];
       if (!row) throw new Error(`run input ${input.inputId} vanished mid-transaction`);
+      if ((row.delivery_boundary ?? null) !== (input.deliveryBoundary ?? null))
+        throw new Error('run_input_delivery_boundary_conflict');
       if (row.role !== role || row.content !== input.content) {
         const conflict = row.role !== role ? 'role' : 'content';
         throw new RunInputConflictError({
@@ -653,7 +663,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
     try {
       await client.query('BEGIN');
       const inputRow = await client.query<RunInputRow>(
-        `SELECT input_id, input_seq, role, content, session_event_seq, accepted_at, processed_at, processed_event_seq, legacy_processed_at, delivered_at, created_at
+        `SELECT input_id, input_seq, role, content, delivery_boundary, session_event_seq, accepted_at, processed_at, processed_event_seq, legacy_processed_at, delivered_at, created_at
          FROM agent_run_inputs WHERE run_id = $1 AND input_id = $2 FOR UPDATE`,
         [input.runId, input.inputId]
       );
@@ -903,7 +913,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
   /** Read one run's inputs in inputSeq order (P05), with all three states. */
   async loadRunInputs(runId: string): Promise<readonly RunInputRecord[]> {
     const rows = await this.pool.query<RunInputRow>(
-      `SELECT input_id, input_seq, role, content, session_event_seq, accepted_at, processed_at, processed_event_seq, legacy_processed_at, delivered_at, created_at
+      `SELECT input_id, input_seq, role, content, delivery_boundary, session_event_seq, accepted_at, processed_at, processed_event_seq, legacy_processed_at, delivered_at, created_at
        FROM agent_run_inputs WHERE run_id = $1 ORDER BY input_seq, created_at, input_id`,
       [runId]
     );
@@ -912,6 +922,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
       inputSeq: row.input_seq,
       role: row.role,
       content: row.content,
+      ...(row.delivery_boundary === 'tool' ? { deliveryBoundary: 'tool' as const } : {}),
       ...(row.session_event_seq !== null ? { sessionEventSeq: row.session_event_seq } : {}),
       ...(row.accepted_at !== null ? { acceptedAt: row.accepted_at.toISOString() } : {}),
       ...(row.processed_at !== null && row.processed_event_seq !== null
@@ -961,6 +972,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
       inputSeq: row.input_seq,
       role: row.role,
       content: row.content,
+      ...(row.delivery_boundary === 'tool' ? { deliveryBoundary: 'tool' as const } : {}),
       ...(row.session_event_seq !== null ? { sessionEventSeq: row.session_event_seq } : {}),
       ...(processedAt !== null ? { processedAt: processedAt.toISOString() } : {}),
       ...((row.legacy_processed_at != null ||
@@ -1049,7 +1061,9 @@ export class PgRunLedgerPort implements RunLedgerPort {
       }
       const pendingInputs = await client.query(
         `SELECT 1 FROM agent_run_inputs
-        WHERE run_id = $1 AND (processed_at IS NULL OR processed_event_seq IS NULL) LIMIT 1`,
+        WHERE run_id = $1 AND (processed_at IS NULL OR processed_event_seq IS NULL)
+          AND (delivery_boundary IS DISTINCT FROM 'tool' OR session_event_seq IS NOT NULL)
+        LIMIT 1`,
         [runId]
       );
       if (pendingInputs.rowCount) {

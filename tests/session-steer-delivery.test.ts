@@ -38,6 +38,7 @@ it.each(['delivered', 'steer_not_supported'] as const)(
       compilerVersion: 'execution-binding-compiler/v1'
     });
     let entered = false;
+    let modelCalls = 0;
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -53,6 +54,7 @@ it.each(['delivered', 'steer_not_supported'] as const)(
           {
             id: 'test-model',
             generate: async () => {
+              modelCalls++;
               entered = true;
               await gate;
               return { content: 'completed', toolCalls: [] };
@@ -105,7 +107,8 @@ it.each(['delivered', 'steer_not_supported'] as const)(
       expect(await port.submitRun(input)).toEqual(expected);
       if (outcome === 'delivered')
         expect((await runStore.getRun(runId))?.driverState).toMatchObject({
-          adoptedSteers: [{ inputId: 'steer-input', text: '补充要求' }]
+          pendingSteers: [{ inputId: 'steer-input', text: '补充要求' }],
+          transcript: [{ role: 'user', content: 'initial' }]
         });
       else expect((await runStore.getRun(runId))?.driverState).not.toHaveProperty('adoptedSteers');
       expect(await runStore.listRuns(scope, { limit: 10 })).toHaveLength(1);
@@ -114,5 +117,7 @@ it.each(['delivered', 'steer_not_supported'] as const)(
       await draining;
       await runs.quiesce();
     }
+    expect(modelCalls).toBe(1);
+    expect((await runStore.getRun(runId))?.driverState).not.toHaveProperty('adoptedSteers');
   }
 );

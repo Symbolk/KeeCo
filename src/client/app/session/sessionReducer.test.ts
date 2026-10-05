@@ -645,3 +645,30 @@ describe('unified session view store', () => {
     expect(openQuestions(state)).toEqual([]);
   });
 });
+
+it('keeps queued and withdrawn messages out of the conversation but shows steers and claimed input', () => {
+  const queued = item('input:q', 'user_message', {
+    disposition: 'queued',
+    status: 'queued',
+    text: '排队'
+  });
+  const steer = item('input:s', 'user_message', {
+    status: 'accepted',
+    kind: 'steer',
+    text: '立即'
+  });
+  const removed = item('input:x', 'user_message', { status: 'withdrawn' });
+  let state = reduce([{ type: 'itemsLoaded', items: [queued, steer, removed] }]);
+  expect(orderedItems(state).map((entry) => entry.itemId)).toEqual(['input:s']);
+  state = sessionViewReducer(state, {
+    type: 'itemsLoaded',
+    items: [
+      {
+        ...queued,
+        revision: 2,
+        payload: { status: 'attached', disposition: 'queued', text: '已执行' }
+      }
+    ]
+  });
+  expect(orderedItems(state).map((entry) => entry.itemId)).toEqual(['input:q', 'input:s']);
+});

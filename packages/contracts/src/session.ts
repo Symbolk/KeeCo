@@ -165,11 +165,18 @@ export type SessionSnapshotMeta = z.infer<typeof sessionSnapshotMetaSchema>;
 
 // ---- Controls (T3) ------------------------------------------------------------
 
-export const sessionControlActionSchema = z.enum(['stop', 'continue', 'cancel_queued']);
+export const sessionControlActionSchema = z.enum([
+  'stop',
+  'continue',
+  'cancel_queued',
+  'edit_queued'
+]);
 export type SessionControlAction = z.infer<typeof sessionControlActionSchema>;
 
 export const sessionControlRequestSchema = z.strictObject({
   action: sessionControlActionSchema,
+  inputId: z.string().min(1).max(128).optional(),
+  text: z.string().trim().min(1).max(100_000).optional(),
   /** Server-issued control credential bound to the session revision. */
   controlToken: z.string().min(16).max(200),
   /** Optimistic concurrency against the session control revision. */

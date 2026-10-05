@@ -15,7 +15,7 @@ import { useDocumentCollaborationSync } from './DocumentCollaborationSync';
 
 import type { JSX } from 'react';
 import type { SessionExecutionOptions } from '@keeco/contracts';
-import { BookOpen, MessageSquarePlus, Plug, Sparkles } from 'lucide-react';
+import { BookOpen, Plug, Sparkles } from 'lucide-react';
 import { KnowledgeSourcePicker } from '../pages/knowledge/KnowledgeSourcePicker';
 
 import SubmissionRecovery from './SubmissionRecovery';
@@ -62,6 +62,7 @@ import {
 } from '@tlaic/shared/ui';
 import type { SessionAttachmentRef, SessionPluginSelection } from './types';
 import type { UseSessionViewResult } from './useSessionView';
+import { useMessageAppendMode } from '../../shared/systemAppearance/messageAppendMode';
 
 interface SessionComposerAdapterProps {
   scope: SessionDraftScope;
@@ -196,7 +197,6 @@ export default function SessionComposerAdapter({
       }
       return next.slice(-16);
     });
-    setSendMode('advance');
     if (officeAgentRequest.references.some((reference) => reference.annotations.length)) {
       setValue((current) => {
         if (current.trim()) return current;
@@ -232,7 +232,11 @@ export default function SessionComposerAdapter({
     },
     [operationScope]
   );
-  const [sendMode, setSendMode] = useState<'advance' | 'steer'>('advance');
+  const [appendMode] = useMessageAppendMode(userId);
+  const sendMode =
+    session.state.liveRun && !session.state.session?.dispatchPaused && appendMode === 'immediate'
+      ? 'steer'
+      : 'advance';
   const [executionOptions, setExecutionOptions] = useState<SessionExecutionOptions>({
     approvalMode: initialCapabilities.executionOptions.approvalMode ?? 'on_demand',
     thinkingEffort: initialCapabilities.executionOptions.thinkingEffort ?? 'standard',
@@ -270,7 +274,6 @@ export default function SessionComposerAdapter({
     setNotice(undefined);
     setPluginsOpen(false);
     setSkillsOpen(false);
-    setSendMode('advance');
   }, [scope, userId, setResourceReferences, setSelectedSkills]);
   // Each adapter is keyed by Session; a scope change cannot overwrite another draft.
   useEffect(() => {
@@ -717,7 +720,6 @@ export default function SessionComposerAdapter({
         current.filter((entry) => !documentReferences.includes(entry))
       );
       saveSessionDocumentReferences(userId, scope, []);
-      setSendMode('advance');
       if (result.disposition === 'queued')
         setNotice(
           session.state.session?.dispatchPaused
@@ -766,9 +768,6 @@ export default function SessionComposerAdapter({
   useEffect(() => {
     if (busy && !hasQueuedInput && notice?.startsWith('已加入队列，')) setNotice('');
   }, [busy, hasQueuedInput, notice]);
-  useEffect(() => {
-    if (!busy) setSendMode('advance');
-  }, [busy]);
 
   return (
     <div className="sess-composer-wrap">
@@ -1043,24 +1042,6 @@ export default function SessionComposerAdapter({
             ) : undefined
           }
           extensionActions={[
-            ...(busy && !session.state.session?.dispatchPaused
-              ? [
-                  {
-                    id: 'send-mode',
-                    label: sendMode === 'steer' ? '改为下一轮' : '补充当前任务',
-                    description:
-                      sendMode === 'steer'
-                        ? '当前任务结束后处理新消息'
-                        : '向当前任务追加文字，沿用当前任务配置',
-                    icon: MessageSquarePlus,
-                    disabled: Boolean(locked) || !signedIn || session.submitting,
-                    onSelect: () => {
-                      setSendMode((current) => (current === 'advance' ? 'steer' : 'advance'));
-                      setNotice(undefined);
-                    }
-                  }
-                ]
-              : []),
             {
               id: 'knowledge',
               label: '知识库',

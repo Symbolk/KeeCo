@@ -40,6 +40,7 @@ import {
 import { AdvancedSettings, AppearanceSettings, NameAvatar } from '@tlaic/shared/ui';
 import DesktopStyleSettings, { styleNames } from '../desktop/DesktopStyleSettings';
 import { useDesktopStyle } from '../../shared/systemAppearance/preferences';
+import { useMessageAppendMode } from '../../shared/systemAppearance/messageAppendMode';
 import {
   useCollaborationDefaults,
   collaborationDefaultsFromWire,
@@ -92,6 +93,7 @@ const settingsSectionIds = new Set([
   'overview',
   'appearance',
   'collaboration',
+  'advanced',
   'channels',
   'account',
   'about'
@@ -137,6 +139,7 @@ export function CollaborationDefaultsSettingsPage() {
   const settingsNavHost = useAppFrame()?.settingsNavHost;
   const { status, logout, user } = useAuth();
   const signedIn = status === 'authenticated';
+  const [appendMode, setAppendMode] = useMessageAppendMode(user?.id);
   const { style: desktopStyle } = useDesktopStyle();
   const {
     themeMode,
@@ -302,6 +305,37 @@ export function CollaborationDefaultsSettingsPage() {
           emptyLabel={t('settings.common.noMatches')}
           navHost={settingsNavHost}
           sections={[
+            {
+              id: 'advanced',
+              label: '高级设置',
+              description: '设置任务运行期间追加消息的处理方式。',
+              icon: <Settings size={16} />,
+              keywords: ['消息', '追加', '排队', '立即执行'],
+              content: (
+                <section className="tlaic-appearance-row-panel">
+                  <div className="tlaic-appearance-row">
+                    <div className="tlaic-appearance-row-heading">
+                      <strong>消息追加方式</strong>
+                      <p>保存后对所有会话生效。</p>
+                    </div>
+                    <Select
+                      aria-label="消息追加方式"
+                      value={appendMode}
+                      onChange={setAppendMode}
+                      options={[
+                        { value: 'queue', label: '排队（默认）' },
+                        { value: 'immediate', label: '立即执行' }
+                      ]}
+                      {...settingsSelectPopup}
+                    />
+                  </div>
+                  <p>排队：当前任务结束后处理，消息保留在队列区，可编辑或删除。</p>
+                  <p>
+                    立即执行：消息立即显示在对话中，当前任务继续，在下一次工具调用开始时拼接进上下文。
+                  </p>
+                </section>
+              )
+            },
             {
               id: 'overview',
               label: '主页',

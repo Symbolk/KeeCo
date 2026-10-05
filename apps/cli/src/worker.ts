@@ -475,7 +475,8 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
                 const delivered = await workerRunOrchestrator.deliver(
                   input.runId,
                   input.inputId,
-                  input.text
+                  input.text,
+                  'steer'
                 );
                 return delivered ? ('delivered' as const) : ('delivery_refused' as const);
               }
@@ -564,15 +565,21 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
             runId: run.id,
             status: run.status,
             executionKind: run.executionKind ?? null,
-            ...(isDriverState(run.driverState) && run.driverState.adoptedSteers
+            ...(isDriverState(run.driverState)
               ? {
-                  adoptedSteerInputIds: run.driverState.adoptedSteers.map(
+                  adoptedSteerInputIds: (run.driverState.adoptedSteers ?? []).map(
                     (receipt) => receipt.inputId
                   )
                 }
               : hasGraphDriverState(run.driverState)
                 ? { adoptedSteerInputIds: adoptedGraphSteerInputIds(run, calls) }
-                : {}),
+                : run.executionKind === 'harness'
+                  ? {
+                      adoptedSteerInputIds: (await workerRunLedger!.loadRunInputs(runId))
+                        .filter((input) => input.sessionEventSeq !== undefined)
+                        .map((input) => input.inputId)
+                    }
+                  : {}),
             runRole: bound.rows[0]?.run_role ?? 'unbound',
             tools: run.binding?.tools ?? [],
             skills: await describeSessionSkills(

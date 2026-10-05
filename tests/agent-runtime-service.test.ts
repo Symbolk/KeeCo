@@ -138,6 +138,55 @@ function serviceContract(
       expect(observations.some((o) => o.name === 'run.succeeded')).toBe(true);
     });
 
+    it('stages supplementary input across restart and adopts it only at tool dispatch', async () => {
+      const handle = await make();
+      const model = new ScriptedModelAdapter([
+        {
+          content: null,
+          toolCalls: [{ id: 'tc1', name: 'test.echo', arguments: '{"text":"keeco"}' }]
+        },
+        { content: 'final: ok', toolCalls: [] }
+      ]);
+      const { service } = await makeService(handle, model);
+      const runId = runOf(
+        await service.submit({
+          idempotencyKey: 'tool-boundary',
+          prompt: 'use the tool',
+          tools: ['test.echo']
+        })
+      ).id;
+      expect(await service.dispatchAll(1)).toBe(1);
+      expect(
+        await service.steerInput(runId, { inputId: 'supplement', text: 'additional requirement' })
+      ).toMatchObject({ outcome: 'appended' });
+      const staged = await handle.store.getRun(runId);
+      expect(staged?.driverState).toMatchObject({ pendingSteers: [{ inputId: 'supplement' }] });
+      expect(
+        isDriverState(staged!.driverState) &&
+          staged!.driverState.transcript.some((entry) => entry.content === 'additional requirement')
+      ).toBe(false);
+      const restarted = new AgentRunService({
+        store: handle.store,
+        targets: [new LocalTrustedTarget(model, builtinTestCapabilities())],
+        authority: 'local-test',
+        scope: { tenantId: 'tenant-a', workspaceId: 'ws-1' },
+        workerId: 'w2',
+        now: () => new Date(SCRIPT_BASE)
+      });
+      expect(await restarted.dispatchAll(1)).toBe(1);
+      expect((await handle.store.getRun(runId))?.driverState).toMatchObject({
+        pendingSteers: [],
+        adoptedSteers: [{ inputId: 'supplement', text: 'additional requirement' }]
+      });
+      expect(await restarted.dispatchAll()).toBe(1);
+      expect((await handle.store.getRun(runId))?.status).toBe('succeeded');
+      const calls = await handle.store.listCalls(runId);
+      expect(calls.map((call) => call.kind).sort()).toEqual(['model', 'model', 'tool']);
+      expect(
+        JSON.stringify(calls.find((call) => call.kind === 'model' && call.input.round === 2)?.input)
+      ).toContain('additional requirement');
+    });
+
     it('runs the deterministic echo model end to end (no provider involved)', async () => {
       const handle = await make();
       const { service } = await makeService(handle, new EchoModelAdapter());

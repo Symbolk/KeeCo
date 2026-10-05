@@ -1,6 +1,10 @@
 /* Mobile is a full-page workspace: one navigation bar, one scroll owner,
    and a composer that participates in the remaining visual viewport. */
 .desktop-workspace:is(.workspace-ios, .workspace-android) {
+  position: fixed;
+  top: var(--mobile-viewport-top, 0px);
+  left: 0;
+  right: 0;
   --mobile-top-inset: env(safe-area-inset-top, 0px);
   --mobile-bottom-inset: env(safe-area-inset-bottom, 0px);
   height: var(--mobile-viewport-height, 100dvh);
@@ -312,6 +316,9 @@ html:is([data-system-style='ios'], [data-system-style='android'])
 }
 html:is([data-system-style='ios'], [data-system-style='android']) .sess-composer-wrap {
   padding: 8px 12px 12px;
+  max-height: 48%;
+  min-height: 0;
+  overflow-y: auto;
 }
 html:is([data-system-style='ios'], [data-system-style='android']) .sess-composer {
   width: 100%;
@@ -329,6 +336,19 @@ html:is([data-system-style='ios'], [data-system-style='android'])
 }
 html[data-system-style='android'] .sess-composer .agent-home-composer {
   border-radius: 16px;
+}
+html:is([data-system-style='ios'], [data-system-style='android'])
+  .sess-composer
+  .agent-home-composer-host.is-attached
+  .agent-home-composer {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+html:is([data-system-style='ios'], [data-system-style='android']) .sess-composer .sess-dock {
+  border-radius: 20px 20px 0 0;
+}
+html[data-system-style='android'] .sess-composer .sess-dock {
+  border-radius: 16px 16px 0 0;
 }
 html:is([data-system-style='ios'], [data-system-style='android']) .sess-composer textarea {
   font-size: 16px;
@@ -350,6 +370,7 @@ html:is([data-system-style='ios'], [data-system-style='android'])
 html:is([data-system-style='ios'], [data-system-style='android']) .sess-composer-context {
   padding-inline: 12px;
   max-height: 30%;
+  flex-shrink: 0;
   overflow-y: auto;
 }
 html:is([data-system-style='ios'], [data-system-style='android']) .sess-column {

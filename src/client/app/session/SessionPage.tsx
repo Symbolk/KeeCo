@@ -41,13 +41,7 @@ import ParticipantPane from './ParticipantPane';
 import GoalPane from './GoalPane';
 import ForkPane from './ForkPane';
 import { useSessionView } from './useSessionView';
-import {
-  artifactItems,
-  openQuestions,
-  orderedItems,
-  pendingSteers,
-  queuedInputs
-} from './sessionReducer';
+import { artifactItems, openQuestions, orderedItems, queuedInputs } from './sessionReducer';
 import type { SessionLayoutContext } from './SessionLayout';
 
 type Panel = 'artifacts' | 'participants' | 'goals' | 'fork';
@@ -166,7 +160,6 @@ function SessionPageContent() {
   const state = session.state;
   const workflowExecutionId = workflowExecutionOf(state);
   const queue = useMemo(() => queuedInputs(state), [state]);
-  const steers = useMemo(() => pendingSteers(state), [state]);
   const artifacts = useMemo(() => artifactItems(state), [state]);
   const artifactCount = new Set(
     artifacts.map(
@@ -445,10 +438,8 @@ function SessionPageContent() {
               ) : null}
               <InputQueue
                 queued={queue}
-                steers={steers}
-                onWithdraw={(inputId) => {
-                  void session.withdraw(inputId);
-                }}
+                onWithdraw={session.withdraw}
+                onEdit={session.editQueued}
               />
               {session.controlError || archiveError ? (
                 <p className="sess-notice" role="alert">

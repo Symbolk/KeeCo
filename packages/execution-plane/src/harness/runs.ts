@@ -386,6 +386,16 @@ export class AgentRunBridge {
       // unpublished setup — everything exists before either creation
       // announcement; a failed load rolls the scope back without publishing.
       const setup = async (agentCtx: Context): Promise<void> => {
+        agentCtx.on('tools/pre-execute', async (exec, next) => {
+          if (!exec.agent) return next();
+          const pending = await this.ledger.loadRunInputs(ownership.runId);
+          for (const entry of pending) {
+            if (entry.deliveryBoundary !== 'tool' || entry.sessionEventSeq !== undefined) continue;
+            exec.signal.throwIfAborted();
+            await this.handPersistedInputToLoop(hold, exec.agent, entry, 'steer');
+          }
+          return next();
+        });
         if (input.sessionContext) {
           if (!input.executionBinding) throw new Error('session_execution_binding_required');
           const scopedTools = agentCtx.get('tools') as ToolRuntime | undefined;
@@ -490,7 +500,13 @@ export class AgentRunBridge {
           throw new Error(
             `input_reconciliation_required: run ${ownership.runId} input ${pending.inputId} has no proven completion; inspect durable calls before retry`
           );
-        } else await this.handPersistedInputToLoop(hold, ownedHandle.agent, pending);
+        } else if (pending.deliveryBoundary !== 'tool' || pending.sessionEventSeq !== undefined)
+          await this.handPersistedInputToLoop(
+            hold,
+            ownedHandle.agent,
+            pending,
+            pending.deliveryBoundary === 'tool' ? 'steer' : 'followup'
+          );
       }
       ownedHandle.agent.resumePending();
       return {
@@ -620,7 +636,7 @@ export class AgentRunBridge {
    * stored cursor (`observeExternalAppend`) BEFORE adopting the event into
    * the live Session (`adoptPersistedEvent` never re-publishes on
    * `session/event` — like a seed event, the stored log is its proof); splice
-   * the inbox via `followup()` — the loop's step-commit SKIPS re-appending
+   * the inbox via `followup()` or tool-boundary `inject()` — the loop's step-commit SKIPS re-appending
    * inputId-carrying messages, so exactly one durable user event exists per
    * inputId (S01); confirm processing only after a completed turn is durable. A
    * `session-seq-stale` CAS refusal retries a bounded number of times with
@@ -639,7 +655,8 @@ export class AgentRunBridge {
       readonly inputId: string;
       readonly content: string;
       readonly sessionEventSeq?: number;
-    }
+    },
+    mode: 'followup' | 'steer' = 'followup'
   ): Promise<void> {
     if (hold.lost)
       throw new Error(
@@ -809,8 +826,10 @@ export class AgentRunBridge {
     const alreadyQueued = [...agent.inbox.nextTurn, ...agent.inbox.nextStep].some(
       (pending) => pending.source.kind === 'user' && pending.source.inputId === input.inputId
     );
-    if (!alreadyQueued) agent.followup(message);
-    else agent.resumePending();
+    if (!alreadyQueued) {
+      if (mode === 'steer') agent.inject(message);
+      else agent.followup(message);
+    } else if (mode !== 'steer') agent.resumePending();
     // Processing is confirmed only after whenIdle flushes a real turn ending.
   }
 
@@ -828,26 +847,40 @@ export class AgentRunBridge {
    * delivers nothing — the persisted input waits for the new holder's
    * claim-time reconcile.
    */
-  async deliver(run: BridgedAgentRun, inputId: string, text: string): Promise<DeliverStatus> {
+  async deliver(
+    run: BridgedAgentRun,
+    inputId: string,
+    text: string,
+    mode: 'followup' | 'steer' = 'followup'
+  ): Promise<DeliverStatus> {
     const hold = this.holds.get(run.ownership.runtimeSessionId);
     if (!hold || hold.lost) return 'blocked-lost';
     const recorded = await this.ledger.recordRunInput({
       runId: run.ownership.runId,
       inputId,
-      content: text
+      content: text,
+      ...(mode === 'steer' ? { deliveryBoundary: 'tool' as const } : {})
     });
     if (!recorded.created && recorded.processedAt !== undefined) return 'already-delivered';
     if (recorded.recoveryRequired)
       throw new Error(
         `input_reconciliation_required: ${inputId} has legacy processing without durable turn proof`
       );
-    await this.handPersistedInputToLoop(hold, run.agent, {
-      inputId,
-      content: recorded.content,
-      ...(recorded.sessionEventSeq !== undefined
-        ? { sessionEventSeq: recorded.sessionEventSeq }
-        : {})
-    });
+    // Arrival neither appends runtime context nor wakes the driver. The next
+    // tool-start hook consumes this durable record, including after restart.
+    if (recorded.deliveryBoundary === 'tool') return 'delivered';
+    await this.handPersistedInputToLoop(
+      hold,
+      run.agent,
+      {
+        inputId,
+        content: recorded.content,
+        ...(recorded.sessionEventSeq !== undefined
+          ? { sessionEventSeq: recorded.sessionEventSeq }
+          : {})
+      },
+      mode
+    );
     return 'delivered';
   }
 

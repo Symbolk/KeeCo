@@ -304,93 +304,96 @@ for (const backend of ['memory', 'pg'] as const) {
       ).toEqual(['running', 'succeeded']);
     });
 
-    it('adopts an in-flight supplement once after recovery without repeating completed tools', async () => {
-      const f = multiCallFixture();
-      const entered = deferred<void>();
-      const release = deferred<void>();
-      const original = f.model.generate.bind(f.model);
-      const supplement = { inputId: 'steer-one', text: 'Include the verified filename.' };
-      const model: ModelClient = {
-        id: 'steer-fixture',
-        async generate(request) {
-          if (
-            request.transcript.some(
-              (entry) => entry.role === 'user' && entry.content === supplement.text
+    it.each([true, false])(
+      'waits for a later tool start before adopting a supplement (later tool: %s)',
+      async (beforeTool) => {
+        const f = multiCallFixture();
+        const entered = deferred<void>();
+        const release = deferred<void>();
+        const original = f.model.generate.bind(f.model);
+        const supplement = { inputId: 'steer-one', text: 'Include the verified filename.' };
+        const model: ModelClient = {
+          id: 'steer-fixture',
+          async generate(request) {
+            if (
+              request.transcript.some(
+                (entry) => entry.role === 'user' && entry.content === supplement.text
+              )
             )
-          )
-            return { content: 'Fixture final with verified filename.', toolCalls: [] };
-          if (request.transcript.some((entry) => entry.role === 'tool')) {
-            entered.resolve();
-            await release.promise;
+              return { content: 'Fixture final with verified filename.', toolCalls: [] };
+            if (request.transcript.some((entry) => entry.role === 'tool') !== beforeTool) {
+              entered.resolve();
+              await release.promise;
+            }
+            return original(request);
           }
-          return original(request);
+        };
+        const api = service(f.port, store, model, f.tools);
+        const run = await submit(api, '{"question":"fixture"}', 10, 1, ['fixture.lookup']);
+        expect(await api.supportsGraphSteerInput(run.id)).toBe(true);
+        if (!beforeTool) {
+          await api.dispatchAll(1);
+          await api.dispatchAll(1);
         }
-      };
-      const api = service(f.port, store, model, f.tools);
-      const run = await submit(api, '{"question":"fixture"}', 10, 1, ['fixture.lookup']);
-      expect(await api.supportsGraphSteerInput(run.id)).toBe(true);
-      await api.dispatchAll(1);
-      await api.dispatchAll(1);
-      const sampling = api.dispatchAll(1);
-      await entered.promise;
-      const restarted = service(f.port, fresh, model, f.tools);
-      try {
-        const receipts = await Promise.all([
-          api.steerInput(run.id, supplement),
-          restarted.steerInput(run.id, supplement)
-        ]);
-        expect(receipts.every((receipt) => receipt.outcome === 'appended')).toBe(true);
-        const current = (await fresh.getRun(run.id))!;
-        expect((current.driverState as GraphDriverState).steers).toHaveLength(1);
+        const sampling = api.dispatchAll(1);
+        await entered.promise;
+        const restarted = service(f.port, fresh, model, f.tools);
+        try {
+          const receipts = await Promise.all([
+            api.steerInput(run.id, supplement),
+            restarted.steerInput(run.id, supplement)
+          ]);
+          expect(receipts.every((receipt) => receipt.outcome === 'appended')).toBe(true);
+          const current = (await fresh.getRun(run.id))!;
+          expect((current.driverState as GraphDriverState).steers).toHaveLength(1);
+          const calls = await fresh.listCalls(run.id);
+          expect(calls).toHaveLength(beforeTool ? 1 : 3);
+          expect(calls.at(-1)!.input.transcript).not.toContainEqual({
+            role: 'user',
+            content: supplement.text
+          });
+          expect(adoptedGraphSteerInputIds(current, calls)).toEqual([]);
+        } finally {
+          release.resolve();
+        }
+        await sampling;
+        await Promise.all([api.recover(), restarted.recover()]);
+        expect(await restarted.dispatchAll()).toBe(beforeTool ? 2 : 0);
+        const completed = (await fresh.getRun(run.id))!;
         const calls = await fresh.listCalls(run.id);
-        expect(calls).toHaveLength(3);
-        expect(calls[2]!.input.transcript).not.toContainEqual({
-          role: 'user',
-          content: supplement.text
+        expect(completed.status).toBe('succeeded');
+        expect(calls.map((call) => call.kind)).toEqual(['model', 'tool', 'model']);
+        expect(adoptedGraphSteerInputIds(completed, calls)).toEqual(
+          beforeTool ? [supplement.inputId] : []
+        );
+        if (beforeTool) {
+          expect(completed.output).toContain('Fixture final with verified filename.');
+          expect(calls[2]!.input.steerInputs).toEqual([supplement]);
+          const failedCalls = structuredClone(calls);
+          failedCalls[2]!.status = 'failed';
+          expect(adoptedGraphSteerInputIds(completed, failedCalls)).toEqual([]);
+        } else {
+          expect(calls[2]!.input.steerInputs).toBeUndefined();
+          expect(completed.output).toContain('fixture final:');
+        }
+        expect(await restarted.steerInput(run.id, supplement)).toMatchObject({
+          outcome: 'appended'
         });
-        expect(adoptedGraphSteerInputIds(current, calls)).toEqual([]);
-      } finally {
-        release.resolve();
+        expect(await restarted.steerInput(run.id, { ...supplement, text: '' })).toMatchObject({
+          outcome: 'steer_conflict'
+        });
+        expect(
+          await restarted.steerInput(run.id, { ...supplement, text: 'different' })
+        ).toMatchObject({ outcome: 'steer_conflict' });
+        expect(await restarted.dispatchAll()).toBe(0);
+        expect(f.effects()).toBe(1);
+        expect(
+          (await fresh.listEvents(run.id, 0, 100)).events.filter(
+            (event) => event.type === 'input.steered'
+          )
+        ).toHaveLength(1);
       }
-      await sampling;
-      expect((await fresh.getRun(run.id))!.status).toBe('running');
-      await Promise.all([api.recover(), restarted.recover()]);
-      expect(await restarted.dispatchAll()).toBe(1);
-      const completed = (await fresh.getRun(run.id))!;
-      const calls = await fresh.listCalls(run.id);
-      expect(completed.status).toBe('succeeded');
-      expect(completed.output).toContain('Fixture final with verified filename.');
-      expect(calls.map((call) => call.kind)).toEqual(['model', 'tool', 'model', 'model']);
-      expect(calls[3]!.input.steerInputs).toEqual([supplement]);
-      expect((calls[3]!.input.transcript as unknown[]).slice(-2)).toEqual([
-        { role: 'assistant', content: 'fixture final: {"value":42}' },
-        { role: 'user', content: supplement.text }
-      ]);
-      expect(adoptedGraphSteerInputIds(completed, calls)).toEqual([supplement.inputId]);
-      const failedCalls = structuredClone(calls);
-      failedCalls[3]!.status = 'failed';
-      expect(adoptedGraphSteerInputIds(completed, failedCalls)).toEqual([]);
-      const wrongGeneration = structuredClone(calls);
-      wrongGeneration[3]!.generation++;
-      expect(adoptedGraphSteerInputIds(completed, wrongGeneration)).toEqual([]);
-      const wrongRequest = structuredClone(calls);
-      (wrongRequest[3]!.input.graphRequest as { key: string }).key = 'other-agent';
-      expect(adoptedGraphSteerInputIds(completed, wrongRequest)).toEqual([]);
-      expect(await restarted.steerInput(run.id, supplement)).toMatchObject({ outcome: 'appended' });
-      expect(await restarted.steerInput(run.id, { ...supplement, text: '' })).toMatchObject({
-        outcome: 'steer_conflict'
-      });
-      expect(
-        await restarted.steerInput(run.id, { ...supplement, text: 'different' })
-      ).toMatchObject({ outcome: 'steer_conflict' });
-      expect(await restarted.dispatchAll()).toBe(0);
-      expect(f.effects()).toBe(1);
-      expect(
-        (await fresh.listEvents(run.id, 0, 100)).events.filter(
-          (event) => event.type === 'input.steered'
-        )
-      ).toHaveLength(1);
-    });
+    );
 
     it.each([false, true])(
       'refuses supplements to a fixed workflow, including after recovery (parallel: %s)',

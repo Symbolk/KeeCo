@@ -27,7 +27,8 @@
  * - adoptPersistedEvent contract — seed semantics: contiguous-next-seq only,
  *   gap/duplicate/envelope refusals, and NO session/event publication.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { ToolRuntime } from '@keeco/harness/runtime/tools';
 import { SessionId } from '@keeco/harness/runtime/session';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
 import type { HarnessGeneration, SessionClaimInput } from '@keeco/harness';
@@ -110,6 +111,77 @@ describe('P06 — input handoff on the single loop path (reconcile, residue, ste
       () => undefined
     );
     await bootstrap.close();
+  });
+
+  it('holds immediate input until the next tool invocation begins and applies it once', async () => {
+    const generate = client.generate.bind(client);
+    vi.spyOn(client, 'generate').mockImplementationOnce(async (request) => {
+      const result = await generate(request);
+      return {
+        ...result,
+        toolCalls: [{ id: 'boundary-call', name: 'boundary_probe', arguments: '{}' }]
+      };
+    });
+    const tools = generation.internalContext().get('tools') as ToolRuntime;
+    const unregister = tools.register({
+      name: 'boundary_probe',
+      description: 'Read context at tool start',
+      sideEffect: 'none',
+      parameters: { type: 'object', additionalProperties: false },
+      output: { schema: { type: 'null' }, render: () => [] },
+      execute: async (_args, exec) => {
+        expect(JSON.stringify(exec.agent!.session.snapshotEvents())).toContain('补充时间要求');
+        return null;
+      }
+    });
+    ledger.seedRun('run-p06immediate');
+    const baseline = client.calls.length;
+    const selection = await orchestrator.selectOrCreate({
+      ownership: ownershipFor('immediate'),
+      agentOptions: AGENT_OPTIONS,
+      resume: false
+    });
+    if (selection.path !== 'bridge') throw new Error('expected bridge');
+    await orchestrator.deliver('run-p06immediate', 'initial', 'first request');
+    await until(() => client.inFlight);
+    await orchestrator.deliver('run-p06immediate', 'immediate', '补充时间要求', 'steer');
+    await orchestrator.deliver('run-p06immediate', 'immediate', '补充时间要求', 'steer');
+    expect(selection.run.agent.inbox.nextStep).toHaveLength(0);
+    expect(userEventsFor('immediate', 'immediate')).toHaveLength(0);
+    expect(selection.run.agent.inbox.nextTurn).toHaveLength(0);
+    client.release();
+    await until(() => client.calls.length === baseline + 2);
+    expect(JSON.stringify(client.calls.at(-1))).toContain('补充时间要求');
+    client.release();
+    await selection.run.whenIdle();
+    expect(storedEvents('immediate').filter((event) => event.type === 'turn/start')).toHaveLength(
+      1
+    );
+    expect(userEventsFor('immediate', 'immediate')).toHaveLength(1);
+    unregister();
+    vi.restoreAllMocks();
+  });
+
+  it('does not create a model step or context entry when no later tool starts', async () => {
+    ledger.seedRun('run-p06no-tool');
+    const baseline = client.calls.length;
+    const selected = await orchestrator.selectOrCreate({
+      ownership: ownershipFor('no-tool'),
+      agentOptions: AGENT_OPTIONS,
+      resume: false
+    });
+    if (selected.path !== 'bridge') throw new Error('expected bridge');
+    await orchestrator.deliver('run-p06no-tool', 'initial', 'finish normally');
+    await until(() => client.inFlight);
+    await orchestrator.deliver('run-p06no-tool', 'pending', '仅在工具开始时加入', 'steer');
+    expect(userEventsFor('no-tool', 'pending')).toHaveLength(0);
+    client.release();
+    await selected.run.whenIdle();
+    expect(client.calls).toHaveLength(baseline + 1);
+    expect(userEventsFor('no-tool', 'pending')).toHaveLength(0);
+    expect(
+      (await ledger.loadRunInputs('run-p06no-tool')).find((input) => input.inputId === 'pending')
+    ).toMatchObject({ deliveryBoundary: 'tool' });
   });
 
   it('S01(a): an input persisted before the claim is reconciled by the claim — one Session input event, settlement under the claim fence', async () => {

@@ -201,6 +201,50 @@ describe.skipIf(!existsSync(configPath))('P05 input confirmation (PostgreSQL)', 
     expect(afterLegacy[0]!.deliveredAt).toBeDefined();
   });
 
+  it('persists the tool boundary and refuses a replay that changes its delivery semantics', async () => {
+    const input = {
+      runId: 'run-boundary',
+      inputId: 'supplement',
+      content: 'additional requirement',
+      deliveryBoundary: 'tool' as const
+    };
+    await ledger.recordRunInput(input);
+    const restartedLedger = new PgRunLedgerPort(pool, { leaseMs: 30_000 });
+    expect(await restartedLedger.loadRunInputs(input.runId)).toMatchObject([
+      { inputId: input.inputId, deliveryBoundary: 'tool' }
+    ]);
+    expect(await restartedLedger.recordRunInput(input)).toMatchObject({
+      created: false,
+      deliveryBoundary: 'tool'
+    });
+    await expect(
+      restartedLedger.recordRunInput({
+        runId: input.runId,
+        inputId: input.inputId,
+        content: input.content
+      })
+    ).rejects.toThrow('run_input_delivery_boundary_conflict');
+  });
+
+  it.each(['tool', undefined] as const)(
+    'only an unconsumed tool-boundary input may settle without another call: %s',
+    async (deliveryBoundary) => {
+      const { fence } = await claimedSession('run-ending', 'session-ending');
+      await ledger.recordRunInput({
+        runId: 'run-ending',
+        inputId: 'supplement',
+        content: 'additional requirement',
+        ...(deliveryBoundary ? { deliveryBoundary } : {})
+      });
+      const result = await ledger.settleBridgedRun('run-ending', {
+        output: null,
+        writerFence: fence
+      });
+      if (deliveryBoundary === 'tool') expect(result.settled).toBe(true);
+      else expect(result).toMatchObject({ settled: false, blocked: 'input-pending' });
+    }
+  );
+
   it('S03: takeover fences accept/acknowledge; nothing half-lands; tenant and stale-count refuse', async () => {
     const { fence: oldFence } = await claimedSession('run-s03', 'sess-s03');
     await ledger.recordRunInput({ runId: 'run-s03', inputId: 'in-1', content: 'hello' });

@@ -31,12 +31,7 @@ import { ArtifactCard } from './ArtifactCard';
 import { SessionResourceName } from './SessionResourceName';
 import { resourceVersionLabel } from './artifactPayload';
 import { useStreamReveal } from './useStreamReveal';
-import {
-  orderedItems,
-  previewText,
-  previewPhase,
-  type SessionViewState
-} from './sessionReducer';
+import { orderedItems, previewText, previewPhase, type SessionViewState } from './sessionReducer';
 import type { SessionItemView, SessionSurfaceView } from './types';
 
 interface SessionTimelineProps {
@@ -381,6 +376,7 @@ export default function SessionTimeline({
       if (node && pinned) node.scrollTop = node.scrollHeight;
     });
     observer.observe(contentRef.current);
+    if (scrollRef.current) observer.observe(scrollRef.current);
     return () => observer.disconnect();
   }, [pinned]);
 
@@ -406,9 +402,7 @@ export default function SessionTimeline({
         />
       );
     if (entry.kind === 'preview' && state.previews[entry.itemId]?.tool)
-      return (
-        <ToolDraftCard key={entry.itemId} state={state} itemId={entry.itemId} items={items} />
-      );
+      return <ToolDraftCard key={entry.itemId} state={state} itemId={entry.itemId} items={items} />;
     if (entry.kind === 'preview') {
       const fragment = visiblePreviews[entry.itemId]?.text;
       const reasoning = previewText(state, entry.itemId, 'reasoning');

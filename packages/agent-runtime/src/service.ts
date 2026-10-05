@@ -1,3 +1,4 @@
+import type { GraphDriverState } from './graph/driver-state.js';
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import { GraphRunDriver, hasGraphDriverState, type GraphExecutionPort } from './graph/run.js';
@@ -1018,7 +1019,9 @@ export class AgentRunService {
           .filter(({ idempotencyKey }) => !existingKeys.has(idempotencyKey));
         if (pending.length) {
           const waivers = await Promise.all(
-            pending.map(({ tool, prepared }) => this.approvalWaiverOf(run, tool.name, prepared.input))
+            pending.map(({ tool, prepared }) =>
+              this.approvalWaiverOf(run, tool.name, prepared.input)
+            )
           );
           // Trusted correlation metadata first, the verbatim model payload under
           // rawArguments, parsed user arguments merged only when they passed
@@ -1693,6 +1696,7 @@ export class AgentRunService {
       await this.continueFromSettledCall(claim.run.id, claim.call);
       return;
     }
+    if (claim.call.kind === 'tool') await this.adoptToolBoundaryInputs(claim.run.id, claim.call);
     this.observe({
       layer: 'L3',
       level: 'info',
@@ -2339,7 +2343,8 @@ export class AgentRunService {
     try {
       next = this.pinDriver({
         ...transition(structuredClone(state)),
-        ...(state.adoptedSteers ? { adoptedSteers: structuredClone(state.adoptedSteers) } : {})
+        ...(state.adoptedSteers ? { adoptedSteers: structuredClone(state.adoptedSteers) } : {}),
+        ...(state.pendingSteers ? { pendingSteers: structuredClone(state.pendingSteers) } : {})
       });
     } catch {
       const run = await this.store.getRun(runId);
@@ -2389,17 +2394,49 @@ export class AgentRunService {
     return this.graph ? this.graph.supportsSteerInput(runId) : null;
   }
 
+  private async adoptToolBoundaryInputs(runId: string, call: CallRecord): Promise<void> {
+    for (;;) {
+      const run = await this.store.getRun(runId);
+      if (!run || !['running', 'pending'].includes(run.status)) return;
+      const state = structuredClone(run.driverState);
+      if (isDriverState(state)) {
+        if (!state.pendingSteers?.length) return;
+        state.transcript.push(
+          ...state.pendingSteers.map(({ text }) => ({ role: 'user' as const, content: text }))
+        );
+        state.adoptedSteers = [...(state.adoptedSteers ?? []), ...state.pendingSteers];
+        state.pendingSteers = [];
+      } else if (hasGraphDriverState(state)) {
+        const key = (call.input.graphRequest as { key?: string } | undefined)?.key;
+        const pending =
+          (state as GraphDriverState).steers?.filter(
+            (entry) => entry.requestKey === key && entry.ready === false
+          ) ?? [];
+        if (!pending.length) return;
+        pending.forEach((entry) => {
+          entry.ready = true;
+        });
+      } else return;
+      if (
+        await this.store.advanceDriver(
+          runId,
+          run.driverVersion,
+          {
+            driverState: state,
+            event: { type: 'input.tool_boundary', payload: { callId: call.id } }
+          },
+          this.now()
+        )
+      )
+        return;
+    }
+  }
+
   /**
-   * US08 steer for the LEGACY driver loop: append a supplementary user
-   * message to a live run's DriverState transcript. The write is the same
-   * optimistic-version CAS the loop itself uses (advanceDriver), so a racing
-   * step() loses its version and reconverges on reload — the NEXT model call
-   * builds its transcript from the persisted state, which now carries the
-   * steer text. An in-flight model call keeps its already-built input (the
-   * steer lands on the following iteration); a run that settles first was
-   * never steerable, and the caller's honest outcome is the settle
-   * rejection. Nothing here is a second engine or an in-process authority:
-   * the ledger row and its driver version stay the only truth.
+   * Persist supplementary input without changing the active transcript or
+   * advancing the driver. The next authorized tool dispatch adopts it under
+   * the same version CAS. A final model reply with no later tool call does
+   * not consume pending supplements or trigger another model request.
    */
   async steerInput(
     runId: string,
@@ -2420,9 +2457,10 @@ export class AgentRunService {
       // A lost delivery ACK may be replayed after the run settles. The receipt
       // and transcript were committed together, so acknowledge without appending.
       if (isDriverState(run.driverState)) {
-        const prior = run.driverState.adoptedSteers?.find(
-          (receipt) => receipt.inputId === input.inputId
-        );
+        const prior = [
+          ...(run.driverState.adoptedSteers ?? []),
+          ...(run.driverState.pendingSteers ?? [])
+        ].find((receipt) => receipt.inputId === input.inputId);
         if (prior)
           return prior.text === text
             ? { outcome: 'appended', runId }
@@ -2445,8 +2483,7 @@ export class AgentRunService {
       if (state.phase === 'done') return { outcome: 'run_finalizing' };
       const next = this.pinDriver({
         ...structuredClone(state),
-        adoptedSteers: [...(state.adoptedSteers ?? []), { inputId: input.inputId, text }],
-        transcript: [...state.transcript, { role: 'user' as const, content: text }]
+        pendingSteers: [...(state.pendingSteers ?? []), { inputId: input.inputId, text }]
       });
       const updated = await this.store.advanceDriver(
         runId,
@@ -2463,14 +2500,10 @@ export class AgentRunService {
         level: 'info',
         component: 'agent-runtime',
         name: 'run.steered',
-        message: 'Supplementary input appended to the live driver transcript',
+        message: 'Supplementary input saved for the next tool invocation',
         runId
       });
-      // Re-drive the loop: a run parked between calls re-evaluates against
-      // the advanced state; an in-flight call keeps its own receipt path.
-      // step self-gates on canServeRun, so a non-serving process only wrote
-      // the ledger CAS and leaves execution to the owner.
-      await this.step(runId);
+      // Arrival must not advance the run or manufacture another model step.
       return { outcome: 'appended', runId };
     }
     return { outcome: 'steer_conflict' };

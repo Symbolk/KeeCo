@@ -168,8 +168,7 @@ async function readSessionResourceBytes(
       const { value, done } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > maxBytes)
-        throw new Error(`文件超过 ${maxMegabytes} MB，请下载后查看。`);
+      if (size > maxBytes) throw new Error(`文件超过 ${maxMegabytes} MB，请下载后查看。`);
       chunks.push(value);
     }
   } finally {
@@ -464,9 +463,10 @@ export function sessionControl(
   sessionId: string,
   body: {
     controlToken: string;
-    action: 'stop' | 'continue' | 'cancel_queued';
+    action: 'stop' | 'continue' | 'cancel_queued' | 'edit_queued';
     expectedControlRevision?: number;
     inputId?: string;
+    text?: string;
     scope?: 'session' | 'run';
   }
 ): Promise<SessionControlResult> {

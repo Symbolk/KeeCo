@@ -77,7 +77,9 @@ export interface GraphDriverState {
   failures: GraphNodeFailure[];
   output: GraphValue | null;
   /** Session supplements accepted for one exact live AgentStep attempt. */
-  steers?: { inputId: string; text: string; requestKey: string }[] | undefined;
+  steers?:
+    | { inputId: string; text: string; requestKey: string; ready?: boolean | undefined }[]
+    | undefined;
 }
 
 const nonempty = z.string().min(1).max(512);
@@ -153,7 +155,8 @@ const stateSchema = z.strictObject({
       z.strictObject({
         inputId: nonempty,
         text: z.string().min(1).max(100_000),
-        requestKey: nonempty
+        requestKey: nonempty,
+        ready: z.boolean().optional()
       })
     )
     .max(1000)

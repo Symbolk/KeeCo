@@ -42,7 +42,7 @@ interface ControlRow {
   tenantId: string;
   actorType: PrincipalType;
   actorId: string;
-  action: 'stop' | 'continue' | 'cancel_queued';
+  action: 'stop' | 'continue' | 'cancel_queued' | 'edit_queued';
   expectedControlRevision: number;
   outcome: 'pending' | 'acknowledged' | 'target_settled' | 'control_revision_conflict' | 'rejected';
   result: { outcome: string; runId: string | null } | null;
@@ -98,7 +98,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
         receipt.outcome = 'permission_denied';
       else if (session.controlRevision !== input.expectedControlRevision)
         receipt.outcome = 'control_revision_conflict';
-      else if (input.action === 'cancel_queued') {
+      else if (input.action === 'cancel_queued' || input.action === 'edit_queued') {
         const row = (this.inputs.get(input.sessionId) ?? []).find(
           (candidate) => candidate.id === input.inputId
         );
@@ -114,8 +114,20 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
           (row && row.inputSeq >= (member?.historyFromInputSeq ?? Number.MAX_SAFE_INTEGER));
         receipt.outcome =
           !row || !readable ? 'not_found' : row.status !== 'queued' ? 'not_queued' : 'withdrawn';
-        if (row && receipt.outcome === 'withdrawn') {
-          row.status = 'withdrawn';
+        if (row && receipt.outcome === 'withdrawn' && input.action === 'edit_queued') {
+          if (row.actorType !== input.actorType || row.actorId !== input.actorId)
+            receipt.outcome = 'permission_denied';
+          else if (!input.text?.trim()) receipt.outcome = 'invalid_request';
+          else {
+            row.content =
+              typeof row.content === 'object' && row.content !== null
+                ? { ...row.content, text: input.text }
+                : input.text;
+            receipt.outcome = 'edited';
+          }
+        }
+        if (row && ['withdrawn', 'edited'].includes(receipt.outcome)) {
+          if (receipt.outcome === 'withdrawn') row.status = 'withdrawn';
           row.updatedAt = input.now;
         }
       } else {
@@ -140,7 +152,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
         } else receipt.outcome = 'continued';
       }
       if (
-        ['withdrawn', 'stopped', 'stopping', 'target_settled', 'continued'].includes(
+        ['withdrawn', 'edited', 'stopped', 'stopping', 'target_settled', 'continued'].includes(
           receipt.outcome
         )
       ) {
@@ -749,7 +761,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
     tenantId: string;
     actorType: PrincipalType;
     actorId: string;
-    action: 'stop' | 'continue' | 'cancel_queued';
+    action: 'stop' | 'continue' | 'cancel_queued' | 'edit_queued';
     expectedControlRevision: number;
     now: Date;
   }): Promise<

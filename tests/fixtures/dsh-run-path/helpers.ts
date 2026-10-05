@@ -185,6 +185,7 @@ export interface MemoryRunFacts {
  * delivered/processed unification (processedAt is the single read field).
  */
 export interface FixtureInputRow {
+  deliveryBoundary?: 'tool';
   runId: string;
   inputId: string;
   inputSeq: number;
@@ -605,6 +606,7 @@ export class MemoryRunLedger implements RunLedgerPort {
    * RunInputConflictError (never silently re-delivers different text).
    */
   async recordRunInput(input: {
+    readonly deliveryBoundary?: 'tool';
     readonly runId: string;
     readonly inputId: string;
     readonly content: string;
@@ -614,6 +616,8 @@ export class MemoryRunLedger implements RunLedgerPort {
     const role = input.role ?? 'user';
     const existing = this.inputs.get(key);
     if (existing) {
+      if (existing.deliveryBoundary !== input.deliveryBoundary)
+        throw new Error('run_input_delivery_boundary_conflict');
       if (existing.role !== role || existing.content !== input.content) {
         throw new RunInputConflictError({
           runId: input.runId,
@@ -628,6 +632,7 @@ export class MemoryRunLedger implements RunLedgerPort {
         inputSeq: existing.inputSeq,
         role: existing.role,
         content: existing.content,
+        ...(existing.deliveryBoundary ? { deliveryBoundary: existing.deliveryBoundary } : {}),
         ...(existing.sessionEventSeq !== null ? { sessionEventSeq: existing.sessionEventSeq } : {}),
         ...(existing.processedAt !== null ? { processedAt: existing.processedAt } : {})
       };
@@ -640,13 +645,20 @@ export class MemoryRunLedger implements RunLedgerPort {
       inputSeq,
       role,
       content: input.content,
+      ...(input.deliveryBoundary ? { deliveryBoundary: input.deliveryBoundary } : {}),
       sessionEventSeq: null,
       acceptedAt: null,
       processedAt: null,
       createdAt: new Date().toISOString()
     });
     this.events.push(`input:recorded:${input.inputId}`);
-    return { created: true, inputSeq, role, content: input.content };
+    return {
+      created: true,
+      inputSeq,
+      role,
+      content: input.content,
+      ...(input.deliveryBoundary ? { deliveryBoundary: input.deliveryBoundary } : {})
+    };
   }
 
   /**
@@ -859,6 +871,7 @@ export class MemoryRunLedger implements RunLedgerPort {
         inputSeq: row.inputSeq,
         role: row.role,
         content: row.content,
+        ...(row.deliveryBoundary ? { deliveryBoundary: row.deliveryBoundary } : {}),
         ...(row.sessionEventSeq !== null ? { sessionEventSeq: row.sessionEventSeq } : {}),
         ...(row.acceptedAt !== null ? { acceptedAt: row.acceptedAt } : {}),
         ...(row.processedAt !== null ? { processedAt: row.processedAt } : {}),

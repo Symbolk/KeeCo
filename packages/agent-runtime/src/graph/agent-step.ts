@@ -9,7 +9,7 @@ import type { CallRecord, RunRecord } from '../domain/state.js';
 import { GRAPH_DRIVER_VERSION, type GraphDriverState } from './driver-state.js';
 import { graphSequenceCallKey } from './request-key.js';
 
-export type AgentStepSteer = { inputId: string; text: string };
+export type AgentStepSteer = { inputId: string; text: string; ready?: boolean | undefined };
 
 /** A queued supplement is not proof that a model received it. Only a settled
  * model call from this generation and exact node attempt supplies that proof. */
@@ -93,11 +93,11 @@ export function nextAgentStepDecision(
   // Each pass consumes at least one durable call or returns an intent/result.
   for (let pass = 0; pass <= calls.length + 1; pass++) {
     const steerInputs: AgentStepSteer[] = [];
-    if (state.phase !== 'tools') {
+    if (state.phase !== 'tools' || state.pendingTools.length === 0) {
       const saved = bySequence.get(sequence);
       const candidates: unknown = saved
         ? (saved.input.steerInputs ?? [])
-        : steers.filter((entry) => !consumed.has(entry.inputId));
+        : steers.filter((entry) => entry.ready !== false && !consumed.has(entry.inputId));
       if (!Array.isArray(candidates)) return invalid('Agent node steer evidence is malformed');
       for (const candidate of candidates) {
         if (

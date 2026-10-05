@@ -113,10 +113,11 @@ export interface SessionControlIntent {
   tenantId: string;
   actorType: PrincipalType;
   actorId: string;
-  action: 'stop' | 'continue' | 'cancel_queued';
+  action: 'stop' | 'continue' | 'cancel_queued' | 'edit_queued';
   expectedControlRevision: number;
   scope: 'session' | 'run';
   inputId: string | null;
+  text?: string | undefined;
   now: Date;
 }
 export interface SessionControlReceipt {
@@ -136,7 +137,8 @@ export const sameControlIntent = (a: SessionControlIntent, b: SessionControlInte
   a.actorId === b.actorId &&
   a.action === b.action &&
   a.scope === b.scope &&
-  a.inputId === b.inputId;
+  a.inputId === b.inputId &&
+  a.text === b.text;
 
 export interface SessionInputRecord {
   id: string;
@@ -306,7 +308,7 @@ export interface SessionAdmissionStore {
     tenantId: string;
     actorType: PrincipalType;
     actorId: string;
-    action: 'stop' | 'continue' | 'cancel_queued';
+    action: 'stop' | 'continue' | 'cancel_queued' | 'edit_queued';
     expectedControlRevision: number;
     now: Date;
   }): Promise<

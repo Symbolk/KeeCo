@@ -168,9 +168,14 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         receipt.outcome = 'permission_denied';
       } else if (receipt.controlRevision !== input.expectedControlRevision) {
         receipt.outcome = 'control_revision_conflict';
-      } else if (input.action === 'cancel_queued') {
-        const queued = await client.query<{ status: string; input_seq: string }>(
-          'SELECT status,input_seq FROM session_inputs WHERE id=$1 AND session_id=$2 AND tenant_id=$3 FOR UPDATE',
+      } else if (input.action === 'cancel_queued' || input.action === 'edit_queued') {
+        const queued = await client.query<{
+          status: string;
+          input_seq: string;
+          actor_type: string;
+          actor_id: string;
+        }>(
+          'SELECT status,input_seq,actor_type,actor_id FROM session_inputs WHERE id=$1 AND session_id=$2 AND tenant_id=$3 FOR UPDATE',
           [input.inputId, input.sessionId, input.tenantId]
         );
         const row = queued.rows[0];
@@ -181,6 +186,20 @@ export class PgSessionAdmission implements SessionAdmissionStore {
             Number(grant.history_from_input_seq ?? Number.MAX_SAFE_INTEGER);
         receipt.outcome =
           !row || !readable ? 'not_found' : row.status !== 'queued' ? 'not_queued' : 'withdrawn';
+        if (receipt.outcome === 'withdrawn' && input.action === 'edit_queued') {
+          if (row!.actor_type !== input.actorType || row!.actor_id !== input.actorId)
+            receipt.outcome = 'permission_denied';
+          else if (!input.text?.trim()) receipt.outcome = 'invalid_request';
+          else {
+            await client.query(
+              `UPDATE session_inputs SET content=CASE WHEN jsonb_typeof(content)='object'
+                THEN jsonb_set(content, '{text}', to_jsonb($4::text)) ELSE to_jsonb($4::text) END,
+                updated_at=$5 WHERE id=$1 AND session_id=$2 AND tenant_id=$3`,
+              [input.inputId, input.sessionId, input.tenantId, input.text, input.now]
+            );
+            receipt.outcome = 'edited';
+          }
+        }
         if (receipt.outcome === 'withdrawn')
           await client.query(
             `UPDATE session_inputs SET status='withdrawn',updated_at=$4 WHERE id=$1 AND session_id=$2 AND tenant_id=$3`,
@@ -223,7 +242,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         } else receipt.outcome = 'continued';
       }
       if (
-        ['withdrawn', 'stopped', 'stopping', 'target_settled', 'continued'].includes(
+        ['withdrawn', 'edited', 'stopped', 'stopping', 'target_settled', 'continued'].includes(
           receipt.outcome
         )
       ) {
@@ -903,7 +922,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
     tenantId: string;
     actorType: PrincipalType;
     actorId: string;
-    action: 'stop' | 'continue' | 'cancel_queued';
+    action: 'stop' | 'continue' | 'cancel_queued' | 'edit_queued';
     expectedControlRevision: number;
     now: Date;
   }): Promise<

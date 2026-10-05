@@ -31,9 +31,10 @@ import {
 
 const sessionControlRequestSchema = z.strictObject({
   controlToken: z.string().min(8).max(200),
-  action: z.enum(['stop', 'continue', 'cancel_queued']),
+  action: z.enum(['stop', 'continue', 'cancel_queued', 'edit_queued']),
   expectedControlRevision: z.number().int().nonnegative().optional(),
   inputId: z.string().min(1).max(128).optional(),
+  text: z.string().trim().min(1).max(100_000).optional(),
   scope: z.enum(['session', 'run']).optional()
 });
 
@@ -384,6 +385,11 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         id: input.id,
         inputSeq: input.inputSeq,
         kind: input.kind,
+        text:
+          typeof input.content === 'string'
+            ? input.content
+            : (input.content as { text?: string } | null)?.text,
+        attachmentVersionIds: input.attachmentVersionIds,
         status: input.status,
         targetRunId: input.targetRunId,
         claim: input.claim,

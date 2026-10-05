@@ -331,6 +331,19 @@ export function orderedItems(state: SessionViewState): SessionItemView[] {
   return state.itemOrder
     .map((id) => state.items[id])
     .filter((item): item is SessionItemView => Boolean(item))
+    .filter((item) => {
+      if (item.kind !== 'user_message') return true;
+      const payload = item.payload as {
+        inputId?: string;
+        status?: string;
+        disposition?: string;
+      } | null;
+      const inputId =
+        payload?.inputId ?? (item.itemId.startsWith('input:') ? item.itemId.slice(6) : undefined);
+      const input = state.inputs.find((entry) => entry.id === inputId);
+      const status = input?.status ?? payload?.status;
+      return status ? !['queued', 'withdrawn'].includes(status) : payload?.disposition !== 'queued';
+    })
     .filter(
       (item) =>
         !(

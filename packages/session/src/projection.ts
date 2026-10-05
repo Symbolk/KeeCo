@@ -199,10 +199,12 @@ export class SessionItemProjection {
     const audience = row.audience ?? 'members';
     if (row.itemId !== null && row.itemId !== undefined) {
       const kind =
-        row.type === 'run.settled' &&
-        (row.payload as { modelMessageProjection?: boolean } | null)?.modelMessageProjection
-          ? 'notice'
-          : (ITEM_EVENT_KIND[row.type] ?? 'notice');
+        row.type === 'control.acknowledged' && row.itemId.startsWith('input:')
+          ? 'user_message'
+          : row.type === 'run.settled' &&
+              (row.payload as { modelMessageProjection?: boolean } | null)?.modelMessageProjection
+            ? 'notice'
+            : (ITEM_EVENT_KIND[row.type] ?? 'notice');
       const payload = row.itemId.startsWith('input:') ? inputItemPayload(row) : runItemPayload(row);
       if (row.source.kind === 'run' && payload['runId'] === undefined)
         payload['runId'] = row.source.id;

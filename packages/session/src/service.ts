@@ -168,9 +168,10 @@ export type ServiceSubmitResult =
 
 export type ControlBody = {
   controlToken: string;
-  action: 'stop' | 'continue' | 'cancel_queued';
+  action: 'stop' | 'continue' | 'cancel_queued' | 'edit_queued';
   expectedControlRevision?: number | undefined;
   inputId?: string | undefined;
+  text?: string | undefined;
   scope?: 'session' | 'run' | undefined;
 };
 
@@ -693,8 +694,10 @@ export class SessionService {
     if (!role || !roleAllows(role, requiredAction)) {
       return { ok: false, code: 'permission_denied', status: 403, message: '无控制权限。' };
     }
-    if (body.action === 'cancel_queued' && !body.inputId)
+    if (['cancel_queued', 'edit_queued'].includes(body.action) && !body.inputId)
       return { ok: false, code: 'invalid_request', status: 400, message: '缺少 inputId。' };
+    if (body.action === 'edit_queued' && (!body.text?.trim() || body.text.length > 100_000))
+      return { ok: false, code: 'invalid_request', status: 400, message: '请输入有效的消息内容。' };
     const intent: import('./admission.js').SessionControlIntent = {
       controlToken: body.controlToken,
       sessionId,
@@ -705,12 +708,15 @@ export class SessionService {
       expectedControlRevision: body.expectedControlRevision ?? session.controlRevision,
       scope: body.scope ?? 'session',
       inputId: body.inputId ?? null,
+      ...(body.action === 'edit_queued' ? { text: body.text!.trim() } : {}),
       now: this.now()
     };
     const receipt = await this.admission.applyControl(intent);
     await this.finishControl(intent, receipt);
     if (
-      !['stopped', 'stopping', 'target_settled', 'continued', 'withdrawn'].includes(receipt.outcome)
+      !['stopped', 'stopping', 'target_settled', 'continued', 'withdrawn', 'edited'].includes(
+        receipt.outcome
+      )
     ) {
       return {
         ok: false,
@@ -769,9 +775,14 @@ export class SessionService {
   ): Promise<void> {
     if (!receipt.committed) return;
     const scope = { tenantId: intent.tenantId };
-    const accepted = ['stopped', 'stopping', 'target_settled', 'continued', 'withdrawn'].includes(
-      receipt.outcome
-    );
+    const accepted = [
+      'stopped',
+      'stopping',
+      'target_settled',
+      'continued',
+      'withdrawn',
+      'edited'
+    ].includes(receipt.outcome);
     if (accepted) {
       for (const runId of receipt.runIds) await this.execution.cancelRun(intent.tenantId, runId);
       const eventId = `control:${intent.controlToken}`;
@@ -781,10 +792,12 @@ export class SessionService {
           type: 'control.acknowledged',
           source: { kind: 'session', id: intent.sessionId, eventId },
           actor: { type: intent.actorType, id: intent.actorId },
+          ...(receipt.outcome === 'edited' ? { itemId: `input:${intent.inputId}` } : {}),
           payload: {
             action: intent.action,
             scope: intent.scope,
             inputId: intent.inputId,
+            ...(receipt.outcome === 'edited' ? { text: intent.text } : {}),
             ...receipt
           },
           occurredAt: intent.now

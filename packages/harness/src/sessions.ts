@@ -212,6 +212,7 @@ export class RunInputConflictError extends Error {
 
 /** What one recorded run input returns (R01.3; P05 sequencing). */
 export interface RunInputResult {
+  readonly deliveryBoundary?: 'tool';
   /** true — this call created the input; deliver it to the agent once. */
   readonly created: boolean;
   /**
@@ -238,6 +239,7 @@ export interface RunInputResult {
 
 /** One persisted run input, as recovery reads it back (F02.4; P05 states). */
 export interface RunInputRecord {
+  readonly deliveryBoundary?: 'tool';
   readonly inputId: string;
   /** Monotonic per-run order (P05); recovery reads inputs in this order. */
   readonly inputSeq: number;
@@ -548,6 +550,7 @@ export interface RunLedgerPort {
    * (role, content) pair forever.
    */
   recordRunInput(input: {
+    readonly deliveryBoundary?: 'tool';
     readonly runId: string;
     readonly inputId: string;
     readonly content: string;

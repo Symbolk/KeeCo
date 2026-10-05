@@ -421,3 +421,48 @@ describe('Session complete-flow boundaries (2026-09-30)', () => {
     expect(runs.liveRunIds('s')).toEqual(['old-run', 'resumed-run']);
   });
 });
+
+it('edits queued text atomically, preserves its place and configuration, and fences stale edits', async () => {
+  const h = harness();
+  const scope = { tenantId: TENANT };
+  const accepted = await submitText(h, await draft(h), { text: '原消息', kind: 'queue' });
+  if (!accepted.ok) throw new Error('Admission failed');
+  const before = await h.admission.getInput(scope, accepted.sessionId, accepted.inputId);
+  const intent = {
+    controlToken: 'edit-queue-token',
+    action: 'edit_queued' as const,
+    inputId: accepted.inputId,
+    text: '修改后的消息',
+    expectedControlRevision: (await h.store.getSession(scope, accepted.sessionId))!.controlRevision
+  };
+  const edited = await h.service.control(scope, actor, accepted.sessionId, intent);
+  expect(edited).toMatchObject({ ok: true, outcome: 'edited' });
+  const after = await h.admission.getInput(scope, accepted.sessionId, accepted.inputId);
+  expect(after).toMatchObject({ ...before, content: '修改后的消息', updatedAt: expect.any(Date) });
+  expect(await h.service.control(scope, actor, accepted.sessionId, intent)).toEqual(edited);
+  expect(
+    await h.service.control(scope, actor, accepted.sessionId, { ...intent, text: 'different' })
+  ).toMatchObject({ ok: false });
+  expect(
+    await h.service.control(scope, actor, accepted.sessionId, {
+      ...intent,
+      controlToken: 'stale-edit-token'
+    })
+  ).toMatchObject({ ok: false, code: 'control_revision_conflict' });
+  const claimed = await h.admission.claimNextQueued(
+    scope,
+    accepted.sessionId,
+    'claim-run',
+    'claim',
+    new Date()
+  );
+  expect(claimed?.input.content).toBe('修改后的消息');
+  if (!edited.ok) throw new Error('Edit failed');
+  expect(
+    await h.service.control(scope, actor, accepted.sessionId, {
+      ...intent,
+      controlToken: 'claimed-edit-token',
+      expectedControlRevision: edited.controlRevision
+    })
+  ).toMatchObject({ ok: false, code: 'not_queued' });
+});

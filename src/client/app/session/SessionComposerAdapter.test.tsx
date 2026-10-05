@@ -31,6 +31,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import SessionComposerAdapter from './SessionComposerAdapter';
+import { setMessageAppendMode } from '../../shared/systemAppearance/messageAppendMode';
 import type { SessionDraftScope } from './sessionDraft';
 import { queryKeys } from '@tlaic/shared/hooks/queryKeys';
 import { initialSessionViewState } from './sessionReducer';
@@ -633,7 +634,7 @@ describe('unified session composer', () => {
     await selectFirstSkill();
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '补充当前任务' } });
     // Switch the busy composer into steer mode…
-    fireEvent.click(screen.getByRole('button', { name: '补充当前任务' }));
+    act(() => setMessageAppendMode('immediate', 'user'));
     expect(screen.queryByText(/补充沿用当前任务的配置/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
@@ -643,10 +644,17 @@ describe('unified session composer', () => {
       kind: 'steer'
     });
     // Successful steering returns to next-turn composition without clearing preferences.
-    fireEvent.change(screen.getByLabelText('message'), { target: { value: '下一轮使用技能' } });
+    // The persistent mode also applies to the next append.
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '再补充一次' } });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
-    expect(submit.mock.calls[1]![0]).toMatchObject({
+    expect(submit.mock.calls[1]![0]).toMatchObject({ kind: 'steer' });
+    submit.mockClear();
+    act(() => setMessageAppendMode('queue', 'user'));
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '下一轮使用技能' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit.mock.calls[0]![0]).toMatchObject({
       kind: 'advance',
       skills: [{ skillId: 'skl_hub01', revisionId: 'srev_a' }]
     });
@@ -708,7 +716,7 @@ describe('unified session composer', () => {
     const submit = okSubmit();
     renderWithProps(hookWith(submit, { liveRun: { id: 'run-live-1' } }), { agentId: 'agent-next' });
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '仅补充文字' } });
-    fireEvent.click(screen.getByRole('button', { name: '补充当前任务' }));
+    act(() => setMessageAppendMode('immediate', 'user'));
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
     expect(submit.mock.calls[0]![0]).toEqual({
@@ -716,6 +724,7 @@ describe('unified session composer', () => {
       attachments: [],
       kind: 'steer'
     });
+    act(() => setMessageAppendMode('queue', 'user'));
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '下一轮任务' } });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
@@ -738,12 +747,12 @@ describe('unified session composer', () => {
     renderWithProps(hookWith(submit, { liveRun: { id: 'run-live-1' } }), {
       prefill: { text: '查看这个版本', key: 'reference', resourceReference }
     });
-    fireEvent.click(screen.getByRole('button', { name: '补充当前任务' }));
+    act(() => setMessageAppendMode('immediate', 'user'));
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     expect(await screen.findByText('带附件或产物引用的内容请排入下一轮。')).toBeTruthy();
     expect(submit).not.toHaveBeenCalled();
     expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe('查看这个版本');
-    fireEvent.click(screen.getByRole('button', { name: '改为下一轮' }));
+    act(() => setMessageAppendMode('queue', 'user'));
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(submit).toHaveBeenCalledOnce());
     expect(submit.mock.calls[0]![0]).toMatchObject({

@@ -1,0 +1,47 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import InputQueue from './InputQueue';
+import type { SessionInputView } from './types';
+const input: SessionInputView = {
+  id: 'q',
+  inputSeq: 2,
+  kind: 'queue',
+  status: 'queued',
+  text: '十点出发',
+  targetRunId: null,
+  claim: null,
+  blockedReason: null,
+  createdAt: '',
+  attachmentVersionIds: ['file']
+};
+afterEach(cleanup);
+it('shows content, saves edits in place, and deletes the selected queued input', async () => {
+  const edit = vi.fn().mockResolvedValue(undefined);
+  const remove = vi.fn().mockResolvedValue(undefined);
+  const view = render(<InputQueue queued={[input]} onEdit={edit} onWithdraw={remove} />);
+  expect(screen.getByText('十点出发')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '编辑排队消息 2' }));
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: ' 十一点出发 ' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => expect(edit).toHaveBeenCalledWith('q', '十一点出发'));
+  await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+  view.rerender(
+    <InputQueue queued={[{ ...input, text: '十一点出发' }]} onEdit={edit} onWithdraw={remove} />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '删除排队消息 2' }));
+  await waitFor(() => expect(remove).toHaveBeenCalledWith('q'));
+});
+it('retains an edit when the server rejects it because execution already claimed it', async () => {
+  render(
+    <InputQueue
+      queued={[input]}
+      onEdit={vi.fn().mockRejectedValue(new Error('not_queued'))}
+      onWithdraw={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '编辑排队消息 2' }));
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '保留修改' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await screen.findByRole('alert');
+  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('保留修改');
+});

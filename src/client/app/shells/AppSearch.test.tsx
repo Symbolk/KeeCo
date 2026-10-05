@@ -11,8 +11,7 @@ const authMock = vi.hoisted(() => ({
 
 const sharedMock = vi.hoisted(() => ({
   useCollaborationRuns: vi.fn(),
-  useAaasMineAgents: vi.fn(),
-  useAaasDiscoverAgents: vi.fn(),
+  useAaasAgents: vi.fn(),
   useSelfSkills: vi.fn(),
   usePluginMarketOffers: vi.fn()
 }));
@@ -35,15 +34,19 @@ vi.mock('@tlaic/shared/auth', async (importOriginal) => {
 
 vi.mock('@tlaic/shared/hooks', () => ({
   useCollaborationRuns: (...args: unknown[]) => sharedMock.useCollaborationRuns(...args),
-  useAaasMineAgents: (...args: unknown[]) => sharedMock.useAaasMineAgents(...args),
-  useAaasDiscoverAgents: (...args: unknown[]) => sharedMock.useAaasDiscoverAgents(...args),
+  useAaasAgents: (...args: unknown[]) => sharedMock.useAaasAgents(...args),
   useSelfSkills: (...args: unknown[]) => sharedMock.useSelfSkills(...args),
   usePluginMarketOffers: (...args: unknown[]) => sharedMock.usePluginMarketOffers(...args)
 }));
 
 function LocationProbe() {
   const location = useLocation();
-  return <output data-testid="location">{location.pathname + location.search}</output>;
+  return (
+    <>
+      <output data-testid="location">{location.pathname + location.search}</output>
+      <output data-testid="location-state">{JSON.stringify(location.state)}</output>
+    </>
+  );
 }
 
 function renderSearch(open = true) {
@@ -78,12 +81,11 @@ describe('AppSearch', () => {
       },
       isLoading: false
     });
-    sharedMock.useAaasMineAgents.mockReturnValue({
-      data: [{ id: 'agent-1', name: '周报助手', subtitle: '整理本周进展', description: '' }],
-      isLoading: false
-    });
-    sharedMock.useAaasDiscoverAgents.mockReturnValue({
-      data: [{ id: 'agent-2', name: '会议助理', subtitle: '', description: '整理纪要' }],
+    sharedMock.useAaasAgents.mockReturnValue({
+      data: [
+        { id: 'agent-1', name: '周报助手', subtitle: '整理本周进展', description: '' },
+        { id: 'agent-2', name: '会议助理', subtitle: '', description: '整理纪要' }
+      ],
       isLoading: false
     });
     sharedMock.useSelfSkills.mockReturnValue({
@@ -150,9 +152,9 @@ describe('AppSearch', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /周报助手/ }));
     expect(onClose).toHaveBeenCalled();
-    await waitFor(() =>
-      expect(screen.getByTestId('location').textContent).toBe('/market/agents/launch?id=agent-1')
-    );
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/'));
+    expect(screen.getByTestId('location-state').textContent).toContain('mentionAgent');
+    expect(screen.getByTestId('location-state').textContent).toContain('周报助手');
   });
 
   it('does not query marketplace data and asks the guest to sign in', () => {
@@ -166,7 +168,19 @@ describe('AppSearch', () => {
     expect(screen.getByText('登录后搜索协作与集市内容')).toBeTruthy();
     expect(screen.queryByText('周报助手')).toBeNull();
     expect(sharedMock.useCollaborationRuns).toHaveBeenCalledWith(20, undefined, { enabled: false });
-    expect(sharedMock.useAaasMineAgents).toHaveBeenCalledWith('周报', { enabled: false });
+    expect(sharedMock.useAaasAgents).toHaveBeenCalledWith('周报', { enabled: false });
+  });
+
+  it('opens a plugin result in its detail page', async () => {
+    renderSearch();
+    fireEvent.change(screen.getByLabelText('搜索协作、智能体、技能或插件'), {
+      target: { value: '飞书周报' }
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: /飞书周报插件/ }));
+    await waitFor(() =>
+      expect(screen.getByTestId('location').textContent).toBe('/market/plugin?id=plugin-1')
+    );
   });
 
   it('opens from the command-or-control K shortcut', () => {

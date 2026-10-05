@@ -6,14 +6,40 @@ logging:
   level: info
 monitor:
   capacity: 300
+# Optional ordered Cordis startup overlays. Restart API/worker after editing.
+# Only already trusted rows can be configured, disabled, or isolated here;
+# executable plugins are added through verified publication, not YAML names.
+# API and worker are separate profiles; Office call scopes use `office`.
+# composition:
+#   api:
+#     - id: keeco-monitor
+#       config:
+#         capacity: 300
+#   worker: []
+#   office: []
 runtime:
   # Invocation authority identity for the ledger; also the dispatch worker id.
   authority: keeco-local
   workerId: gateway-local
+  # single-process-trial: API only, database + local artifacts required.
+  # Set maxConcurrentAttempts to 1; stop all old writers before migration.
+  deploymentMode: standard
   leaseTtlMs: 120000
+  # Bounded dispatch concurrency (O05): attempts this process executes at once.
+  maxConcurrentAttempts: 4
+  # Lease renewal cadence for in-flight attempts; null = leaseTtlMs/3 (floor 500ms).
+  leaseRenewIntervalMs: null
   # Local-trusted tenant/workspace scope until real authentication arrives (S2).
   tenantId: local
   workspaceId: default
+  # API and worker share these context limits. Token count is a conservative
+  # UTF-8 estimate including tool schemas and immutable skill instructions.
+  # context:
+  #   maxCharacters: 65536
+  #   summaryCharacters: 4096
+  #   maxInputTokens: 65536
+  #   reservedOutputTokens: 8192
+  #   contributorTimeoutMs: 10000
 # Enable explicitly to use the isolated development PostgreSQL service.
 # Tables live inside the configured schema only — safe even when the database
 # is shared with an existing system (its public tables stay untouched).
@@ -33,6 +59,8 @@ database: null
 #   rememberMeTtlMs: 2592000000   # 30d
 #   maxLoginAttempts: 5
 #   lockoutMs: 900000             # 15min
+#   customRoles:
+#     enabled: false              # L2 tenant custom roles are expert mode; keep off
 # Provider-credential sealing for the database model catalog. With a database
 # configured, the catalog (providers/models/routes/grants in PostgreSQL) is the
 # model authority and this master key seals provider credentials at rest

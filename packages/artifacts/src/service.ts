@@ -1,10 +1,10 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { ArtifactError } from './types.js';
 import type { ArtifactRecord } from './types.js';
 import type { ArtifactBlobStore, ArtifactByteReader } from './blob.js';
 import type { ArtifactMetaStore } from './store.js';
 
-const newId = () => `art_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+const newId = () => newEntityId();
 const DIGEST_PREFIX = 'sha256:';
 const digestPattern = /^sha256:[0-9a-f]{64}$/;
 

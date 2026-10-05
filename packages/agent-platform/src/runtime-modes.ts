@@ -147,6 +147,8 @@ export interface RuntimeModeCatalog {
 }
 
 export interface RuntimeModeReadiness {
+  /** Mode keys whose actual admit/advance implementation is composed and usable. */
+  readonly executableModes?: ReadonlySet<string>;
   /** Harness contracts the platform can currently satisfy (e.g. harness.model.v1). */
   readonly satisfiedContracts: ReadonlySet<string>;
   /** Per-mode availability overrides keyed by mode key (e.g. workflow binding). */
@@ -198,9 +200,16 @@ export function buildRuntimeModeCatalog(
       (contract) => !readiness.satisfiedContracts.has(contract)
     );
     const override = readiness.unavailableReasons?.[mode.key];
-    const available = missing.length === 0 && override === undefined;
-    const reasonCode = !available ? (override?.code ?? 'mode_contract_unsatisfied') : '';
-    const reason = !available ? (override?.reason ?? `缺少所需契约：${missing.join('、')}`) : '';
+    const executable = readiness.executableModes?.has(mode.key) ?? false;
+    const available = missing.length === 0 && executable && override === undefined;
+    const reasonCode = available
+      ? ''
+      : (override?.code ??
+        (missing.length ? 'mode_contract_unsatisfied' : 'mode_executor_unavailable'));
+    const reason = available
+      ? ''
+      : (override?.reason ??
+        (missing.length ? `缺少所需契约：${missing.join('、')}` : '该运行模式尚无可用的执行器'));
     return {
       id: runtimeModeSelectionId(tenantId, userId, mode),
       revision: modeRevision(mode),

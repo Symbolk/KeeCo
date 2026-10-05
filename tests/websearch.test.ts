@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { randomBytes } from 'node:crypto';
-import { Context } from 'cordis';
+import { Context } from '@keeco/cordis';
 import { SecretsBox } from '@keeco/secrets';
 import {
   BoundCredentialCodec,

@@ -54,7 +54,7 @@ describePg('metered model call path (PostgreSQL)', () => {
     try {
       await migrate(setupPool, resolve('migrations'), fileConfig.database.schema);
       await setupPool.query(
-        'TRUNCATE model_providers, models, model_routes, model_grants, provider_protocol_checks, model_preferences, agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, usage_events, usage_outbox, gateway_api_keys'
+        'TRUNCATE workflow_runtime_waits, workflow_effect_resolutions, agent_executions, agent_execution_plugin_pins, model_providers, models, model_routes, model_grants, provider_protocol_checks, model_preferences, agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, usage_events, usage_outbox, gateway_api_keys'
       );
     } finally {
       await setupPool.end();

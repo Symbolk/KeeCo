@@ -624,7 +624,10 @@ describe('role replacement governance (legacy AssignRoles port)', () => {
     await stack.seedUser('matt', ['member']);
     const roles = await stack.service.listRoleCatalog(actorOf('admin'));
     expect(roles.map((role) => role.code)).toContain('member');
-    expect(await stack.service.listPermissionCatalog(actorOf('admin'))).toHaveLength(43);
+    // D3 presentation layering (2026-09-22): the catalog VIEW for tenant
+    // actors hides the 12 infrastructure codes (sandbox.* / agent.runtime.* /
+    // platform.*); judgment is unchanged — the admin still HOLDS them.
+    expect(await stack.service.listPermissionCatalog(actorOf('admin'))).toHaveLength(31);
     // Legacy RoleCatalogService.Effective requires role.read — a code that is
     // NOT part of the final DB matrix, so no role earns it: like the legacy
     // runtime, effectiveForUser denies even tenant_admin.

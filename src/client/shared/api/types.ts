@@ -494,6 +494,21 @@ export interface MeResponse {
   passwordChangeRequired?: boolean;
 }
 
+/** Account-owned identities; authority is resolved separately by the backend. */
+export interface AccountWorkContext {
+  id: string;
+  tenantId: string;
+  name: string;
+  kind: 'personal' | 'organization' | 'team' | 'platform';
+  state: 'active' | 'invited' | 'suspended' | 'left';
+  requiresEnterpriseAuthentication: boolean;
+}
+
+export interface AccountContextsResponse {
+  accountId: string;
+  contexts: AccountWorkContext[];
+}
+
 export type GatewayAPIKeyPurpose = 'general' | 'coding_agent';
 export type GatewayAPIKeyAppKind = 'api_key' | 'coding_agent';
 export type GatewayAPIKeyStatus = 'active' | 'revoked';
@@ -1034,7 +1049,6 @@ export interface AaasAgentView {
   isHot?: boolean;
   isRecommended?: boolean;
   isBeta?: boolean;
-  favorite?: boolean;
   lastUsedAt?: string | null;
   sortOrder: number;
   createdAt: string;
@@ -1060,6 +1074,8 @@ export interface TenantSkillView {
   latestRevisionId?: string;
   latestRevisionNumber: number;
   latestRevisionDigest?: string;
+  /** Executable publication pin, distinct from the skill manifest digest. */
+  latestPublicationDigest?: string;
   latestRevisionStatus?: 'ready' | 'needs_resolution';
   latestRevisionRevoked: boolean;
   /** Stable tenant-unique activation key. Skills only; empty for legacy rows. */
@@ -1068,6 +1084,23 @@ export interface TenantSkillView {
   operations?: string[];
   createdAt: string;
   updatedAt: string;
+}
+
+/** Agent Plugins skill component and its actual KeeCo publication state. */
+export interface StandardPackageSkillView {
+  packageId: string;
+  packageKey: string;
+  packageDigest: string;
+  componentId: string;
+  name: string;
+  description: string;
+  version: string | null;
+  importedAt: string;
+  availability: 'package-only' | 'published';
+  skillId?: string;
+  revisionId?: string;
+  /** Digest consumed by Agent candidate dependency resolution. */
+  publicationDigest?: string;
 }
 
 export interface PluginView {
@@ -1079,12 +1112,12 @@ export interface PluginView {
   projectionDigest: string;
   policyReceiptDigest: string;
   componentKey: string;
-  componentKind: 'mcp_server' | 'http_toolset';
+  componentKind: 'builtin' | 'mcp_server' | 'http_toolset';
   pluginKey: string;
   definitionRevisionDigest: string;
   interfaceSchemaDigest: string;
   operations: string[];
-  protocol: 'http' | 'mcp';
+  protocol: 'builtin' | 'http' | 'mcp';
 }
 
 export interface CreateTenantSkillRequest {
@@ -1246,16 +1279,6 @@ export interface TenantSkillRevisionRevocationView {
   revisionId: string;
   reasonCode: string;
   createdAt: string;
-}
-
-export interface SetAgentFavoriteRequest {
-  favorite: boolean;
-}
-
-export interface SetAgentFavoriteResult {
-  id: string;
-  favorite: boolean;
-  usageCount?: number;
 }
 
 export interface AgentLaunchResult {
@@ -2443,7 +2466,7 @@ export interface CreateGrantRequest {
 
 // ---- Modelhub: self authorized models ----
 
-/** Lightweight picker projection for Agent/Workflow authoring (`view=authoring`). */
+/** Authorized execution-model projection normalized for Agent/Workflow authoring. */
 export interface AuthorizedModelAuthoringView {
   modelCatalogId: string;
   modelId: string;
@@ -2767,9 +2790,11 @@ export interface PluginCombinationView {
   agentOverrides: AgentPluginOverrideView[];
 }
 
-export interface CollaborationPluginCatalogView {
+export interface SessionPluginCatalogView {
   items: ExecutionPluginCatalogItemView[];
 }
+/** Historical import compatibility; there is only one Session catalog. */
+export type CollaborationPluginCatalogView = SessionPluginCatalogView;
 
 export interface UpdateRuntimeModelPreferenceRequest {
   modelScope: 'tenant' | 'personal';
@@ -4015,10 +4040,12 @@ export interface TriggerWorkflowExecutionRequest {
   triggerId: string;
   kind: 'manual' | 'http' | 'schedule' | 'event' | 'queue' | 'webhook' | 'agent_call';
   deliveryKey: string;
-  payload: PlatformJsonObject;
+  payload: PlatformJsonValue;
 }
 
 export interface SignalWorkflowExecutionRequest {
+  /** Optional inline signal value; digest must match its canonical JSON. */
+  payload?: PlatformJsonObject;
   waitSubscriptionId: string;
   signalKey: string;
   signalDigest: string;
@@ -4040,6 +4067,8 @@ export interface DecideWorkflowHumanTaskRequest {
 
 export interface WorkflowExecutionView {
   id: string;
+  /** The actual runtime Session, when readable by the current actor. */
+  sessionId?: string;
   tenantId: string;
   deliveryId: string;
   runtimeRevisionId: string;
@@ -4498,7 +4527,8 @@ export interface AgentAttachmentTextWindow {
   sourceTruncated: boolean;
   offset: number;
   nextOffset: number;
-  hasMore: boolean;
+  /** Not produced by the server — the wire signals the end via nextOffset 0. */
+  hasMore?: boolean;
   content: string;
 }
 
@@ -4605,6 +4635,19 @@ export interface CollaborationRunView {
   planRevision?: number;
   /** Bounded hot activity projection; direct Runs may omit it. */
   activityWindow?: CollaborationRunActivityWindowView;
+  /** Server-verified Office results for this Run, including calls outside the hot trace window. */
+  officeEvidence?: {
+    totalCalls: number;
+    truncated: boolean;
+    receipts: Array<{
+      callId: string;
+      operation: string;
+      documentId: string;
+      version: number;
+      digest: string;
+      format: string;
+    }>;
+  };
   steps: CollaborationRunStepView[];
   /** Owner-scoped file metadata; parsed content is loaded only for preview/model context. */
   attachments?: AgentAttachmentView[];
@@ -4829,6 +4872,9 @@ export interface ExecutionPluginAbilityView {
 }
 
 export interface ExecutionPluginCatalogItemView {
+  installationControlVersion?: number;
+  configurationScope?: 'tenant';
+  cordisIdentity?: string;
   id: string;
   /** Exact installed configuration target; absent for deployment-level packages. */
   installationHandle?: string;
@@ -4876,6 +4922,7 @@ export interface ReviseExecutionPluginsRequest {
 }
 
 export interface CollaborationExecutionPluginCatalogView extends ExecutionPluginCatalogView {
+  revisionPolicy?: 'sealed';
   /** True only while the private child execution is at a durable revision boundary. */
   canRevise: boolean;
 }
@@ -4888,6 +4935,8 @@ export interface CollaborationPluginGroupView {
 }
 
 export interface CollaborationRuntimePluginsView {
+  /** Current Cordis inventory; not a claim about the historical Run closure. */
+  currentPlugins?: ExecutionPluginCatalogItemView[];
   collaborationId: string;
   runId: string;
   /** True before the private orchestration Run has been durably published. */
@@ -5127,6 +5176,9 @@ export interface WorkflowWaitSubscriptionView {
   deadline: string;
   hasSignalDigest?: boolean;
   requiresAnswer?: boolean;
+  question?: string;
+  options?: string[];
+  answer?: string;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -5138,6 +5190,7 @@ export type WorkflowHumanTaskStatus =
 
 export interface WorkflowHumanTaskView {
   id: string;
+  displayName?: string;
   executionId: string;
   nodeRunId: string;
   pathId: string;
@@ -5184,6 +5237,8 @@ export interface UnknownWorkflowEffectResolutionCandidate {
 }
 
 export interface ResolveUnknownWorkflowEffectRequest {
+  /** Required for confirmed_applied: exact receipt value matching receiptDigest. */
+  result?: PlatformJsonObject;
   effectKey: string;
   resolutionKey: string;
   outcome: 'confirmed_applied' | 'confirmed_not_applied';

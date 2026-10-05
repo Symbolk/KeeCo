@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
@@ -23,13 +24,24 @@ import type { Pool } from 'pg';
 const databaseConfig = resolve('.local/test-database.yaml');
 const run = existsSync(databaseConfig) ? describe : describe.skip;
 
-const FIXTURE_SCHEMA = 'legacy_fixture';
+const fixtureId = randomBytes(8).toString('hex');
+const FIXTURE_SCHEMA = `legacy_fixture_${fixtureId}`;
+const TARGET_SCHEMA = `identity_import_${fixtureId}`;
 
 async function fixturePool(): Promise<Pool> {
   const config = await loadConfig(databaseConfig);
   if (!config.database) throw new Error('Integration database is not configured');
-  const pool = createPool(config.database, () => {});
-  await migrate(pool, resolve('migrations'));
+  const pool = createPool({ ...config.database, schema: TARGET_SCHEMA }, () => {});
+  try {
+    await migrate(pool, resolve('migrations'), TARGET_SCHEMA);
+  } catch (error) {
+    try {
+      await pool.query(`DROP SCHEMA IF EXISTS ${TARGET_SCHEMA} CASCADE`);
+    } finally {
+      await pool.end();
+    }
+    throw error;
+  }
   return pool;
 }
 
@@ -87,18 +99,15 @@ run('legacy identity migration (PostgreSQL)', () => {
 
   afterAll(async () => {
     if (!pool) return;
-    await pool.query(`DROP SCHEMA IF EXISTS ${FIXTURE_SCHEMA} CASCADE`);
-    await pool.query(
-      'TRUNCATE identity_external_identities, identity_migration_map, identity_sessions, identity_users CASCADE'
-    );
-    await pool.end();
+    try {
+      await pool.query(`DROP SCHEMA IF EXISTS ${FIXTURE_SCHEMA}, ${TARGET_SCHEMA} CASCADE`);
+    } finally {
+      await pool.end();
+    }
   });
 
   it('dry-run reports without writing; apply migrates; re-run is idempotent', async () => {
     pool = await fixturePool();
-    await pool.query(
-      'TRUNCATE identity_external_identities, identity_migration_map, identity_sessions, identity_users CASCADE'
-    );
     await buildLegacyFixture(pool);
 
     // Structural validation helper agrees with the fixture shapes.

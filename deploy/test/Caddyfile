@@ -1,0 +1,17 @@
+testplatform.tlaic.ac.cn {
+	request_body {
+		max_size 32MiB
+	}
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(self), geolocation=(), payment=()"
+	}
+	reverse_proxy keeco-test-api:4310 {
+		flush_interval -1
+		stream_close_delay 10m
+	}
+}

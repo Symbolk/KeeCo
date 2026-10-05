@@ -20,13 +20,14 @@ describe('AppSidebar compact layout', () => {
     expect(compactLayout).toMatch(/\.app-app-sidebar-logo[\s\S]*display:\s*none/);
   });
 
-  it('keeps the brand mark in the desktop sidebar chrome', () => {
+  it('keeps the brand lockup and compact mark in the desktop sidebar chrome', () => {
     const compactStart = sidebarStyles.indexOf('@media (max-width: 720px)');
     const desktopLayout = sidebarStyles.slice(0, compactStart);
 
     expect(desktopLayout).toMatch(/\.app-app-sidebar-mark-well/);
     expect(desktopLayout).toMatch(/\.app-app-sidebar-mark/);
-    expect(desktopLayout).toMatch(/\.app-app-sidebar-name/);
-    expect(desktopLayout).not.toMatch(/\.app-app-sidebar-logo[\s\S]*display:\s*none/);
+    expect(desktopLayout).toMatch(/\.app-app-sidebar-lockup-light/);
+    expect(desktopLayout).toMatch(/\.app-app-sidebar-lockup-dark/);
+    expect(desktopLayout).toMatch(/\.app-app-sidebar-logo\s*\{\s*display:\s*inline-flex/);
   });
 });

@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -9,7 +11,7 @@ import { buildApp } from '../apps/api/src/app.js';
 
 /**
  * P12b batch 2 wiring: the admission/release REST surface over HTTP — legacy
- * paths, idempotent publish/revoke, attested decisions minting revisions, and
+ * paths, idempotent publish/revoke, server-evaluated decisions minting revisions, and
  * the fail-closed published-config resolution. Domain semantics live in
  * tests/agent-platform-lifecycle.test.ts; this file proves the wiring.
  */
@@ -24,7 +26,12 @@ const SPEC = {
   kind: 'Agent',
   metadata: { key: 'support-bot', name: 'Support Bot' },
   instructions: { system: 'You help users.' },
-  graph: { nodes: [{ id: 'start', kind: 'llm', name: 'Start' }], controlEdges: [] },
+  graph: { nodes: [], controlEdges: [] },
+  executionRequirements: {
+    deploymentTarget: 'platform',
+    sandboxProvider: '',
+    networkPolicy: 'isolated'
+  },
   triggerContract: { triggers: [{ id: 't1', kind: 'conversation' }] }
 };
 
@@ -57,24 +64,22 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
   }> {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-      await setup.query(
-        `TRUNCATE agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions, plugin_resolutions, plugin_provider_revisions, plugin_definitions,
-       agent_candidate_artifacts, agent_construction_artifacts,
-       agent_artifact_revisions, agent_candidate_sources,
-       agent_construction_step_evidence, agent_construction_resolution_items,
-       agent_construction_outputs, agent_construction_inputs,
-       agent_construction_runs, agent_source_snapshots, agent_installations, agent_release_revocations, agent_releases,
-         agent_admission_decisions, agent_candidates, agent_revisions,
-         agent_editor_documents, agent_drafts, agent_runtime_package_drafts, agents`
-      );
-    } finally {
-      await setup.end();
-    }
+    const database = {
+      ...fileConfig.database,
+      schema: `api_admission_${randomBytes(8).toString('hex')}`
+    };
+    const setup = createPool(database, () => {});
+    cleanup.push(async () => {
+      try {
+        await setup.query(`DROP SCHEMA IF EXISTS "${database.schema}" CASCADE`);
+      } finally {
+        await setup.end();
+      }
+    });
+    await migrate(setup, resolve('migrations'), database.schema);
+    const participationStore = new InMemoryIdentityStore();
     const identity = new IdentityService({
-      store: new InMemoryIdentityStore(),
+      store: participationStore,
       tenantId: 'local',
       sessionTtlMs: 8 * 3_600_000,
       rememberMeTtlMs: 30 * 86_400_000,
@@ -87,8 +92,9 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
     });
     const config = configSchema.parse({
       logging: { level: 'silent' },
-      database: fileConfig.database
+      database
     });
+    await mirrorDirectorySubjects(database, participationStore, 'local');
     const built = await buildApp(config, { identity });
     cleanup.push(() => built.app.close());
     const cookie = async (): Promise<string> => {
@@ -114,17 +120,17 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
     const agentId = (created.json() as { id: string }).id;
     const candidate = await server.inject({
       method: 'POST',
-      url: `/api/v1/agents/candidates?agentId=${agentId}`,
+      url: `/api/v1/agents/candidates/build?agentId=${agentId}`,
       headers: { cookie: session },
-      payload: { requiredSuites: ['suite-smoke'] }
+      payload: { expectedDraftVersion: 1 }
     });
     expect(candidate.statusCode).toBe(201);
-    const candidateId = (candidate.json() as { id: string }).id;
+    const candidateId = candidate.json().candidate.id as string;
     const decision = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/candidates/admission-decisions?agentId=${agentId}&candidateId=${candidateId}`,
       headers: { cookie: session },
-      payload: { outcome: 'approved', ...DECISION_BODY }
+      payload: {}
     });
     expect(decision.statusCode).toBe(201);
     const body = decision.json() as {
@@ -256,17 +262,15 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
       'agent_approval_required'
     );
 
-    // Revocation without superseding an approval → 422.
+    // Client-declared decisions are rejected; revocation has a dedicated server-controlled operation.
     const badRevoke = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/candidates/admission-decisions?agentId=${agentId}&candidateId=${candidateId}`,
       headers: { cookie: session },
       payload: { outcome: 'revoked', ...DECISION_BODY }
     });
-    expect(badRevoke.statusCode).toBe(422);
-    expect((badRevoke.json() as { error: { code: string } }).error.code).toBe(
-      'agent_approval_required'
-    );
+    expect(badRevoke.statusCode).toBe(400);
+    expect((badRevoke.json() as { error: { code: string } }).error.code).toBe('agent_invalid');
 
     // No live release yet: resolution fails closed.
     const unresolved = await server.inject({
@@ -277,6 +281,41 @@ describePg('agent lifecycle wiring (PostgreSQL)', () => {
     expect((unresolved.json() as { error: { code: string } }).error.code).toBe(
       'agent_release_not_found'
     );
+  });
+
+  it('revokes an exact approval through the server operation and reevaluates for a new approval', async () => {
+    const { server, cookie } = await appWithLifecycle();
+    const session = await cookie();
+    const { agentId, candidateId, decisionId, revisionId } = await approvedAgent(server, session);
+    const headers = { cookie: session };
+    const revoked = await server.inject({
+      method: 'POST',
+      url: `/api/v1/agents/candidates/admission-decisions/revocations?agentId=${agentId}&candidateId=${candidateId}&decisionId=${decisionId}`,
+      headers,
+      payload: {}
+    });
+    expect(revoked.statusCode, revoked.body).toBe(201);
+    expect(revoked.json().decision).toMatchObject({
+      outcome: 'revoked',
+      supersedesDecisionId: decisionId
+    });
+    const again = await server.inject({
+      method: 'POST',
+      url: `/api/v1/agents/candidates/admission-decisions?agentId=${agentId}&candidateId=${candidateId}`,
+      headers,
+      payload: {}
+    });
+    expect(again.statusCode, again.body).toBe(201);
+    expect(again.json().decision.outcome).toBe('approved');
+    expect(again.json().revision.id).not.toBe(revisionId);
+    const old = await server.inject({
+      method: 'POST',
+      url: `/api/v1/agents/releases?agentId=${agentId}`,
+      headers,
+      payload: { revisionId, channel: 'stable' }
+    });
+    expect(old.statusCode, old.body).toBe(422);
+    expect(old.json().error.code).toBe('agent_approval_revoked');
   });
 
   it('revocation of the release closes install and resolution, idempotently', async () => {

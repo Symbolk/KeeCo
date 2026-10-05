@@ -161,7 +161,7 @@ function ConfigurationHeading() {
 
 function SelfPluginConfigurationSection({ plugin }: { plugin: ExecutionPluginCatalogItemView }) {
   const target: PluginConfigurationTarget = {
-    scope: 'self',
+    scope: plugin.configurationScope === 'tenant' ? 'tenant' : 'self',
     ...(plugin.installationHandle ? { installationHandle: plugin.installationHandle } : {}),
     packageKey: plugin.packageKey,
     pluginKey: plugin.pluginKey ?? ''
@@ -178,7 +178,16 @@ function SelfPluginConfigurationSection({ plugin }: { plugin: ExecutionPluginCat
 
   return (
     <>
-      <ConfigurationHeading />
+      {plugin.configurationScope === 'tenant' ? (
+        <Alert
+          type="info"
+          showIcon
+          title="租户共享插件配置"
+          description="仅管理员可以修改，变更会影响本租户后续执行。"
+        />
+      ) : (
+        <ConfigurationHeading />
+      )}
       {configuration.isLoading ? (
         <div role="status" aria-label="正在加载配置">
           <Skeleton active paragraph={{ rows: 4 }} />
@@ -200,7 +209,7 @@ function SelfPluginConfigurationSection({ plugin }: { plugin: ExecutionPluginCat
       {configuration.data ? (
         <PluginConfigurationForm
           configuration={configuration.data}
-          scope="self"
+          scope={plugin.configurationScope === 'tenant' ? 'tenant' : 'self'}
           pending={pending}
           onValidate={(values) =>
             validate.mutateAsync({

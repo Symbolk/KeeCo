@@ -1,6 +1,12 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
-import type { GatewayKeyService } from '@keeco/model-gateway';
+import { newEntityId } from '@keeco/ids';
+import {
+  securityPolicyRefusal,
+  type GatewaySecurityPolicyService,
+  type GatewayKeyService
+} from '@keeco/model-gateway';
+import { TLSSocket } from 'node:tls';
 
 /**
  * Self-service MaaS gateway — the session-authenticated inference surface
@@ -19,8 +25,25 @@ import type { GatewayKeyService } from '@keeco/model-gateway';
 export interface SelfGatewayRouteOptions {
   pool: Pool;
   keys: GatewayKeyService | null;
-  /** The database model dispatch client from the composition root. */
-  modelClient: { id: string; generate(request: unknown): Promise<unknown> } | null;
+  securityPolicies?: GatewaySecurityPolicyService;
+  /**
+   * Ad-hoc (non-dispatched) session inference: per-request principal AND
+   * identifier, resolved through the same single verified resolution as
+   * dispatched runs but WITHOUT fabricating a trusted InvocationContext —
+   * the ModelClient port reserves that for sealed run bindings and refuses
+   * hand-built ones (model_route_drift).
+   */
+  modelCall:
+    | ((input: {
+        tenantId: string;
+        userId: string;
+        modelIdentifier: string;
+        generate: { transcript: unknown[]; tools: unknown[]; stream: boolean };
+      }) => Promise<{
+        content?: string | null;
+        usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number };
+      }>)
+    | null;
   /** Authorized model identifiers for the tenant (from the model catalog). */
   listAuthorizedModels: (tenantId: string) => Promise<Array<{ id: string; name: string }>>;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
@@ -30,7 +53,7 @@ export function registerSelfGatewayRoutes(
   app: FastifyInstance,
   options: SelfGatewayRouteOptions
 ): void {
-  const { pool, keys, modelClient, listAuthorizedModels, resolveActor } = options;
+  const { pool, keys, modelCall, listAuthorizedModels, resolveActor } = options;
 
   const requireActor = async (
     request: FastifyRequest,
@@ -38,7 +61,9 @@ export function registerSelfGatewayRoutes(
   ): Promise<{ tenantId: string; userId: string } | null> => {
     const actor = resolveActor(request);
     if (!actor) {
-      reply.code(401).send({ error: { code: 'authentication_required', message: 'Authentication is required.' } });
+      reply.code(401).send({
+        error: { code: 'authentication_required', message: 'Authentication is required.' }
+      });
       return null;
     }
     return actor;
@@ -49,7 +74,9 @@ export function registerSelfGatewayRoutes(
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
     if (!keys) {
-      return reply.code(503).send({ error: { code: 'gateway_unavailable', message: 'Gateway key management is unavailable.' } });
+      return reply.code(503).send({
+        error: { code: 'gateway_unavailable', message: 'Gateway key management is unavailable.' }
+      });
     }
     const rows = await pool.query<QueryResultRow>(
       `SELECT id, name, token_preview, status, created_at, updated_at FROM gateway_api_keys
@@ -73,12 +100,16 @@ export function registerSelfGatewayRoutes(
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
     if (!keys) {
-      return reply.code(503).send({ error: { code: 'gateway_unavailable', message: 'Gateway key management is unavailable.' } });
+      return reply.code(503).send({
+        error: { code: 'gateway_unavailable', message: 'Gateway key management is unavailable.' }
+      });
     }
     const body = (request.body ?? {}) as { name?: string };
     const name = String(body['name'] ?? '').trim();
     if (name === '') {
-      return reply.code(400).send({ error: { code: 'invalid_request', message: 'name is required.' } });
+      return reply
+        .code(400)
+        .send({ error: { code: 'invalid_request', message: 'name is required.' } });
     }
     const created = await keys.create({
       tenantId: actor.tenantId,
@@ -100,12 +131,16 @@ export function registerSelfGatewayRoutes(
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
     if (!keys) {
-      return reply.code(503).send({ error: { code: 'gateway_unavailable', message: 'Gateway key management is unavailable.' } });
+      return reply.code(503).send({
+        error: { code: 'gateway_unavailable', message: 'Gateway key management is unavailable.' }
+      });
     }
     const body = (request.body ?? {}) as { id?: string };
     const id = String(body['id'] ?? '').trim();
     if (id === '') {
-      return reply.code(400).send({ error: { code: 'invalid_request', message: 'id is required.' } });
+      return reply
+        .code(400)
+        .send({ error: { code: 'invalid_request', message: 'id is required.' } });
     }
     const revoked = await keys.revoke(actor.tenantId, id);
     return reply.send({ id: revoked.id, status: revoked.status });
@@ -131,8 +166,13 @@ export function registerSelfGatewayRoutes(
   app.post('/api/self/v1/gateway/chat/completions', async (request, reply) => {
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
-    if (!modelClient) {
-      return reply.code(503).send({ error: { code: 'model_dispatch_unavailable', message: 'The database model dispatch client is not composed.' } });
+    if (!modelCall) {
+      return reply.code(503).send({
+        error: {
+          code: 'model_dispatch_unavailable',
+          message: 'The session model inference plane is not composed.'
+        }
+      });
     }
     const body = (request.body ?? {}) as {
       model?: string;
@@ -141,11 +181,26 @@ export function registerSelfGatewayRoutes(
     };
     const model = String(body['model'] ?? '').trim();
     if (model === '') {
-      return reply.status(400).send({ error: { code: 'invalid_request', message: 'model is required.' } });
+      return reply
+        .status(400)
+        .send({ error: { code: 'invalid_request', message: 'model is required.' } });
     }
     const messages = body['messages'] ?? [];
     if (!Array.isArray(messages) || messages.length === 0) {
-      return reply.status(400).send({ error: { code: 'invalid_request', message: 'messages must be a non-empty array.' } });
+      return reply.status(400).send({
+        error: { code: 'invalid_request', message: 'messages must be a non-empty array.' }
+      });
+    }
+    const policy = await options.securityPolicies?.get(actor.tenantId);
+    if (policy) {
+      const refusal = securityPolicyRefusal(policy, {
+        body: request.body,
+        mtls: request.raw.socket instanceof TLSSocket && request.raw.socket.authorized
+      });
+      if (refusal)
+        return reply.code(refusal === 'body_too_large' ? 413 : 403).send({
+          error: { code: refusal, message: 'Gateway security policy denied the request.' }
+        });
     }
     // Map the OpenAI wire shape to the runtime's transcript format, execute
     // through the dispatch client, and map back. Non-streaming only here;
@@ -154,23 +209,34 @@ export function registerSelfGatewayRoutes(
       role: msg.role === 'assistant' ? 'assistant' : msg.role === 'system' ? 'system' : 'user',
       content: [{ type: 'text', text: String(msg.content ?? '') }]
     }));
+    if (policy?.systemPrompt)
+      transcript.unshift({
+        role: 'system',
+        content: [{ type: 'text', text: policy.systemPrompt }]
+      });
     try {
-      const response = (await modelClient.generate({
-        transcript,
-        tools: [],
-        stream: false,
-        invocation: {
-          tenantId: actor.tenantId,
-          principal: { kind: 'user', id: actor.userId },
-          modelIdentifier: model,
-          purpose: 'self-gateway-chat'
-        }
-      })) as {
-        content?: string;
-        usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
-      };
+      const response = await modelCall({
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        modelIdentifier: model,
+        generate: { transcript, tools: [], stream: false }
+      });
+      if (
+        policy &&
+        securityPolicyRefusal(policy, {
+          body: request.body,
+          mtls: false,
+          output: response.content ?? ''
+        })
+      )
+        return reply.code(403).send({
+          error: {
+            code: 'security_rule_denied',
+            message: 'Gateway security policy denied the response.'
+          }
+        });
       return reply.send({
-        id: `chatcmpl_${Date.now().toString(36)}`,
+        id: newEntityId(),
         object: 'chat.completion',
         created: Math.floor(Date.now() / 1000),
         model,
@@ -198,27 +264,62 @@ export function registerSelfGatewayRoutes(
   });
 
   // ---- honest boundaries for uncomposed protocol surfaces ----
-  for (const [path, description] of [
-    ['/api/self/v1/gateway', 'self gateway overview'],
-    ['/api/self/v1/gateway/anthropic/messages', 'anthropic-protocol inference'],
-    ['/api/self/v1/gateway/responses', 'responses-protocol inference']
-  ] as const) {
-    app.get(path, async (_request, reply) => {
-      return reply.code(503).send({
-        error: {
-          code: 'gateway_protocol_unavailable',
-          message: `The ${description} surface requires protocol adapters not yet composed.`
-        }
-      });
+  // Registered with literal paths (not a loop) so static route discovery in
+  // scripts/lib/api-coverage.mjs can attribute them to this file.
+  app.get('/api/self/v1/gateway', async (_request, reply) => {
+    return reply.code(503).send({
+      error: {
+        code: 'gateway_protocol_unavailable',
+        message: 'The self gateway overview surface requires protocol adapters not yet composed.'
+      }
     });
-  }
+  });
+  app.get('/api/self/v1/gateway/anthropic/messages', async (_request, reply) => {
+    return reply.code(503).send({
+      error: {
+        code: 'gateway_protocol_unavailable',
+        message:
+          'The anthropic-protocol inference surface requires protocol adapters not yet composed.'
+      }
+    });
+  });
+  app.get('/api/self/v1/gateway/responses', async (_request, reply) => {
+    return reply.code(503).send({
+      error: {
+        code: 'gateway_protocol_unavailable',
+        message:
+          'The responses-protocol inference surface requires protocol adapters not yet composed.'
+      }
+    });
+  });
+
+  // Gemini generateContent template (`models/{model}:generateContent`): one
+  // path segment after /models/ carries both the model id and the action —
+  // same fold as the /api/gateway/v1 surface (P19 batch 25).
+  app.get('/api/self/v1/gateway/models/:model', async (_request, reply) => {
+    return reply.code(405).send({
+      error: {
+        code: 'method_not_allowed',
+        message: 'POST /api/self/v1/gateway/models/{model}:generateContent.'
+      }
+    });
+  });
+  app.post('/api/self/v1/gateway/models/:model', async (_request, reply) => {
+    return reply.code(503).send({
+      error: {
+        code: 'gateway_protocol_unavailable',
+        message: 'The gemini generateContent surface requires protocol adapters not yet composed.'
+      }
+    });
+  });
 
   // GET chat/completions (history read) — honest boundary
   app.get('/api/self/v1/gateway/chat/completions', async (_request, reply) => {
     return reply.code(503).send({
       error: {
         code: 'gateway_history_unavailable',
-        message: 'Chat completion history reads require the usage tracing projection; not yet composed.'
+        message:
+          'Chat completion history reads require the usage tracing projection; not yet composed.'
       }
     });
   });

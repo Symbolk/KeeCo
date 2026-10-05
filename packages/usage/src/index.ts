@@ -12,7 +12,7 @@ export { InMemoryUsageStore, summarize } from './memory.js';
 export { PgUsageStore } from './pg.js';
 export { computeCostMicros, formatMicros, parsePriceToNanos } from './pricing.js';
 export { UsageMeter } from './service.js';
-export type { UsagePricingResolver } from './service.js';
+export type { UsagePricingResolver, UsageRecordOutcome, UsageRecorder } from './service.js';
 export type { UsageOutboxEntry, UsageOutboxStore } from './outbox.js';
 export {
   ResilientUsageStore,
@@ -24,7 +24,11 @@ export {
 export { InMemoryUsageOutboxStore } from './outbox-memory.js';
 export { PgUsageOutboxStore } from './outbox-pg.js';
 export { NonModelUsageError, NonModelUsageMeter, normalizeNonModelEvent } from './nonmodel.js';
-export { NonModelUsageMetering, type NonModelUsageLedger } from './nonmodel-metering.js';
+export {
+  NonModelUsageMetering,
+  type NonModelUsageLedger,
+  type NonModelUsageMeteringOptions
+} from './nonmodel-metering.js';
 export {
   LegacyUsageImportError,
   importLegacyUsage,

@@ -59,7 +59,7 @@ describe('run API', () => {
     expect(submitted.statusCode).toBe(202);
     const body = submitted.json() as SubmitResponse;
     expect(body.outcome).toBe('created');
-    expect(body.run.runId).toMatch(/^run_[A-Za-z0-9]{8,64}$/);
+    expect(body.run.runId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect(body.run.leaseGeneration).toBe(1);
     // The deterministic echo model answers without any provider; the
     // background pump drives the loop to completion after the durable accept.
@@ -221,6 +221,47 @@ describe('run API', () => {
     expect(settled.status).toBe('succeeded');
     // The hung call resolves with its own late answer once released.
     expect(settled.output).toBe('late answer');
+  });
+
+  it('aborts an owned model attempt so application shutdown is bounded', async () => {
+    let markStarted: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    let aborted = false;
+    const blockingModel: ModelClient = {
+      id: 'shutdown-aware',
+      generate(request) {
+        markStarted();
+        return new Promise((_, reject) => {
+          const stop = () => {
+            aborted = true;
+            reject(new Error('shutdown'));
+          };
+          if (request.signal?.aborted) stop();
+          else request.signal?.addEventListener('abort', stop, { once: true });
+        });
+      }
+    };
+    const built = await buildApp(config(), { modelClient: blockingModel });
+    cleanup.push(() => built.app.close());
+    const submitted = await built.app.inject({
+      method: 'POST',
+      url: '/api/v1/runs',
+      payload: { idempotencyKey: 'api-shutdown-0001', prompt: 'slow run', tools: [] }
+    });
+    expect(submitted.statusCode).toBe(202);
+    await started;
+
+    await expect(
+      Promise.race([
+        built.app.close(),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('application close timed out')), 2_000)
+        )
+      ])
+    ).resolves.toBeUndefined();
+    expect(aborted).toBe(true);
   });
 
   it('bridges run observations into the monitor diagnostics ring', async () => {

@@ -1,5 +1,5 @@
 import type { ExecutionCommand, ExecutionReceipt, SideEffect } from '@keeco/contracts';
-import type { ModelClient, ModelToolSpec } from './model.js';
+import type { ModelClient, ModelStreamDelta, ModelToolSpec } from './model.js';
 import { isProviderHttpError } from './providers.js';
 import type { InvocationContext, TargetRequirements } from './binding.js';
 
@@ -12,11 +12,21 @@ import type { InvocationContext, TargetRequirements } from './binding.js';
 export interface ToolCapability {
   readonly id: string;
   readonly version: string;
+  /** Conservative bound used when an input cannot be classified. */
   readonly sideEffect: SideEffect;
+  /** Trusted, deterministic classification of one parsed call's actual operation. */
+  readonly sideEffectForInput?: (input: Readonly<Record<string, unknown>>) => SideEffect;
   /** Optional metadata offered to the model so it can call the tool correctly. */
   readonly description?: string;
   readonly inputSchema?: Record<string, unknown>;
   run(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+}
+
+export function capabilitySideEffect(
+  capability: ToolCapability,
+  input: Readonly<Record<string, unknown>>
+): SideEffect {
+  return capability.sideEffectForInput?.(input) ?? capability.sideEffect;
 }
 
 /**
@@ -27,6 +37,13 @@ export interface ToolCapability {
  */
 export interface ExecutionRuntimeContext {
   readonly signal?: AbortSignal;
+  /**
+   * Live model text for Session previews or the legacy collaboration transport.
+   * Adapters call it synchronously per chunk.
+   */
+  onModelDelta?: (delta: ModelStreamDelta) => void;
+  /** Flush chunks still buffered when the model call settles. */
+  flushModelDeltas?: () => Promise<void>;
 }
 
 export interface ExecutionTarget {
@@ -127,6 +144,26 @@ function receipt(
  * (including model calls through the injected ModelClient). It is NOT a
  * security boundary: it must only ever hold trusted code. Untrusted plugin
  * execution stays refused until the isolated host exists.
+ *
+ * R10.5 authority record — consolidation is NOT retirement. Construction is
+ * consolidated to `assembleExecutionTargets` (execution-plane bootstrap), but
+ * this target remains a LIVE execution authority with exactly this scope:
+ *
+ * - UNIQUE AUTHORITY: the in-process first-party surface for the LEGACY
+ *   ledger dispatch loop — `model.generate` routing plus the builtin test
+ *   capabilities. The bridge loop's model calls run through the DSH
+ *   generation's own adapters (GovernedLlmAdapter), never through this
+ *   target; a published target can never shadow the governed model path
+ *   (validated at assembly).
+ * - ALLOWED RUN CATEGORIES (post-R09): runs carrying the EXPLICIT legacy
+ *   composition marker (`composition.publicationId === null` — R09.4) and
+ *   database-less dev/--once runs where every run is legacy. The legacy
+ *   loop's `canServeRun` guard excludes bridged runs and sealed-unrouted
+ *   runs, so no run with a sealed publication executes here.
+ * - BOUNDARIES: trusted code only (never a tenant boundary); model
+ *   invocations execute as the run principal from the service-written
+ *   invocation context, never as the worker identity; its retirement
+ *   condition is the legacy loop's own retirement, not the factory merge.
  */
 export class LocalTrustedTarget implements ExecutionTarget {
   readonly id: string;
@@ -154,33 +191,86 @@ export class LocalTrustedTarget implements ExecutionTarget {
     runtime?: ExecutionRuntimeContext
   ): Promise<ExecutionReceipt> {
     if (command.capabilityId === MODEL_CAPABILITY_ID) {
-      try {
-        // The invocation context on the call intent is service-written trusted
-        // material (E01): the model client must authorize and meter as the run
-        // principal from it, never as the worker identity.
-        const invocation = command.input['invocation'] as InvocationContext | undefined;
-        // Verified skill instructions (E01 round-5): server-assembled on the
-        // call intent from the sealed binding's pins, passed through verbatim.
-        const instructions = command.input['instructions'] as readonly string[] | undefined;
-        const response = await this.model.generate({
+      // The invocation context on the call intent is service-written trusted
+      // material (E01): the model client must authorize and meter as the run
+      // principal from it, never as the worker identity.
+      const invocation = command.input['invocation'] as InvocationContext | undefined;
+      // Verified skill instructions (E01 round-5): server-assembled on the
+      // call intent from the sealed binding's pins, passed through verbatim.
+      const instructions = command.input['instructions'] as readonly string[] | undefined;
+      let streamedContent = false;
+      let streamedText = false;
+      let streamedReasoning = false;
+      const receivedText: string[] = [];
+      const receivedReasoning: string[] = [];
+      const onDelta = runtime?.onModelDelta
+        ? (delta: ModelStreamDelta) => {
+            if (delta.text || delta.reasoning) streamedContent = true;
+            if (delta.text) streamedText = true;
+            if (delta.reasoning) streamedReasoning = true;
+            if (delta.text) receivedText.push(delta.text);
+            if (delta.reasoning) receivedReasoning.push(delta.reasoning);
+            runtime.onModelDelta!(delta);
+          }
+        : undefined;
+      const generate = (stream: boolean) =>
+        this.model.generate({
           transcript: (command.input.transcript as never[]) ?? [],
           tools: (command.input.tools as ModelToolSpec[]) ?? [],
           ...(invocation ? { invocation } : {}),
           ...(instructions && instructions.length > 0 ? { instructions } : {}),
           // Cancellation (E01 round-6): providers already combine this with
           // their timeout signals, so a canceled run stops the wire request.
-          ...(runtime?.signal ? { signal: runtime.signal } : {})
+          ...(runtime?.signal ? { signal: runtime.signal } : {}),
+          ...(stream && onDelta ? { stream: true, onDelta } : {})
         });
+      try {
+        let response;
+        try {
+          response = await generate(Boolean(onDelta));
+        } catch (error) {
+          // A non-language protocol refuses stream=true before any token.
+          // Retry once so that refusal cannot fail a call that never streamed.
+          if (
+            !streamedContent &&
+            isProviderHttpError(error) &&
+            error.message.includes('does not support streaming')
+          )
+            response = await generate(false);
+          else throw error;
+        }
+        if (!streamedReasoning && response.reasoning)
+          runtime?.onModelDelta?.({ reasoning: response.reasoning });
+        if (!streamedText && response.content) runtime?.onModelDelta?.({ text: response.content });
         return receipt(command, 'succeeded', {
           output: response as unknown as Record<string, unknown>
         });
       } catch (error) {
-        return receipt(command, 'failed', {
+        const canceled = isProviderHttpError(error) && error.code === 'provider_cancelled';
+        return receipt(command, canceled ? 'canceled' : 'failed', {
+          // These are provider deltas already observed by this dispatch,
+          // never a reconstructed answer or an executable partial tool call.
+          ...(receivedText.length || receivedReasoning.length
+            ? {
+                output: {
+                  content: receivedText.join(''),
+                  reasoning: receivedReasoning.join(''),
+                  toolCalls: [],
+                  partial: true
+                }
+              }
+            : {}),
           error: {
             code: isProviderHttpError(error) ? error.code : 'model_error',
             message: error instanceof Error ? error.message : 'model failed'
           }
         });
+      } finally {
+        try {
+          await runtime?.flushModelDeltas?.();
+        } catch {
+          // A missed live chunk must not discard the settled model result.
+        }
       }
     }
     const capability = this.capabilities.get(command.capabilityId);
@@ -191,11 +281,12 @@ export class LocalTrustedTarget implements ExecutionTarget {
           message: `Capability ${command.capabilityId} is not executable on ${this.id}; untrusted execution requires the isolated host`
         }
       });
+    const sideEffect = capabilitySideEffect(capability, command.input);
     try {
       const output = await capability.run(command.input);
       return receipt(command, 'succeeded', {
         output,
-        effectReport: { sideEffect: capability.sideEffect, completed: true }
+        effectReport: { sideEffect, completed: true }
       });
     } catch (error) {
       return receipt(command, 'failed', {
@@ -203,7 +294,7 @@ export class LocalTrustedTarget implements ExecutionTarget {
           code: error instanceof Error ? error.message.slice(0, 60) : 'tool_failed',
           message: error instanceof Error ? error.message : 'tool failed'
         },
-        effectReport: { sideEffect: capability.sideEffect, completed: false }
+        effectReport: { sideEffect, completed: false }
       });
     }
   }

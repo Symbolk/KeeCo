@@ -53,8 +53,32 @@
   display: inline-flex;
   align-items: center;
   min-width: 0;
-  gap: 0.6rem;
   text-decoration: none;
+}
+
+.app-app-sidebar-lockup {
+  display: block;
+  width: 9rem;
+  max-width: 100%;
+  height: auto;
+  max-height: 2rem;
+  object-fit: contain;
+}
+
+.app-app-sidebar-lockup-dark {
+  display: none;
+}
+
+.theme-dark .app-app-sidebar-lockup-light,
+.self-theme.theme-dark .app-app-sidebar-lockup-light,
+.app-theme.theme-dark .app-app-sidebar-lockup-light {
+  display: none;
+}
+
+.theme-dark .app-app-sidebar-lockup-dark,
+.self-theme.theme-dark .app-app-sidebar-lockup-dark,
+.app-theme.theme-dark .app-app-sidebar-lockup-dark {
+  display: block;
 }
 
 .app-app-sidebar-logo:hover .app-app-sidebar-mark-well,
@@ -76,7 +100,6 @@
   width: 2rem;
   height: 2rem;
   overflow: hidden;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2), transparent 46%), #4c1cfb;
   border-radius: 0.55rem;
   box-shadow:
     0 0 0 1px color-mix(in srgb, #4c1cfb 22%, transparent),
@@ -86,21 +109,10 @@
 
 .app-app-sidebar-mark {
   display: block;
-  width: 2.7rem;
-  height: 2.7rem;
+  width: 2rem;
+  height: 2rem;
   object-fit: contain;
   pointer-events: none;
-}
-
-.app-app-sidebar-name {
-  overflow: hidden;
-  color: var(--app-heading, #0f172a);
-  font-size: 15px;
-  font-weight: 750;
-  letter-spacing: -0.03em;
-  line-height: 1;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .app-app-sidebar-toggle.ant-btn {

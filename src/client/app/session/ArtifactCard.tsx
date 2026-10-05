@@ -1,0 +1,84 @@
+/**
+ * 统一 Session — a file produced in the conversation, as it appears in the
+ * timeline. The card always shows the file's latest result; images and SVG
+ * show themselves, everything opens in the artifact panel. Names come from
+ * the authorized description, never prose.
+ */
+
+import { ChevronRight } from 'lucide-react';
+import { artifactImageType, artifactKind, artifactTypeLabel } from './artifactPayload';
+import { ArtifactIcon, useResourceDescription, useResourceObjectUrl } from './ArtifactPreview';
+import type { SessionItemView } from './types';
+
+const THUMBNAIL_LIMIT = 4 * 1024 * 1024;
+
+export function ArtifactCard({
+  item,
+  onOpen
+}: {
+  /** The latest artifact item of the file. */
+  item: SessionItemView;
+  onOpen?: (resourceId: string) => void;
+}) {
+  const payload = (item.payload && typeof item.payload === 'object' ? item.payload : {}) as {
+    resourceId?: string;
+    versionRef?: string;
+    state?: string;
+  };
+  const { resourceId, versionRef } = payload;
+  const { description, failed } = useResourceDescription(item.sessionId, resourceId, versionRef);
+  const kind = artifactKind(description?.name, description?.mediaType);
+  const visual =
+    !!description &&
+    (kind === 'image' || kind === 'svg') &&
+    description.contentLength <= THUMBNAIL_LIMIT;
+  const { url } = useResourceObjectUrl(
+    item.sessionId,
+    visual ? resourceId : undefined,
+    versionRef,
+    visual ? artifactImageType(description?.name, description?.mediaType) : undefined
+  );
+  const name = description?.name || (failed ? '文件不可读取' : '文件');
+  const meta = [
+    description ? artifactTypeLabel(kind) : undefined,
+    payload.state === 'stale' ? '待复核' : undefined
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const content = (
+    <>
+      {url ? (
+        <span className="sess-file-thumb">
+          <img src={url} alt="" />
+        </span>
+      ) : null}
+      <span className="sess-file-line">
+        <span className="sess-artifact-glyph" data-kind={kind}>
+          <ArtifactIcon kind={kind} size={16} />
+        </span>
+        <span className="sess-file-text">
+          <span className="sess-file-name">{name}</span>
+          {meta ? <span className="sess-file-meta">{meta}</span> : null}
+        </span>
+        {onOpen ? <ChevronRight size={15} className="sess-file-chevron" aria-hidden /> : null}
+      </span>
+    </>
+  );
+  if (!onOpen || !resourceId || failed)
+    return (
+      <div className="sess-file-card" data-visual={url ? true : undefined}>
+        {content}
+      </div>
+    );
+  return (
+    <button
+      type="button"
+      className="sess-file-card"
+      data-visual={url ? true : undefined}
+      title="在产物面板中预览"
+      onClick={() => onOpen(resourceId)}
+    >
+      {content}
+    </button>
+  );
+}

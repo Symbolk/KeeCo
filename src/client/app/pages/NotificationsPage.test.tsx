@@ -1,6 +1,6 @@
 import { App as AntdApp } from 'antd';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { collaborationsApi } from '@tlaic/shared/api';
 import NotificationsPage from './NotificationsPage';
@@ -77,7 +77,7 @@ describe('NotificationsPage', () => {
     expect(screen.getByText('采购分析报告已生成。')).toBeTruthy();
   });
 
-  it('joins a collaboration invite from the notification action', async () => {
+  it('marks a translated invite read and navigates without any legacy join', async () => {
     const markRead = vi.fn().mockResolvedValue({});
     sharedMock.useMarkAppNotificationRead.mockReturnValue({ mutateAsync: markRead });
     sharedMock.useAppNotifications.mockReturnValue({
@@ -104,18 +104,25 @@ describe('NotificationsPage', () => {
       error: null,
       refetch: vi.fn()
     });
+    // The retired aggregate's join never minted a membership — the action must
+    // go nowhere near it. Membership state lives in the session roster the
+    // route lands on.
     const join = vi.spyOn(collaborationsApi, 'joinCollaborator').mockResolvedValue({} as never);
 
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/notifications']}>
         <AntdApp>
-          <NotificationsPage />
+          <Routes>
+            <Route path="/notifications" element={<NotificationsPage />} />
+            <Route path="/*" element={<div>landing</div>} />
+          </Routes>
         </AntdApp>
       </MemoryRouter>
     );
 
     fireEvent.click(screen.getByRole('button', { name: '加入' }));
-    await waitFor(() => expect(join).toHaveBeenCalledWith({ collaborationId: 'collaboration-1' }));
+    await waitFor(() => expect(screen.getByText('landing')).toBeTruthy());
     expect(markRead).toHaveBeenCalledWith('invite-1');
+    expect(join).not.toHaveBeenCalled();
   });
 });

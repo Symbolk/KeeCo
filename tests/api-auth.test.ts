@@ -38,6 +38,25 @@ function sessionCookie(response: { headers: Record<string, unknown> }): string {
 }
 
 describe('auth API (legacy frontend contract)', () => {
+  it.each([
+    '/api/v1/skills/hub/sources',
+    '/api/v1/skills/hub/installed',
+    '/api/v1/skills/hub/use-facts',
+    '/api/v1/skills/hub/credentials'
+  ])('authenticates the native skill boundary before routing %s', async (url) => {
+    const server = await appWithIdentity();
+    expect((await server.inject({ url })).statusCode).toBe(401);
+    const login = await server.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { email: 'user@example.com', password: 'user-password-1' }
+    });
+    // This fixture has no database, so the skill routes remain unavailable.
+    // A valid login must reach that boundary instead of being treated as anonymous.
+    const response = await server.inject({ url, headers: { cookie: sessionCookie(login) } });
+    expect(response.statusCode).toBe(404);
+  });
+
   it('advertises password login only; social and OTP stay disabled', async () => {
     const server = await appWithIdentity();
     const response = await server.inject({ url: '/api/public/v1/login-config' });

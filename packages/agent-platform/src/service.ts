@@ -8,6 +8,7 @@ import {
   newDraftId,
   newEditorDocumentId,
   newRevisionId,
+  parseAuthoringSpec,
   requireValues,
   validateCreateIdempotency
 } from './authoring.js';
@@ -53,7 +54,10 @@ export class AgentAuthoringService {
     requireValues(input.tenantId, input.actor);
     const name = input.name.trim();
     if (name === '') throw new AgentPlatformError('agent_invalid', 'name is required');
-    const spec = input.spec !== undefined ? parseAgentSpec(input.spec) : defaultAgentSpec(name);
+    const spec =
+      input.spec !== undefined
+        ? parseAuthoringSpec(input.spec, parseAgentSpec)
+        : defaultAgentSpec(name);
     if (!isAgentSpecIdentity(spec))
       throw new AgentPlatformError(
         'agent_invalid',
@@ -145,7 +149,7 @@ export class AgentAuthoringService {
     requireValues(input.actor);
     const current = await this.getDraft(input.tenantId, input.agentId);
     assertVersion(input.expectedVersion, current.version);
-    const spec = parseAgentSpec(input.spec);
+    const spec = parseAuthoringSpec(input.spec, parseAgentSpec);
     if (!isAgentSpecIdentity(spec))
       throw new AgentPlatformError(
         'agent_invalid',

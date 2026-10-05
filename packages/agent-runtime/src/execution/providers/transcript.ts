@@ -46,6 +46,45 @@ export function parseToolArguments(raw: string): unknown {
 }
 
 /**
+ * OpenAI-compatible function-name contract: wire names must match
+ * ^[a-zA-Z0-9_-]+$ — enforced by OpenAI and by strict compatible vendors
+ * (slice G live probe 2026-09-22: deepseek direct answers HTTP 400
+ * invalid_request_error for `test.echo`). Capability ids are dotted by
+ * design, so the adapter boundary sanitizes on the way out and restores the
+ * original id on the way in.
+ */
+export function sanitizeOpenAiToolName(name: string): string {
+  return name.replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
+/**
+ * Per-request wire-name → capability-id map for restoring sanitized tool
+ * names in vendor responses. Built from the request's tool specs AND every
+ * transcript tool call (replayed names are sanitized too). A collision — two
+ * capability ids sanitizing to the same wire name — throws: misrouting a
+ * tool call is worse than failing the turn.
+ */
+export function openAiToolNameRestorer(
+  tools: readonly ModelToolSpec[],
+  transcript: DriverTranscriptEntry[]
+): (wireName: string) => string {
+  const wire = new Map<string, string>();
+  const register = (name: string) => {
+    const sanitized = sanitizeOpenAiToolName(name);
+    const existing = wire.get(sanitized);
+    if (existing !== undefined && existing !== name) {
+      throw new Error(
+        `tool names '${existing}' and '${name}' collide on the OpenAI wire ('${sanitized}')`
+      );
+    }
+    wire.set(sanitized, name);
+  };
+  for (const tool of tools) register(tool.id);
+  for (const entry of transcript) for (const call of entry.toolCalls ?? []) register(call.name);
+  return (wireName) => wire.get(wireName) ?? wireName;
+}
+
+/**
  * Verified skill instructions (E01 round-5) joined into one system document —
  * null when the call pinned no skills. Adapters place this in their
  * provider's system channel; the documents themselves are digest-verified
@@ -73,7 +112,7 @@ export function toOpenAiMessages(transcript: DriverTranscriptEntry[]): unknown[]
           tool_calls: toolCalls.map((call) => ({
             id: call.id,
             type: 'function',
-            function: { name: call.name, arguments: call.arguments }
+            function: { name: sanitizeOpenAiToolName(call.name), arguments: call.arguments }
           }))
         });
       } else {
@@ -194,7 +233,7 @@ export function openAiTools(tools: ModelToolSpec[]): unknown[] {
   return tools.map((tool) => ({
     type: 'function',
     function: {
-      name: tool.id,
+      name: sanitizeOpenAiToolName(tool.id),
       ...(tool.description ? { description: tool.description } : {}),
       parameters: tool.inputSchema ?? { type: 'object', properties: {} }
     }

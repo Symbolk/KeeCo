@@ -13,6 +13,8 @@ import {
  * parseRuntimeModeCatalog).
  */
 
+const TEST_EXECUTORS = new Set(FIRST_PARTY_ORCHESTRATION_MODES.map((mode) => mode.key));
+
 const ALL_CONTRACTS = new Set([
   'harness.model.v1',
   'harness.planner.v1',
@@ -22,6 +24,15 @@ const ALL_CONTRACTS = new Set([
 ]);
 
 describe('orchestration mode registry', () => {
+  it('does not advertise a mode as executable from its dependency contracts alone', () => {
+    const catalog = buildRuntimeModeCatalog('t1', 'u1', { satisfiedContracts: ALL_CONTRACTS });
+    expect(catalog.defaultId).toBe('');
+    expect(
+      catalog.items.every(
+        (item) => !item.available && item.reasonCode === 'mode_executor_unavailable'
+      )
+    ).toBe(true);
+  });
   it('registers the 10 first-party product modes with v2 contract and admit/advance', () => {
     expect(FIRST_PARTY_ORCHESTRATION_MODES).toHaveLength(10);
     const keys = FIRST_PARTY_ORCHESTRATION_MODES.map((mode) => mode.key);
@@ -59,7 +70,10 @@ describe('orchestration mode registry', () => {
   });
 
   it('projects a catalog that satisfies the legacy reader invariants', () => {
-    const catalog = buildRuntimeModeCatalog('t1', 'u1', { satisfiedContracts: ALL_CONTRACTS });
+    const catalog = buildRuntimeModeCatalog('t1', 'u1', {
+      satisfiedContracts: ALL_CONTRACTS,
+      executableModes: TEST_EXECUTORS
+    });
     expect(catalog.revision.startsWith('sha256:')).toBe(true);
     expect(catalog.items).toHaveLength(10);
     const ids = new Set<string>();
@@ -77,7 +91,7 @@ describe('orchestration mode registry', () => {
       expect(ids.has(item.id)).toBe(false);
       ids.add(item.id);
     }
-    // All contracts satisfied: everything available, default points at adaptive.
+    // This registry fixture supplies all contracts and mode executors.
     expect(catalog.items.every((item) => item.available)).toBe(true);
     const adaptive = catalog.items.find((item) => item.packageKey === 'orchestrator.adaptive');
     expect(catalog.defaultId).toBe(adaptive?.id);
@@ -88,6 +102,7 @@ describe('orchestration mode registry', () => {
 
   it('marks modes unavailable honestly when contracts are missing', () => {
     const catalog = buildRuntimeModeCatalog('t1', 'u1', {
+      executableModes: TEST_EXECUTORS,
       satisfiedContracts: new Set(['harness.model.v1'])
     });
     const byKey = new Map(catalog.items.map((item) => [item.packageKey, item]));
@@ -113,6 +128,7 @@ describe('orchestration mode registry', () => {
 
   it('honors per-mode availability overrides (e.g. workflow binding)', () => {
     const catalog = buildRuntimeModeCatalog('t1', 'u1', {
+      executableModes: TEST_EXECUTORS,
       satisfiedContracts: ALL_CONTRACTS,
       unavailableReasons: {
         workflow: { code: 'mode_binding_required', reason: '需要先绑定一个已准入的工作流' }
@@ -136,7 +152,10 @@ describe('orchestration mode registry', () => {
   });
 
   it('passes legacyKey through only where the legacy catalog had one', () => {
-    const catalog = buildRuntimeModeCatalog('t1', 'u1', { satisfiedContracts: ALL_CONTRACTS });
+    const catalog = buildRuntimeModeCatalog('t1', 'u1', {
+      satisfiedContracts: ALL_CONTRACTS,
+      executableModes: TEST_EXECUTORS
+    });
     const withLegacy = catalog.items.filter((item) => item.legacyKey !== undefined);
     expect(withLegacy.map((item) => item.legacyKey).sort()).toEqual([
       'adaptive',

@@ -1,6 +1,7 @@
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
@@ -21,6 +22,8 @@ import {
   PgCollaborationStore,
   innerIdempotencyKey,
   type CollaborationStore,
+  type CollaborationObservations,
+  type CollaborationResourceProjection,
   type PublishedAgentResolver
 } from '@keeco/collaboration';
 
@@ -57,7 +60,9 @@ function makeDeferredModel(): { model: ModelClient; started: Promise<void>; rele
 async function makeStack(
   handle: StackHandle,
   model: ModelClient,
-  publishedAgents?: PublishedAgentResolver
+  publishedAgents?: PublishedAgentResolver,
+  observations?: CollaborationObservations,
+  resourceProjection?: CollaborationResourceProjection
 ) {
   const clockMs = { value: BASE_MS };
   let idSeq = 0;
@@ -79,7 +84,9 @@ async function makeStack(
     scope: SCOPE,
     now: () => new Date(clockMs.value),
     makeId,
-    ...(publishedAgents ? { publishedAgents } : {})
+    ...(publishedAgents ? { publishedAgents } : {}),
+    ...(observations ? { observations } : {}),
+    ...(resourceProjection ? { resourceProjection } : {})
   });
   return {
     runs,
@@ -398,6 +405,113 @@ function collabContract(
       expect(reborn?.failure).toBeNull();
     });
 
+    it('filters outer runs before limiting and returns the latest run within each collaboration', async () => {
+      const handle = await make();
+      const { collab, advance } = await makeStack(handle, new EchoModelAdapter());
+      const first = await makeCollaboration(collab);
+      const second = await makeCollaboration(collab);
+      const one = await collab.submitRun({
+        collaborationId: first.id,
+        requestKey: 'first-run',
+        prompt: 'first'
+      });
+      advance(1);
+      const two = await collab.submitRun({
+        collaborationId: second.id,
+        requestKey: 'second-run',
+        prompt: 'second'
+      });
+      advance(1);
+      const three = await collab.submitRun({
+        collaborationId: first.id,
+        requestKey: 'third-run',
+        prompt: 'third'
+      });
+      if (one.outcome !== 'created' || two.outcome !== 'created' || three.outcome !== 'created')
+        throw new Error('Expected runs');
+      expect((await collab.listOuterRuns(first.id, 1)).map((run) => run.id)).toEqual([
+        three.run.id
+      ]);
+      expect((await collab.listOuterRuns(second.id, 1)).map((run) => run.id)).toEqual([two.run.id]);
+      expect((await collab.listOuterRuns(first.id, 10)).map((run) => run.id)).toEqual([
+        three.run.id,
+        one.run.id
+      ]);
+      // Background recovery retains the store's oldest-first ordering.
+      expect((await handle.collab.listOuterRuns({ limit: 1 })).map((run) => run.id)).toEqual([
+        one.run.id
+      ]);
+    });
+
+    it('converges execution even when the activity projection cannot be written', async () => {
+      const handle = await make();
+      const observations: CollaborationObservations = {
+        refresh: vi.fn().mockRejectedValue(new Error('projection unavailable')),
+        usage: async () => null,
+        activities: async () => null,
+        runView: async () => {
+          throw new Error('projection unavailable');
+        }
+      };
+      const { collab, runs } = await makeStack(
+        handle,
+        new EchoModelAdapter(),
+        undefined,
+        observations
+      );
+      const collaboration = await makeCollaboration(collab);
+      const submitted = await collab.submitRun({
+        collaborationId: collaboration.id,
+        requestKey: 'projection-failure',
+        prompt: 'Execute despite unavailable read projection'
+      });
+      if (submitted.outcome !== 'created') throw new Error('Expected a new run');
+      await runs.dispatchAll();
+      expect((await collab.reconcile(submitted.run.id))?.status).toBe('succeeded');
+      expect(observations.refresh).toHaveBeenCalledWith(submitted.run.id);
+      await expect(collab.runObservations(submitted.run.id)).rejects.toThrow(
+        'projection unavailable'
+      );
+      expect((await collab.reconcile(submitted.run.id))?.status).toBe('succeeded');
+    });
+
+    it('repairs terminal resources independently of execution convergence and pending runs', async () => {
+      const handle = await make();
+      const resourceProjection: CollaborationResourceProjection = {
+        refresh: vi.fn(async (runId: string) => {
+          expect((await handle.collab.getOuterRun(runId))?.status).toBe('succeeded');
+          throw new Error('catalog unavailable');
+        }),
+        drain: vi
+          .fn()
+          .mockRejectedValueOnce(new Error('queue unavailable'))
+          .mockResolvedValue(undefined),
+        reconcile: vi.fn()
+      };
+      const { collab, runs } = await makeStack(
+        handle,
+        new EchoModelAdapter(),
+        undefined,
+        undefined,
+        resourceProjection
+      );
+      const collaboration = await makeCollaboration(collab);
+      const submitted = await collab.submitRun({
+        collaborationId: collaboration.id,
+        requestKey: 'resource-repair',
+        prompt: 'Keep the execution outcome when catalog writes fail'
+      });
+      if (submitted.outcome !== 'created') throw new Error('Expected a new run');
+      await runs.dispatchAll();
+      await expect(collab.reconcileAll()).resolves.toBe(1);
+      expect(resourceProjection.refresh).toHaveBeenCalledWith(submitted.run.id);
+      expect((await handle.collab.getOuterRun(submitted.run.id))?.status).toBe('succeeded');
+      // No active outer Run remains, but durable repair still gets another pass.
+      await expect(collab.reconcileAll()).resolves.toBe(0);
+      expect(resourceProjection.drain).toHaveBeenCalledTimes(2);
+      expect(resourceProjection.refresh).toHaveBeenCalledTimes(1);
+    });
+
     it('completes the full submit → dispatch → reconcile loop', async () => {
       const handle = await make();
       const { collab, runs } = await makeStack(handle, new EchoModelAdapter());
@@ -535,13 +649,13 @@ function collabContract(
       const handle = await make();
       const { collab } = await makeStack(handle, new EchoModelAdapter());
       const collaboration = await makeCollaboration(collab);
-      const one = await collab.submitRun({
+      const empty = await collab.submitRun({
         collaborationId: collaboration.id,
         requestKey: 'agents-one-001',
-        prompt: 'single agent',
-        agents: ['agent-a']
+        prompt: 'empty selection',
+        agents: []
       });
-      expect(one.outcome).toBe('rejected-agents');
+      expect(empty.outcome).toBe('rejected-agents');
       const duplicates = await collab.submitRun({
         collaborationId: collaboration.id,
         requestKey: 'agents-dup-001',
@@ -1355,35 +1469,29 @@ collabContract('in-memory', async () => ({
 
 const databaseConfig = resolve('.local/test-database.yaml');
 if (existsSync(databaseConfig)) {
-  collabContract(
-    'PostgreSQL',
-    async () => {
-      const config = await loadConfig(databaseConfig);
-      if (!config.database) throw new Error('Integration database is not configured');
-      const pool = createPool(config.database, () => {});
-      // migrate() applies 0007, which scopes collaboration_runs_request to
-      // (tenant_id, workspace_id, collaboration_id, request_key).
-      await migrate(pool, resolve('migrations'));
-      return {
-        collab: new PgCollaborationStore(pool, { pollIntervalMs: 25 }),
-        runs: new PgRunStore(pool),
-        pool
-      };
-    },
-    async () => {
-      const config = await loadConfig(databaseConfig);
-      if (!config.database) return;
-      const pool = createPool(config.database, () => {});
+  const resources: { pool: Pool; schema: string }[] = [];
+  afterEach(async () => {
+    for (const { pool, schema } of resources.splice(0).reverse()) {
       try {
-        // Cleanup can run before the first make(): apply migrations first so
-        // the TRUNCATE list always exists (migrate is idempotent).
-        await migrate(pool, resolve('migrations'));
-        await pool.query(
-          'TRUNCATE agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, agent_import_records, collaborations, collaboration_participants, collaboration_messages, collaboration_events, collaboration_runs'
-        );
+        await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
       } finally {
         await pool.end();
       }
     }
-  );
+  });
+  collabContract('PostgreSQL', async () => {
+    const config = await loadConfig(databaseConfig);
+    if (!config.database) throw new Error('Integration database is not configured');
+    const schema = `collaboration_${randomBytes(8).toString('hex')}`;
+    const pool = createPool({ ...config.database, schema }, () => {});
+    resources.push({ pool, schema });
+    // migrate() applies 0007, which scopes collaboration_runs_request to
+    // (tenant_id, workspace_id, collaboration_id, request_key).
+    await migrate(pool, resolve('migrations'), schema);
+    return {
+      collab: new PgCollaborationStore(pool, { pollIntervalMs: 25 }),
+      runs: new PgRunStore(pool),
+      pool
+    };
+  });
 }

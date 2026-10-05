@@ -1,0 +1,28 @@
+digraph detail_J { graph [rankdir=TB, bgcolor="transparent", pad="0.22", nodesep="0.34", ranksep="0.57", splines=polyline, outputorder=edgesfirst, fontname="sans-serif"];
+node [shape=box, style="rounded,filled", color="#8da5bc", fillcolor="#f1f6fb", fontcolor="#182f43", fontname="sans-serif", fontsize=19, margin="0.2,0.15", penwidth=1.25];
+edge [fontname="sans-serif", fontsize=15, color="#687d8f", fontcolor="#42586a", arrowsize=0.75, penwidth=1.3];
+graph [pack=true, packmode="array_u2"];
+J01 [label="J01  工具审批出现在时间线", URL="#node-J01", fillcolor="#f1f6fb", color="#8da5bc", width=3.97];
+J02 [label="J02  审批决定唤醒调用", URL="#node-J02", fillcolor="#f1f6fb", color="#8da5bc", width=3.45];
+J03 [label="J03  提出问题并持久等待", URL="#node-J03", fillcolor="#f1f6fb", color="#8da5bc", width=3.71];
+J04 [label="J04  用户回应问题", URL="#node-J04", fillcolor="#f1f6fb", color="#8da5bc", width=2.92];
+J05 [label="J05  审阅者回答续行\n明确缺口", URL="#node-J05", fillcolor="#fff4df", color="#c98326", penwidth=2, width=3.18];
+J06 [label="J06  中途补充要求\n明确缺口", URL="#node-J06", fillcolor="#fff4df", color="#c98326", penwidth=2, width=2.92];
+J07 [label="J07  停止当前任务", URL="#node-J07", fillcolor="#f1f6fb", color="#8da5bc", width=2.92];
+J08 [label="J08  添加参与者与授权\n待完整验收", URL="#node-J08", fillcolor="#fff4df", color="#c98326", width=3.45];
+J09 [label="J09  分支探索", URL="#node-J09", fillcolor="#f1f6fb", color="#8da5bc", width=2.39];
+J10 [label="J10  采纳分支结果", URL="#node-J10", fillcolor="#f1f6fb", color="#8da5bc", width=2.92];
+J11 [label="J11  多问题与并行等待体验\n待完整验收", URL="#node-J11", fillcolor="#fff4df", color="#c98326", width=3.97];
+J12 [label="J12  原授权仍有效？\n待完整验收", URL="#node-J12", shape=diamond, style=filled, margin="0.14,0.08", fillcolor="#fff4df", color="#c98326", width=4.89];
+J01 -> J02 [label="继续"];
+J03 -> J04 [label="继续"];
+J04 -> J05 [label="reviewer 回答"];
+J09 -> J10 [label="继续"];
+J11 -> J04 [label="并行回应"];
+out_F05 [label="F05 认领并复核本轮绑定", shape=invhouse, style="filled,dashed", fillcolor="#ffffff", color="#8da5bc", URL="#node-F05", width=3.55];
+out_B01 [label="B01 HTTP 鉴权与契约", shape=invhouse, style="filled,dashed", fillcolor="#ffffff", color="#8da5bc", URL="#node-B01", width=3.28];
+out_B03 [label="B03 执行预检", shape=invhouse, style="filled,dashed", fillcolor="#ffffff", color="#8da5bc", URL="#node-B03", width=2.23];
+J02 -> out_F05 [label="批准后原 call", style=dashed];
+J04 -> out_B01 [label="合法续行", style=dashed];
+J12 -> out_B03 [label="续行重新授权", style=dashed];
+}

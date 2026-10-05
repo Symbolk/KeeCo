@@ -100,18 +100,18 @@ describe('CollaborationMaterialWorkspace', () => {
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /需求文档\s*1 个文件/ }));
-    expect(screen.getByRole('row', { name: '查看资料 需求.md' })).toBeTruthy();
-    expect(screen.queryByRole('row', { name: '查看资料 接口.md' })).toBeNull();
-    fireEvent.change(screen.getByRole('textbox', { name: '搜索资料' }), {
+    expect(screen.getByRole('link', { name: '查看资料 需求.md' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '查看资料 接口.md' })).toBeNull();
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索资料' }), {
       target: { value: '验收' }
     });
     expect(
-      within(screen.getByRole('row', { name: '查看资料 需求.md' })).getByText('李思宇')
+      within(screen.getByRole('link', { name: '查看资料 需求.md' })).getByText(/李思宇/)
     ).toBeTruthy();
-    fireEvent.change(screen.getByRole('textbox', { name: '搜索资料' }), {
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索资料' }), {
       target: { value: '接口' }
     });
-    expect(screen.queryByRole('row', { name: '查看资料 需求.md' })).toBeNull();
+    expect(screen.queryByRole('link', { name: '查看资料 需求.md' })).toBeNull();
   });
   it('opens a member-style detail drawer and keeps opening the file as a separate action', () => {
     const onOpen = vi.fn();
@@ -131,9 +131,9 @@ describe('CollaborationMaterialWorkspace', () => {
       />
     );
 
-    expect(screen.getByRole('table', { name: '协作资料列表' })).toBeTruthy();
+    expect(screen.getByLabelText('协作资料列表')).toBeTruthy();
     expect(screen.queryByRole('region', { name: '最近使用' })).toBeNull();
-    fireEvent.click(screen.getByRole('row', { name: '查看资料 brief.md' }));
+    fireEvent.click(screen.getByRole('link', { name: '查看资料 brief.md' }));
     const detail = screen.getByRole('dialog', { name: '资料详情' });
     expect(within(detail).getByText('项目背景')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '打开资料' }));
@@ -163,10 +163,12 @@ describe('CollaborationAbilityWorkspace', () => {
     );
     expect(screen.getByRole('button', { name: '停用推荐能力 联网检索' })).toBeTruthy();
     expect(
-      within(screen.getByRole('region', { name: '推荐能力' })).getAllByRole('article')
+      within(screen.getByRole('region', { name: '推荐能力' })).getAllByRole('link', {
+        name: /^查看能力 /
+      })
     ).toHaveLength(2);
   });
-  it('lists capabilities like members and enables them from the table', () => {
+  it('lists capabilities with shared cards and enables them from the list', () => {
     const onChange = vi.fn();
     render(
       <AntApp>
@@ -178,14 +180,18 @@ describe('CollaborationAbilityWorkspace', () => {
       </AntApp>
     );
 
-    expect(screen.getByRole('table', { name: '协作能力列表' })).toBeTruthy();
+    expect(screen.getByLabelText('协作能力列表')).toBeTruthy();
     fireEvent.click(screen.getAllByRole('button', { name: '启用' })[0]);
     expect(onChange).toHaveBeenCalledWith({
       collaborationPluginIds: ['plugin-memory', 'plugin-search'],
       agentOverrides: []
     });
 
-    fireEvent.click(screen.getByRole('row', { name: '查看能力 联网检索' }));
+    fireEvent.click(
+      within(screen.getByLabelText('协作能力列表')).getByRole('link', {
+        name: '查看能力 联网检索'
+      })
+    );
     const detail = screen.getByRole('dialog', { name: '能力详情' });
     expect(within(detail).getByText('查找公开资料')).toBeTruthy();
     expect(within(detail).getByRole('button', { name: '停用' })).toBeTruthy();
@@ -203,7 +209,7 @@ it('filters recommendations together with the capability catalog', () => {
     </AntApp>
   );
   expect(screen.getByRole('region', { name: '推荐能力' })).toBeTruthy();
-  fireEvent.change(screen.getByRole('textbox', { name: '搜索能力' }), {
+  fireEvent.change(screen.getByRole('searchbox', { name: '搜索能力' }), {
     target: { value: '不存在的能力' }
   });
   expect(screen.queryByRole('region', { name: '推荐能力' })).toBeNull();

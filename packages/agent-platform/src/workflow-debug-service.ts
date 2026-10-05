@@ -10,10 +10,11 @@ import {
   newWorkflowSnapshotId,
   type WorkflowAuthoringSnapshotRecord
 } from './workflow-lifecycle.js';
-import { canonicalizeWorkflowSpec, type WorkflowSpec } from './workflow-spec.js';
+import { canonicalizeWorkflowSpec, parseWorkflowSpec, type WorkflowSpec } from './workflow-spec.js';
 import { editorViewDigest, emptyEditorDocument } from './authoring.js';
 import type { AgentPlatformStore } from './store.js';
 import { AgentPlatformError } from './types.js';
+import { workflowPluginClosure } from './workflow-lifecycle-service.js';
 
 /**
  * Workflow debug compile service (P12c batch 5). Legacy endpoints:
@@ -86,6 +87,7 @@ export class WorkflowDebugService {
     workflowId: string;
     snapshotId: string;
     environmentId?: string;
+    candidateId?: string;
     actor: string;
   }): Promise<{ revision: WorkflowDebugRuntimeRevisionRecord; created: boolean }> {
     if (input.actor.trim() === '')
@@ -101,6 +103,28 @@ export class WorkflowDebugService {
         'snapshot predates spec pinning; create a fresh snapshot before compiling'
       );
     const spec = snapshot.canonicalSpec as WorkflowSpec;
+    const candidateId = input.candidateId?.trim() || undefined;
+    let pluginResolutionDigests: string[] = [];
+    if (spec.pluginBindings.length > 0 || candidateId) {
+      const candidate = candidateId
+        ? await this.store.getWorkflowCandidate(input.tenantId, candidateId)
+        : null;
+      if (
+        !candidate ||
+        candidate.workflowId !== input.workflowId ||
+        candidate.behaviorDigest !== snapshot.behaviorDigest ||
+        canonicalizeWorkflowSpec(parseWorkflowSpec(candidate.canonicalSpec)).digest !==
+          snapshot.behaviorDigest
+      )
+        throw new AgentPlatformError(
+          'agent_version_conflict',
+          'Debug plugins require a candidate matching the pinned snapshot.'
+        );
+      const closure = await workflowPluginClosure(this.store, candidate);
+      if (closure.reasonCode)
+        throw new AgentPlatformError('plugin_resolution_binding_conflict', closure.reasonCode);
+      pluginResolutionDigests = closure.digests;
+    }
     const triggers = debugTriggersOf(spec);
     const environmentId = input.environmentId?.trim() ?? '';
     const planDigest = debugPlanDigest(snapshot.behaviorDigest, triggers);
@@ -110,7 +134,8 @@ export class WorkflowDebugService {
       snapshotId: snapshot.id,
       behaviorDigest: snapshot.behaviorDigest,
       planDigest,
-      environmentId
+      environmentId,
+      ...(candidateId ? { candidateId, pluginResolutionDigests } : {})
     });
     const existing = await this.store.findWorkflowDebugRevisionByDigest(
       input.tenantId,
@@ -128,6 +153,7 @@ export class WorkflowDebugService {
       planDigest,
       triggers,
       environmentId,
+      ...(candidateId ? { candidateId, pluginResolutionDigests } : {}),
       createdBy: input.actor.trim(),
       createdAt,
       expiresAt: new Date(createdAt.getTime() + WORKFLOW_DEBUG_TTL_MS)

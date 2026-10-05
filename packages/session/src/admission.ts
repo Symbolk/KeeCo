@@ -1,0 +1,324 @@
+/**
+ * T1 admission transaction and T2 input evidence (contract §4.1/§4.2).
+ * One token-locked, session-locked transaction creates the Session (when
+ * first), the Input and the run intent decision; every later fact (queue
+ * claim, runtime hand-off, adoption, processing) updates the input row as
+ * separate evidence. Duplicate tokens replay the exact receipt; divergent
+ * payloads conflict. Nothing here executes models — execution stays in the
+ * run ledger via the injected port.
+ */
+
+import type { PrincipalType, SessionInputKind, SessionInputStatus } from './domain.js';
+
+export interface SessionActorRef {
+  type: PrincipalType;
+  id: string;
+  /** Permission snapshot bound to this input; queued inputs never merge. */
+  authorityCeiling?: unknown;
+}
+
+/** Internal answer lane only; HTTP callers cannot choose this actor. */
+export function answerContinuationOf(
+  actor: SessionActorRef,
+  content: unknown
+): { questionId: string; runId: string } | null {
+  if (actor.type !== 'service' || actor.id !== 'delegation') return null;
+  const ceiling = actor.authorityCeiling as { continuationRunId?: unknown } | null;
+  const body = content as { questionId?: unknown } | null;
+  return typeof ceiling?.continuationRunId === 'string' && typeof body?.questionId === 'string'
+    ? { questionId: body.questionId, runId: ceiling.continuationRunId }
+    : null;
+}
+
+export interface AcceptSubmissionInput {
+  tenantId: string;
+  workspaceId: string;
+  actor: SessionActorRef;
+  submissionToken: string;
+  /** sha256 of the canonical request body (service computes it). */
+  payloadDigest: string;
+  /** Target session; absent = create on first accept. */
+  sessionId?: string;
+  kind: SessionInputKind;
+  /** steer: the exact run being steered + control revision it observed. */
+  targetRunId?: string;
+  expectedControlRevision?: number;
+  content: unknown;
+  attachmentVersionIds?: readonly string[];
+  now: Date;
+}
+
+export type SubmissionDisposition = 'scheduled' | 'queued' | 'steer_pending' | 'attached';
+
+/**
+ * US10: bounded display excerpt of an input's content for the input.accepted
+ * event payload, so the item projection (and any tail consumer) can render
+ * the human's own words. session_inputs.content stays the authority; this is
+ * display-only and never feeds execution. Strings cap at 2000 chars.
+ */
+export function inputExcerptOf(content: unknown): { excerpt?: string } {
+  const text =
+    typeof content === 'string'
+      ? content
+      : content &&
+          typeof content === 'object' &&
+          typeof (content as { text?: unknown }).text === 'string'
+        ? (content as { text: string }).text
+        : null;
+  if (text === null) return {};
+  return { excerpt: text.length > 2000 ? text.slice(0, 2000) : text };
+}
+
+export type AcceptSubmissionResult =
+  | {
+      outcome: 'accepted';
+      sessionId: string;
+      inputId: string;
+      /** 1-based position in the session's input sequence. */
+      inputSeq: number;
+      disposition: SubmissionDisposition;
+      /** Event seq of input.accepted (cursor base for the client). */
+      eventSeq: number;
+      controlRevision: number;
+      createdAt: Date;
+    }
+  | { outcome: 'replay'; sessionId: string; inputId: string; receipt: SubmissionReceipt }
+  | { outcome: 'submission_conflict' }
+  | { outcome: 'draft_invalid' }
+  | { outcome: 'session_not_found' }
+  | { outcome: 'session_not_writable' }
+  | { outcome: 'permission_denied' }
+  | { outcome: 'target_settled' }
+  | { outcome: 'control_revision_conflict' };
+
+export interface SubmissionReceipt {
+  sessionId: string;
+  inputId: string;
+  inputSeq: number;
+  disposition: SubmissionDisposition;
+  eventSeq: number;
+  controlRevision: number;
+}
+
+export interface SubmissionStatusView {
+  status: 'accepted' | 'pending' | 'not_accepted';
+  sessionId?: string;
+  inputId?: string;
+  reason?: string;
+}
+
+export interface SessionControlIntent {
+  controlToken: string;
+  sessionId: string;
+  tenantId: string;
+  actorType: PrincipalType;
+  actorId: string;
+  action: 'stop' | 'continue' | 'cancel_queued';
+  expectedControlRevision: number;
+  scope: 'session' | 'run';
+  inputId: string | null;
+  now: Date;
+}
+export interface SessionControlReceipt {
+  committed?: boolean;
+  outcome: string;
+  runId: string | null;
+  runIds: string[];
+  controlRevision: number;
+  stopEpoch: number;
+  dispatchPaused: boolean;
+}
+export const sameControlIntent = (a: SessionControlIntent, b: SessionControlIntent): boolean =>
+  a.controlToken === b.controlToken &&
+  a.tenantId === b.tenantId &&
+  a.sessionId === b.sessionId &&
+  a.actorType === b.actorType &&
+  a.actorId === b.actorId &&
+  a.action === b.action &&
+  a.scope === b.scope &&
+  a.inputId === b.inputId;
+
+export interface SessionInputRecord {
+  id: string;
+  sessionId: string;
+  tenantId: string;
+  inputSeq: number;
+  actorType: PrincipalType;
+  actorId: string;
+  authorityCeiling: unknown;
+  kind: SessionInputKind;
+  targetRunId: string | null;
+  expectedControlRevision: number | null;
+  content: unknown;
+  attachmentVersionIds: string[];
+  status: SessionInputStatus;
+  claim: unknown;
+  blockedReason: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface DraftCredential {
+  draftId: string;
+  submissionToken: string;
+  expiresAt: Date;
+}
+
+/** T2 evidence transitions the service drives after acceptance. */
+export type InputEvidenceStep =
+  'runtime_received' | 'applied' | 'processed' | 'rejected' | 'blocked';
+
+export interface ClaimQueuedInput {
+  input: SessionInputRecord;
+  /** Claim evidence stored on the row (claimed_by_run + requestRef). */
+  claim: { claimedByRun: string; requestRef: string; claimedAt: string };
+}
+
+/**
+ * Admission-facing store operations (T1 accept + T2 evidence). Implemented
+ * by PgSessionAdmission and InMemorySessionAdmission with identical
+ * semantics; the service layer composes this with SessionStore.
+ */
+export interface SessionAdmissionStore {
+  /** Effect and receipt share the same token/session transaction. */
+  applyControl(input: SessionControlIntent): Promise<SessionControlReceipt>;
+  getControl(
+    scope: { tenantId: string },
+    sessionId: string,
+    controlToken: string
+  ): Promise<{
+    intent: SessionControlIntent;
+    receipt: SessionControlReceipt;
+  } | null>;
+  /** Durable effects whose cancel/event acknowledgement was interrupted. */
+  unsettledControls(
+    scope: { tenantId: string },
+    sessionId: string
+  ): Promise<
+    Array<{
+      intent: SessionControlIntent;
+      receipt: SessionControlReceipt;
+    }>
+  >;
+  createDraft(
+    tenantId: string,
+    actorId: string,
+    ttlMs: number,
+    now: Date
+  ): Promise<DraftCredential>;
+
+  draftIsLive(tenantId: string, actorId: string, token: string, now: Date): Promise<boolean>;
+
+  getSubmission(
+    tenantId: string,
+    actorId: string,
+    token: string
+  ): Promise<SubmissionStatusView | null>;
+
+  accept(input: AcceptSubmissionInput): Promise<AcceptSubmissionResult>;
+
+  getInput(
+    scope: { tenantId: string },
+    sessionId: string,
+    inputId: string
+  ): Promise<SessionInputRecord | null>;
+
+  listInputs(
+    scope: { tenantId: string },
+    sessionId: string,
+    options?: { afterSeq?: number; limit?: number; pendingOnly?: boolean }
+  ): Promise<SessionInputRecord[]>;
+
+  withdrawQueuedInput(
+    scope: { tenantId: string },
+    sessionId: string,
+    inputId: string,
+    now: Date
+  ): Promise<'withdrawn' | 'not_queued' | 'not_found'>;
+
+  markInputEvidence(
+    scope: { tenantId: string },
+    sessionId: string,
+    inputId: string,
+    step: InputEvidenceStep,
+    detail: { claim?: unknown; blockedReason?: string },
+    now: Date
+  ): Promise<boolean>;
+
+  claimNextQueued(
+    scope: { tenantId: string },
+    sessionId: string,
+    claimedByRun: string,
+    requestRef: string,
+    now: Date
+  ): Promise<ClaimQueuedInput | null>;
+
+  /** Current live mainline (root/continuation, non-terminal) run, if any. */
+  liveRuns(
+    scope: { tenantId: string },
+    sessionId: string,
+    beforeStopEpoch?: number
+  ): Promise<string[]>;
+
+  liveRootRun(
+    scope: { tenantId: string },
+    sessionId: string
+  ): Promise<{ runId: string; status: string } | null>;
+
+  /**
+   * Latest mainline (root/continuation) binding regardless of liveness —
+   * a stop with nothing live to cancel distinguishes a target that already
+   * settled in the ledger (target_settled, §4.3/R04) from a session that
+   * never ran ('stopped').
+   */
+  mainlineRunOf(
+    scope: { tenantId: string },
+    sessionId: string
+  ): Promise<{ runId: string; status: string } | null>;
+
+  /**
+   * A scheduled input that lost the live-root race at delivery time goes
+   * back to the queue instead of forcing a second root (F03/S03).
+   */
+  requeueIfUnclaimed(
+    scope: { tenantId: string },
+    sessionId: string,
+    inputId: string,
+    now: Date
+  ): Promise<boolean>;
+
+  /**
+   * US04 scheduler scan: open sessions with work the steady pump can
+   * converge — queued inputs, accepted-but-unclaimed inputs (steer pending or
+   * a crashed scheduled delivery), or open evidence (runtime_received /
+   * applied) whose mainline may have settled. Bounded per pass; the advance
+   * step re-derives all facts, so over-inclusion is only work, never error.
+   */
+  scanSessionsNeedingAdvance(
+    limit: number,
+    afterSessionId?: string
+  ): Promise<readonly { sessionId: string; tenantId: string }[]>;
+
+  /** T3 idempotency: one controlToken records one durable decision. */
+  beginControl(input: {
+    controlToken: string;
+    sessionId: string;
+    tenantId: string;
+    actorType: PrincipalType;
+    actorId: string;
+    action: 'stop' | 'continue' | 'cancel_queued';
+    expectedControlRevision: number;
+    now: Date;
+  }): Promise<
+    | { outcome: 'recorded' }
+    | { outcome: 'duplicate'; result: { outcome: string; runId: string | null } }
+  >;
+
+  settleControl(
+    tenantId: string,
+    controlToken: string,
+    outcome: 'acknowledged' | 'target_settled' | 'control_revision_conflict' | 'rejected',
+    result: { outcome: string; runId: string | null },
+    now: Date
+  ): Promise<void>;
+}

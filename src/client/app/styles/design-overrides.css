@@ -14,7 +14,7 @@
 /* ─── Modern Button Styles (user-home portal only) ─── */
 .self-theme:not(:has(.admin-console-shell)) .ant-btn-primary {
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--system-control-radius, 10px);
   box-shadow:
     0 2px 8px rgba(124, 58, 237, 0.18),
     0 1px 3px rgba(124, 58, 237, 0.1);
@@ -35,7 +35,7 @@
 }
 
 .self-theme:not(:has(.admin-console-shell)) .ant-btn-default {
-  border-radius: 10px;
+  border-radius: var(--system-control-radius, 10px);
   border: 1px solid var(--app-border-soft);
   background: var(--app-surface);
   font-weight: 600;
@@ -49,17 +49,17 @@
 }
 
 .self-theme:not(:has(.admin-console-shell)) .ant-btn-sm {
-  border-radius: 8px;
+  border-radius: var(--system-control-radius, 8px);
 }
 
 .self-theme:not(:has(.admin-console-shell)) .ant-btn-icon-only {
-  border-radius: 10px;
+  border-radius: var(--system-control-radius, 10px);
 }
 
 /* ─── Input & Form Controls (user-home portal only) ─── */
 .self-theme:not(:has(.admin-console-shell)) .ant-input:not(.ant-input-affix-wrapper > .ant-input),
 .self-theme:not(:has(.admin-console-shell)) .ant-input-affix-wrapper {
-  border-radius: 10px;
+  border-radius: var(--system-control-radius, 10px);
   border: 1px solid var(--app-border-soft);
   transition: all 0.2s ease;
 }
@@ -81,7 +81,7 @@
 }
 
 .self-theme:not(:has(.admin-console-shell)) .ant-select-selector {
-  border-radius: 10px !important;
+  border-radius: var(--system-control-radius, 10px) !important;
   border: 1px solid var(--app-border-soft) !important;
   transition: all 0.2s ease !important;
 }
@@ -97,23 +97,23 @@
 
 /* ─── Card & Panel Radius Updates ─── */
 .ant-card {
-  border-radius: 12px;
+  border-radius: var(--system-card-radius, 12px);
   overflow: hidden;
 }
 
 .ant-card-body {
-  border-radius: 0 0 12px 12px;
+  border-radius: 0 0 var(--system-card-radius, 12px) var(--system-card-radius, 12px);
 }
 
 .ant-card-head {
-  border-radius: 12px 12px 0 0;
+  border-radius: var(--system-card-radius, 12px) var(--system-card-radius, 12px) 0 0;
 }
 
 /* ─── Agent/AaaS Card Enhancements ─── */
 .aaas-catalog-card,
 .aaas-agent-card,
 .core-module-catalog-card {
-  border-radius: 12px;
+  border-radius: var(--system-card-radius, 12px);
   border: 1px solid var(--app-border-soft);
   background: var(--app-surface);
   box-shadow:
@@ -135,12 +135,12 @@
 /* Agent card icon area */
 .aaas-agent-icon,
 .core-module-agent-icon {
-  border-radius: 12px;
+  border-radius: var(--system-card-radius, 12px);
 }
 
 /* ─── AAAS Page Specific ─── */
 .aaas-hero-section {
-  border-radius: 16px;
+  border-radius: var(--system-card-radius, 16px);
   background: var(--app-surface-soft);
   border: 1px solid var(--app-border-soft);
   box-shadow:
@@ -149,7 +149,7 @@
 }
 
 .aaas-featured-agent-status {
-  border-radius: 14px;
+  border-radius: var(--system-card-radius, 14px);
   background: var(--app-surface);
   border: 1px solid var(--app-border-soft);
   box-shadow:
@@ -158,7 +158,7 @@
 }
 
 .aaas-primary-button {
-  border-radius: 12px !important;
+  border-radius: var(--system-card-radius, 12px) !important;
   height: 48px !important;
   font-weight: 700 !important;
   font-size: 15px !important;
@@ -179,7 +179,7 @@
 
 /* ─── featured agent Page Enhancements ─── */
 .agent-runtime-entry-card {
-  border-radius: 14px;
+  border-radius: var(--system-card-radius, 14px);
   border: 1px solid var(--app-border-soft);
   background: var(--app-surface);
   box-shadow:
@@ -197,20 +197,20 @@
 }
 
 .agent-runtime-chat-bubble {
-  border-radius: 18px;
+  border-radius: var(--system-card-radius, 18px);
 }
 
 .agent-runtime-chat-bubble-user {
   border-radius: 18px 4px 18px 18px;
 }
 
-.agent-runtime-chat-bubble-assistant {
+.agent-runtime-chat-bubble-agent {
   border-radius: 4px 18px 18px 18px;
 }
 
 /* Chat composer */
 .agent-chat-composer-inner {
-  border-radius: 16px;
+  border-radius: var(--system-card-radius, 16px);
   border: 1px solid var(--app-border-soft);
   box-shadow:
     0 4px 16px rgba(124, 58, 237, 0.05),
@@ -225,12 +225,12 @@
 }
 
 .composer-model-select .ant-select-selector {
-  border-radius: 10px !important;
+  border-radius: var(--system-control-radius, 10px) !important;
 }
 
 /* ─── Agent/Conversations ─── */
 .conversation-list-item {
-  border-radius: 10px;
+  border-radius: var(--system-control-radius, 10px);
   transition: all 0.15s ease;
 }
 
@@ -245,7 +245,7 @@
 
 /* Conversation message bubbles */
 .agent-message-bubble {
-  border-radius: 18px;
+  border-radius: var(--system-card-radius, 18px);
   box-shadow: 0 2px 8px rgba(124, 58, 237, 0.04);
 }
 
@@ -255,13 +255,13 @@
   background: var(--app-primary);
 }
 
-.agent-message-bubble-assistant {
+.agent-message-bubble-agent {
   border-radius: 4px 18px 18px 18px;
 }
 
 /* ─── Profile Page Enhancements ─── */
 .profile-hero-card {
-  border-radius: 16px;
+  border-radius: var(--system-card-radius, 16px);
   border: 1px solid var(--app-border-soft);
   background: var(--app-surface);
   box-shadow:
@@ -270,7 +270,7 @@
 }
 
 .profile-kpi-card {
-  border-radius: 12px;
+  border-radius: var(--system-card-radius, 12px);
   border: 1px solid var(--app-border-soft);
   background: var(--app-surface);
   box-shadow:
@@ -287,7 +287,7 @@
 }
 
 .profile-avatar-wrap img {
-  border-radius: 16px;
+  border-radius: var(--system-card-radius, 16px);
 }
 
 .profile-stat-value {
@@ -298,7 +298,7 @@
 .profile-info-panel,
 .profile-usage-panel,
 .profile-security-panel {
-  border-radius: 12px;
+  border-radius: var(--system-card-radius, 12px);
   border: 1px solid var(--app-border-soft);
   background: var(--app-surface);
   box-shadow:
@@ -308,12 +308,12 @@
 
 /* ─── Table Styles ─── */
 .ant-table {
-  border-radius: 12px;
+  border-radius: var(--system-card-radius, 12px);
   overflow: hidden;
 }
 
 .ant-table-container {
-  border-radius: 12px;
+  border-radius: var(--system-card-radius, 12px);
   border: 1px solid var(--app-border-soft);
 }
 
@@ -404,7 +404,7 @@
 
 /* ─── Search Bar Enhancements ─── */
 .app-home-command {
-  border-radius: 14px;
+  border-radius: var(--system-card-radius, 14px);
   border: 1px solid var(--app-border-soft);
   background: var(--app-surface);
   box-shadow:
@@ -422,11 +422,11 @@
 
 /* ─── Modal Enhancements ─── */
 .ant-modal {
-  border-radius: 16px;
+  border-radius: var(--system-card-radius, 16px);
 }
 
 .ant-modal-content {
-  border-radius: 16px;
+  border-radius: var(--system-card-radius, 16px);
   box-shadow:
     0 8px 32px rgba(124, 58, 237, 0.12),
     0 24px 72px rgba(124, 58, 237, 0.15);
@@ -458,11 +458,11 @@
 
 /* ─── Navigation Tabs ─── */
 .ant-tabs-nav {
-  border-radius: 12px;
+  border-radius: var(--system-card-radius, 12px);
 }
 
 .ant-tabs-tab {
-  border-radius: 8px;
+  border-radius: var(--system-control-radius, 8px);
   font-weight: 600;
   transition: all 0.15s ease;
 }
@@ -477,7 +477,7 @@
 
 /* ─── Side Navigation ─── */
 .app-left-nav-item {
-  border-radius: 10px;
+  border-radius: var(--system-control-radius, 10px);
   transition: all 0.15s ease;
 }
 
@@ -493,7 +493,7 @@
 
 /* ─── Right Sidebar Panels ─── */
 .app-right-panel-card {
-  border-radius: 12px;
+  border-radius: var(--system-card-radius, 12px);
   border: 1px solid var(--app-border-soft);
   background: var(--app-surface);
   box-shadow:
@@ -503,7 +503,7 @@
 
 /* Recent task list items */
 .recent-task-item {
-  border-radius: 8px;
+  border-radius: var(--system-control-radius, 8px);
   transition: all 0.15s ease;
 }
 
@@ -513,7 +513,7 @@
 
 /* ─── Collection / Hero Cards ─── */
 .collection-card {
-  border-radius: 12px;
+  border-radius: var(--system-card-radius, 12px);
   border: 1px solid var(--app-border-soft);
   background: var(--app-surface);
   box-shadow:
@@ -532,7 +532,7 @@
 
 /* ─── Unified Entrance Cards ─── */
 .unified-entrance-card {
-  border-radius: 12px;
+  border-radius: var(--system-card-radius, 12px);
   border: 1px solid var(--app-border-soft);
   background: var(--app-surface);
   box-shadow:
@@ -552,7 +552,7 @@
 /* ─── Usage / Billing Cards ─── */
 .usage-card,
 .billing-card {
-  border-radius: 12px;
+  border-radius: var(--system-card-radius, 12px);
   border: 1px solid var(--app-border-soft);
   background: var(--app-surface);
   box-shadow:
@@ -566,16 +566,16 @@
 
 /* ─── Tooltip & Popover ─── */
 .ant-tooltip-inner {
-  border-radius: 8px;
+  border-radius: var(--system-control-radius, 8px);
   box-shadow: 0 4px 16px rgba(124, 58, 237, 0.12);
 }
 
 .ant-popover {
-  border-radius: 12px;
+  border-radius: var(--system-card-radius, 12px);
 }
 
 .ant-popover-content {
-  border-radius: 12px;
+  border-radius: var(--system-card-radius, 12px);
   box-shadow:
     0 4px 16px rgba(124, 58, 237, 0.1),
     0 16px 48px rgba(124, 58, 237, 0.12);
@@ -583,14 +583,14 @@
 
 /* ─── Dropdown & Menu ─── */
 .ant-dropdown-menu {
-  border-radius: 12px;
+  border-radius: var(--system-card-radius, 12px);
   box-shadow:
     0 4px 16px rgba(124, 58, 237, 0.1),
     0 16px 48px rgba(124, 58, 237, 0.12);
 }
 
 .ant-dropdown-menu-item {
-  border-radius: 8px;
+  border-radius: var(--system-control-radius, 8px);
   margin: 2px 4px;
 }
 

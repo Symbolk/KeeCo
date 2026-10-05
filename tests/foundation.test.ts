@@ -1,14 +1,16 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { Context, type Plugin } from 'cordis';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Context, type Plugin } from '@keeco/cordis';
+import { AgentContextService } from '@keeco/agent-context';
 import { configPath, configSchema, loadConfig } from '@keeco/config';
-import { monitorPlugin, type MonitorService } from '@keeco/monitor';
+import { monitorPlugin, MonitorService } from '@keeco/monitor';
 import { monitorSnapshotSchema, systemStatusSchema } from '@keeco/contracts';
 import { buildApp } from '../apps/api/src/app.js';
 import { createPlatformRuntime } from '../apps/api/src/runtime.js';
 import { acceptsHtml } from '../apps/api/src/ui.js';
+import { workerCommand } from '../apps/cli/src/worker.js';
 
 const config = () => configSchema.parse({ logging: { level: 'silent' } });
 const observation = {
@@ -28,6 +30,27 @@ describe('YAML configuration', () => {
     expect(configSchema.safeParse({ secretEnvironment: 'ignored?' }).success).toBe(false);
     expect(configSchema.safeParse({ monitor: { capacity: 0 } }).success).toBe(false);
     expect(() => configPath(['--config'])).toThrow('requires');
+  });
+  it('accepts ordered trusted startup patches and refuses YAML code replacement', () => {
+    const parsed = configSchema.parse({
+      composition: {
+        api: [
+          { id: 'keeco-monitor', config: { capacity: 16 } },
+          { id: 'keeco-monitor', config: { capacity: 24 } }
+        ],
+        office: [{ id: 'keeco-office', disabled: true }]
+      }
+    });
+    expect(parsed.composition.api).toHaveLength(2);
+    expect(parsed.composition.worker).toEqual([]);
+    expect(
+      configSchema.safeParse({ composition: { api: [{ id: 'x', name: '@evil/code' }] } }).success
+    ).toBe(false);
+    expect(
+      configSchema.safeParse({
+        composition: { api: [{ insert: [{ id: 'x', name: '@evil/code' }] }] }
+      }).success
+    ).toBe(false);
   });
   it('does not include operator secrets in validation failures', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'keeco-config-'));
@@ -67,13 +90,22 @@ describe('bounded diagnostic monitor', () => {
     expect(monitor.snapshot().events[0]!.message).toBe('Test observation');
   });
   it('isolates observer failures and disposes subscriptions', () => {
+    // V97: a broken diagnostic observer never disturbs settled results — the
+    // observation still lands in the ring and healthy observers still run.
+    let healthyObserverRuns = 0;
+    const unsubscribeHealthy = monitor.subscribe(() => {
+      healthyObserverRuns += 1;
+    });
     const unsubscribe = monitor.subscribe(() => {
       throw new Error('broken observer');
     });
     expect(() => monitor.record(observation)).not.toThrow();
+    expect(healthyObserverRuns).toBe(1);
+    expect(monitor.snapshot().events.at(-1)?.message).toBe('Test observation');
     expect(monitor.snapshot().listenerErrors).toBe(1);
     unsubscribe();
     unsubscribe();
+    unsubscribeHealthy();
     expect(monitor.subscriberCount).toBe(0);
   });
   it('bounds subscriber count', () => {
@@ -93,10 +125,34 @@ describe('bounded diagnostic monitor', () => {
 });
 
 describe('official Cordis integration', () => {
+  it('applies the startup overlay to the actual API Cordis plugin and revision', async () => {
+    const base = await createPlatformRuntime(10);
+    cleanup.push(() => base.close());
+    const patched = await createPlatformRuntime(10, {}, [
+      { id: 'keeco-monitor', config: { capacity: 16 } }
+    ]);
+    cleanup.push(() => patched.close());
+    expect(base.monitor.snapshot().capacity).toBe(10);
+    expect(patched.monitor.snapshot().capacity).toBe(16);
+    expect(patched.compositionRevisionId).not.toBe(base.compositionRevisionId);
+    await expect(
+      createPlatformRuntime(10, {}, [{ id: 'does-not-exist', disabled: true }])
+    ).rejects.toThrow('not found');
+    await expect(
+      createPlatformRuntime(10, {}, [{ id: 'keeco-monitor', disabled: true }])
+    ).rejects.toThrow();
+  });
+  it('refuses an unknown Worker profile row before attempting database work', async () => {
+    const config = configSchema.parse({
+      composition: { worker: [{ id: 'unknown-worker-row', disabled: true }] }
+    });
+    await expect(workerCommand(['--once'], config)).rejects.toThrow('not found');
+  });
   it('activates and releases the managed effect once on repeated close', async () => {
     const runtime = await createPlatformRuntime(10);
     cleanup.push(() => runtime.close());
-    expect(runtime.context.registry.size).toBe(3);
+    // Profile plugins plus the official Loader and the isolate helper it mounts.
+    expect(runtime.context.registry.size).toBe(5);
     expect(runtime.released).toBe(false);
     expect(runtime.agentContext.released).toBe(false);
     await Promise.all([runtime.close(), runtime.close()]);
@@ -109,6 +165,26 @@ describe('official Cordis integration', () => {
     expect(
       runtime.monitor.snapshot().events.filter((event) => event.name === 'monitor.released')
     ).toHaveLength(1);
+  });
+  it('releases the remaining Cordis owners when one resource callback fails', async () => {
+    const runtime = await createPlatformRuntime(10);
+    const failedRelease = vi.spyOn(runtime.agentContext, 'release').mockImplementation(() => {
+      throw new Error('agent context cleanup failed');
+    });
+    try {
+      const error: unknown = await runtime.close().catch((cause: unknown) => cause);
+      expect(error).toBeInstanceOf(AggregateError);
+      expect((error as AggregateError).errors).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ message: 'Agent context service release was not acknowledged' })
+        ])
+      );
+      expect(runtime.released).toBe(true);
+      expect(runtime.monitor.subscriptionsReleased).toBe(true);
+      expect(runtime.context.registry.size).toBe(0);
+    } finally {
+      failedRelease.mockRestore();
+    }
   });
   it('cleans up started plugins when activation fails', async () => {
     const context = new Context();
@@ -128,12 +204,48 @@ describe('official Cordis integration', () => {
     await expect(createPlatformRuntime(0)).rejects.toThrow();
     const recovery = await createPlatformRuntime(10);
     cleanup.push(() => recovery.close());
-    expect(recovery.context.registry.size).toBe(3);
+    expect(recovery.context.registry.size).toBe(5);
     expect(recovery.released).toBe(false);
   });
 });
 
 describe('API and lifecycle', () => {
+  it('releases the API root when an early capability mount fails', async () => {
+    const contextRelease = vi.spyOn(AgentContextService.prototype, 'release');
+    const monitorRelease = vi.spyOn(MonitorService.prototype, 'clearSubscriptions');
+    try {
+      await expect(
+        buildApp(
+          configSchema.parse({
+            logging: { level: 'silent' },
+            composition: { api: [{ id: 'keeco-budget', disabled: true }] }
+          })
+        )
+      ).rejects.toThrow(/disabled/);
+      expect(contextRelease).toHaveBeenCalledTimes(1);
+      expect(monitorRelease).toHaveBeenCalledTimes(1);
+    } finally {
+      contextRelease.mockRestore();
+      monitorRelease.mockRestore();
+    }
+  });
+
+  it('reports the effective startup profile revision from the API entry', async () => {
+    const base = await buildApp(config());
+    cleanup.push(() => base.app.close());
+    const patched = await buildApp(
+      configSchema.parse({
+        logging: { level: 'silent' },
+        composition: { api: [{ id: 'keeco-monitor', config: { capacity: 32 } }] }
+      })
+    );
+    cleanup.push(() => patched.app.close());
+    const baseStatus = systemStatusSchema.parse((await base.app.inject('/api/v1/system')).json());
+    const patchedStatus = systemStatusSchema.parse(
+      (await patched.app.inject('/api/v1/system')).json()
+    );
+    expect(patchedStatus.compositionRevisionId).not.toBe(baseStatus.compositionRevisionId);
+  });
   it('serves unchanged UI and API on one server without swallowing errors', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'keeco-ui-'));
     cleanup.push(() => rm(directory, { recursive: true }));
@@ -183,6 +295,8 @@ describe('API and lifecycle', () => {
     expect(response.headers['cache-control']).toBe('no-store');
     const csp = String(response.headers['content-security-policy'] ?? '');
     expect(csp).not.toMatch(/upgrade-insecure-requests/i);
+    expect(csp).toMatch(/script-src 'self' 'wasm-unsafe-eval'(?:;|$)/);
+    expect(csp).not.toContain("'unsafe-eval'");
     expect(response.headers['strict-transport-security']).toBeUndefined();
     const unknown = await app.inject('/api/v1/missing');
     expect(unknown.statusCode).toBe(404);
@@ -217,5 +331,26 @@ describe('API and lifecycle', () => {
     expect(monitor.subscriberCount).toBe(0);
     expect(runtime.released).toBe(true);
     await reader.cancel();
+  });
+  it('releases the runtime after a pre-close channel failure', async () => {
+    const { app, runtime } = await buildApp(config());
+    const channels = runtime.context.channels;
+    expect(channels).toBeDefined();
+    const failedClose = vi
+      .spyOn(channels!, 'close')
+      .mockRejectedValueOnce(new Error('channel shutdown probe failed'));
+    try {
+      const error: unknown = await app.close().catch((cause: unknown) => cause);
+      expect(error).toBeInstanceOf(AggregateError);
+      expect((error as AggregateError).errors).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ message: 'channel shutdown probe failed' })
+        ])
+      );
+      expect(runtime.released).toBe(true);
+      expect(runtime.context.registry.size).toBe(0);
+    } finally {
+      failedClose.mockRestore();
+    }
   });
 });

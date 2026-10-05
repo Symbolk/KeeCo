@@ -22,7 +22,13 @@ import { useQueries, useQuery } from '@tanstack/react-query';
 import { downloadAgentAttachment, mattersApi } from '@tlaic/shared/api';
 import type { CollaborationMatterContextItem } from '@tlaic/shared/api';
 import { useOfficePreview } from '@tlaic/shared/agent';
-import { copyTextToClipboard, isImageComposerAttachment } from '@tlaic/shared/ui';
+import {
+  CatalogBrowseControls,
+  CatalogItem,
+  CatalogViewControls,
+  copyTextToClipboard,
+  isImageComposerAttachment
+} from '@tlaic/shared/ui';
 import { downloadArtifactContent, isOfficeDocumentArtifact } from './collaborationArtifactModel';
 import type { CollaborationReferenceItem } from './collaborationSideItems';
 import type { VisibleCollaborator } from './collaborationSideRail';
@@ -41,6 +47,7 @@ import {
 } from './collaborationArtifactView';
 import { invokeOffice } from '@tlaic/shared/api/office';
 import './collaborationArtifactWorkspace.css';
+import './collaborationCatalogList.css';
 import './CollaborationWorkspaceSurface.css';
 
 type DetailTab = 'overview' | 'versions' | 'discussion' | 'relations' | 'more';
@@ -95,6 +102,8 @@ export function CollaborationArtifactWorkspace({
   const { message } = AntdApp.useApp();
   const { openOfficePreview } = useOfficePreview();
   const [sort, setSort] = useState<'recent' | 'name'>('recent');
+  const [layout, setLayout] = useState<'list' | 'grid'>('list');
+  const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [typeFilter, setTypeFilter] = useState<ArtifactType | 'all'>('all');
   const [selectedId, setSelectedId] = useState<string>();
@@ -174,20 +183,26 @@ export function CollaborationArtifactWorkspace({
     () =>
       artifacts
         .filter((item) => matchesArtifactType(item, typeFilter))
+        .filter((item) =>
+          [item.title, item.summary, item.matter?.title ?? '', item.updatedBy?.name ?? '']
+            .join('\n')
+            .toLocaleLowerCase()
+            .includes(search.trim().toLocaleLowerCase())
+        )
         .sort((a, b) =>
           sort === 'name'
             ? a.title.localeCompare(b.title, 'zh-CN')
             : (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')
         ),
-    [artifacts, typeFilter, sort]
+    [artifacts, typeFilter, sort, search]
   );
   const board = useMemo(() => partitionArtifactBoard(visible), [visible]);
   const pageCount = Math.max(1, Math.ceil(board.all.length / 20));
   const currentPage = Math.min(page, pageCount);
-  const tableItems = board.all.slice((currentPage - 1) * 20, currentPage * 20);
+  const pageItems = board.all.slice((currentPage - 1) * 20, currentPage * 20);
   useEffect(() => {
     setPage(1);
-  }, [typeFilter, sort]);
+  }, [typeFilter, sort, search]);
   const selected =
     visible.find((item) => item.id === selectedId) ??
     artifacts.find((item) => item.id === selectedId);
@@ -302,48 +317,45 @@ export function CollaborationArtifactWorkspace({
   return (
     <section
       className={`agent-home-artifact-explorer agent-home-artifact-workspace${selected ? ' is-open' : ''}${emptyBoard ? ' is-empty' : ''}`}
-      data-view-mode="list"
+      data-view-mode={layout}
       aria-label="协作成果"
     >
       <div className={`artifact-board${selected ? ' is-open' : ''}`}>
         <div className="artifact-board-list" aria-label="成果主视图">
-          <div className="artifact-board-toolbar">
-            <div className="artifact-type-filters" role="tablist" aria-label="成果类型">
-              {artifactTypeFilters.map((filter) => (
+          <CatalogBrowseControls
+            searchLabel="搜索成果"
+            searchPlaceholder="搜索成果名称、摘要或关联事项"
+            searchValue={search}
+            onSearchChange={setSearch}
+            filterLabel="成果类型"
+            options={artifactTypeFilters}
+            value={typeFilter}
+            onFilterChange={setTypeFilter}
+            searchActions={
+              <>
+                <CatalogViewControls
+                  label="成果"
+                  sort={sort}
+                  sortOptions={[
+                    { value: 'recent', label: '最近更新' },
+                    { value: 'name', label: '按名称' }
+                  ]}
+                  onSortChange={setSort}
+                  layout={layout}
+                  onLayoutChange={setLayout}
+                />
                 <button
-                  key={filter.value}
                   type="button"
-                  role="tab"
-                  className="artifact-chip"
-                  aria-selected={typeFilter === filter.value}
-                  onClick={() => setTypeFilter(filter.value)}
+                  className="artifact-create"
+                  aria-expanded={createHint}
+                  onClick={() => (onCreate ? onCreate() : setCreateHint((value) => !value))}
                 >
-                  {filter.label}
+                  <Plus size={14} aria-hidden />
+                  新建成果
                 </button>
-              ))}
-            </div>
-            <div className="artifact-board-tools">
-              <select
-                className="artifact-sort-label"
-                aria-label="成果排序"
-                value={sort}
-                onChange={(event) => setSort(event.target.value as 'recent' | 'name')}
-              >
-                <option value="recent">最近更新</option>
-                <option value="name">按名称</option>
-              </select>
-
-              <button
-                type="button"
-                className="artifact-create"
-                aria-expanded={createHint}
-                onClick={() => (onCreate ? onCreate() : setCreateHint((value) => !value))}
-              >
-                <Plus size={14} aria-hidden />
-                新建成果
-              </button>
-            </div>
-          </div>
+              </>
+            }
+          />
           {createHint ? (
             <div className="artifact-create-hint" role="note">
               成果更适合从工作中自然产生。在聊天里说「整理成报告」或「做成方案」，就会出现在这里。
@@ -361,125 +373,85 @@ export function CollaborationArtifactWorkspace({
                 <strong>全部成果</strong>
               </div>
             </header>
-            <div className="artifact-table-wrap">
-              <table className="artifact-table">
-                <thead>
-                  <tr>
-                    <th>名称</th>
-                    <th>类型</th>
-                    <th>关联事项</th>
-                    <th>更新人</th>
-                    <th>更新时间</th>
-                    <th aria-label="操作" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {board.all.length ? (
-                    tableItems.map((artifact) => (
-                      <tr
-                        key={artifact.id}
-                        data-open={selected?.id === artifact.id}
-                        tabIndex={0}
-                        aria-label={`查看成果 ${artifact.title}`}
-                        onKeyDown={(event) => {
-                          if (
-                            event.target === event.currentTarget &&
-                            (event.key === 'Enter' || event.key === ' ')
-                          ) {
-                            event.preventDefault();
-                            selectArtifact(artifact);
-                          }
-                        }}
-                        onClick={() => selectArtifact(artifact)}
-                      >
-                        <td>
-                          <span className="artifact-table-name" title={artifact.title}>
-                            <ArtifactTypeMark
-                              artifact={artifact}
-                              previewUrls={previewUrls}
-                              compact
-                            />
-                            {artifact.title}
-                          </span>
-                        </td>
-                        <td>{artifactTypeLabels[artifact.type]}</td>
-                        <td>{artifact.matter?.title || '—'}</td>
-                        <td>
-                          <span className="artifact-table-user">
-                            {artifact.updatedBy ? (
-                              <Avatar size={18}>{memberInitial(artifact.updatedBy.name)}</Avatar>
-                            ) : null}
-                            {artifact.updatedBy?.name || '—'}
-                          </span>
-                        </td>
-                        <td>{formatArtifactTime(artifact.updatedAt) || '—'}</td>
-                        <td>
-                          <div className="artifact-table-actions">
-                            <button
-                              type="button"
-                              className={`artifact-star${artifact.favorite ? ' is-on' : ''}`}
-                              aria-label={artifact.favorite ? '取消收藏' : '收藏'}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                toggleFavorite(artifact);
-                              }}
-                            >
-                              <Star size={14} aria-hidden />
-                            </button>
-                            <ArtifactMoreMenu
-                              canManage={Boolean(onManage)}
-                              artifact={artifact}
-                              onAction={(key) => void runAction(artifact, key)}
-                            />
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr className="is-empty">
-                      <td colSpan={6}>
-                        <div className="artifact-table-empty">
-                          <Empty
-                            image={Empty.PRESENTED_IMAGE_SIMPLE}
-                            description={
-                              <span>
-                                <strong>
-                                  {emptyBoard
-                                    ? '还没有形成可持续维护的成果'
-                                    : '没有符合筛选条件的成果'}
-                                </strong>
-                                <small>
-                                  {emptyBoard
-                                    ? '在聊天里让助手整理成报告、方案或文档后，会出现在这里。上传的原始文件仍在资料里。'
-                                    : '切换成果类型，查看其他成果。'}
-                                </small>
-                              </span>
-                            }
-                          />
-                          {!emptyBoard ? (
-                            <button
-                              type="button"
-                              className="artifact-empty-compose"
-                              onClick={() => setTypeFilter('all')}
-                            >
-                              查看全部成果
-                            </button>
-                          ) : onCompose ? (
-                            <button
-                              type="button"
-                              className="artifact-empty-compose"
-                              onClick={onCompose}
-                            >
-                              回到聊天
-                            </button>
-                          ) : null}
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+            {board.all.length ? (
+              <div
+                className="collaboration-catalog-list"
+                data-layout={layout}
+                aria-label="成果列表"
+              >
+                {pageItems.map((artifact) => (
+                  <CatalogItem
+                    key={artifact.id}
+                    className={selected?.id === artifact.id ? 'is-selected' : ''}
+                    ariaLabel={`查看成果 ${artifact.title}`}
+                    item={{
+                      title: artifact.title,
+                      description: artifact.summary || artifact.source.detail || '暂无成果摘要',
+                      icon: <ArtifactTypeMark artifact={artifact} previewUrls={previewUrls} />,
+                      source: artifactTypeLabels[artifact.type],
+                      status: artifactStatusLabels[artifact.status],
+                      tags: [
+                        artifact.versionLabel,
+                        ...(artifact.matter ? [artifact.matter.title] : [])
+                      ],
+                      meta: `${artifact.updatedBy?.name || '—'} · ${formatArtifactTime(artifact.updatedAt) || '—'}`
+                    }}
+                    onOpen={() => selectArtifact(artifact)}
+                    actions={
+                      <>
+                        <button
+                          type="button"
+                          className={`artifact-star${artifact.favorite ? ' is-on' : ''}`}
+                          aria-label={artifact.favorite ? '取消收藏' : '收藏'}
+                          onClick={() => toggleFavorite(artifact)}
+                        >
+                          <Star size={14} aria-hidden />
+                        </button>
+                        <ArtifactMoreMenu
+                          canManage={Boolean(onManage)}
+                          artifact={artifact}
+                          onAction={(key) => void runAction(artifact, key)}
+                        />
+                      </>
+                    }
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="artifact-table-empty">
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description={
+                    <span>
+                      <strong>
+                        {emptyBoard ? '还没有形成可持续维护的成果' : '没有符合筛选条件的成果'}
+                      </strong>
+                      <small>
+                        {emptyBoard
+                          ? '在聊天里让助手整理成报告、方案或文档后，会出现在这里。上传的原始文件仍在资料里。'
+                          : '调整成果类型或搜索关键词后再试。'}
+                      </small>
+                    </span>
+                  }
+                />
+                {!emptyBoard ? (
+                  <button
+                    type="button"
+                    className="artifact-empty-compose"
+                    onClick={() => {
+                      setTypeFilter('all');
+                      setSearch('');
+                    }}
+                  >
+                    查看全部成果
+                  </button>
+                ) : onCompose ? (
+                  <button type="button" className="artifact-empty-compose" onClick={onCompose}>
+                    回到聊天
+                  </button>
+                ) : null}
+              </div>
+            )}
             {pageCount > 1 ? (
               <nav className="artifact-pagination" aria-label="成果列表分页">
                 <span>共 {board.all.length} 份成果</span>

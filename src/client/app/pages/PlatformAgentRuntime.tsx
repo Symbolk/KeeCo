@@ -11,7 +11,7 @@ import {
   useTriggerAgentExecution
 } from '@tlaic/shared/hooks';
 import {
-  createClientRandomId,
+  createClientCorrelationToken,
   type ExecutionPluginCatalogView,
   type PlatformJsonValue
 } from '@tlaic/shared/api';
@@ -69,7 +69,7 @@ export function PlatformAgentRuntime({
   async function run() {
     const prompt = question.trim();
     if (!prompt || trigger.isPending) return;
-    const nonce = createClientRandomId();
+    const nonce = createClientCorrelationToken();
     const admitted = await trigger.mutateAsync({
       runtimeSessionId,
       triggerId,

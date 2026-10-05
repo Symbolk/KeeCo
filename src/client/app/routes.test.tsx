@@ -5,9 +5,20 @@ import {
   marketWorkflowEditorPath,
   marketWorkflowsPath
 } from './pages/marketRoutes';
-import { router } from './routes';
+import { buildRouterRoutes, router } from './routes';
 
 describe('application routes', () => {
+  it('opens marketplace exploration without redirecting away from its selected view', () => {
+    const root = matchRoutes(router.routes, '/market?view=explore')?.at(-1)?.route.element as {
+      type?: unknown;
+      props?: { to?: string };
+    };
+    const catalog = matchRoutes(router.routes, '/market/plugins')?.at(-1)?.route.element as {
+      type?: unknown;
+    };
+    expect(root.type).toBe(catalog.type);
+    expect(root.props?.to).toBeUndefined();
+  });
   function matchedSurfaces(path: string) {
     return (
       matchRoutes(router.routes, path)
@@ -68,6 +79,40 @@ describe('application routes', () => {
     }
   );
 
+  // 2026-10-01 freeze review: the /assistant route itself is deleted with the
+  // assistant module (only /agent keeps a redirect); old deep links must not
+  // match any app route.
+
+  it.each(['/assistant', '/assistant/session-1'])(
+    'leaves the retired assistant entry %s unrouted',
+    (path) => {
+      expect(matchRoutes(router.routes, path)).toBeNull();
+    }
+  );
+
+  it('keeps /desktop as a direct alias of the desktop home', () => {
+    const matches = matchRoutes(router.routes, '/desktop');
+
+    expect(matches?.some((match) => match.route.path === '/desktop')).toBe(true);
+    expect(matchedSurfaces('/desktop')).toContain('app');
+  });
+
+  it('keeps bare / in the desktop app surface', () => {
+    const matches = matchRoutes(router.routes, '/');
+
+    expect(matches?.some((match) => match.route.path === '/')).toBe(true);
+    expect(matchedSurfaces('/')).toContain('app');
+  });
+
+  it('keeps the collaboration entry at /agent untouched', () => {
+    const matches = matchRoutes(router.routes, '/agent');
+
+    expect(matches?.some((match) => match.route.path === '/agent')).toBe(true);
+    expect(matchedSurfaces('/agent')).toContain('app');
+  });
+
+  // 迁移期展示模式（2026-09-30 设计方案 §8.3）：classic 保留旧管理站整页
+  // 外壳；desktop 宿主把 /center、/tenant、/profile 挂进桌面窗口路由表。
   it.each([
     ['/profile', 'profile'],
     ['/profile/token', 'profile'],
@@ -75,11 +120,46 @@ describe('application routes', () => {
     ['/profile/api-keys', 'profile'],
     ['/tenant', 'management'],
     ['/center', 'management']
-  ])('renders %s outside the user-home layout', (path, expectedSurface) => {
-    const surfaces = matchedSurfaces(path);
+  ])('classic mode renders %s outside the user-home layout', (path, expectedSurface) => {
+    const routes = buildRouterRoutes(false);
+    const surfaces =
+      matchRoutes(routes, path)
+        ?.map((match) => (match.route.handle as { surface?: string } | undefined)?.surface)
+        .filter(Boolean) ?? [];
 
     expect(surfaces).toContain(expectedSurface);
     expect(surfaces).not.toContain('app');
+  });
+
+  it('desktop host keeps the legacy management surface out of the top-level table', () => {
+    const routes = buildRouterRoutes(true);
+    const surfaces = (path: string) =>
+      matchRoutes(routes, path)
+        ?.map((match) => (match.route.handle as { surface?: string } | undefined)?.surface)
+        .filter(Boolean) ?? [];
+
+    for (const path of ['/tenant', '/center', '/profile', '/profile/token']) {
+      expect(surfaces(path), path).toContain('app');
+      expect(surfaces(path), path).not.toContain('management');
+      expect(surfaces(path), path).not.toContain('profile');
+    }
+  });
+
+  it('desktop host mounts management windows inside the desktop workspace', () => {
+    const routes = buildRouterRoutes(true);
+    // /assistant、/session 同样标记 surface: 'app'；桌面宿主是其中最后一个。
+    const desktopRoute = routes[0]?.children
+      ?.filter((route) => (route.handle as { surface?: string } | undefined)?.surface === 'app')
+      .at(-1);
+    const windowRoutes = (
+      desktopRoute?.element as { props?: { routes?: Array<{ path?: string }> } | undefined }
+    )?.props?.routes;
+
+    expect(windowRoutes).toBeDefined();
+    const windowPaths = new Set(windowRoutes?.map((route) => route.path));
+    for (const path of ['/applications', '/center', '/tenant', '/profile', '/forbidden']) {
+      expect(windowPaths.has(path), path).toBe(true);
+    }
   });
 
   it('leaves /docs to the independently served documentation site', () => {

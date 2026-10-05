@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { Pool, QueryResultRow } from 'pg';
 import type {
   GrantRecord,
@@ -11,7 +11,7 @@ import type {
 import type { ListPage, ModelCatalogStore, ModelPatch, ProviderPatch, RoutePatch } from './port.js';
 
 const PROVIDER_COLUMNS =
-  'id, tenant_id, provider_key, name, base_url, credential_ref, rpm_limit, tpm_limit, status, owner_user_id, created_at, updated_at';
+  'id, tenant_id, provider_key, name, base_url, credential_ref, rpm_limit, tpm_limit, spend_limit_micros, status, owner_user_id, created_at, updated_at';
 const MODEL_COLUMNS =
   'id, tenant_id, provider_id, owner_user_id, model_id, legacy_model_ids, upstream_model_id, upstream_model_name, base_model_name, display_name, model_vendor, model_types, model_features, protocol_capabilities, web_search_enabled, context_length, max_output_tokens, model_source, pricing, status, created_at, updated_at';
 const ROUTE_COLUMNS =
@@ -57,8 +57,8 @@ export class PgModelCatalogStore implements ModelCatalogStore {
     try {
       const result = await this.pool.query(
         `INSERT INTO model_providers (id, tenant_id, provider_key, name, base_url, credential_ref,
-            rpm_limit, tpm_limit, status, owner_user_id, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now(), now())
+            rpm_limit, tpm_limit, spend_limit_micros, status, owner_user_id, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, now(), now())
          RETURNING ${PROVIDER_COLUMNS}`,
         [
           input.id,
@@ -69,6 +69,7 @@ export class PgModelCatalogStore implements ModelCatalogStore {
           input.credentialRef,
           input.rpmLimit,
           input.tpmLimit,
+          input.spendLimitMicros,
           input.status,
           input.ownerUserId
         ]
@@ -127,6 +128,7 @@ export class PgModelCatalogStore implements ModelCatalogStore {
     set('credential_ref', patch.credentialRef ?? null, '::text');
     set('rpm_limit', patch.rpmLimit ?? null, '::int');
     set('tpm_limit', patch.tpmLimit ?? null, '::int');
+    set('spend_limit_micros', patch.spendLimitMicros ?? null, '::bigint');
     set('status', patch.status ?? null, '::text');
     let owner = '';
     if (ownerUserId === null) owner = ' AND owner_user_id IS NULL';
@@ -333,7 +335,7 @@ export class PgModelCatalogStore implements ModelCatalogStore {
           updated_at=now()
        RETURNING ${ROUTE_COLUMNS}`,
       [
-        randomUUID(),
+        newEntityId(),
         input.tenantId,
         input.modelCatalogId,
         input.providerId,
@@ -349,6 +351,14 @@ export class PgModelCatalogStore implements ModelCatalogStore {
       ]
     );
     return routeRow(result.rows[0]!);
+  }
+
+  async getRoute(tenantId: string, id: string): Promise<RouteRecord | null> {
+    const result = await this.pool.query(
+      `SELECT ${ROUTE_COLUMNS} FROM model_routes WHERE tenant_id=$1 AND id=$2 AND NOT deleted`,
+      [tenantId, id]
+    );
+    return result.rows[0] ? routeRow(result.rows[0]) : null;
   }
 
   async listRoutes(tenantId: string, modelCatalogId: string): Promise<RouteRecord[]> {
@@ -376,7 +386,7 @@ export class PgModelCatalogStore implements ModelCatalogStore {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'manual', now(), now())
        RETURNING ${ROUTE_COLUMNS}`,
       [
-        randomUUID(),
+        newEntityId(),
         input.tenantId,
         input.modelCatalogId,
         input.providerId,
@@ -476,7 +486,7 @@ export class PgModelCatalogStore implements ModelCatalogStore {
        RETURNING id, tenant_id, provider_id, actor_user_id, protocol, status, endpoint_path,
           endpoint_exists, status_code, latency_ms, upstream_request_id, failure_kind, created_at`,
       [
-        randomUUID(),
+        newEntityId(),
         input.tenantId,
         input.providerId,
         input.actorUserId,
@@ -548,6 +558,10 @@ function providerRow(row: QueryResultRow): ProviderRecord {
     credentialRef: String(row['credential_ref']),
     rpmLimit: row['rpm_limit'] === null ? null : Number(row['rpm_limit']),
     tpmLimit: row['tpm_limit'] === null ? null : Number(row['tpm_limit']),
+    spendLimitMicros:
+      row['spend_limit_micros'] === null || row['spend_limit_micros'] === undefined
+        ? null
+        : Number(row['spend_limit_micros']),
     status: row['status'] as ProviderRecord['status'],
     ownerUserId: row['owner_user_id'] === null ? null : String(row['owner_user_id']),
     createdAt: new Date(row['created_at'] as string),

@@ -432,9 +432,19 @@ export function validateCrossFileIds(files: readonly LedgerFile[]): Violation[] 
 
 /** Asserts the checkout root looks like the KeeCo repo. */
 export function assertCheckoutRoot(root: string): void {
-  const marker = path.join(root, 'AGENTS.md');
-  if (!statSync(marker, { throwIfNoEntry: false })?.isFile()) {
-    throw new Error(`checkout root does not look like KeeCo (missing AGENTS.md): ${root}`);
+  // §20.4: the root AGENTS.md was removed with the retired engineering
+  // docs; the checkout is now identified by its stable package structure
+  // (workspace root manifest naming keeco with the apps/packages layout).
+  // §20.4: AGENTS.md was removed; identify the checkout structurally — a
+  // package manifest plus the apps/ and packages/ workspace directories.
+  const manifestPath = path.join(root, 'package.json');
+  if (!statSync(manifestPath, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error(`checkout root does not look like KeeCo (no package.json): ${root}`);
+  }
+  for (const dir of ['apps', 'packages']) {
+    if (!statSync(path.join(root, dir), { throwIfNoEntry: false })?.isDirectory()) {
+      throw new Error(`checkout root does not look like KeeCo (missing ${dir}/): ${root}`);
+    }
   }
 }
 

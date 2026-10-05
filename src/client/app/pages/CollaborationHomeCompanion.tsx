@@ -18,7 +18,7 @@ export function CollaborationSignature({ className = '' }: { className?: string 
     <span
       className={`collaboration-brand-signature ${className}`}
       role="img"
-      aria-label="和 AI 一起，把工作做得更好"
+      aria-label="一起，共赴山海"
     />
   );
 }

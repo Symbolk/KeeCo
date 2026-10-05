@@ -1495,6 +1495,8 @@ function schemaAssignable(actual: ValueSchema, expected: ValueSchema): boolean {
   }
   if (expected.type === 'object') {
     const actualProperties = new Map(actual.properties.map(({ name, schema }) => [name, schema]));
+    const expectedNames = new Set(expected.properties.map(({ name }) => name));
+    if (actual.properties.some(({ name }) => !expectedNames.has(name))) return false;
     for (const requiredName of expected.required) {
       if (!actualProperties.has(requiredName)) return false;
     }
@@ -1987,6 +1989,11 @@ function enterpriseRequestIssue(
   >
 ): string | undefined {
   const request = node.inputs[0]?.expression;
+  if (node.config.enterpriseAction.setupMode === 'extension') {
+    // Extension operations define their own fields. The declared input schema
+    // and the real plugin validate them; connection presets do not apply.
+    return request ? undefined : '请配置插件操作的请求输入。';
+  }
   if (!request || request.kind !== 'object') return '请配置这项企业操作需要的业务数据。';
   const fields = new Map(request.object.fields.map(({ name, value }) => [name, value]));
   const has = (name: string) => expressionHasBusinessValue(fields.get(name));

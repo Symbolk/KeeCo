@@ -1,60 +1,127 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import {
+  AutomationError,
+  commandSchema,
+  type AutomationActor,
+  type AutomationHost
+} from '@keeco/automation';
 
-/**
- * Legacy automation surface (`/api/v1/automation-tasks`, `/api/v1/automation-runs`)
- * consumed by the imported AutomationPage.
- *
- * The automation domain has not been migrated into KeeCo yet. Reads answer
- * with an honest empty list so the page renders its empty state; every write
- * is rejected with a clear, non-retryable 501 instead of silently dropping
- * or faking a persisted task. Migration of the legacy scheduler replaces
- * these stubs with the real domain service.
- */
+const id = z.string().trim().min(1).max(256);
+const limit = z.coerce.number().int().min(1).max(200).optional();
+const listQuery = z.strictObject({ limit, includePaused: z.enum(['true', 'false']).optional() });
+const runsQuery = z.strictObject({ limit, taskId: id.optional() });
+const taskQuery = z.strictObject({ id });
+const enablement = z.strictObject({
+  id,
+  enabled: z.boolean(),
+  expectedVersion: z.number().int().positive().optional(),
+  expectedDefinitionDigest: z.string().optional()
+});
 
-function notMigrated(reply: FastifyReply, request: FastifyRequest, what: string): FastifyReply {
-  return reply.code(501).send({
-    error: {
-      code: 'automation_not_migrated',
-      message: `${what} is not available yet: the automation domain is pending migration.`,
-      requestId: request.id
-    }
-  });
+export interface AutomationRouteOptions {
+  service: AutomationHost | null;
+  resolveActor(request: FastifyRequest): AutomationActor | null;
 }
 
-export function registerAutomationRoutes(app: FastifyInstance): void {
-  app.get('/api/v1/automation-tasks', async (_request, reply) =>
-    reply.send({ data: [], total: 0, hasMore: false })
-  );
-
-  app.get('/api/v1/automation-tasks/write-result', async (_request, reply) => reply.send({}));
-
-  app.get('/api/v1/automation-tasks/detail', async (request, reply) =>
-    reply.code(404).send({
-      error: {
-        code: 'automation_task_not_found',
-        message: 'Automation task not found.',
-        requestId: request.id
+/** Original frontend contracts over the same authenticated, owner-scoped service. */
+export function registerAutomationRoutes(
+  app: FastifyInstance,
+  options: AutomationRouteOptions
+): void {
+  const route =
+    (
+      action: (
+        request: FastifyRequest,
+        actor: AutomationActor,
+        service: AutomationHost
+      ) => Promise<unknown>
+    ) =>
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const actor = options.resolveActor(request);
+      if (!actor)
+        return reply.code(401).send({
+          error: { code: 'authentication_required', message: 'Authentication is required.' }
+        });
+      if (!options.service)
+        return reply.code(503).send({
+          error: {
+            code: 'automation_unavailable',
+            message: 'Automation execution is unavailable.'
+          }
+        });
+      try {
+        return await action(request, actor, options.service);
+      } catch (error) {
+        if (error instanceof AutomationError)
+          return reply
+            .code(error.status)
+            .send({ error: { code: error.code, message: error.message, requestId: request.id } });
+        if (error instanceof z.ZodError)
+          return reply.code(400).send({
+            error: {
+              code: 'invalid_request',
+              message: 'Invalid automation request.',
+              requestId: request.id
+            }
+          });
+        throw error;
       }
+    };
+  app.get(
+    '/api/v1/automation-tasks',
+    route(async (request, actor, service) => {
+      const query = listQuery.parse(request.query);
+      return { data: await service.list(actor, query.limit, query.includePaused !== 'false') };
     })
   );
-
-  app.get('/api/v1/automation-runs', async (_request, reply) =>
-    reply.send({ data: [], total: 0, hasMore: false })
+  app.get(
+    '/api/v1/automation-tasks/write-result',
+    route(async (request, actor, service) => {
+      const query = z.strictObject({ idempotencyKey: id }).parse(request.query);
+      const task = await service.findWrite(actor, query.idempotencyKey);
+      return task ? { task } : {};
+    })
   );
-
-  app.post('/api/v1/automation-tasks', async (request, reply) =>
-    notMigrated(reply, request, 'Automation task creation')
+  app.get(
+    '/api/v1/automation-tasks/detail',
+    route(async (request, actor, service) => service.get(actor, taskQuery.parse(request.query).id))
   );
-
-  app.post('/api/v1/automation-tasks/update', async (request, reply) =>
-    notMigrated(reply, request, 'Automation task update')
+  app.get(
+    '/api/v1/automation-runs',
+    route(async (request, actor, service) => {
+      const query = runsQuery.parse(request.query);
+      return { data: await service.listRuns(actor, query.taskId, query.limit) };
+    })
   );
-
-  app.post('/api/v1/automation-tasks/enablement', async (request, reply) =>
-    notMigrated(reply, request, 'Automation task enablement')
+  app.post(
+    '/api/v1/automation-tasks',
+    route(async (request, actor, service) =>
+      service.write(actor, commandSchema.parse(request.body))
+    )
   );
-
-  app.post('/api/v1/automation-tasks/delete', async (request, reply) =>
-    notMigrated(reply, request, 'Automation task deletion')
+  app.post(
+    '/api/v1/automation-tasks/update',
+    route(async (request, actor, service) => {
+      const { id: taskId, ...body } = commandSchema.extend({ id }).parse(request.body);
+      return service.write(actor, body, taskId);
+    })
+  );
+  app.post(
+    '/api/v1/automation-tasks/enablement',
+    route(async (request, actor, service) => {
+      const body = enablement.parse(request.body);
+      return service.setEnabled(actor, body.id, body.enabled);
+    })
+  );
+  app.post(
+    '/api/v1/automation-tasks/delete',
+    route(async (request, actor, service) => {
+      const body = taskQuery.parse(request.body);
+      const canceledInFlight = await service.delete(actor, body.id);
+      // B08 additive fact: in-flight admitted occurrences whose native Runs
+      // received a durable stop by this delete (best effort; never blocks it).
+      return { deleted: true, id: body.id, canceledInFlight };
+    })
   );
 }

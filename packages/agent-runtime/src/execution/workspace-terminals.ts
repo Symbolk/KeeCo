@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { ChildProcess } from 'node:child_process';
 import {
   redactDiagnostic,
@@ -122,7 +122,7 @@ export class WorkspaceTerminalService {
       stdio: ['ignore', 'pipe', 'pipe']
     });
     const identity = Object.freeze({
-      id: `term_${randomUUID().replace(/-/g, '').slice(0, 16)}`,
+      id: newEntityId(),
       sessionId: input.sessionId,
       turnId: input.turnId
     });

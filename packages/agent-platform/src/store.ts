@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import type {
   AgentDraftRecord,
   AgentRecord,
@@ -43,13 +44,21 @@ import type {
 } from './construction.js';
 import type { WorkflowDebugRuntimeRevisionRecord } from './workflow-debug.js';
 import type {
+  AgentAuthoringSnapshotRecord,
+  AgentDebugRuntimeRevisionRecord
+} from './agent-debug.js';
+import type {
   PluginDefinitionRecord,
   PluginProviderRevisionRecord,
-  PluginResolutionRecord
+  PluginResolutionRecord,
+  WorkflowPluginResolutionRecord
 } from './plugin-resolution.js';
 import type { CandidateConfigurationResolutionRecord } from './candidate-configuration.js';
 import type { ValidationEvidenceRecord } from './validation-evidence.js';
 import type { InstallationDesiredConfigurationRecord } from './installation-configuration.js';
+import type { AdmissionCommit } from './admission-commit.js';
+import type { NativeBuildCommand, NativeBuildResult } from './native-build.js';
+import type { NativeConstructionCommand, NativeConstructionResult } from './native-construction.js';
 
 /**
  * Agent platform persistence port (P12a). Implementations must enforce the
@@ -68,7 +77,11 @@ export interface AgentPlatformStore {
   findAgentByIdempotencyKey(tenantId: string, key: string): Promise<AgentRecord | null>;
   listAgents(tenantId: string, options?: { limit?: number }): Promise<AgentRecord[]>;
 
-  getDraft(tenantId: string, agentId: string): Promise<AgentDraftRecord | null>;
+  getDraft(
+    tenantId: string,
+    agentId: string,
+    options?: { client: PoolClient; lock: 'share' }
+  ): Promise<AgentDraftRecord | null>;
   /** Throws agent_version_conflict when expectedVersion no longer matches. */
   saveDraft(draft: AgentDraftRecord, expectedVersion: number): Promise<void>;
 
@@ -89,6 +102,9 @@ export interface AgentPlatformStore {
   // P12b lifecycle: candidates and decisions are append-only; releases and
   // revocations are idempotent via uniqueness (insert returns null on replay).
   insertCandidate(candidate: AgentCandidateRecord): Promise<void>;
+  /** Atomically compare the draft version and persist native bytes, candidate and binding. */
+  commitNativeBuild(command: NativeBuildCommand): Promise<NativeBuildResult>;
+  commitNativeConstruction(command: NativeConstructionCommand): Promise<NativeConstructionResult>;
   getCandidate(tenantId: string, id: string): Promise<AgentCandidateRecord | null>;
   findCandidateByDigest(
     tenantId: string,
@@ -97,6 +113,14 @@ export interface AgentPlatformStore {
   ): Promise<AgentCandidateRecord | null>;
   listCandidates(tenantId: string, agentId: string): Promise<AgentCandidateRecord[]>;
 
+  /** Atomically commit/replay a decision and its exact approval revision.
+   * Serialize per candidate; repair historical missing revisions using the
+   * stored decision's provenance, never the retrying caller's metadata. */
+  commitAdmissionDecision(
+    decision: AdmissionDecisionRecord,
+    revisionId: string
+  ): Promise<AdmissionCommit>;
+  /** Low-level import/fixture operation. Online admission uses atomic commit. */
   insertDecision(decision: AdmissionDecisionRecord): Promise<void>;
   getDecision(tenantId: string, id: string): Promise<AdmissionDecisionRecord | null>;
   listDecisionsForCandidate(
@@ -159,7 +183,11 @@ export interface AgentPlatformStore {
   listWorkflows(tenantId: string, options?: { limit?: number }): Promise<WorkflowRecord[]>;
   saveWorkflow(workflow: WorkflowRecord, expectedVersion: number): Promise<void>;
 
-  getWorkflowDraft(tenantId: string, workflowId: string): Promise<WorkflowDraftRecord | null>;
+  getWorkflowDraft(
+    tenantId: string,
+    workflowId: string,
+    options?: { client: PoolClient; lock: 'share' }
+  ): Promise<WorkflowDraftRecord | null>;
   saveWorkflowDraft(draft: WorkflowDraftRecord, expectedVersion: number): Promise<void>;
 
   getWorkflowEditorDocument(
@@ -221,10 +249,15 @@ export interface AgentPlatformStore {
     candidateId: string
   ): Promise<WorkflowAdmissionDecisionRecord[]>;
 
-  /** Returns null when (tenant, workflow, revision, channel) already exists. */
-  insertWorkflowRelease(
-    release: WorkflowProductionReleaseRecord
-  ): Promise<WorkflowProductionReleaseRecord | null>;
+  /** Atomically persist a release and its runtime pins, or return the complete prior publication. */
+  commitWorkflowPublication(
+    release: WorkflowProductionReleaseRecord,
+    runtimeRevision: WorkflowRuntimeRevisionRecord
+  ): Promise<{
+    release: WorkflowProductionReleaseRecord;
+    runtimeRevision: WorkflowRuntimeRevisionRecord;
+    replayed: boolean;
+  }>;
   getWorkflowRelease(tenantId: string, id: string): Promise<WorkflowProductionReleaseRecord | null>;
   listWorkflowReleases(
     tenantId: string,
@@ -240,7 +273,6 @@ export interface AgentPlatformStore {
     releaseId: string
   ): Promise<WorkflowReleaseRevocationRecord | null>;
 
-  insertWorkflowRuntimeRevision(revision: WorkflowRuntimeRevisionRecord): Promise<void>;
   getWorkflowRuntimeRevision(
     tenantId: string,
     id: string
@@ -263,6 +295,31 @@ export interface AgentPlatformStore {
     tenantId: string,
     revisionDigest: string
   ): Promise<WorkflowDebugRuntimeRevisionRecord | null>;
+
+  // P19 batch 26: agent debug compile records (mirror of the workflow debug
+  // compile plane above).
+  insertAgentSnapshot(snapshot: AgentAuthoringSnapshotRecord): Promise<void>;
+  findAgentSnapshot(
+    tenantId: string,
+    agentId: string,
+    purpose: string,
+    behaviorDigest: string,
+    viewDigest: string
+  ): Promise<AgentAuthoringSnapshotRecord | null>;
+  getAgentSnapshot(tenantId: string, id: string): Promise<AgentAuthoringSnapshotRecord | null>;
+
+  /** Returns null when the revision digest already exists (compile replay). */
+  insertAgentDebugRevision(
+    revision: AgentDebugRuntimeRevisionRecord
+  ): Promise<AgentDebugRuntimeRevisionRecord | null>;
+  getAgentDebugRevision(
+    tenantId: string,
+    id: string
+  ): Promise<AgentDebugRuntimeRevisionRecord | null>;
+  findAgentDebugRevisionByDigest(
+    tenantId: string,
+    revisionDigest: string
+  ): Promise<AgentDebugRuntimeRevisionRecord | null>;
 
   // P12c batch 6 (b-1): construction build plane. Inputs, outputs, resolution
   // items, step evidence, snapshots and bindings are append-only; runs mutate
@@ -355,7 +412,19 @@ export interface AgentPlatformStore {
   createOrGetPluginResolution(
     resolution: PluginResolutionRecord
   ): Promise<{ resolution: PluginResolutionRecord; created: boolean }>;
+  /** Seal the complete candidate plugin set atomically; conflicting or partial prior sets fail. */
+  createOrGetPluginResolutionsBatch(
+    resolutions: readonly PluginResolutionRecord[]
+  ): Promise<PluginResolutionRecord[]>;
   listPluginResolutions(tenantId: string, candidateId: string): Promise<PluginResolutionRecord[]>;
+  /** Workflow candidates use the same provider plane with their own typed owner. */
+  createOrGetWorkflowPluginResolutionsBatch(
+    resolutions: readonly WorkflowPluginResolutionRecord[]
+  ): Promise<WorkflowPluginResolutionRecord[]>;
+  listWorkflowPluginResolutions(
+    tenantId: string,
+    candidateId: string
+  ): Promise<WorkflowPluginResolutionRecord[]>;
 
   // P12c batch 6 (b-4c): candidate configuration resolution plane. One
   // immutable closure per (tenant, candidate) — UNIQUE(tenant_id,
@@ -386,6 +455,11 @@ export interface AgentPlatformStore {
     evidenceDigest: string
   ): Promise<ValidationEvidenceRecord | null>;
   /** Legacy ListEvidence: ordered by (created_at, id). */
+  listEvidenceForEvaluation(
+    tenantId: string,
+    candidateId: string,
+    environmentFingerprint: string
+  ): Promise<ValidationEvidenceRecord[]>;
   listEvidence(
     tenantId: string,
     agentId: string,

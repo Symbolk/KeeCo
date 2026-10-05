@@ -35,6 +35,8 @@ export interface DriverPendingTool {
 }
 
 export interface DriverState {
+  /** Provider identity persisted with the decision state; absent means the legacy default. */
+  strategy?: { id: string; version: string };
   /**
    * Transcript/driver contract version. Absent = 1 (pre-contract states still
    * restorable from old checkpoints); 2 adds verbatim tool calls on assistant
@@ -47,6 +49,8 @@ export interface DriverState {
   pendingTools: DriverPendingTool[];
   phase: 'model' | 'tools' | 'done';
   finalOutput: string | null;
+  /** Durable adoption receipts, committed with the transcript under its version CAS. */
+  adoptedSteers?: { inputId: string; text: string }[];
 }
 
 export const DRIVER_STATE_VERSION = 2;
@@ -64,6 +68,8 @@ export function initialDriverState(prompt: string): DriverState {
 
 export interface ModelResponse {
   content: string | null;
+  /** Provider-supplied reasoning, never part of the public answer transcript. */
+  reasoning?: string;
   toolCalls: { id: string; name: string; arguments: string }[];
   /** Token accounting when the provider adapter knows it (P09 metering
    *  consumes this; cancelled/truncated calls still carry what they burned).
@@ -110,6 +116,25 @@ export interface ToolReceiptOutcome {
   succeeded: boolean;
   output: string;
 }
+
+/** Pure decision seam. All IO, authorization and commits stay in AgentRunService. */
+export interface AgentDriver {
+  readonly id: string;
+  readonly version: string;
+  initialize(prompt: string): DriverState;
+  next(state: DriverState): DriverAction;
+  modelSettled(state: DriverState, response: ModelResponse): DriverState;
+  toolsSettled(state: DriverState, outcomes: ToolReceiptOutcome[]): DriverState;
+}
+
+export const defaultAgentDriver: AgentDriver = {
+  id: 'keeco.agent-loop',
+  version: '1',
+  initialize: initialDriverState,
+  next: nextDriverAction,
+  modelSettled: applyModelResponse,
+  toolsSettled: applyToolReceipts
+};
 
 export function applyModelResponse(state: DriverState, response: ModelResponse): DriverState {
   if (response.toolCalls.length > 0) {

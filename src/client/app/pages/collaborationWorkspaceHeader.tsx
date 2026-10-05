@@ -11,7 +11,6 @@ import {
   MessageSquare,
   MoreHorizontal,
   Pencil,
-  Puzzle,
   Search,
   Settings,
   Share2,
@@ -42,6 +41,8 @@ export function CollaborationWorkspaceHeader({
   collaboratorsOpen,
   citationsOpen,
   workspace,
+  conversationMode = 'chat',
+  onConversationModeChange,
   usageOpen,
   mattersCount = 0,
   artifactsCount,
@@ -65,6 +66,8 @@ export function CollaborationWorkspaceHeader({
   collaboratorsOpen: boolean;
   citationsOpen: boolean;
   workspace: CollaborationWorkspaceView;
+  conversationMode?: 'chat' | 'trajectory';
+  onConversationModeChange?: (mode: 'chat' | 'trajectory') => void;
   usageOpen: boolean;
   mattersCount?: number;
   artifactsCount: number;
@@ -97,7 +100,6 @@ export function CollaborationWorkspaceHeader({
   const selectedMenuKeys = [
     collaboratorsOpen ? 'members' : null,
     citationsOpen || workspace === 'materials' ? 'citations' : null,
-    workspace === 'plugins' ? 'capabilities' : null,
     workspace === 'memory' ? 'memory' : null,
     overviewOpen ? 'runs' : null,
     usageOpen ? 'usage' : null
@@ -244,11 +246,6 @@ export function CollaborationWorkspaceHeader({
                   label: '资料'
                 },
                 {
-                  key: 'capabilities',
-                  icon: <Puzzle size={14} aria-hidden />,
-                  label: '能力'
-                },
-                {
                   key: 'memory',
                   icon: <Brain size={14} aria-hidden />,
                   label: '记忆'
@@ -297,7 +294,6 @@ export function CollaborationWorkspaceHeader({
                 setMenuOpen(false);
                 if (key === 'members') onToggleCollaborators();
                 if (key === 'citations') onWorkspaceChange('materials');
-                if (key === 'capabilities') onWorkspaceChange('plugins');
                 if (key === 'memory') onWorkspaceChange('memory');
                 if (key === 'runs') onToggleOverview?.();
                 if (key === 'usage') onToggleUsage();
@@ -321,11 +317,25 @@ export function CollaborationWorkspaceHeader({
       </div>
       <nav className="agent-home-collaboration-header-tabs" aria-label="协作视图">
         <WorkspaceTab
-          active={workspace === 'messages'}
+          active={workspace === 'messages' && conversationMode === 'chat'}
           label="聊天"
           tone="message"
-          onClick={() => onWorkspaceChange('messages')}
+          onClick={() => {
+            onWorkspaceChange('messages');
+            onConversationModeChange?.('chat');
+          }}
         />
+        {onConversationModeChange ? (
+          <WorkspaceTab
+            active={workspace === 'messages' && conversationMode === 'trajectory'}
+            label="过程"
+            tone="message"
+            onClick={() => {
+              onWorkspaceChange('messages');
+              onConversationModeChange('trajectory');
+            }}
+          />
+        ) : null}
         <WorkspaceTab
           active={workspace === 'matters'}
           label="事项"

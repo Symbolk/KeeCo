@@ -452,6 +452,11 @@ export function materializeOciResourceDependencies(
   }
 ): AgentSpec {
   const directDependencies = new Map<string, DependencyRequirement>();
+  for (const dependency of spec.dependencyRequirements) {
+    if (dependency.kind === 'skill') {
+      directDependencies.set(`skill\u0000${dependency.id}`, dependency);
+    }
+  }
   const resolvedProjectIDs = new Map<string, string>();
   for (const binding of spec.pluginBindings) {
     const kind = binding.id.startsWith('skill-')
@@ -478,7 +483,8 @@ export function materializeOciResourceDependencies(
         : undefined;
     const projectId = plugin?.installationHandle ?? skill?.id;
     const projectName = plugin?.displayName ?? skill?.name;
-    const revisionDigest = plugin?.projectionDigest.trim() ?? skill?.latestRevisionDigest?.trim();
+    const revisionDigest =
+      plugin?.projectionDigest.trim() ?? skill?.latestPublicationDigest?.trim();
     if (!projectId || !revisionDigest || skill?.latestRevisionRevoked) continue;
     if (
       spec.dependencyRequirements.some(

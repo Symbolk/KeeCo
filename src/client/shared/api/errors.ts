@@ -90,7 +90,18 @@ function toCode(status: number): ApiErrorCode {
 /** Extract the human message from a backend error body. */
 export function readErrorMessage(body: unknown, fallback: string): string {
   if (body && typeof body === 'object' && 'error' in body) {
-    const v = (body as Record<string, unknown>).error;
+    const problem = body as Record<string, unknown>;
+    const v = problem.error;
+    if (
+      v &&
+      typeof v === 'object' &&
+      'message' in v &&
+      typeof v.message === 'string' &&
+      v.message.length > 0
+    )
+      return v.message;
+    // Fastify uses error for the HTTP label and message for the cause.
+    if (typeof problem.message === 'string' && problem.message.length > 0) return problem.message;
     if (typeof v === 'string' && v.length > 0) return v;
   }
   if (typeof body === 'string' && body.length > 0) return body;

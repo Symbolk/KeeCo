@@ -1,4 +1,12 @@
-import { AtSign, ChevronRight, Copy, LoaderCircle, ThumbsDown, ThumbsUp } from 'lucide-react';
+import {
+  AtSign,
+  ChevronRight,
+  CircleAlert,
+  Copy,
+  LoaderCircle,
+  ThumbsDown,
+  ThumbsUp
+} from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { CollaborationRunStepView, CollaborationRunView } from '@tlaic/shared/api';
 import {
@@ -12,7 +20,8 @@ import type { ComposerMessageReference } from './agentComposerContext';
 import {
   collaborationMessageTimeline,
   hasCollaborationMessageTimeline,
-  type CollaborationInteractionItem
+  type CollaborationInteractionItem,
+  type CollaborationTimelineMessage
 } from './collaborationMessageTimeline';
 import { collaborationPrimaryItems } from './collaborationPrimaryProjection';
 import { CollaborationInteractionMessage } from './CollaborationInteractionMessage';
@@ -26,7 +35,9 @@ import {
 import './CollaborationRunMessages.css';
 import { useCollaborationTypewriter } from './useCollaborationTypewriter';
 import { CollaborationInlineProcess } from './CollaborationInlineProcess';
-import { assistantVisibleText } from './assistantVisibleText';
+import { buildCollaborationProcessStream } from './collaborationInvocationGroups';
+import { agentVisibleText } from './agentVisibleText';
+import { collaborationAgentPresentation } from './collaborationAgentPresentation';
 import {
   CollaborationEventWaitNotice,
   CollaborationEventWaitTrace,
@@ -47,11 +58,68 @@ function deltaText(
     .join('');
   // Provider reasoning protocols occasionally leave an orphan marker in a
   // streamed delta. It is transport metadata, never user-facing content.
-  return kind === 'reasoning' ? text : assistantVisibleText(text);
+  return kind === 'reasoning' ? text : agentVisibleText(text);
+}
+
+function contiguousProcessFamily(
+  message: CollaborationTimelineMessage
+): 'tools' | 'reasoning' | null {
+  if (
+    message.kind !== 'agent' ||
+    message.statusOnly ||
+    message.result ||
+    message.content?.trim() ||
+    message.deltas.some((delta) => delta.kind === 'message')
+  )
+    return null;
+  if (message.invocations.length && !message.deltas.length) return 'tools';
+  if (
+    !message.invocations.length &&
+    message.deltas.length &&
+    message.deltas.every((delta) => delta.kind === 'reasoning')
+  )
+    return 'reasoning';
+  return null;
+}
+
+function mergeContiguousProcessMessages(
+  timeline: CollaborationTimelineMessage[]
+): CollaborationTimelineMessage[] {
+  const merged: CollaborationTimelineMessage[] = [];
+  for (const message of timeline) {
+    const previous = merged.at(-1);
+    const family = contiguousProcessFamily(message);
+    const previousEnd =
+      previous?.kind === 'agent' && !previous.result && !previous.statusOnly
+        ? buildCollaborationProcessStream(previous.deltas, previous.invocations).at(-1)
+        : undefined;
+    const continuesFamily =
+      (previous !== undefined && contiguousProcessFamily(previous) === family) ||
+      (family === 'tools' && (previousEnd?.kind === 'call' || previousEnd?.kind === 'plugin'));
+    if (
+      family &&
+      previous?.kind === 'agent' &&
+      message.kind === 'agent' &&
+      previous.stepId === message.stepId &&
+      continuesFamily
+    ) {
+      merged[merged.length - 1] = {
+        ...previous,
+        deltas: [
+          ...previous.deltas,
+          ...message.deltas.map((delta, index) =>
+            family === 'reasoning' && index === 0 ? { ...delta, text: `\n${delta.text}` } : delta
+          )
+        ],
+        invocations: [...previous.invocations, ...message.invocations]
+      };
+    } else merged.push(message);
+  }
+  return merged;
 }
 
 function stepReply(step: CollaborationRunStepView): string {
-  return assistantVisibleText(resultText(step.output)) || deltaText(step.outputDeltas, 'answer');
+  return agentVisibleText(resultText(step.output)) || deltaText(step.outputDeltas, 'answer');
 }
 
 function failedAgentStep(run?: CollaborationRunView): CollaborationRunStepView | undefined {
@@ -67,7 +135,43 @@ function hostReply(run: CollaborationRunView): string {
   // Planner answer deltas can contain the private delegation envelope. Only
   // the published run result is the task delivery, including a result that the
   // host accepted verbatim from a delegate. Delegate output remains process.
-  return assistantVisibleText(resultText(run.result));
+  return agentVisibleText(resultText(run.result));
+}
+
+/** A model reply is not proof that an Office operation actually ran. */
+export function officeResultEvidenceWarning(
+  run: CollaborationRunView,
+  answer: string
+): string | null {
+  const evidence = run.officeEvidence;
+  if (!evidence || evidence.truncated || !['succeeded', 'partial'].includes(run.status))
+    return null;
+  const documentIds = [...answer.matchAll(/\boffice-[0-9a-f]{40}\b/gu)].map((match) => match[0]);
+  const documented = new Set(evidence.receipts.map((receipt) => receipt.documentId));
+  if (documentIds.some((id) => !documented.has(id))) {
+    return '回复中有文档 ID，但本轮没有与它对应的 Office 插件回执。请以调用轨迹和实际文档为准。';
+  }
+  const request = `${run.message || ''} ${run.goal.title || ''}`;
+  const requestedWrite =
+    /(文档|幻灯片|PPT|表格|代码文件|docx|pptx|xlsx|office)/iu.test(request) &&
+    /(创建|新建|写入|写一|制作|生成|修改|编辑|保存|更新)/u.test(request);
+  const claimedWrite =
+    /(已|已经|成功|完成).{0,12}(创建|新建|写入|制作|生成|修改|编辑|保存|更新)|(?:创建|新建|写入|制作|生成|修改|编辑|保存|更新).{0,12}(成功|完成)/u.test(
+      answer
+    );
+  const disclaimsWrite =
+    /(未|没有|无).{0,16}(实际|真实)?(发起|调用|创建|写入|保存)|(?:错误|虚构|编造|不可信).{0,20}(创建|文档)/u.test(
+      answer
+    );
+  if (
+    requestedWrite &&
+    claimedWrite &&
+    !disclaimsWrite &&
+    !evidence.receipts.some((receipt) => ['create', 'transact'].includes(receipt.operation))
+  ) {
+    return '回复声称完成了文档写入，但本轮没有成功的 Office 创建或修改回执。模型文字不能证明文档已经写入。';
+  }
+  return null;
 }
 
 // Guide chips are rendered from the fence in place; copied, referenced and
@@ -83,7 +187,7 @@ export function collaborationRunContainsAskHumanHelp(run: CollaborationRunView):
 }
 
 export function collaborationHostAnchor(runId: string): string {
-  return `collaboration-assistant-${encodeURIComponent(runId)}`;
+  return `collaboration-agent-${encodeURIComponent(runId)}`;
 }
 
 export function collaborationStepAnchor(runId: string, stepId: string): string {
@@ -174,12 +278,19 @@ export function CollaborationRunMessages({
   );
   const taskReplies = run ? collaborationTaskReplies(run) : [];
   const reply = taskReplies.map((item) => item.content).join('\n\n');
+  const officeWarning = run ? officeResultEvidenceWarning(run, reply) : null;
+  const officeWarningNotice = officeWarning ? (
+    <div className="collaboration-office-evidence-warning" role="note" aria-label="Office 回执核验">
+      <CircleAlert size={16} aria-hidden />
+      <span>{officeWarning}</span>
+    </div>
+  ) : null;
   const primaryItems = run ? collaborationPrimaryItems(run) : [];
   const interactionItems = primaryItems.filter(
     (item): item is CollaborationInteractionItem => item.kind === 'interaction'
   );
   const hideSuggestions = history || !onSuggestionSelect;
-  const taskReference = run ? collaborationAssistantReferences(run)[0] : undefined;
+  const taskReference = run ? collaborationAgentReferences(run)[0] : undefined;
   const waitingForEvent = collaborationRunIsWaitingForEvent(run);
   const executing = !history && !waitingForEvent && run?.status === 'running';
   const workingSteps = executing ? steps.filter((step) => step.status === 'running') : [];
@@ -278,8 +389,10 @@ export function CollaborationRunMessages({
     const activeAuthors = !history
       ? [...(showHostStatus ? [''] : []), ...workingSteps.map((step) => step.id)]
       : [];
-    const timeline = collaborationMessageTimeline(run, interactionItems, activeAuthors);
-    const lastResult = timeline.findLastIndex((item) => item.kind === 'assistant' && item.result);
+    const timeline = mergeContiguousProcessMessages(
+      collaborationMessageTimeline(run, interactionItems, activeAuthors)
+    );
+    const lastResult = timeline.findLastIndex((item) => item.kind === 'agent' && item.result);
     const authors = new Set<string>();
     return (
       <>
@@ -350,25 +463,25 @@ export function CollaborationRunMessages({
           const step = steps.find((item) => item.id === message.stepId);
           const lastForAuthor = !timeline
             .slice(index + 1)
-            .some((item) => item.kind === 'assistant' && item.stepId === message.stepId);
+            .some((item) => item.kind === 'agent' && item.stepId === message.stepId);
           const firstForAuthor = !authors.has(message.stepId);
-          const firstAssistant = authors.size === 0;
+          const firstAgent = authors.size === 0;
           const previous = timeline[index - 1];
           const compactAuthor =
-            previous?.kind === 'assistant' &&
+            previous?.kind === 'agent' &&
             previous.stepId === message.stepId &&
             !previous.statusOnly;
           if (message.statusOnly) {
             authors.add(message.stepId);
             return (
-              <AssistantStream
+              <AgentStream
                 key={message.id}
                 history={history}
                 continuation={continuation}
                 id={anchorId(run, message.stepId)}
               >
                 <AuthorRunningStatus name={step?.agentName || HOST_NAME} />
-              </AssistantStream>
+              </AgentStream>
             );
           }
           const anchor = step
@@ -380,44 +493,8 @@ export function CollaborationRunMessages({
             (step
               ? executing && step.status === 'running'
               : executing || run.status === 'planning');
-          const published =
-            hasDelivery && message.result
-              ? message.content ||
-                resultText(step ? step.output : run.result) ||
-                taskReplies.find((item) => (item.stepId || '') === message.stepId)?.content
-              : undefined;
-          const publishedInStream = message.deltas.some(
-            (delta) => delta.kind === 'message' && delta.text.trim() === published?.trim()
-          );
-          const content = assistantVisibleText(
-            message.content || (publishedInStream ? published || '' : ''),
-            active
-          );
-          // Published prose and recorded process share the author block.
-          const prose = assistantVisibleText(
-            message.deltas
-              .filter((delta) => delta.kind === 'message')
-              .map((delta) => delta.text)
-              .join(''),
-            active
-          );
-          // A settled reply may finish a streamed sentence and normalize its
-          // comma/semicolon. Render that completed publication once; a distinct
-          // earlier publication in the same bubble remains available as process.
-          const publicationPrefix = (value: string) => value.trim().replace(/[,;，；]/gu, '，');
-          const settledExtendsProse = Boolean(
-            published &&
-            content.trim() &&
-            prose.trim() &&
-            publicationPrefix(content).startsWith(publicationPrefix(prose))
-          );
-          const revisedPublishedProse = Boolean(
-            published &&
-            prose.trim() &&
-            content.trim() &&
-            prose.trim() !== content.trim() &&
-            !settledExtendsProse
-          );
+          const { content, prose, published, revisedPublishedProse, showProcessMessage } =
+            collaborationAgentPresentation(run, message, active);
           if (
             !prose.trim() &&
             !content.trim() &&
@@ -428,14 +505,18 @@ export function CollaborationRunMessages({
             return null;
           authors.add(message.stepId);
           return (
-            <AssistantStream
+            <AgentStream
               key={message.id}
               history={history}
               continuation={continuation}
-              contextLabel={firstAssistant ? contextLabel : undefined}
+              contextLabel={firstAgent ? contextLabel : undefined}
               id={firstForAuthor ? anchor : `${anchor}-${encodeURIComponent(message.id)}`}
               compactAuthor={compactAuthor}
-              author={{ name: step?.agentName || HOST_NAME, time: message.createdAt, host: !step }}
+              author={{
+                name: step?.agentName || HOST_NAME,
+                time: message.createdAt,
+                host: !step || step.agentName === HOST_NAME
+              }}
             >
               <CollaborationInlineProcess
                 key={run.runId + message.id}
@@ -444,10 +525,7 @@ export function CollaborationRunMessages({
                 active={active}
                 running={Boolean(executing && (!step || step.status === 'running'))}
                 renderMessage={
-                  prose.trim() &&
-                  prose.trim() !== content.trim() &&
-                  !settledExtendsProse &&
-                  !revisedPublishedProse
+                  showProcessMessage
                     ? (text, isTyping) => (
                         <Reply
                           content={text}
@@ -461,55 +539,58 @@ export function CollaborationRunMessages({
                     : undefined
                 }
               />
-              <div className={active ? 'collaboration-live-prose' : undefined}>
-                {revisedPublishedProse ? (
-                  <details className="collaboration-answer-process" aria-label="处理过程">
-                    <summary aria-label="处理过程">
-                      <span>处理过程</span>
-                      <span className="collaboration-answer-process-preview" aria-hidden>
-                        ·{' '}
-                        {prose.match(/^#{1,3}\s+(.+)$/mu)?.[1] ||
-                          prose.split('\n').find((line) => line.trim())}
-                      </span>
-                      <span className="collaboration-answer-process-count">
-                        {Array.from(prose).length.toLocaleString()} 字
-                      </span>
-                      <ChevronRight
-                        size={14}
-                        aria-hidden
-                        className="collaboration-answer-process-chevron"
-                      />
-                    </summary>
-                    <div className="collaboration-answer-process-body">
+              {revisedPublishedProse || active || content ? (
+                <div className={active ? 'collaboration-live-prose' : undefined}>
+                  {revisedPublishedProse ? (
+                    <details className="collaboration-answer-process" aria-label="处理过程">
+                      <summary aria-label="处理过程">
+                        <span>处理过程</span>
+                        <span className="collaboration-answer-process-preview" aria-hidden>
+                          ·{' '}
+                          {prose.match(/^#{1,3}\s+(.+)$/mu)?.[1] ||
+                            prose.split('\n').find((line) => line.trim())}
+                        </span>
+                        <span className="collaboration-answer-process-count">
+                          {Array.from(prose).length.toLocaleString()} 字
+                        </span>
+                        <ChevronRight
+                          size={14}
+                          aria-hidden
+                          className="collaboration-answer-process-chevron"
+                        />
+                      </summary>
+                      <div className="collaboration-answer-process-body">
+                        <Reply
+                          content={prose}
+                          hideAskHumanHelp={hideAskHumanHelp}
+                          hideSuggestions={hideSuggestions}
+                          onHumanHelpSubmit={onHumanHelpSubmit}
+                          onSuggestionSelect={onSuggestionSelect}
+                        />
+                      </div>
+                    </details>
+                  ) : null}
+                  {active ? <AuthorRunningStatus name={step?.agentName || HOST_NAME} /> : null}
+                  {content ? (
+                    <div
+                      className={published ? 'collaboration-task-result' : undefined}
+                      role={published ? 'group' : undefined}
+                      aria-label={published ? '任务结果' : undefined}
+                    >
+                      {published && index === lastResult ? officeWarningNotice : null}
                       <Reply
-                        content={prose}
+                        content={content}
                         hideAskHumanHelp={hideAskHumanHelp}
                         hideSuggestions={hideSuggestions}
                         onHumanHelpSubmit={onHumanHelpSubmit}
                         onSuggestionSelect={onSuggestionSelect}
                       />
                     </div>
-                  </details>
-                ) : null}
-                {active ? <AuthorRunningStatus name={step?.agentName || HOST_NAME} /> : null}
-                {content ? (
-                  <div
-                    className={published ? 'collaboration-task-result' : undefined}
-                    role={published ? 'group' : undefined}
-                    aria-label={published ? '任务结果' : undefined}
-                  >
-                    <Reply
-                      content={content}
-                      hideAskHumanHelp={hideAskHumanHelp}
-                      hideSuggestions={hideSuggestions}
-                      onHumanHelpSubmit={onHumanHelpSubmit}
-                      onSuggestionSelect={onSuggestionSelect}
-                    />
-                  </div>
-                ) : null}
-              </div>
+                  ) : null}
+                </div>
+              ) : null}
               {hasTaskResult && index === lastResult ? actions(taskReference) : null}
-            </AssistantStream>
+            </AgentStream>
           );
         })}
 
@@ -529,7 +610,7 @@ export function CollaborationRunMessages({
   }
   return (
     <>
-      <AssistantStream
+      <AgentStream
         history={history}
         continuation={continuation}
         contextLabel={contextLabel}
@@ -588,6 +669,7 @@ export function CollaborationRunMessages({
         />
         {hasDelivery ? (
           <div className="collaboration-task-result" role="group" aria-label="任务结果">
+            {officeWarningNotice}
             {taskReplies.map((item) => (
               <div className="collaboration-task-result-part" key={item.stepId || 'host'}>
                 <MessageHeading
@@ -613,7 +695,7 @@ export function CollaborationRunMessages({
         ) : null}
         {nestedAfter}
         {hasTaskResult ? actions(taskReference) : null}
-      </AssistantStream>
+      </AgentStream>
     </>
   );
 }
@@ -655,13 +737,13 @@ export function collaborationRunUserInputSearchItems(
     }));
 }
 
-export function collaborationAssistantSearchItems(
+export function collaborationAgentSearchItems(
   run: CollaborationRunView
 ): Array<{ id: string; author: string; content: string }> {
   const items: Array<{ id: string; author: string; content: string }> = [];
   const replies = collaborationTaskReplies(run);
   const result = replies
-    .map((reply) => stripSuggestions(assistantVisibleText(reply.content)))
+    .map((reply) => stripSuggestions(agentVisibleText(reply.content)))
     .join('\n\n');
   if (result) {
     items.push({
@@ -682,17 +764,17 @@ export function collaborationAssistantSearchItems(
   return items;
 }
 
-export function collaborationAssistantReferences(
+export function collaborationAgentReferences(
   run: CollaborationRunView
 ): ComposerMessageReference[] {
   const replies = collaborationTaskReplies(run);
   return [
     {
-      id: `${run.runId}:assistant`,
-      role: 'assistant' as const,
+      id: `${run.runId}:agent`,
+      role: 'agent' as const,
       author: replies.length === 1 ? replies[0]!.agentName || HOST_NAME : HOST_NAME,
       content: replies
-        .map((reply) => stripSuggestions(assistantVisibleText(reply.content)))
+        .map((reply) => stripSuggestions(agentVisibleText(reply.content)))
         .join('\n\n')
     }
   ].filter((reference) => Boolean(reference.content));
@@ -727,7 +809,7 @@ function RunUserInputMessage({
           <MessageTime value={input.createdAt} />
           {renderMatterTags ? renderMatterTags(input.id) : null}
         </div>
-        <div className="agent-home-assistant-reply agent-home-user-reply">
+        <div className="agent-home-agent-reply agent-home-user-reply">
           <ComposerTaggedContent
             content={content}
             rest={rest ? <AgentMessageContent content={rest} /> : null}
@@ -742,9 +824,18 @@ function RunUserInputMessage({
 function MessageHeading({ name, time, host }: { name: string; time?: string; host: boolean }) {
   return (
     <div className="collaboration-message-heading">
-      <span className={`collaboration-message-avatar${host ? ' is-host' : ''}`} aria-hidden>
-        {name.slice(0, 1)}
-      </span>
+      {host ? (
+        <img
+          className="collaboration-message-avatar is-host"
+          src="/collaboration/keeco-ai-avatar.svg"
+          alt=""
+          aria-hidden
+        />
+      ) : (
+        <span className="collaboration-message-avatar" aria-hidden>
+          {name.slice(0, 1)}
+        </span>
+      )}
       <strong>{name}</strong>
       <MessageTime value={time} />
     </div>
@@ -761,7 +852,7 @@ function AuthorRunningStatus({ name }: { name: string }) {
   );
 }
 
-function AssistantStream({
+function AgentStream({
   history,
   continuation,
   contextLabel,
@@ -797,10 +888,10 @@ function AssistantStream({
   }
   return (
     <section
-      className={`agent-home-run-message agent-home-assistant-message collaboration-run-stream${compactAuthor ? ' collaboration-author-continuation' : ''}${author ? ' collaboration-timeline-message' : ''}${history ? ' agent-home-message-history' : ''}`}
+      className={`agent-home-run-message agent-home-agent-message collaboration-run-stream${compactAuthor ? ' collaboration-author-continuation' : ''}${author ? ' collaboration-timeline-message' : ''}${history ? ' agent-home-message-history' : ''}`}
       aria-label="协作回复"
       data-surface="message"
-      data-assistant-message-id={id}
+      data-agent-message-id={id}
       data-message-author={author?.name}
       id={id}
     >
@@ -824,10 +915,10 @@ function Reply({
   onHumanHelpSubmit?: (answer: string) => void;
   onSuggestionSelect?: (suggestion: string) => void;
 }) {
-  const visible = assistantVisibleText(useCollaborationTypewriter(content, streaming));
+  const visible = agentVisibleText(useCollaborationTypewriter(content, streaming));
   if (!visible.trim()) return null;
   return (
-    <div className={`agent-home-assistant-reply${streaming ? ' is-streaming' : ''}`}>
+    <div className={`agent-home-agent-reply${streaming ? ' is-streaming' : ''}`}>
       <AgentMessageContent
         content={visible}
         hideAskHumanHelp={hideAskHumanHelp}

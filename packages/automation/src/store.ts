@@ -1,0 +1,405 @@
+import { newEntityId } from '@keeco/ids';
+import type { Pool, PoolClient } from 'pg';
+import { nextOccurrence, normalizeSchedule } from './schedule.js';
+import {
+  actorSchema,
+  applyCommand,
+  commandSchema,
+  definitionDigest,
+  definitionSchema,
+  definitionOf,
+  digest,
+  AutomationError,
+  type AutomationActor,
+  type AutomationRun,
+  type AutomationTask,
+  type AutomationWork,
+  type TaskCommand,
+  type TaskDefinition
+} from './types.js';
+
+interface TaskRow {
+  id: string;
+  tenant_id: string;
+  owner_user_id: string;
+  definition: TaskDefinition;
+  definition_digest: string;
+  version: number;
+  enabled: boolean;
+  next_due_at: Date | null;
+  last_run_at: Date | null;
+  created_at: Date;
+  updated_at: Date;
+}
+interface RunRow {
+  id: string;
+  tenant_id: string;
+  owner_user_id: string;
+  task_id: string;
+  status: AutomationRun['status'];
+  scheduled_at: Date;
+  started_at: Date | null;
+  finished_at: Date | null;
+  agent_execution_id: string | null;
+  reason: string | null;
+  created_at: Date;
+  input: TaskDefinition;
+  prepared: Record<string, unknown> | null;
+  fence: string;
+  attempts: number;
+}
+const taskOf = (row: TaskRow): AutomationTask => ({
+  ...row.definition,
+  id: row.id,
+  tenantId: row.tenant_id,
+  ownerUserId: row.owner_user_id,
+  version: row.version,
+  enabled: row.enabled,
+  definitionDigest: row.definition_digest,
+  nextDueAt: row.next_due_at?.toISOString() ?? null,
+  lastRunAt: row.last_run_at?.toISOString() ?? null,
+  createdAt: row.created_at.toISOString(),
+  updatedAt: row.updated_at.toISOString()
+});
+const runOf = (row: RunRow): AutomationRun => ({
+  id: row.id,
+  tenantId: row.tenant_id,
+  ownerUserId: row.owner_user_id,
+  taskId: row.task_id,
+  status: row.status,
+  scheduledAt: row.scheduled_at.toISOString(),
+  startedAt: row.started_at?.toISOString() ?? null,
+  finishedAt: row.finished_at?.toISOString() ?? null,
+  agentExecutionId: row.agent_execution_id,
+  reason: row.reason,
+  createdAt: row.created_at.toISOString()
+});
+const missing = () =>
+  new AutomationError('automation_task_not_found', 404, 'Automation task not found.');
+const conflict = () =>
+  new AutomationError(
+    'automation_idempotency_conflict',
+    409,
+    'Write key already used for a different request.'
+  );
+const boundedLimit = (value: number) =>
+  Number.isFinite(value) ? Math.min(200, Math.max(1, Math.floor(value))) : 50;
+const id = (_prefix: string) => newEntityId();
+
+/** PostgreSQL is the only work authority. No in-memory timers or queues own occurrences. */
+export class PgAutomationStore {
+  constructor(
+    private readonly pool: Pool,
+    private readonly now: () => Date = () => new Date()
+  ) {}
+
+  private async transaction<T>(run: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await run(client);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  private async read(
+    client: Pool | PoolClient,
+    actor: AutomationActor,
+    taskId: string,
+    lock = false
+  ): Promise<AutomationTask> {
+    const result = await client.query<TaskRow>(
+      `SELECT * FROM automation_tasks WHERE tenant_id=$1 AND owner_user_id=$2 AND id=$3 AND deleted_at IS NULL${lock ? ' FOR UPDATE' : ''}`,
+      [actor.tenantId, actor.userId, taskId]
+    );
+    if (!result.rows[0]) throw missing();
+    return taskOf(result.rows[0]);
+  }
+  get(actor: AutomationActor, taskId: string): Promise<AutomationTask> {
+    return this.read(this.pool, actorSchema.parse(actor), taskId);
+  }
+  async list(actor: AutomationActor, limit = 50, includePaused = true): Promise<AutomationTask[]> {
+    actor = actorSchema.parse(actor);
+    const result = await this.pool.query<TaskRow>(
+      'SELECT * FROM automation_tasks WHERE tenant_id=$1 AND owner_user_id=$2 AND deleted_at IS NULL AND ($3 OR enabled) ORDER BY created_at DESC,id DESC LIMIT $4',
+      [actor.tenantId, actor.userId, includePaused, boundedLimit(limit)]
+    );
+    return result.rows.map(taskOf);
+  }
+  async findWrite(actor: AutomationActor, key: string): Promise<AutomationTask | null> {
+    actor = actorSchema.parse(actor);
+    if (!key.trim())
+      throw new AutomationError('automation_write_key_required', 400, 'A write key is required.');
+    const receipt = await this.pool.query<{ task_id: string }>(
+      'SELECT task_id FROM automation_write_receipts WHERE tenant_id=$1 AND owner_user_id=$2 AND idempotency_key=$3',
+      [actor.tenantId, actor.userId, key.trim()]
+    );
+    return receipt.rows[0] ? this.get(actor, receipt.rows[0].task_id) : null;
+  }
+
+  /** Legacy expectedVersion is deprecated: patches apply to the latest locked row. */
+  async write(
+    actor: AutomationActor,
+    input: TaskCommand,
+    taskId?: string
+  ): Promise<AutomationTask> {
+    actor = actorSchema.parse(actor);
+    const command = commandSchema.parse(input);
+    const key = command.idempotencyKey;
+    const request =
+      taskId && command.patchFields
+        ? {
+            patch: Object.fromEntries(
+              [...new Set(command.patchFields)]
+                .sort()
+                .map((field) => [
+                  field,
+                  field === 'schedule'
+                    ? normalizeSchedule(command[field])
+                    : definitionSchema.shape[field].parse(command[field])
+                ])
+            )
+          }
+        : applyCommand(command);
+    // Request identity is independent of the current row; retries remain replayable after edits.
+    const requestDigest = digest({
+      actor,
+      operation: taskId ? 'update' : 'create',
+      taskId,
+      request
+    });
+    return this.transaction(async (client) => {
+      if (key) {
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+          JSON.stringify(['automation-write', actor, key])
+        ]);
+        const receipts = await client.query<{ request_digest: string; task_id: string }>(
+          'SELECT request_digest,task_id FROM automation_write_receipts WHERE tenant_id=$1 AND owner_user_id=$2 AND idempotency_key=$3',
+          [actor.tenantId, actor.userId, key]
+        );
+        if (receipts.rows[0]) {
+          if (receipts.rows[0].request_digest !== requestDigest) throw conflict();
+          return this.read(client, actor, receipts.rows[0].task_id);
+        }
+      }
+      const current = taskId ? await this.read(client, actor, taskId, true) : undefined;
+      const definition = applyCommand(command, current);
+      const now = this.now();
+      const next = definition.enabled ? nextOccurrence(definition.schedule, now) : null;
+      // Exhausted one-shots are valid definitions, but no longer enabled.
+      definition.enabled = definition.enabled && next !== null;
+      const definitionHash = definitionDigest(actor, definition);
+      const task = taskId ?? id('auto');
+      const result = current
+        ? await client.query<TaskRow>(
+            `UPDATE automation_tasks SET definition=$2,definition_digest=$3,enabled=$4,next_due_at=$5,updated_at=$6,version=version+1 WHERE id=$1 RETURNING *`,
+            [task, JSON.stringify(definition), definitionHash, definition.enabled, next, now]
+          )
+        : await client.query<TaskRow>(
+            `INSERT INTO automation_tasks(id,tenant_id,owner_user_id,definition,definition_digest,enabled,next_due_at,created_at,updated_at)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$8) RETURNING *`,
+            [
+              task,
+              actor.tenantId,
+              actor.userId,
+              JSON.stringify(definition),
+              definitionHash,
+              definition.enabled,
+              next,
+              now
+            ]
+          );
+      if (!definition.enabled) await this.skipUnclaimed(client, task, now, 'task_paused');
+      if (key)
+        await client.query(
+          'INSERT INTO automation_write_receipts(tenant_id,owner_user_id,idempotency_key,request_digest,task_id) VALUES($1,$2,$3,$4,$5)',
+          [actor.tenantId, actor.userId, key, requestDigest, task]
+        );
+      return taskOf(result.rows[0]!);
+    });
+  }
+
+  private async skipUnclaimed(
+    client: PoolClient,
+    taskId: string,
+    now: Date,
+    reason: string
+  ): Promise<void> {
+    // Claimed work may have reached the execution authority before its acknowledgment was lost.
+    // Keep it recoverable; pausing never pretends that an already admitted execution was canceled.
+    await client.query(
+      `UPDATE automation_runs SET status='skipped',reason=$3,finished_at=$2 WHERE task_id=$1 AND status='pending' AND attempts=0`,
+      [taskId, now, reason]
+    );
+  }
+  /**
+   * B08: in-flight admitted occurrences of one task (running and already
+   * handed to the execution authority). Pause/delete propagates cancellation
+   * to exactly these; pending unclaimed work is skipped separately inside the
+   * write transaction.
+   */
+  async inFlight(actor: AutomationActor, taskId: string): Promise<AutomationRun[]> {
+    actor = actorSchema.parse(actor);
+    const result = await this.pool.query<RunRow>(
+      `SELECT * FROM automation_runs WHERE tenant_id=$1 AND owner_user_id=$2 AND task_id=$3 AND status='running' AND agent_execution_id IS NOT NULL ORDER BY scheduled_at,id`,
+      [actor.tenantId, actor.userId, taskId]
+    );
+    return result.rows.map(runOf);
+  }
+
+  /**
+   * B08: settle a cancel-propagated occurrence WITHOUT taking over a lease. A
+   * live lease-holding worker keeps ownership and settles through its own
+   * outcome()→finish() after the ledger cancel converges; this maintenance
+   * settle lands only when the run is unleased or its lease expired, so it
+   * never steals an active worker's fence. The status CAS keeps it
+   * exactly-once against a concurrent finish.
+   */
+  async settleCanceling(runId: string, reason: string): Promise<boolean> {
+    if (reason && reason.length > 500) throw new Error('Automation reason exceeds 500 characters');
+    const now = this.now();
+    const result = await this.pool.query(
+      `UPDATE automation_runs SET status='failed',reason=$2,finished_at=$3,lease_until=NULL
+       WHERE id=$1 AND status='running' AND (lease_until IS NULL OR lease_until<=$3)`,
+      [runId, reason, now]
+    );
+    return result.rowCount === 1;
+  }
+
+  async setEnabled(
+    actor: AutomationActor,
+    taskId: string,
+    enabled: boolean
+  ): Promise<AutomationTask> {
+    return this.write(actor, { enabled, patchFields: ['enabled'] }, taskId);
+  }
+  async delete(actor: AutomationActor, taskId: string): Promise<void> {
+    actor = actorSchema.parse(actor);
+    await this.transaction(async (client) => {
+      await this.read(client, actor, taskId, true);
+      const now = this.now();
+      await client.query(
+        'UPDATE automation_tasks SET deleted_at=$2,updated_at=$2,enabled=false,next_due_at=NULL,version=version+1 WHERE id=$1',
+        [taskId, now]
+      );
+      await this.skipUnclaimed(client, taskId, now, 'task_deleted');
+    });
+  }
+  async listRuns(actor: AutomationActor, taskId?: string, limit = 50): Promise<AutomationRun[]> {
+    actor = actorSchema.parse(actor);
+    const result = await this.pool.query<RunRow>(
+      `SELECT * FROM automation_runs WHERE tenant_id=$1 AND owner_user_id=$2 AND ($3::text IS NULL OR task_id=$3) ORDER BY created_at DESC,id DESC LIMIT $4`,
+      [actor.tenantId, actor.userId, taskId ?? null, boundedLimit(limit)]
+    );
+    return result.rows.map(runOf);
+  }
+
+  /** Select, snapshot the occurrence, and advance the schedule in the same transaction.
+   * One occurrence per selected task per pass gives other due tasks a turn during catch-up.
+   */
+  async materializeDue(limit = 50): Promise<number> {
+    return this.transaction(async (client) => {
+      const now = this.now();
+      const due = await client.query<TaskRow>(
+        `SELECT * FROM automation_tasks WHERE enabled AND deleted_at IS NULL AND next_due_at <= $1 ORDER BY next_due_at,id LIMIT $2 FOR UPDATE SKIP LOCKED`,
+        [now, boundedLimit(limit)]
+      );
+      for (const row of due.rows) {
+        const task = taskOf(row);
+        const scheduled = row.next_due_at!;
+        const next = nextOccurrence(task.schedule, scheduled);
+        await client.query(
+          `INSERT INTO automation_runs(id,tenant_id,owner_user_id,task_id,status,scheduled_at,input,available_at,created_at)
+           VALUES($1,$2,$3,$4,'pending',$5,$6,$7,$7)`,
+          [
+            id('autrun'),
+            task.tenantId,
+            task.ownerUserId,
+            task.id,
+            scheduled,
+            JSON.stringify(definitionOf(task)),
+            now
+          ]
+        );
+        await client.query(
+          `UPDATE automation_tasks SET next_due_at=$2,last_run_at=$3,enabled=$4,updated_at=$5,version=version+1 WHERE id=$1`,
+          [task.id, next, scheduled, next !== null, now]
+        );
+      }
+      return due.rowCount ?? 0;
+    });
+  }
+
+  async claim(leaseMs = 120_000): Promise<AutomationWork | null> {
+    if (!Number.isInteger(leaseMs) || leaseMs < 1 || leaseMs > 600_000)
+      throw new Error('Invalid automation lease');
+    const now = this.now();
+    const result = await this.pool.query<RunRow>(
+      `WITH candidate AS (
+         SELECT id FROM automation_runs WHERE status IN ('pending','running') AND available_at <= $1
+         AND (lease_until IS NULL OR lease_until <= $1) ORDER BY available_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
+       ) UPDATE automation_runs r SET lease_until=$2,fence=fence+1,attempts=attempts+1
+         FROM candidate c WHERE r.id=c.id RETURNING r.*`,
+      [now, new Date(now.getTime() + leaseMs)]
+    );
+    const row = result.rows[0];
+    return row
+      ? {
+          run: runOf(row),
+          input: row.input,
+          prepared: row.prepared,
+          fence: row.fence,
+          attempts: row.attempts
+        }
+      : null;
+  }
+  async savePrepared(work: AutomationWork, prepared: Record<string, unknown>): Promise<boolean> {
+    const result = await this.pool.query(
+      `UPDATE automation_runs SET prepared=$3 WHERE id=$1 AND fence=$2 AND lease_until>$4 AND status='pending'
+       AND (prepared IS NULL OR prepared=$3::jsonb)`,
+      [work.run.id, work.fence, JSON.stringify(prepared), this.now()]
+    );
+    return result.rowCount === 1;
+  }
+  async started(work: AutomationWork, executionId: string): Promise<boolean> {
+    if (!executionId.trim()) throw new Error('Execution authority must return a real ID');
+    const now = this.now();
+    const result = await this.pool.query(
+      `UPDATE automation_runs SET status='running',agent_execution_id=$3,started_at=COALESCE(started_at,$4),lease_until=NULL,available_at=$4
+       WHERE id=$1 AND fence=$2 AND lease_until>$4 AND status='pending' AND prepared IS NOT NULL`,
+      [work.run.id, work.fence, executionId, now]
+    );
+    return result.rowCount === 1;
+  }
+  async finish(
+    work: AutomationWork,
+    status: 'succeeded' | 'failed' | 'skipped',
+    reason: string | null = null
+  ): Promise<boolean> {
+    if (reason && reason.length > 500) throw new Error('Automation reason exceeds 500 characters');
+    const now = this.now();
+    const result = await this.pool.query(
+      `UPDATE automation_runs SET status=$3,reason=$4,finished_at=$5,lease_until=NULL
+       WHERE id=$1 AND fence=$2 AND lease_until>$5 AND status IN ('pending','running')
+       AND ($3 <> 'succeeded' OR (status='running' AND agent_execution_id IS NOT NULL))`,
+      [work.run.id, work.fence, status, reason, now]
+    );
+    return result.rowCount === 1;
+  }
+  async release(work: AutomationWork, delayMs: number): Promise<boolean> {
+    if (!Number.isInteger(delayMs) || delayMs < 1 || delayMs > 86_400_000)
+      throw new Error('Invalid automation retry delay');
+    const now = this.now();
+    const result = await this.pool.query(
+      `UPDATE automation_runs SET lease_until=NULL,available_at=$3 WHERE id=$1 AND fence=$2 AND lease_until>$4 AND status IN ('pending','running')`,
+      [work.run.id, work.fence, new Date(now.getTime() + delayMs), now]
+    );
+    return result.rowCount === 1;
+  }
+}

@@ -36,7 +36,7 @@ export async function acpCommand(args: string[], config: AppConfig): Promise<voi
   });
 
   if (action === 'serve') {
-    const runtime = createAcpCliRuntime(config, { diagnostics });
+    const runtime = await createAcpCliRuntime(config, { diagnostics });
     const serveConfig = config.acp!.serve!;
     const grant = runtime.serve.admit({
       kind: serveConfig.subject.kind,

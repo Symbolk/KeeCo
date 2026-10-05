@@ -41,7 +41,7 @@ export function createCatalogProductWriter(
   deps: CatalogProductWriterDeps
 ): ConversionProductWriter {
   return {
-    async lookupBound(tenantId, _userId, job): Promise<ProductRef | null> {
+    async lookupBound(tenantId, userId, job): Promise<ProductRef | null> {
       switch (job.targetKind) {
         case 'agent': {
           const agent = await deps.agentPlatform.findAgentByIdempotencyKey(
@@ -76,6 +76,8 @@ export function createCatalogProductWriter(
           };
         }
         case 'skill': {
+          if (job.tenantId !== tenantId || job.ownerUserId !== userId)
+            throw productUnavailable('技能草稿作者与转化任务不匹配。');
           if (deps.skills === null) {
             throw productUnavailable('技能目录尚未接线。');
           }
@@ -86,7 +88,7 @@ export function createCatalogProductWriter(
             if (skillErrorCode(error) === 'skill_not_found') return null;
             throw productUnavailable('产物回填失败。');
           }
-          const draft = await deps.skills.getDraft(tenantId, skill.id);
+          const draft = await deps.skills.getDraft(tenantId, skill.id, userId);
           if (draft === null) return null;
           return {
             kind: 'skill',

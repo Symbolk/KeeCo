@@ -1,4 +1,6 @@
-import type { RunBudget, RunStatus, SideEffect } from '@keeco/contracts';
+import type { CallApproval } from './approval.js';
+import type { RunContextReference } from '../context.js';
+import type { RunBudget, RunStatus, SideEffect, ToolApprovalMode } from '@keeco/contracts';
 import type { ExecutionBinding } from '../execution/binding.js';
 import type { AcceptedRunHistory } from '../execution/history.js';
 import type { ExecutionPrincipal } from '../execution/binding.js';
@@ -16,6 +18,16 @@ export type RunFailureCode =
   /** E01 H1: the run's accepted history could not be loaded/revalidated — never degraded to empty history. */
   | 'history_unavailable';
 
+/**
+ * P09 execution-authority vocabulary: 'harness' (bridge-only; the value
+ * 'dsh' was migrated in place by 0154) and 'legacy'. The loose string tail
+ * keeps unknown persisted values readable and isolated instead of crashing
+ * list queries — writers are restricted to the two known members (see the
+ * store port), so an unknown value can only come from a foreign or future
+ * writer and is never claimable by either loop.
+ */
+export type ExecutionKind = 'harness' | 'legacy' | (string & {});
+
 export interface RunRecord {
   id: string;
   tenantId: string;
@@ -30,9 +42,28 @@ export interface RunRecord {
    * readable); terminal null-binding runs stay readable forever.
    */
   binding: ExecutionBinding | null;
+  /** Null on historical rows; new PostgreSQL submissions seal the admission head. */
+  composition?: { publicationId: string | null; generation: number } | null;
+  /**
+   * F02.1 execution authority sealed at submission: 'harness' runs are
+   * claimable only through the bridge's atomic claim (pending → running +
+   * session writer fence) and are excluded from the legacy dispatch loop,
+   * recovery, and active-run scans at the query level; 'legacy' (and
+   * absent — pre-migration rows) runs belong to the legacy loop exactly as
+   * before. P09/0154 migrated the persisted value 'dsh' → 'harness' in
+   * place; values are never re-derived after submission — the kind is part
+   * of the run's durable identity. Any OTHER non-null value is unknown:
+   * isolated (neither loop may claim it — the exclusions match 'legacy'
+   * exactly, not "not 'harness'") and surfaced verbatim, never silently
+   * reinterpreted as legacy.
+   */
+  executionKind?: ExecutionKind | null;
   authority: string;
   status: RunStatus;
   input: {
+    context?: RunContextReference;
+    sessionContext?: import('../context.js').RunSessionContext;
+    approvalMode?: ToolApprovalMode;
     prompt: string;
     tools: string[];
     /**
@@ -78,6 +109,7 @@ export type CallStatus =
   'intended' | 'dispatched' | 'succeeded' | 'failed' | 'canceled' | 'unknown';
 
 export interface CallRecord {
+  approval?: CallApproval | null;
   id: string;
   runId: string;
   taskId: string;
@@ -130,7 +162,9 @@ export interface CheckpointRecord {
 }
 
 const RUN_TRANSITIONS: Record<RunStatus, RunStatus[]> = {
-  pending: ['running', 'canceling', 'canceled'],
+  // pending → failed is the routing refusal (R09.2): a run an entry cannot
+  // legitimately route fails before any dispatch, with an explicit code.
+  pending: ['running', 'canceling', 'canceled', 'failed'],
   running: ['canceling', 'succeeded', 'failed'],
   canceling: ['canceled', 'failed'],
   succeeded: [],
@@ -164,7 +198,22 @@ export function checkCallBudget(run: RunRecord, now: Date): BudgetCheck {
 }
 
 export function checkAttemptBudget(run: RunRecord, call: CallRecord, now: Date): BudgetCheck {
-  if (call.attemptCount >= run.budget.maxAttemptsPerCall) return { ok: false, reason: 'attempts' };
+  const graph = call.input.graphRequest;
+  const nodeLimit =
+    graph &&
+    typeof graph === 'object' &&
+    !Array.isArray(graph) &&
+    (graph as Record<string, unknown>).version === 'keeco-graph-driver/v1'
+      ? (graph as Record<string, unknown>).maxAttempts
+      : undefined;
+  const maximum =
+    typeof nodeLimit === 'number' &&
+    Number.isInteger(nodeLimit) &&
+    nodeLimit >= 1 &&
+    nodeLimit <= 100
+      ? Math.min(nodeLimit, run.budget.maxAttemptsPerCall)
+      : run.budget.maxAttemptsPerCall;
+  if (call.attemptCount >= maximum) return { ok: false, reason: 'attempts' };
   if (now.getTime() - run.createdAt.getTime() > run.budget.runDeadlineMs)
     return { ok: false, reason: 'deadline' };
   return { ok: true };

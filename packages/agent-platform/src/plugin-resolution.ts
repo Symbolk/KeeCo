@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { AgentPlatformError } from './types.js';
 
 /**
@@ -20,11 +21,11 @@ import { AgentPlatformError } from './types.js';
 export const PLUGIN_DEFINITION_SCHEMA_V1 = 'plugin-definition.tlaic.io/v1';
 export const PLUGIN_PROVIDER_SCHEMA_V2 = 'plugin-provider.tlaic.io/v2';
 export const PLUGIN_RESOLUTION_SCHEMA_V2 = 'plugin-resolution.tlaic.io/v2';
+export const WORKFLOW_PLUGIN_RESOLUTION_SCHEMA_V1 = 'workflow-plugin-resolution.tlaic.io/v1';
 
-export const newPluginDefinitionId = () => `pdef_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-export const newPluginProviderRevisionId = () =>
-  `pprv_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-export const newPluginResolutionId = () => `pres_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+export const newPluginDefinitionId = () => newEntityId();
+export const newPluginProviderRevisionId = () => newEntityId();
+export const newPluginResolutionId = () => newEntityId();
 
 export const PROVIDER_KINDS = ['platform', 'package', 'skill', 'agent'] as const;
 export type ProviderKind = (typeof PROVIDER_KINDS)[number];
@@ -102,6 +103,11 @@ export interface PluginResolutionRecord {
   readonly createdAt: Date;
 }
 
+/** A Workflow candidate owns its own sealed provider set, never an Agent row. */
+export interface WorkflowPluginResolutionRecord extends Omit<PluginResolutionRecord, 'agentId'> {
+  readonly workflowId: string;
+}
+
 function pluginInvalid(message: string): never {
   throw new AgentPlatformError('plugin_invalid', message);
 }
@@ -140,7 +146,8 @@ export function providerProtocolAllowed(kind: ProviderKind, protocol: ProviderPr
     case 'platform':
       return protocol === 'builtin' || protocol === 'mcp';
     case 'package':
-      return protocol === 'http' || protocol === 'mcp';
+      // Native Cordis packages execute through the governed builtin target.
+      return protocol === 'builtin' || protocol === 'http' || protocol === 'mcp';
     case 'skill':
       return protocol === 'builtin';
     case 'agent':
@@ -148,7 +155,7 @@ export function providerProtocolAllowed(kind: ProviderKind, protocol: ProviderPr
   }
 }
 
-/** Legacy validPluginEndpoint: https, host, no user info / fragment / query. */
+/** HTTPS by default; explicitly approved loopback MCP endpoints may use HTTP. */
 function isValidPluginEndpoint(value: string): boolean {
   let parsed: URL;
   try {
@@ -157,7 +164,8 @@ function isValidPluginEndpoint(value: string): boolean {
     return false;
   }
   return (
-    parsed.protocol === 'https:' &&
+    (parsed.protocol === 'https:' ||
+      (parsed.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(parsed.hostname))) &&
     parsed.hostname !== '' &&
     parsed.username === '' &&
     parsed.password === '' &&
@@ -251,11 +259,7 @@ function providerWireJson(provider: {
   return wireJson(fields);
 }
 
-function resolutionWireJson(resolution: {
-  tenantId: string;
-  agentId: string;
-  candidateId: string;
-  candidateDigest: string;
+function resolutionCommonWireFields(resolution: {
   dependencyId: string;
   bindingId: string;
   pluginDefinitionId: string;
@@ -272,13 +276,8 @@ function resolutionWireJson(resolution: {
   policyDigest: string;
   allowedOperations: readonly string[];
   mcp: McpProviderSnapshot | null;
-}): string {
+}): (readonly [string, unknown])[] {
   const fields: (readonly [string, unknown])[] = [
-    ['schemaVersion', PLUGIN_RESOLUTION_SCHEMA_V2],
-    ['tenantId', resolution.tenantId],
-    ['agentId', resolution.agentId],
-    ['candidateId', resolution.candidateId],
-    ['candidateDigest', resolution.candidateDigest],
     ['dependencyId', resolution.dependencyId],
     ['bindingId', resolution.bindingId],
     ['pluginDefinitionId', resolution.pluginDefinitionId],
@@ -297,7 +296,37 @@ function resolutionWireJson(resolution: {
   ];
   if (resolution.mcp !== null)
     fields.push(['mcp', Object.fromEntries(mcpWireFields(resolution.mcp))]);
-  return wireJson(fields);
+  return fields;
+}
+
+function resolutionWireJson(
+  resolution:
+    | PluginResolutionRecord
+    | Omit<PluginResolutionRecord, 'id' | 'resolutionDigest' | 'createdBy' | 'createdAt'>
+): string {
+  return wireJson([
+    ['schemaVersion', PLUGIN_RESOLUTION_SCHEMA_V2],
+    ['tenantId', resolution.tenantId],
+    ['agentId', resolution.agentId],
+    ['candidateId', resolution.candidateId],
+    ['candidateDigest', resolution.candidateDigest],
+    ...resolutionCommonWireFields(resolution)
+  ]);
+}
+
+function workflowResolutionWireJson(
+  resolution:
+    | WorkflowPluginResolutionRecord
+    | Omit<WorkflowPluginResolutionRecord, 'id' | 'resolutionDigest' | 'createdBy' | 'createdAt'>
+): string {
+  return wireJson([
+    ['schemaVersion', WORKFLOW_PLUGIN_RESOLUTION_SCHEMA_V1],
+    ['tenantId', resolution.tenantId],
+    ['workflowId', resolution.workflowId],
+    ['candidateId', resolution.candidateId],
+    ['candidateDigest', resolution.candidateDigest],
+    ...resolutionCommonWireFields(resolution)
+  ]);
 }
 
 export function pluginDefinitionDigest(
@@ -352,6 +381,18 @@ export function pluginResolutionDigest(
   >
 ): string {
   return digestPluginWire(PLUGIN_RESOLUTION_SCHEMA_V2, resolutionWireJson(resolution));
+}
+
+export function workflowPluginResolutionDigest(
+  resolution: Omit<
+    WorkflowPluginResolutionRecord,
+    'id' | 'resolutionDigest' | 'createdBy' | 'createdAt'
+  >
+): string {
+  return digestPluginWire(
+    WORKFLOW_PLUGIN_RESOLUTION_SCHEMA_V1,
+    workflowResolutionWireJson(resolution)
+  );
 }
 
 /** Legacy NewPluginDefinition. Throws plugin_invalid on hygiene failure. */
@@ -495,29 +536,29 @@ export function newPluginProviderRevision(input: {
  * permission gates, then the sealed digest. The MCP snapshot is copied with
  * AllowedMethods narrowed to the granted operations.
  */
-export function newPluginResolution(input: {
-  id: string;
-  candidate: {
-    tenantId: string;
-    agentId: string;
-    id: string;
-    candidateDigest: string;
-  };
+type ResolutionSource = {
+  candidate: { tenantId: string; id: string; candidateDigest: string };
   dependency: { id: string; kind: string; revisionDigest: string };
   binding: { id: string; pluginDependencyId: string; operations: readonly string[] };
   definition: PluginDefinitionRecord;
   provider: PluginProviderRevisionRecord;
-  actor: string;
-  now: Date;
-}): PluginResolutionRecord {
-  const id = input.id.trim();
-  const actor = input.actor.trim();
+};
+
+function resolvedProviderFields(
+  input: ResolutionSource
+): Omit<
+  PluginResolutionRecord,
+  | 'id'
+  | 'agentId'
+  | 'candidateId'
+  | 'candidateDigest'
+  | 'resolutionDigest'
+  | 'createdBy'
+  | 'createdAt'
+> {
   const { candidate, dependency, binding, definition, provider } = input;
   if (
-    id === '' ||
-    actor === '' ||
     candidate.tenantId === '' ||
-    candidate.agentId === '' ||
     candidate.id === '' ||
     !isValidPluginDigest(candidate.candidateDigest) ||
     dependency.kind !== 'plugin' ||
@@ -556,11 +597,8 @@ export function newPluginResolution(input: {
     );
   let mcp: McpProviderSnapshot | null = null;
   if (provider.mcp !== null) mcp = { ...provider.mcp, allowedMethods: [...allowed] };
-  const base = {
+  return {
     tenantId: candidate.tenantId,
-    agentId: candidate.agentId,
-    candidateId: candidate.id,
-    candidateDigest: candidate.candidateDigest,
     dependencyId: dependency.id,
     bindingId: binding.id,
     pluginDefinitionId: definition.id,
@@ -578,10 +616,57 @@ export function newPluginResolution(input: {
     allowedOperations: allowed,
     mcp
   };
+}
+
+export function newPluginResolution(
+  input: ResolutionSource & {
+    id: string;
+    candidate: ResolutionSource['candidate'] & { agentId: string };
+    actor: string;
+    now: Date;
+  }
+): PluginResolutionRecord {
+  const id = input.id.trim();
+  const actor = input.actor.trim();
+  if (id === '' || actor === '' || input.candidate.agentId.trim() === '')
+    pluginInvalid('plugin resolution identity or binding reference is invalid');
+  const base = {
+    ...resolvedProviderFields(input),
+    agentId: input.candidate.agentId,
+    candidateId: input.candidate.id,
+    candidateDigest: input.candidate.candidateDigest
+  };
   return {
     ...base,
     id,
     resolutionDigest: pluginResolutionDigest(base),
+    createdBy: actor,
+    createdAt: input.now
+  };
+}
+
+export function newWorkflowPluginResolution(
+  input: ResolutionSource & {
+    id: string;
+    candidate: ResolutionSource['candidate'] & { workflowId: string };
+    actor: string;
+    now: Date;
+  }
+): WorkflowPluginResolutionRecord {
+  const id = input.id.trim();
+  const actor = input.actor.trim();
+  if (id === '' || actor === '' || input.candidate.workflowId.trim() === '')
+    pluginInvalid('workflow plugin resolution identity or binding reference is invalid');
+  const base = {
+    ...resolvedProviderFields(input),
+    workflowId: input.candidate.workflowId,
+    candidateId: input.candidate.id,
+    candidateDigest: input.candidate.candidateDigest
+  };
+  return {
+    ...base,
+    id,
+    resolutionDigest: workflowPluginResolutionDigest(base),
     createdBy: actor,
     createdAt: input.now
   };
@@ -593,7 +678,7 @@ export function newPluginResolution(input: {
  * may pin the resolution.
  */
 export function assertProviderGate(
-  resolution: PluginResolutionRecord,
+  resolution: PluginResolutionRecord | WorkflowPluginResolutionRecord,
   provider: PluginProviderRevisionRecord
 ): void {
   if (
@@ -920,6 +1005,101 @@ export function decodePluginResolutionSnapshot(
     throw new AgentPlatformError(
       'plugin_definition_mismatch',
       'Persisted plugin resolution digest does not match its content.'
+    );
+  return resolution;
+}
+
+export function encodeWorkflowPluginResolutionSnapshot(
+  resolution: WorkflowPluginResolutionRecord
+): Record<string, unknown> {
+  if (workflowPluginResolutionDigest(resolution) !== resolution.resolutionDigest)
+    throw new AgentPlatformError(
+      'plugin_definition_mismatch',
+      'Workflow plugin resolution digest does not match its content.'
+    );
+  return JSON.parse(workflowResolutionWireJson(resolution)) as Record<string, unknown>;
+}
+
+export function decodeWorkflowPluginResolutionSnapshot(
+  snapshot: unknown,
+  persisted: { id: string; resolutionDigest: string; createdBy: string; createdAt: Date }
+): WorkflowPluginResolutionRecord {
+  if (typeof snapshot !== 'object' || snapshot === null || Array.isArray(snapshot))
+    pluginInvalid('workflow plugin resolution snapshot is malformed');
+  const wire = snapshot as Record<string, unknown>;
+  for (const key of Object.keys(wire)) {
+    if (key !== 'workflowId' && !RESOLUTION_WIRE_FIELDS.includes(key))
+      pluginInvalid(`workflow plugin resolution snapshot has unknown field '${key}'`);
+  }
+  if (wire['schemaVersion'] !== WORKFLOW_PLUGIN_RESOLUTION_SCHEMA_V1 || 'agentId' in wire)
+    pluginInvalid('workflow plugin resolution snapshot schema mismatch');
+  const resolution: WorkflowPluginResolutionRecord = {
+    id: persisted.id.trim(),
+    tenantId: readWireString(wire, 'tenantId'),
+    workflowId: readWireString(wire, 'workflowId'),
+    candidateId: readWireString(wire, 'candidateId'),
+    candidateDigest: readWireString(wire, 'candidateDigest'),
+    dependencyId: readWireString(wire, 'dependencyId'),
+    bindingId: readWireString(wire, 'bindingId'),
+    pluginDefinitionId: readWireString(wire, 'pluginDefinitionId'),
+    pluginKey: readWireString(wire, 'pluginKey'),
+    definitionRevisionDigest: readWireString(wire, 'definitionRevisionDigest'),
+    providerRevisionId: readWireString(wire, 'providerRevisionId'),
+    providerRevisionDigest: readWireString(wire, 'providerRevisionDigest'),
+    providerKind: readWireString(wire, 'providerKind') as ProviderKind,
+    providerProtocol: readWireString(wire, 'providerProtocol') as ProviderProtocol,
+    sourceId: readWireString(wire, 'sourceId'),
+    sourceRevisionId: readWireString(wire, 'sourceRevisionId'),
+    sourceRevisionDigest: readWireString(wire, 'sourceRevisionDigest'),
+    interfaceSchemaDigest: readWireString(wire, 'interfaceSchemaDigest'),
+    policyDigest: readWireString(wire, 'policyDigest'),
+    allowedOperations: readStringArray(wire['allowedOperations']),
+    mcp: readMcpWire(wire['mcp']),
+    resolutionDigest: persisted.resolutionDigest.trim(),
+    createdBy: persisted.createdBy.trim(),
+    createdAt: persisted.createdAt
+  };
+  if (
+    resolution.id === '' ||
+    resolution.tenantId === '' ||
+    resolution.workflowId === '' ||
+    resolution.candidateId === '' ||
+    !isValidPluginDigest(resolution.candidateDigest) ||
+    !isNormalizedPluginIdentifier(resolution.dependencyId) ||
+    !isNormalizedPluginIdentifier(resolution.bindingId) ||
+    resolution.pluginDefinitionId === '' ||
+    !isNormalizedPluginIdentifier(resolution.pluginKey) ||
+    !isValidPluginDigest(resolution.definitionRevisionDigest) ||
+    resolution.providerRevisionId === '' ||
+    !isValidPluginDigest(resolution.providerRevisionDigest) ||
+    !PROVIDER_KINDS.includes(resolution.providerKind) ||
+    !PROVIDER_PROTOCOLS.includes(resolution.providerProtocol) ||
+    !providerProtocolAllowed(resolution.providerKind, resolution.providerProtocol) ||
+    resolution.sourceId === '' ||
+    resolution.sourceRevisionId === '' ||
+    !isValidPluginDigest(resolution.sourceRevisionDigest) ||
+    !isValidPluginDigest(resolution.interfaceSchemaDigest) ||
+    !isValidPluginDigest(resolution.policyDigest) ||
+    !isValidPluginDigest(resolution.resolutionDigest) ||
+    resolution.createdBy === ''
+  )
+    pluginInvalid('persisted workflow plugin resolution is invalid');
+  const allowed = normalizePluginOperations(resolution.allowedOperations);
+  if (
+    allowed === null ||
+    allowed.length !== resolution.allowedOperations.length ||
+    !allowed.every((operation, index) => operation === resolution.allowedOperations[index])
+  )
+    pluginInvalid('persisted workflow plugin operations are not normalized');
+  normalizeMcpProviderSnapshot(
+    resolution.mcp,
+    resolution.providerProtocol,
+    resolution.allowedOperations
+  );
+  if (workflowPluginResolutionDigest(resolution) !== resolution.resolutionDigest)
+    throw new AgentPlatformError(
+      'plugin_definition_mismatch',
+      'Persisted workflow plugin resolution digest does not match its content.'
     );
   return resolution;
 }

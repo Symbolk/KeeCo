@@ -17,7 +17,8 @@ export const RESERVED_TOOL_INPUT_KEYS = [
   // claimed attempt after claimDispatch, overlaid onto every command, and
   // excluded from user arguments here so a model-emitted payload can never
   // forge a principal or binding digest.
-  'invocation'
+  'invocation',
+  'graphRequest'
 ] as const;
 
 export interface ToolAdmissionError {

@@ -1,0 +1,112 @@
+import type { PgAutomationStore } from './store.js';
+import type { AutomationRun, AutomationWork } from './types.js';
+
+/** A business refusal is terminal; transport/storage failures are recoverable. */
+export class AutomationAdmissionRefused extends Error {
+  constructor(readonly code: string) {
+    super(code);
+  }
+}
+export interface AutomationExecutionPort {
+  /** Resolve the owner and published closure. This must not admit execution. */
+  prepare(work: AutomationWork): Promise<Record<string, unknown>>;
+  /** Stable occurrence key lookup, including after an admission response is lost. */
+  find(work: AutomationWork): Promise<string | null>;
+  /** Idempotent admission under run.id; revalidate owner/grants and the frozen closure. */
+  start(work: AutomationWork, prepared: Record<string, unknown>): Promise<string>;
+  /** Read the execution authority, never infer success from a successful admission. */
+  outcome(work: AutomationWork): Promise<{
+    status: 'running' | 'succeeded' | 'failed';
+    reason?: string;
+  } | null>;
+  /**
+   * B08: best-effort cancellation of an admitted occurrence's native Run
+   * (pause/delete propagation into in-flight executions). Optional — a port
+   * with no reachable execution authority omits it and the host reports the
+   * gap honestly instead of pretending the execution stopped. 'missing' means
+   * no native Run exists to cancel; 'terminal' settles as a finished run.
+   */
+  cancel?(run: AutomationRun): Promise<'canceling' | 'canceled' | 'missing' | 'terminal'>;
+}
+
+export class AutomationDispatcher {
+  private closing = false;
+  private pass: Promise<void> | null = null;
+  private closed: Promise<void> | null = null;
+  constructor(
+    private readonly store: PgAutomationStore,
+    private readonly execution: AutomationExecutionPort,
+    private readonly options: { batchSize?: number; retryMs?: number; pollMs?: number } = {}
+  ) {
+    for (const [value, max] of [
+      [options.batchSize ?? 25, 200],
+      [options.retryMs ?? 10_000, 86_400_000],
+      [options.pollMs ?? 2000, 86_400_000]
+    ]) {
+      if (!Number.isInteger(value) || value! < 1 || value! > max!)
+        throw new Error('Invalid automation dispatcher limits');
+    }
+  }
+  runOnce(): Promise<void> {
+    if (this.closing) return Promise.reject(new Error('Automation dispatcher is closed'));
+    if (this.pass) return this.pass;
+    this.pass = this.dispatch().finally(() => {
+      this.pass = null;
+    });
+    return this.pass;
+  }
+  close(): Promise<void> {
+    this.closing = true;
+    this.closed ??= (this.pass ?? Promise.resolve()).then(() => {});
+    return this.closed;
+  }
+  private async dispatch(): Promise<void> {
+    const batch = this.options.batchSize ?? 25;
+    await this.store.materializeDue(batch);
+    const errors: unknown[] = [];
+    for (let index = 0; index < batch && !this.closing; index++) {
+      const work = await this.store.claim();
+      if (!work) break;
+      try {
+        await this.process(work);
+      } catch (error) {
+        try {
+          await this.store.release(work, this.options.retryMs ?? 10_000);
+        } catch (releaseError) {
+          errors.push(releaseError);
+        }
+        errors.push(error);
+      }
+    }
+    if (errors.length)
+      throw new AggregateError(errors, 'Automation work remains recoverable after failures');
+  }
+  private async process(work: AutomationWork): Promise<void> {
+    if (work.run.status === 'running') {
+      const outcome = await this.execution.outcome(work);
+      if (!outcome || outcome.status === 'running') {
+        await this.store.release(work, this.options.pollMs ?? 2000);
+      } else {
+        await this.store.finish(work, outcome.status, outcome.reason ?? null);
+      }
+      return;
+    }
+    // Lookup precedes authority resolution: recovering the receipt of a previously
+    // admitted execution must not replace it with a changed current publication.
+    const found = await this.execution.find(work);
+    if (found) {
+      if (!work.prepared) throw new Error('Execution exists without a durable automation handoff');
+      await this.store.started(work, found);
+      return;
+    }
+    try {
+      const prepared = work.prepared ?? (await this.execution.prepare(work));
+      if (!(await this.store.savePrepared(work, prepared))) return;
+      const executionId = await this.execution.start(work, prepared);
+      await this.store.started(work, executionId);
+    } catch (error) {
+      if (!(error instanceof AutomationAdmissionRefused)) throw error;
+      await this.store.finish(work, 'failed', error.code);
+    }
+  }
+}

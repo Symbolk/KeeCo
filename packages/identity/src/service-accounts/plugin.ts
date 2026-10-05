@@ -1,7 +1,7 @@
-import { Service, type Context, type Plugin } from 'cordis';
+import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { ServiceAccountService, type ServiceAccountDeps } from './service.js';
 
-declare module 'cordis' {
+declare module '@keeco/cordis' {
   interface Context {
     serviceAccounts: ServiceAccountServiceHost;
   }

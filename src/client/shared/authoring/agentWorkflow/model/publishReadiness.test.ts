@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createInitialAgentSpec, createRunnableAssistantSpec } from './agentDraftFactory';
+import { createInitialAgentSpec, createRunnableAgentSpec } from './agentDraftFactory';
 import { collectPublishBlockers } from './publishReadiness';
 import { STUDIO_PENDING_MODEL_CATALOG_ID, STUDIO_PENDING_MODEL_ID } from './conversationalTemplate';
 
@@ -15,8 +15,7 @@ describe('collectPublishBlockers', () => {
 
     const blockers = collectPublishBlockers({
       spec,
-      models: [],
-      hasCompatibleModelRevision: false
+      models: []
     });
 
     expect(blockers).toContainEqual({
@@ -26,7 +25,7 @@ describe('collectPublishBlockers', () => {
   });
 
   it('blocks publish when model is still pending', () => {
-    const spec = createRunnableAssistantSpec({
+    const spec = createRunnableAgentSpec({
       key: 'agent-draft',
       name: '流程测试',
       goal: '目标',
@@ -37,8 +36,7 @@ describe('collectPublishBlockers', () => {
     });
     const blockers = collectPublishBlockers({
       spec,
-      models: [],
-      hasCompatibleModelRevision: false
+      models: []
     });
     expect(blockers.some((item) => item.code === 'model_required')).toBe(true);
   });
@@ -46,7 +44,7 @@ describe('collectPublishBlockers', () => {
   it('allows publish when model and revision are ready', () => {
     const catalogId = 'catalog-glm';
     const digest = `sha256:${'b'.repeat(64)}`;
-    const spec = createRunnableAssistantSpec({
+    const spec = createRunnableAgentSpec({
       key: 'agent-ready',
       name: '可发布',
       goal: '目标说明',
@@ -63,10 +61,28 @@ describe('collectPublishBlockers', () => {
           modelId: 'glm-5.2',
           displayName: 'GLM'
         } as never
-      ],
-      hasCompatibleModelRevision: true
+      ]
     });
     expect(blockers).toEqual([]);
+  });
+
+  it('rejects a model without a matching captured publication digest', () => {
+    const spec = createRunnableAgentSpec({
+      key: 'agent-stale',
+      name: '待更新',
+      goal: '目标说明',
+      sandbox: false,
+      modelId: 'glm-5.2',
+      modelCatalogId: 'catalog-glm',
+      modelRevisionDigest: `sha256:${'b'.repeat(64)}`
+    });
+    spec.dependencyRequirements = [];
+    expect(
+      collectPublishBlockers({
+        spec,
+        models: [{ modelCatalogId: 'catalog-glm', modelId: 'glm-5.2' } as never]
+      }).map(({ code }) => code)
+    ).toContain('model_revision_missing');
   });
 
   it('does not require a model for a model-free workflow', () => {
@@ -78,8 +94,7 @@ describe('collectPublishBlockers', () => {
     });
     const blockers = collectPublishBlockers({
       spec,
-      models: [],
-      hasCompatibleModelRevision: false
+      models: []
     });
 
     expect(blockers).toEqual([]);
@@ -89,7 +104,7 @@ describe('collectPublishBlockers', () => {
     ['debug', '试运行前请选择模型'],
     ['version', '生成版本前请选择模型']
   ] as const)('uses action-specific guidance for %s readiness', (purpose, expectedMessage) => {
-    const spec = createRunnableAssistantSpec({
+    const spec = createRunnableAgentSpec({
       key: `agent-${purpose}`,
       name: '流程测试',
       goal: '目标',
@@ -102,7 +117,6 @@ describe('collectPublishBlockers', () => {
     const blockers = collectPublishBlockers({
       spec,
       models: [],
-      hasCompatibleModelRevision: false,
       purpose
     });
 

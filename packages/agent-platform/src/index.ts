@@ -1,5 +1,7 @@
 export * from './types.js';
+export type { NativeConstructionCommand, NativeConstructionResult } from './native-construction.js';
 export * from './spec.js';
+export * from './graph-definition/index.js';
 export {
   assertEditorDocument,
   assertVersion,
@@ -26,6 +28,8 @@ export * from './workflow-lifecycle.js';
 export { WorkflowLifecycleService } from './workflow-lifecycle-service.js';
 export * from './workflow-debug.js';
 export { WorkflowDebugService } from './workflow-debug-service.js';
+export * from './agent-debug.js';
+export { AgentDebugService, newAgentSnapshotId } from './agent-debug-service.js';
 export * from './workflow-import.js';
 export { convertCozeCanvas, COZE_ADAPTER_VERSION } from './workflow-import-coze.js';
 export { convertBishengFlow, BISHENG_ADAPTER_VERSION } from './workflow-import-bisheng.js';
@@ -130,7 +134,8 @@ export type {
   PluginProviderSelectionInput,
   PluginProviderSourceValidator,
   PluginResolutionActor,
-  ResolveCandidatePluginsCommand
+  ResolveCandidatePluginsCommand,
+  ResolveWorkflowCandidatePluginsCommand
 } from './candidate-plugin-resolution-service.js';
 export * from './candidate-configuration.js';
 export * from './validation-evidence.js';
@@ -149,6 +154,9 @@ export type {
   ModelRevisionResolver
 } from './candidate-configuration-service.js';
 export * from './installation-configuration.js';
+export * from './native-build.js';
+export * from './admission-service.js';
+export * from './admission-proof.js';
 export { InstallationConfigurationService } from './installation-configuration-service.js';
 export type {
   InstallationConfigurationActor,

@@ -39,6 +39,7 @@ vi.mock('@tlaic/shared/api', async (importOriginal) => {
       ...actual.pluginMarketApi,
       listEnterpriseCatalog: vi.fn().mockResolvedValue({ items: [], nextCursor: '' }),
       findEnterpriseCatalogEntry: vi.fn().mockResolvedValue({ found: false }),
+      findStandardPackageRevision: vi.fn().mockResolvedValue({ found: false }),
       previewInstall: vi.fn(),
       installFromPlan: vi.fn(),
       getInstallationOperation: vi.fn()
@@ -128,11 +129,13 @@ function LocationProbe() {
 
 describe('MarketPluginDetailPage', () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     vi.mocked(pluginMarketApi.listEnterpriseCatalog).mockResolvedValue({
       items: [],
       nextCursor: ''
     });
     vi.mocked(pluginMarketApi.findEnterpriseCatalogEntry).mockResolvedValue({ found: false });
+    vi.mocked(pluginMarketApi.findStandardPackageRevision).mockResolvedValue({ found: false });
     sharedMock.usePluginMarketOffers.mockReturnValue({
       data: { items: [], nextCursor: '' },
       isLoading: false,
@@ -172,6 +175,31 @@ describe('MarketPluginDetailPage', () => {
     expect(pluginMarketApi.listEnterpriseCatalog).not.toHaveBeenCalled();
   });
 
+  it('opens an exact standard package revision instead of the newer catalog head', async () => {
+    const document = offerDetailToDisplay(offerDetail());
+    document.product.sourceNamespace = 'agent-plugins';
+    document.product.packageKey = 'standard-skill';
+    document.product.name = 'Standard skill v1';
+    sharedMock.usePluginMarketOffer.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      error: null,
+      refetch: vi.fn()
+    });
+    vi.mocked(pluginMarketApi.findStandardPackageRevision).mockResolvedValue({
+      found: true,
+      document
+    });
+    renderDetail('/market/plugin?id=standard-skill&sourceId=agent-plugins&packageId=pkg-v1');
+    await screen.findByText('Standard skill v1');
+    expect(pluginMarketApi.findStandardPackageRevision).toHaveBeenCalledWith(
+      'standard-skill',
+      'pkg-v1',
+      expect.any(AbortSignal)
+    );
+    expect(pluginMarketApi.findEnterpriseCatalogEntry).not.toHaveBeenCalled();
+  });
+
   afterEach(() => {
     cleanup();
   });
@@ -201,6 +229,35 @@ describe('MarketPluginDetailPage', () => {
     expect(screen.getByRole('button', { name: '查看插件 依赖插件' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '返回插件集市' }));
     expect(screen.getByTestId('location').textContent).toBe('/market/plugins');
+  });
+
+  it('renders a live Agent catalog offer with its exact package source', () => {
+    const detail = offerDetail();
+    detail.offer.visibility = { scope: 'user', tenantId: 'tenant-a', userId: 'user-a' };
+    delete detail.offer.binding;
+    delete detail.offer.provider;
+    detail.offer.runtimeProvider = {
+      installationHandle: 'installation-1',
+      projectionDigest: digest,
+      componentKey: 'search-component',
+      definitionRevisionDigest: digest,
+      policyReceiptDigest: digest,
+      pluginKey: 'search'
+    };
+    detail.offer.dependencies = [];
+    detail.offer.contributions = [];
+    sharedMock.usePluginMarketOffer.mockReturnValue({
+      data: detail,
+      isLoading: false,
+      error: null,
+      refetch: vi.fn()
+    });
+
+    renderDetail('/market/plugin?id=customer-lookup&revision=revision-1');
+
+    expect(screen.getByRole('heading', { name: '客户查询' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: /依赖/ }));
+    expect(screen.getByText('不依赖其他插件')).toBeTruthy();
   });
 
   it('uses the current catalog even when the URL carries an old revision', () => {

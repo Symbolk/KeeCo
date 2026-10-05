@@ -33,7 +33,7 @@ import {
   type OfficeSlide,
   type OfficeThemeInfo
 } from '../api/office';
-import { createClientRandomId } from '../api/idempotency';
+import { createClientCorrelationToken } from '../api/idempotency';
 import { pptTextCommands } from './officeTextEdit';
 import {
   OfficeColorPicker,
@@ -289,11 +289,15 @@ export function OfficePptEditor({
           `translate(${dragBounds.bounds.xEmu / 9525} ${dragBounds.bounds.yEmu / 9525}) scale(${dragBounds.bounds.cxEmu / original.cxEmu} ${dragBounds.bounds.cyEmu / original.cyEmu}) translate(${-x} ${-y})`
         );
       }
-      if (editing === original.elementId)
+      if (
+        editing === original.elementId ||
+        (session.values[`text:${original.elementId}`] !== undefined &&
+          session.values[`text:${original.elementId}`] !== original.text)
+      )
         node.querySelector('text')?.setAttribute('visibility', 'hidden');
     }
     return new XMLSerializer().serializeToString(parsed);
-  }, [svg, slide.elements, dragBounds, editing]);
+  }, [svg, slide.elements, dragBounds, editing, session.values]);
 
   useEffect(() => {
     const node = frame.current;
@@ -385,9 +389,9 @@ export function OfficePptEditor({
     onReferenceSelections?.(selections);
     setHandoffNotice(`已引用 ${selections.length} 个对象，可在对话中补充要求`);
   };
-  const apply = (key: string, commands: OfficeCommand[]) => {
+  const apply = (key: string, commands: OfficeCommand[], value?: string) => {
     if (frozen) return;
-    session.apply(key, commands);
+    session.apply(key, commands, value);
   };
   const style = (patch: Record<string, unknown>) => {
     if (!element || locked) return;
@@ -414,14 +418,14 @@ export function OfficePptEditor({
   const removeMultiple = () => {
     if (!canDeleteSelection || locked) return;
     apply(
-      `delete:selection:${createClientRandomId()}`,
+      `delete:selection:${createClientCorrelationToken()}`,
       selectedIds.map((elementId) => ({ type: 'deleteElement', elementId }))
     );
     select();
   };
   const add = (command: OfficeCommand) => {
     if (frozen) return;
-    session.apply(`add:${createClientRandomId()}`, [command]);
+    session.apply(`add:${createClientCorrelationToken()}`, [command]);
   };
   const insertImage = async (file?: File) => {
     if (!file || locked) return;
@@ -435,7 +439,7 @@ export function OfficePptEditor({
       add({
         type: 'insertImage',
         slideId: slide.slideId,
-        clientRef: createClientRandomId(),
+        clientRef: createClientCorrelationToken(),
         assetId: attachment.id,
         name: file.name,
         xEmu: Math.round(pageWidth * 0.22),
@@ -462,8 +466,9 @@ export function OfficePptEditor({
       textTimers.current.delete(key);
     }
     const original = slide.elements.find((candidate) => candidate.elementId === item.elementId);
-    if (!original || original.text === text || frozen) return;
-    apply(key, pptTextCommands(original, text));
+    if (!original || frozen || (original.text === text && session.values[key] === undefined))
+      return;
+    apply(key, pptTextCommands(original, text), text);
   };
   const editText = (item: OfficeElement, text: string) => {
     setDraftText({ id: item.elementId, text });
@@ -733,7 +738,7 @@ export function OfficePptEditor({
                 add({
                   type: 'insertTextBox',
                   slideId: slide.slideId,
-                  clientRef: createClientRandomId(),
+                  clientRef: createClientCorrelationToken(),
                   text: '输入文字',
                   xEmu: Math.round(pageWidth * 0.1),
                   yEmu: Math.round(pageHeight * 0.4),
@@ -768,7 +773,7 @@ export function OfficePptEditor({
                 add({
                   type: 'insertChart',
                   slideId: slide.slideId,
-                  clientRef: createClientRandomId(),
+                  clientRef: createClientCorrelationToken(),
                   ...draft,
                   xEmu: Math.round(pageWidth * 0.14),
                   yEmu: Math.round(pageHeight * 0.19),
@@ -790,7 +795,7 @@ export function OfficePptEditor({
               onClick={() =>
                 add({
                   type: 'duplicateSlide',
-                  clientRef: createClientRandomId(),
+                  clientRef: createClientCorrelationToken(),
                   sourceSlideId: slide.slideId,
                   afterSlideId: slide.slideId
                 })
@@ -1107,7 +1112,9 @@ export function OfficePptEditor({
               width: `${(item.cxEmu * 100) / pageWidth}%`,
               height: `${(item.cyEmu * 100) / pageHeight}%`
             };
-            const draftValue = draftText?.id === item.elementId ? draftText.text : item.text;
+            const pendingText = session.values[`text:${item.elementId}`];
+            const draftValue =
+              draftText?.id === item.elementId ? draftText.text : (pendingText ?? item.text);
             const textStyle: CSSProperties = {
               fontSize: Math.max(8, ((item.fontSizePt ?? 18) * 12700 * width) / pageWidth),
               color: item.textColor,
@@ -1156,100 +1163,119 @@ export function OfficePptEditor({
                     }}
                   />
                 ) : (
-                  <button
-                    type="button"
-                    className="office-ppt-hit-target"
-                    aria-label={`选择 ${item.name}`}
-                    aria-pressed={selectedIds.includes(item.elementId)}
-                    onClick={(event) => {
-                      if (event.metaKey || event.ctrlKey) select(item, 'toggle');
-                      else if (event.shiftKey) select(item, 'range');
-                      else select(item);
-                    }}
-                    onDoubleClick={() => {
-                      if (textEditable && !locked) {
+                  <>
+                    <button
+                      type="button"
+                      className="office-ppt-hit-target"
+                      aria-label={`选择 ${item.name}`}
+                      aria-pressed={selectedIds.includes(item.elementId)}
+                      onClick={(event) => {
+                        if (event.metaKey || event.ctrlKey) select(item, 'toggle');
+                        else if (event.shiftKey) select(item, 'range');
+                        else select(item);
+                      }}
+                      onDoubleClick={() => {
+                        if (textEditable && !frozen) {
+                          select(item);
+                          setDraftText({ id: item.elementId, text: pendingText ?? item.text });
+                          setEditing(item.elementId);
+                        }
+                      }}
+                      onPointerDown={(event) => {
+                        if (event.button !== 0 || locked || editing) return;
+                        if (event.metaKey || event.ctrlKey || event.shiftKey) return;
                         select(item);
-                        setDraftText({ id: item.elementId, text: item.text });
-                        setEditing(item.elementId);
-                      }
-                    }}
-                    onPointerDown={(event) => {
-                      if (event.button !== 0 || locked || editing) return;
-                      if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-                      select(item);
-                      drag.current = {
-                        id: item.elementId,
-                        x: event.clientX,
-                        y: event.clientY,
-                        start: geometry(item),
-                        current: geometry(item)
-                      };
-                      event.currentTarget.setPointerCapture(event.pointerId);
-                    }}
-                    onPointerMove={(event) => {
-                      const moving = drag.current;
-                      if (!moving || moving.id !== item.elementId || !width) return;
-                      const dx = Math.round(((event.clientX - moving.x) * pageWidth) / width),
-                        dy = Math.round(((event.clientY - moving.y) * pageHeight) / height);
-                      moving.current = {
-                        ...moving.start,
-                        xEmu: moving.start.xEmu + dx,
-                        yEmu: moving.start.yEmu + dy
-                      };
-                      setDragBounds({ id: item.elementId, bounds: moving.current });
-                    }}
-                    onPointerUp={(event) => {
-                      const moving = drag.current;
-                      if (
-                        moving?.id === item.elementId &&
-                        (moving.current.xEmu !== moving.start.xEmu ||
-                          moving.current.yEmu !== moving.start.yEmu)
-                      )
-                        transform(item, moving.current);
-                      drag.current = undefined;
-                      setDragBounds(undefined);
-                      if (event.currentTarget.hasPointerCapture(event.pointerId))
-                        event.currentTarget.releasePointerCapture(event.pointerId);
-                    }}
-                    onLostPointerCapture={() => {
-                      drag.current = undefined;
-                      setDragBounds(undefined);
-                    }}
-                    onKeyDown={(event) => {
-                      if (locked) return;
-                      if (event.key === 'Escape') {
+                        drag.current = {
+                          id: item.elementId,
+                          x: event.clientX,
+                          y: event.clientY,
+                          start: geometry(item),
+                          current: geometry(item)
+                        };
+                        event.currentTarget.setPointerCapture(event.pointerId);
+                      }}
+                      onPointerMove={(event) => {
+                        const moving = drag.current;
+                        if (!moving || moving.id !== item.elementId || !width) return;
+                        const dx = Math.round(((event.clientX - moving.x) * pageWidth) / width),
+                          dy = Math.round(((event.clientY - moving.y) * pageHeight) / height);
+                        moving.current = {
+                          ...moving.start,
+                          xEmu: moving.start.xEmu + dx,
+                          yEmu: moving.start.yEmu + dy
+                        };
+                        setDragBounds({ id: item.elementId, bounds: moving.current });
+                      }}
+                      onPointerUp={(event) => {
+                        const moving = drag.current;
+                        if (
+                          moving?.id === item.elementId &&
+                          (moving.current.xEmu !== moving.start.xEmu ||
+                            moving.current.yEmu !== moving.start.yEmu)
+                        )
+                          transform(item, moving.current);
+                        drag.current = undefined;
+                        setDragBounds(undefined);
+                        if (event.currentTarget.hasPointerCapture(event.pointerId))
+                          event.currentTarget.releasePointerCapture(event.pointerId);
+                      }}
+                      onLostPointerCapture={() => {
+                        drag.current = undefined;
+                        setDragBounds(undefined);
+                      }}
+                      onKeyDown={(event) => {
+                        if (locked && !(event.key === 'Enter' && textEditable && !frozen)) return;
+                        if (event.key === 'Escape') {
+                          event.preventDefault();
+                          select();
+                          return;
+                        }
+                        if (
+                          event.key === ' ' &&
+                          (event.metaKey || event.ctrlKey || event.shiftKey)
+                        ) {
+                          event.preventDefault();
+                          select(item, event.shiftKey ? 'range' : 'toggle');
+                          return;
+                        }
+                        if (event.key === 'Enter' && textEditable) {
+                          event.preventDefault();
+                          setDraftText({ id: item.elementId, text: pendingText ?? item.text });
+                          setEditing(item.elementId);
+                          return;
+                        }
+                        if (event.key === 'Delete' || event.key === 'Backspace') {
+                          event.preventDefault();
+                          if (selectedIds.length > 1) removeMultiple();
+                          else remove();
+                          return;
+                        }
+                        const step = 9525 * (event.shiftKey ? 10 : 1),
+                          bounds = geometry(item);
+                        if (event.key === 'ArrowLeft') bounds.xEmu -= step;
+                        else if (event.key === 'ArrowRight') bounds.xEmu += step;
+                        else if (event.key === 'ArrowUp') bounds.yEmu -= step;
+                        else if (event.key === 'ArrowDown') bounds.yEmu += step;
+                        else return;
                         event.preventDefault();
-                        select();
-                        return;
-                      }
-                      if (event.key === ' ' && (event.metaKey || event.ctrlKey || event.shiftKey)) {
-                        event.preventDefault();
-                        select(item, event.shiftKey ? 'range' : 'toggle');
-                        return;
-                      }
-                      if (event.key === 'Enter' && textEditable) {
-                        event.preventDefault();
-                        setDraftText({ id: item.elementId, text: item.text });
-                        setEditing(item.elementId);
-                        return;
-                      }
-                      if (event.key === 'Delete' || event.key === 'Backspace') {
-                        event.preventDefault();
-                        if (selectedIds.length > 1) removeMultiple();
-                        else remove();
-                        return;
-                      }
-                      const step = 9525 * (event.shiftKey ? 10 : 1),
-                        bounds = geometry(item);
-                      if (event.key === 'ArrowLeft') bounds.xEmu -= step;
-                      else if (event.key === 'ArrowRight') bounds.xEmu += step;
-                      else if (event.key === 'ArrowUp') bounds.yEmu -= step;
-                      else if (event.key === 'ArrowDown') bounds.yEmu += step;
-                      else return;
-                      event.preventDefault();
-                      transform(item, bounds);
-                    }}
-                  />
+                        transform(item, bounds);
+                      }}
+                    />
+                    {pendingText !== undefined && pendingText !== item.text ? (
+                      <div
+                        className="office-ppt-draft-text"
+                        style={{
+                          ...textStyle,
+                          position: 'absolute',
+                          inset: 0,
+                          pointerEvents: 'none'
+                        }}
+                        aria-hidden
+                      >
+                        {pendingText}
+                      </div>
+                    ) : null}
+                  </>
                 )}
                 {selectedIds.length === 1 && selected === item.elementId && !editing && !locked
                   ? ['nw', 'ne', 'sw', 'se'].map((handle) => (

@@ -689,11 +689,11 @@ describe('CollaborationMatterWorkspace', () => {
     expect(screen.getByRole('button', { name: '我的事项' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '他人的事项' })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('tab', { name: '我的工作集' }));
+    fireEvent.click(screen.getByRole('option', { name: /我的工作集/ }));
     expect(screen.getByRole('button', { name: '我的事项' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '他人的事项' })).toBeNull();
 
-    fireEvent.click(screen.getByRole('tab', { name: '全部事项' }));
+    fireEvent.click(screen.getByRole('option', { name: /全部事项/ }));
     expect(screen.getByRole('button', { name: '他人的事项' })).toBeTruthy();
   });
 });

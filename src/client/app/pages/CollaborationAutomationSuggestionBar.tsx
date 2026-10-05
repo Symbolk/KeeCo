@@ -34,7 +34,7 @@ export function CollaborationAutomationSuggestionBar({
           <X size={15} aria-hidden />
         </button>
       </header>
-      <div role="radiogroup" aria-label="选择待创建的自动任务">
+      <div role="radiogroup" aria-label="选择待创建的自动化任务">
         {candidates.map((candidate, index) => (
           <button
             key={candidate}

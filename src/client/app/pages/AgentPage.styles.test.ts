@@ -69,16 +69,14 @@ describe('AgentPage user message attachments', () => {
   });
 });
 
-describe('AgentPage assistant message width', () => {
-  it('lets assistant message cards fill the conversation column without a reading-width cap', () => {
-    const contentRule = getRule(
-      '.agent-home-assistant-message > div:not(.agent-home-reply-actions)'
-    );
+describe('AgentPage agent message width', () => {
+  it('lets agent message cards fill the conversation column without a reading-width cap', () => {
+    const contentRule = getRule('.agent-home-agent-message > div:not(.agent-home-reply-actions)');
 
     expect(contentRule).toMatch(/width\s*:\s*100%/);
     expect(contentRule).not.toMatch(/max-width\s*:/);
     expect(agentPageStyles).not.toMatch(
-      /\.agent-home-page-with-status \.agent-home-assistant-reply[^{]*\{[^}]*max-inline-size\s*:\s*82ch/s
+      /\.agent-home-page-with-status \.agent-home-agent-reply[^{]*\{[^}]*max-inline-size\s*:\s*82ch/s
     );
   });
 
@@ -90,7 +88,7 @@ describe('AgentPage assistant message width', () => {
       /(?:^|\n)\.agent-home-reply-actions\s*\{[^}]*flex-direction\s*:\s*row/s
     );
     expect(agentPageStyles).toMatch(
-      /\.agent-home-assistant-message > div:not\(\.agent-home-reply-actions\)\s*\{/
+      /\.agent-home-agent-message > div:not\(\.agent-home-reply-actions\)\s*\{/
     );
   });
 
@@ -103,8 +101,8 @@ describe('AgentPage assistant message width', () => {
     );
   });
 
-  it('renders live run failures as ordinary assistant text, not a banner', () => {
-    const errorRule = getRule('.agent-home-assistant-error');
+  it('renders live run failures as ordinary agent text, not a banner', () => {
+    const errorRule = getRule('.agent-home-agent-error');
 
     expect(errorRule).toMatch(/background\s*:\s*transparent/);
     expect(errorRule).not.toMatch(/width\s*:\s*min\(100%,\s*560px\)/);

@@ -45,13 +45,12 @@ import {
   useRenameWorkflow,
   useUpdateWorkflowDraft,
   useUpdateWorkflowEditorDocument,
-  useSelfModelRevisions,
   useSelfModelsAuthoring,
   useSelfAgentPlugins,
   useSelfSkills,
   useStartAgentConstruction,
   useTenantSkills,
-  useMembersGovernance,
+  useWorkflowApprovers,
   useUpdateAgentDraft,
   useUpdateAgentEditorDocument,
   useWorkflows
@@ -93,6 +92,7 @@ import {
   type ReactNode
 } from 'react';
 import { Navigate, useBlocker, useNavigate, useSearchParams } from 'react-router-dom';
+import { useDesktopWindow } from '../../workspace/DesktopWindowContext';
 import { ProPageContainer } from '@tlaic/shared/ui';
 import { PluginCompositionSelector } from '../../pluginMarket';
 import {
@@ -114,16 +114,13 @@ import { WorkflowValidationModal } from './components/WorkflowValidationModal';
 import { buildAgentKey } from './authoringIdentity';
 import {
   createCatalogNode,
-  createRunnableAssistantSpec,
+  createRunnableAgentSpec,
   ensureEmployeeCallableTrigger,
   ensureWorkflowRuntimeSchemas
 } from './model/agentDraftFactory';
 import {
   applyConversationalModelPin,
   isConversationalTemplateGraph,
-  isUnresolvedStudioModelDependency,
-  readModelDependencyId,
-  reconcileConversationalModelPin,
   STUDIO_PENDING_MODEL_CATALOG_ID,
   STUDIO_PENDING_MODEL_ID
 } from './model/conversationalTemplate';
@@ -145,7 +142,7 @@ import {
   type AgentPublishProgress
 } from './model/agentPublishFlow';
 import { collectPublishBlockers } from './model/publishReadiness';
-import { requestDraftAssistantProposal, type DraftAssistantProposal } from './model/draftAssistant';
+import { requestWorkflowDraftProposal, type WorkflowDraftProposal } from './model/workflowDraft';
 import {
   planNodeGroupDeletion,
   planSerialGraphConnection,
@@ -178,6 +175,7 @@ import {
   buildWorkflowPluginResources,
   bindWorkflowModelDependency,
   reconcileWorkflowResourceReferences,
+  setWorkflowExtensionInputSchema,
   updateWorkflowDecisionBranches,
   updateWorkflowParallelBranches
 } from './model/workflowResourceBinding';
@@ -549,9 +547,10 @@ async function resolveConversationalModelPin(
     ({ modelCatalogId }) => modelCatalogId.trim().toLowerCase() === normalizedCatalogId
   );
   if (!model) throw new Error('所选模型已不在当前授权范围内');
-  const revisions = await selfModelsApi.listRevisions(model.modelCatalogId);
-  const revision = revisions.data.find(({ ingressProtocol }) => ingressProtocol === 'openai.chat');
-  if (!revision) throw new Error('该模型没有可用于对话调试的 OpenAI Chat 通道');
+  const revision = await selfModelsApi.capturePublicationRevision(model.modelCatalogId);
+  if (revision.ingressProtocol !== 'openai.chat') {
+    throw new Error('该模型没有可用于对话调试的 OpenAI Chat 通道');
+  }
   return {
     model,
     pin: {
@@ -562,7 +561,7 @@ async function resolveConversationalModelPin(
   };
 }
 
-const CREATE_STUDIO_PLACEHOLDER_SPEC = createRunnableAssistantSpec({
+const CREATE_STUDIO_PLACEHOLDER_SPEC = createRunnableAgentSpec({
   key: buildAgentKey('新智能体'),
   name: '未命名智能体',
   goal: '描述这个智能体要完成的目标',
@@ -609,25 +608,6 @@ function AgentCreateStudio({
   );
   const [avatarUrl, setAvatarUrl] = useState(DEFAULT_AGENT_AVATARS[0].src);
   const [previewDrawerOpen, setPreviewDrawerOpen] = useState(false);
-  const selectedModelCatalogId = useMemo(() => {
-    const dependencyId = readModelDependencyId(spec);
-    if (isUnresolvedStudioModelDependency(dependencyId)) return undefined;
-    const model = (modelsQuery.data ?? []).find(
-      ({ modelCatalogId }) =>
-        modelCatalogId === dependencyId || modelCatalogId?.toLowerCase() === dependencyId
-    );
-    return model?.modelCatalogId;
-  }, [modelsQuery.data, spec]);
-  const modelRevisions = useSelfModelRevisions(selectedModelCatalogId, {
-    enabled: Boolean(selectedModelCatalogId)
-  });
-  const compatibleRevisions = useMemo(
-    () =>
-      (modelRevisions.data ?? []).filter(
-        ({ ingressProtocol }) => ingressProtocol === 'openai.chat'
-      ),
-    [modelRevisions.data]
-  );
   async function selectCreateModel(modelCatalogId?: string) {
     if (!modelCatalogId?.trim()) {
       setSpec((current) =>
@@ -658,10 +638,7 @@ function AgentCreateStudio({
     if (openPublish) {
       const blockers = collectPublishBlockers({
         spec,
-        models: modelsQuery.data ?? [],
-        hasCompatibleModelRevision: compatibleRevisions.length > 0,
-        revisionsLoading: modelRevisions.isLoading || modelRevisions.isFetching,
-        revisionsError: modelRevisions.isError
+        models: modelsQuery.data ?? []
       });
       if (blockers.length > 0) {
         void message.error(blockers[0]?.message ?? '发布前校验未通过');
@@ -671,7 +648,7 @@ function AgentCreateStudio({
     const name = spec.metadata.name.trim() || '未命名智能体';
     const goal = (spec.metadata.description ?? '').trim() || spec.instructions.system.trim() || '';
     // Soft save: persist incomplete drafts. Model / channel / AgentSpec gates belong to publish.
-    let persisted: AgentSpec = {
+    const persisted: AgentSpec = {
       ...spec,
       metadata: {
         ...spec.metadata,
@@ -686,35 +663,6 @@ function AgentCreateStudio({
         )
       }
     };
-    const dependencyId = readModelDependencyId(persisted);
-    if (!isUnresolvedStudioModelDependency(dependencyId)) {
-      const model = (modelsQuery.data ?? []).find(
-        ({ modelCatalogId }) =>
-          modelCatalogId === dependencyId || modelCatalogId?.toLowerCase() === dependencyId
-      );
-      const revision = compatibleRevisions[0];
-      if (
-        model?.modelCatalogId &&
-        model.modelId &&
-        revision &&
-        !modelRevisions.isLoading &&
-        !modelRevisions.isFetching &&
-        !modelRevisions.isError
-      ) {
-        const dependencyKey = model.modelCatalogId.trim().toLowerCase();
-        persisted = {
-          ...persisted,
-          dependencyRequirements: [
-            ...persisted.dependencyRequirements.filter(({ kind }) => kind !== 'model'),
-            {
-              id: dependencyKey,
-              kind: 'model',
-              revisionDigest: revision.revisionDigest
-            }
-          ]
-        };
-      }
-    }
     try {
       const agent = await createAgent.mutateAsync({
         name,
@@ -904,8 +852,8 @@ function AuthoringWorkbench({
   // On the market surface the member session cannot read the tenant catalog
   // routes (workspace.access); fall back to the self-service projections.
   const agentsQuery = useAgents({ enabled: forceCanvas && surface === 'admin' });
-  const membersQuery = useMembersGovernance({
-    enabled: forceCanvas && surface === 'admin'
+  const membersQuery = useWorkflowApprovers(tenantId, {
+    enabled: forceCanvas
   });
   const nonNativeAgent =
     target.kind === 'agent' &&
@@ -927,7 +875,12 @@ function AuthoringWorkbench({
   const configuredAgentPlugins =
     target.kind === 'agent' ? (agentDraftQuery.data?.spec.pluginBindings ?? []) : [];
   const hasConfiguredPlugins = configuredAgentPlugins.some(({ id }) => id.startsWith('plugin-'));
-  const hasConfiguredSkills = configuredAgentPlugins.some(({ id }) => id.startsWith('skill-'));
+  const hasConfiguredSkills =
+    configuredAgentPlugins.some(({ id }) => id.startsWith('skill-')) ||
+    (target.kind === 'agent' &&
+      Boolean(
+        agentDraftQuery.data?.spec.dependencyRequirements.some(({ kind }) => kind === 'skill')
+      ));
   const pluginsQuery = useAgentPlugins({
     enabled: surface === 'admin' && (forceCanvas || pluginCatalogRequested || hasConfiguredPlugins)
   });
@@ -943,15 +896,9 @@ function AuthoringWorkbench({
   const pluginCatalog = surface === 'market' ? selfPluginsQuery : pluginsQuery;
   const skillCatalog = surface === 'market' ? selfSkillsQuery : skillsQuery;
   const pluginResources = useMemo(() => {
-    const resources = buildWorkflowPluginResources(
-      pluginCatalog.data ?? [],
-      skillCatalog.data ?? []
-    );
+    const resources = buildWorkflowPluginResources(pluginCatalog.data ?? []);
 
-    const additionalResources = buildWorkflowPluginResources(
-      pluginsQuery.data ?? [],
-      skillsQuery.data ?? []
-    );
+    const additionalResources = buildWorkflowPluginResources(pluginsQuery.data ?? []);
 
     resources.push(...additionalResources);
 
@@ -971,14 +918,11 @@ function AuthoringWorkbench({
     return resources;
   }, [
     pluginCatalog.data,
-    skillCatalog.data,
     pluginsQuery.data,
-    skillsQuery.data,
     securityMaterial.available,
     securityMaterial.definitionRevisionDigest
   ]);
-  const pluginResourceLoadFailures =
-    Number(Boolean(pluginCatalog.error)) + Number(Boolean(skillCatalog.error));
+  const pluginResourceLoadFailures = Number(Boolean(pluginCatalog.error));
   const pluginResourcesError =
     pluginResourceLoadFailures === 0
       ? undefined
@@ -999,27 +943,6 @@ function AuthoringWorkbench({
   const createWorkflowDebugSnapshot = useCreateWorkflowDebugSnapshot();
   const startConstruction = useStartAgentConstruction();
   const [spec, setSpec] = useState<AuthoringSpec>();
-  const selectedModelCatalogId = useMemo(() => {
-    if (!spec || spec.kind !== 'Agent') return undefined;
-    const dependencyId = readModelDependencyId(spec);
-    if (isUnresolvedStudioModelDependency(dependencyId)) return undefined;
-    return (
-      (modelsQuery.data ?? []).find(
-        ({ modelCatalogId }) =>
-          modelCatalogId === dependencyId || modelCatalogId?.toLowerCase() === dependencyId
-      )?.modelCatalogId ?? undefined
-    );
-  }, [modelsQuery.data, spec]);
-  const modelRevisions = useSelfModelRevisions(selectedModelCatalogId, {
-    enabled: Boolean(selectedModelCatalogId)
-  });
-  const compatibleRevisions = useMemo(
-    () =>
-      (modelRevisions.data ?? []).filter(
-        ({ ingressProtocol }) => ingressProtocol === 'openai.chat'
-      ),
-    [modelRevisions.data]
-  );
   const [avatarUrl, setAvatarUrl] = useState(() => readStoredAvatar(resourceId));
   const [editor, setEditor] = useState<EditorDocument>();
   const [draftDirty, setDraftDirty] = useState(false);
@@ -1108,15 +1031,15 @@ function AuthoringWorkbench({
   const [pluginBindingErrors, setPluginBindingErrors] = useState<ReadonlyMap<string, string>>(
     new Map()
   );
-  const [assistantOpen, setAssistantOpen] = useState(false);
-  const [assistantInstruction, setAssistantInstruction] = useState('');
-  const [assistantProposal, setAssistantProposal] = useState<DraftAssistantProposal>();
-  const [assistantModels, setAssistantModels] = useState<GatewayModelView[]>([]);
-  const [assistantModelId, setAssistantModelId] = useState<string>();
-  const [assistantModelsLoading, setAssistantModelsLoading] = useState(false);
-  const [assistantGenerating, setAssistantGenerating] = useState(false);
-  const [assistantError, setAssistantError] = useState<string>();
-  const [assistantModelReload, setAssistantModelReload] = useState(0);
+  const [draftOpen, setDraftOpen] = useState(false);
+  const [draftInstruction, setDraftInstruction] = useState('');
+  const [draftProposal, setDraftProposal] = useState<WorkflowDraftProposal>();
+  const [draftModels, setDraftModels] = useState<GatewayModelView[]>([]);
+  const [draftModelId, setDraftModelId] = useState<string>();
+  const [draftModelsLoading, setDraftModelsLoading] = useState(false);
+  const [draftGenerating, setDraftGenerating] = useState(false);
+  const [draftError, setDraftError] = useState<string>();
+  const [draftModelReload, setDraftModelReload] = useState(0);
   const [subcanvasRootId, setSubcanvasRootId] = useState<string>();
   const [subcanvasPinnedNodeIds, setSubcanvasPinnedNodeIds] = useState<ReadonlySet<string>>(
     new Set()
@@ -1207,7 +1130,17 @@ function AuthoringWorkbench({
   }
 
   const hasUnsavedChanges = draftDirty || editorDirty || updateDraftPending || updateEditorPending;
-  const navigationBlocker = useBlocker(hasUnsavedChanges);
+  const desktopWindow = useDesktopWindow();
+  const navigationBlocker = useBlocker(
+    ({ nextLocation }) =>
+      hasUnsavedChanges &&
+      !desktopWindow?.preservesDestination(nextLocation.pathname, nextLocation.search)
+  );
+  useEffect(() => {
+    desktopWindow?.setCloseWarning(
+      hasUnsavedChanges ? '此窗口包含未保存的修改。关闭后这些修改会丢失。' : undefined
+    );
+  }, [desktopWindow, hasUnsavedChanges]);
   const hasAgentCallNodes = spec?.graph.nodes.some(({ kind }) => kind === 'AgentCall') ?? false;
   const hasSubWorkflowNodes = spec?.graph.nodes.some(({ kind }) => kind === 'SubWorkflow') ?? false;
   const callableAgentCandidates = useMemo(
@@ -1380,36 +1313,36 @@ function AuthoringWorkbench({
   ]);
 
   useEffect(() => {
-    if (!assistantOpen) return;
+    if (!draftOpen) return;
     let cancelled = false;
-    setAssistantModelsLoading(true);
-    setAssistantError(undefined);
+    setDraftModelsLoading(true);
+    setDraftError(undefined);
     void maasGatewayApi
       .listSelfModels()
       .then(({ data }) => {
         if (cancelled) return;
         const models = [...data].sort((left, right) => left.id.localeCompare(right.id));
-        setAssistantModels(models);
-        setAssistantModelId((current) =>
+        setDraftModels(models);
+        setDraftModelId((current) =>
           current && models.some(({ id }) => id === current) ? current : models[0]?.id
         );
         if (models.length === 0) {
-          setAssistantError('当前账号没有可用于草稿助手的已授权模型。');
+          setDraftError('当前账号没有可用于草稿建议的已授权模型。');
         }
       })
       .catch((error) => {
         if (cancelled) return;
-        setAssistantModels([]);
-        setAssistantModelId(undefined);
-        setAssistantError((error as Error).message || '加载已授权模型失败。');
+        setDraftModels([]);
+        setDraftModelId(undefined);
+        setDraftError((error as Error).message || '加载已授权模型失败。');
       })
       .finally(() => {
-        if (!cancelled) setAssistantModelsLoading(false);
+        if (!cancelled) setDraftModelsLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [assistantModelReload, assistantOpen]);
+  }, [draftModelReload, draftOpen]);
 
   useEffect(() => {
     if (!subcanvasRootId || !spec) return;
@@ -1470,11 +1403,7 @@ function AuthoringWorkbench({
   }, [conflict, draftDirty, draftQuery.data, spec, updateDraftPending]);
 
   const publishDeepLinkDependenciesLoading =
-    target.kind === 'agent' &&
-    (modelsQuery.isLoading ||
-      modelsQuery.isFetching ||
-      modelRevisions.isLoading ||
-      modelRevisions.isFetching);
+    target.kind === 'agent' && (modelsQuery.isLoading || modelsQuery.isFetching);
 
   useEffect(() => {
     if (searchParams.get('publish') !== '1' || !spec || publishDeepLinkDependenciesLoading) {
@@ -1601,6 +1530,7 @@ function AuthoringWorkbench({
     selectWorkflow: selectWorkflowWorkflow,
     selectWorkflowCompensation: selectWorkflowWorkflowCompensation,
     selectPlugin: selectWorkflowPlugin,
+    changeExtensionInputSchema,
     pairStructuredJoin,
     changeParallelBranches,
     changeDecisionBranches
@@ -1611,6 +1541,7 @@ function AuthoringWorkbench({
     selectWorkflow: selectWorkflowWorkflow,
     selectWorkflowCompensation: selectWorkflowWorkflowCompensation,
     selectPlugin: selectWorkflowPlugin,
+    changeExtensionInputSchema,
     pairStructuredJoin,
     changeParallelBranches,
     changeDecisionBranches
@@ -1684,6 +1615,9 @@ function AuthoringWorkbench({
       },
       onSelectPlugin: (nodeId, bindingId, operation) => {
         workflowResourceActionsRef.current.selectPlugin(nodeId, bindingId, operation);
+      },
+      onChangeExtensionInputSchema: (nodeId, schema) => {
+        return workflowResourceActionsRef.current.changeExtensionInputSchema(nodeId, schema);
       },
       onPairStructuredJoin: (sourceNodeId, joinNodeId) => {
         workflowResourceActionsRef.current.pairStructuredJoin(sourceNodeId, joinNodeId);
@@ -2228,11 +2162,10 @@ function AuthoringWorkbench({
       return next;
     });
     try {
-      const revisions = await selfModelsApi.listRevisions(model.modelCatalogId);
-      const compatibleRevision = revisions.data.find(
-        ({ ingressProtocol }) => ingressProtocol === 'openai.chat'
+      const compatibleRevision = await selfModelsApi.capturePublicationRevision(
+        model.modelCatalogId
       );
-      if (!compatibleRevision) {
+      if (compatibleRevision.ingressProtocol !== 'openai.chat') {
         throw new Error('该模型没有可用于工作流的 OpenAI Chat 通道');
       }
       const currentSpec = currentWorkflowSpec();
@@ -2361,6 +2294,20 @@ function AuthoringWorkbench({
     }
   }
 
+  function changeExtensionInputSchema(
+    nodeId: string,
+    schema: Parameters<typeof setWorkflowExtensionInputSchema>[2]
+  ) {
+    const current = currentWorkflowSpec();
+    const next = setWorkflowExtensionInputSchema(current, nodeId, schema);
+    recordUndoSnapshot(current);
+    specRef.current = next;
+    setSpec(next);
+    draftChangeSequence.current += 1;
+    setDraftDirty(true);
+    return next.graph.nodes.find(({ id }) => id === nodeId)?.inputs[0]?.schemaRef;
+  }
+
   function selectWorkflowPlugin(nodeId: string, bindingId: string, operation: string) {
     const resource = pluginResources.find((candidate) => candidate.bindingId === bindingId);
     if (!resource) {
@@ -2455,7 +2402,6 @@ function AuthoringWorkbench({
     force = false
   }: SaveDraftOptions = {}): Promise<SavedDraft> {
     let specToSave = specRef.current ?? activeSpec;
-    let modelPinRepaired = false;
     let employeeTriggerRepaired = false;
     let workflowEndBindingRepaired = false;
     let workflowResourceReferencesRepaired = false;
@@ -2463,12 +2409,7 @@ function AuthoringWorkbench({
       const agentSpec = requireAgentSpec(specToSave);
       const triggerReadySpec = ensureEmployeeCallableTrigger(agentSpec);
       employeeTriggerRepaired = triggerReadySpec !== agentSpec;
-      specToSave = reconcileConversationalModelPin(
-        triggerReadySpec,
-        modelsQuery.data ?? [],
-        compatibleRevisions[0]
-      );
-      modelPinRepaired = specToSave !== triggerReadySpec;
+      specToSave = triggerReadySpec;
     } else {
       const workflowSpec = requireWorkflowSpec(specToSave);
       const endBindingRepaired = ensureEndNodesBindWorkflowOutput(workflowSpec);
@@ -2479,7 +2420,6 @@ function AuthoringWorkbench({
     if (
       !force &&
       !draftDirty &&
-      !modelPinRepaired &&
       !employeeTriggerRepaired &&
       !workflowEndBindingRepaired &&
       !workflowResourceReferencesRepaired
@@ -2595,12 +2535,7 @@ function AuthoringWorkbench({
   function firstDesignIssue() {
     const currentSpec = specRef.current ?? activeSpec;
     if (currentSpec.kind === 'Agent') {
-      const readySpec = reconcileConversationalModelPin(
-        currentSpec,
-        modelsQuery.data ?? [],
-        compatibleRevisions[0]
-      );
-      const issue = validateAgentSpecDraft(readySpec).issues.find(
+      const issue = validateAgentSpecDraft(currentSpec).issues.find(
         ({ severity }) => severity === 'error'
       );
       return issue ? { domain: 'agent' as const, issue } : undefined;
@@ -2670,19 +2605,10 @@ function AuthoringWorkbench({
   requestRuntimeActionRef.current = requestRuntimeAction;
 
   function publishReadinessBlockers(purpose: 'publish' | 'debug' | 'version' = 'publish') {
-    const currentSpec = ensureEmployeeCallableTrigger(
-      reconcileConversationalModelPin(
-        currentAgentSpec(),
-        modelsQuery.data ?? [],
-        compatibleRevisions[0]
-      )
-    );
+    const currentSpec = ensureEmployeeCallableTrigger(currentAgentSpec());
     return collectPublishBlockers({
       spec: currentSpec,
       models: modelsQuery.data ?? [],
-      hasCompatibleModelRevision: compatibleRevisions.length > 0,
-      revisionsLoading: modelRevisions.isLoading || modelRevisions.isFetching,
-      revisionsError: modelRevisions.isError,
       purpose
     });
   }
@@ -2754,6 +2680,36 @@ function AuthoringWorkbench({
     });
   }
 
+  async function prepareWorkflowProductionCandidate() {
+    if (target.kind !== 'workflow') throw new Error('当前页面不是工作流工作区。');
+    const draft = await saveDraft({ announceSuccess: false });
+    const savedSpec = requireWorkflowSpec(draft.spec);
+    const sequence = draftChangeSequence.current;
+    const candidate = await workflowApi.createProductionCandidate(target.workflowId);
+    if (candidate.snapshot.behaviorDigest !== draft.digest)
+      throw new Error('工作流已变化，请保存最新内容后重新发布。');
+    if (savedSpec.pluginBindings.length) {
+      const [pluginResult, skillResult] = await Promise.all([
+        pluginsQuery.refetch(),
+        skillsQuery.refetch()
+      ]);
+      if (pluginResult.error || skillResult.error)
+        throw new Error('插件配置暂时无法校验，请稍后重试。');
+      const selections = buildPublishPluginProviderSelections(savedSpec, {
+        plugins: pluginResult.data ?? [],
+        skills: skillResult.data ?? []
+      });
+      await workflowApi.resolveCandidatePlugins(
+        target.workflowId,
+        candidate.candidate.id,
+        selections
+      );
+    }
+    if (draftChangeSequence.current !== sequence)
+      throw new Error('准备发布期间有新的修改，请保存后重新发布。');
+    return candidate;
+  }
+
   async function prepareWorkflowDebug() {
     if (target.kind !== 'workflow') {
       throw new Error('当前页面不是工作流工作区。');
@@ -2778,7 +2734,25 @@ function AuthoringWorkbench({
       setDraftDirty(true);
     }
     await saveDraft({ announceSuccess: false, force: repaired !== current });
-    return createWorkflowDebugSnapshot.mutateAsync(target.workflowId);
+    const snapshot = await createWorkflowDebugSnapshot.mutateAsync(target.workflowId);
+    if (!repaired.pluginBindings.length) return snapshot;
+    const [pluginResult, skillResult] = await Promise.all([
+      pluginsQuery.refetch(),
+      skillsQuery.refetch()
+    ]);
+    if (pluginResult.error || skillResult.error)
+      throw new Error('插件配置暂时无法校验，请稍后重试。');
+    const selections = buildPublishPluginProviderSelections(repaired, {
+      plugins: pluginResult.data ?? [],
+      skills: skillResult.data ?? []
+    });
+    const { candidate, snapshot: candidateSnapshot } = await workflowApi.createProductionCandidate(
+      target.workflowId
+    );
+    if (candidateSnapshot.behaviorDigest !== snapshot.behaviorDigest)
+      throw new Error('调试配置已变化，请重新运行。');
+    await workflowApi.resolveCandidatePlugins(target.workflowId, candidate.id, selections);
+    return { ...snapshot, candidateId: candidate.id };
   }
 
   async function reloadConflict() {
@@ -2876,42 +2850,42 @@ function AuthoringWorkbench({
     if (source === 'finder') setNodeFinderOpen(false);
   }
 
-  function closeAssistant() {
-    setAssistantOpen(false);
-    setAssistantInstruction('');
-    setAssistantProposal(undefined);
-    setAssistantError(undefined);
+  function closeDraft() {
+    setDraftOpen(false);
+    setDraftInstruction('');
+    setDraftProposal(undefined);
+    setDraftError(undefined);
   }
 
-  async function handleAssistantConfirm() {
-    if (assistantProposal) {
-      if (applySemanticCommands(assistantProposal.commands)) closeAssistant();
+  async function handleDraftConfirm() {
+    if (draftProposal) {
+      if (applySemanticCommands(draftProposal.commands)) closeDraft();
       return;
     }
-    if (!assistantInstruction.trim()) {
+    if (!draftInstruction.trim()) {
       message.warning('请描述希望修改的草稿内容');
       return;
     }
-    if (!assistantModelId) {
-      setAssistantError('请先选择一个当前租户已授权的模型。');
+    if (!draftModelId) {
+      setDraftError('请先选择一个当前租户已授权的模型。');
       return;
     }
-    setAssistantGenerating(true);
-    setAssistantError(undefined);
+    setDraftGenerating(true);
+    setDraftError(undefined);
     try {
       if (target.kind !== 'workflow') {
-        throw new Error('草稿助手只编辑工作流草稿。');
+        throw new Error('草稿建议只编辑工作流草稿。');
       }
-      const proposal = await requestDraftAssistantProposal({
+      const proposal = await requestWorkflowDraftProposal({
         spec: requireWorkflowSpec(activeSpec),
-        instruction: assistantInstruction,
-        model: assistantModelId
+        instruction: draftInstruction,
+        model: draftModelId
       });
-      setAssistantProposal(proposal);
+      setDraftProposal(proposal);
     } catch (error) {
-      setAssistantError((error as Error).message || '生成草稿建议失败。');
+      setDraftError((error as Error).message || '生成草稿建议失败。');
     } finally {
-      setAssistantGenerating(false);
+      setDraftGenerating(false);
     }
   }
 
@@ -3059,10 +3033,10 @@ function AuthoringWorkbench({
           ]
         : []),
     {
-      key: 'assistant',
-      label: 'AI 草稿助手',
+      key: 'draft',
+      label: '生成草稿建议',
       icon: <Sparkles size={15} />,
-      onClick: () => setAssistantOpen(true)
+      onClick: () => setDraftOpen(true)
     },
     ...(conversationalCompatible
       ? [
@@ -3659,6 +3633,17 @@ function AuthoringWorkbench({
             sandboxEnabled={requireAgentSpec(activeSpec).executionRequirements.sandbox === true}
             onClose={() => setReleaseOpen(false)}
             onPublish={publishCurrentAgent}
+            onUsePublished={
+              surface === 'market'
+                ? async (releaseId) => {
+                    await agentLifecycleApi.installRelease(target.agentId, releaseId);
+                    setReleaseOpen(false);
+                    navigate('/session', {
+                      state: { mentionAgent: { id: target.agentId, name: displayName } }
+                    });
+                  }
+                : undefined
+            }
           />
         </Suspense>
       ) : null}
@@ -3676,73 +3661,73 @@ function AuthoringWorkbench({
           <LazyWorkflowReleaseDrawer
             open={releaseOpen}
             workflowId={target.workflowId}
+            prepareCandidate={prepareWorkflowProductionCandidate}
             onClose={() => setReleaseOpen(false)}
           />
         </Suspense>
       ) : null}
       {target.kind === 'workflow' ? (
         <Modal
-          open={assistantOpen}
-          title="AI 草稿助手"
+          open={draftOpen}
+          title="生成草稿建议"
           width={screens.lg ? '40vw' : screens.md ? '56vw' : '92vw'}
-          okText={assistantProposal ? '应用到草稿' : '生成建议'}
+          okText={draftProposal ? '应用到草稿' : '生成建议'}
           cancelText="取消"
-          confirmLoading={assistantGenerating}
+          confirmLoading={draftGenerating}
           okButtonProps={{
             disabled:
-              !assistantProposal &&
-              (assistantModelsLoading || !assistantModelId || !assistantInstruction.trim())
+              !draftProposal && (draftModelsLoading || !draftModelId || !draftInstruction.trim())
           }}
-          onCancel={closeAssistant}
-          onOk={() => void handleAssistantConfirm()}
+          onCancel={closeDraft}
+          onOk={() => void handleDraftConfirm()}
         >
-          <div className="agent-workbench-assistant-body">
+          <div className="agent-workbench-draft-body">
             <Form layout="vertical" requiredMark={false}>
               <Form.Item label="已授权模型">
                 <Select
-                  value={assistantModelId}
-                  loading={assistantModelsLoading}
-                  disabled={assistantGenerating || Boolean(assistantProposal)}
+                  value={draftModelId}
+                  loading={draftModelsLoading}
+                  disabled={draftGenerating || Boolean(draftProposal)}
                   placeholder="选择已授权模型"
                   showSearch={{ optionFilterProp: 'label' }}
-                  options={assistantModels.map((model) => ({
+                  options={draftModels.map((model) => ({
                     value: model.id,
                     label: model.id
                   }))}
                   onChange={(value) => {
-                    setAssistantModelId(value);
-                    setAssistantProposal(undefined);
-                    setAssistantError(undefined);
+                    setDraftModelId(value);
+                    setDraftProposal(undefined);
+                    setDraftError(undefined);
                   }}
                 />
               </Form.Item>
               <Form.Item label="构建要求">
                 <TextArea
-                  value={assistantInstruction}
-                  disabled={assistantGenerating || Boolean(assistantProposal)}
+                  value={draftInstruction}
+                  disabled={draftGenerating || Boolean(draftProposal)}
                   autoSize={{ minRows: 5, maxRows: 10 }}
                   maxLength={4_000}
                   showCount
                   placeholder="例如：增加一个条件分支节点判断用户意图，再分别为不同意图连接大模型调用或知识检索节点"
                   onChange={(event) => {
-                    setAssistantInstruction(event.target.value);
-                    setAssistantProposal(undefined);
-                    setAssistantError(undefined);
+                    setDraftInstruction(event.target.value);
+                    setDraftProposal(undefined);
+                    setDraftError(undefined);
                   }}
                 />
               </Form.Item>
             </Form>
-            {assistantError ? (
+            {draftError ? (
               <Alert
                 type="error"
                 showIcon
                 title="草稿建议不可用"
-                description={assistantError}
+                description={draftError}
                 action={
-                  !assistantGenerating ? (
+                  !draftGenerating ? (
                     <Button
                       size="small"
-                      onClick={() => setAssistantModelReload((current) => current + 1)}
+                      onClick={() => setDraftModelReload((current) => current + 1)}
                     >
                       重新加载模型
                     </Button>
@@ -3750,16 +3735,16 @@ function AuthoringWorkbench({
                 }
               />
             ) : null}
-            {assistantProposal ? (
+            {draftProposal ? (
               <Alert
                 type="success"
                 showIcon
                 title="待确认的草稿变更"
                 description={
                   <div>
-                    <Paragraph>{assistantProposal.summary}</Paragraph>
+                    <Paragraph>{draftProposal.summary}</Paragraph>
                     <ul>
-                      {assistantProposal.changes.map((change, index) => (
+                      {draftProposal.changes.map((change, index) => (
                         <li key={`${index}:${change}`}>{change}</li>
                       ))}
                     </ul>

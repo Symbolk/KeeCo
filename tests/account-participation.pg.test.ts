@@ -1,0 +1,401 @@
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { existsSync } from 'node:fs';
+import { cp, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { resolve } from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import { describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
+import { configSchema, loadConfig } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
+import { AccountParticipationService, PgIdentityStore, hashPassword } from '@keeco/identity';
+import { buildApp } from '../apps/api/src/app.js';
+
+const databaseConfig = resolve('.local/test-database.yaml');
+const describePg = existsSync(databaseConfig) ? describe : describe.skip;
+function cookieOf(response: { headers: Record<string, unknown> }): string {
+  const value = response.headers['set-cookie'];
+  const cookie = (Array.isArray(value) ? value[0] : value) as string | undefined;
+  if (!cookie) throw new Error('Expected authenticated session');
+  return cookie.split(';')[0]!;
+}
+
+describePg('account participation with real authentication and PostgreSQL', () => {
+  it('uses one session for personal and approved enterprise work, then leaves without losing personal models', async () => {
+    const loaded = await loadConfig(databaseConfig);
+    if (!loaded.database) throw new Error('Integration database is not configured');
+    const schema = `account_context_${randomBytes(8).toString('hex')}`;
+    const database = { ...loaded.database, schema };
+    const pool = createPool(database, () => {});
+    let app: FastifyInstance | undefined;
+    let socket: WebSocket | undefined;
+    try {
+      await migrate(pool, resolve('migrations'), schema);
+      const identities = new PgIdentityStore(pool);
+      await identities.createUser({
+        id: 'enterprise-admin',
+        tenantId: 'enterprise',
+        email: 'admin@example.test',
+        displayName: 'Admin',
+        roles: ['tenant_admin'],
+        passwordHash: await hashPassword('admin-password-123')
+      });
+      const config = configSchema.parse({
+        database,
+        runtime: { tenantId: 'enterprise' },
+        logging: { level: 'silent' },
+        secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
+      });
+      app = (await buildApp(config)).app;
+      const registration = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/register',
+        payload: { email: 'person@example.test', password: 'person-password-123' }
+      });
+      expect(registration.statusCode).toBe(201);
+      const person = { cookie: cookieOf(registration) };
+      const login = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        payload: { email: 'admin@example.test', password: 'admin-password-123' }
+      });
+      expect(login.statusCode).toBe(200);
+      const admin = { cookie: cookieOf(login) };
+      const initial = await app.inject({ url: '/api/v1/account/contexts', headers: person });
+      expect(initial.statusCode).toBe(200);
+      expect(initial.json().contexts).toHaveLength(1);
+      const personalId = initial.json().contexts[0].id as string;
+
+      const provider = await app.inject({
+        method: 'POST',
+        url: '/api/v1/model-providers?scope=own',
+        headers: person,
+        payload: {
+          providerKey: 'personal',
+          name: 'My model',
+          baseUrl: 'https://example.invalid/v1',
+          apiKey: 'fixture-only-key'
+        }
+      });
+      expect(provider.statusCode).toBe(201);
+      expect(provider.json().data.ownerUserId).toBe(personalId);
+      const issued = await app.inject({
+        method: 'POST',
+        url: '/api/v1/enterprise-codes',
+        headers: admin,
+        payload: { label: 'Join' }
+      });
+      expect(issued.statusCode).toBe(201);
+      const redeemed = await Promise.all(
+        [0, 1].map(() =>
+          app!.inject({
+            method: 'POST',
+            url: '/api/v1/enterprise-codes/redeem',
+            headers: person,
+            payload: { code: issued.json().code }
+          })
+        )
+      );
+      expect(redeemed.map((response) => response.statusCode).sort()).toEqual([201, 409]);
+      const contexts = (
+        await app.inject({ url: '/api/v1/account/contexts', headers: person })
+      ).json();
+      expect(contexts.accountId).toBe(initial.json().accountId);
+      const joined = contexts.contexts.find(
+        (item: { tenantId: string }) => item.tenantId === 'enterprise'
+      );
+      expect(joined).toMatchObject({ state: 'invited', kind: 'organization' });
+      const enterprise = { ...person, 'x-keeco-context': joined.id as string };
+      expect(
+        (await app.inject({ url: '/api/v1/models/available', headers: enterprise })).json().error
+          .code
+      ).toBe('context_pending');
+      const activated = await app.inject({
+        method: 'POST',
+        url: `/api/v1/users/restore?id=${joined.id}`,
+        headers: admin
+      });
+      expect(activated.statusCode).toBe(200);
+
+      const sharedProvider = await app.inject({
+        method: 'POST',
+        url: '/api/v1/model-providers',
+        headers: admin,
+        payload: {
+          providerKey: 'company',
+          name: 'Company model',
+          baseUrl: 'https://example.invalid/v1'
+        }
+      });
+      expect(sharedProvider.statusCode).toBe(201);
+      const sharedModel = await app.inject({
+        method: 'POST',
+        url: '/api/v1/models',
+        headers: admin,
+        payload: {
+          providerId: sharedProvider.json().data.id,
+          modelId: 'enterprise-model',
+          upstreamModelId: 'upstream',
+          displayName: 'Enterprise'
+        }
+      });
+      expect(sharedModel.statusCode).toBe(201);
+      const [personalRead, enterpriseRead] = await Promise.all([
+        app.inject({ url: '/api/v1/model-providers?scope=own', headers: person }),
+        app.inject({ url: '/api/v1/models/available', headers: enterprise })
+      ]);
+      expect(personalRead.json().data).toMatchObject([
+        { id: provider.json().data.id, ownerUserId: personalId }
+      ]);
+      expect(enterpriseRead.json().data).toMatchObject([{ modelId: 'enterprise-model' }]);
+      // The personal administrator role cannot become an enterprise administrator.
+      expect(
+        (await app.inject({ url: '/api/v1/model-providers', headers: enterprise })).statusCode
+      ).toBe(403);
+      expect(
+        (
+          await app.inject({
+            url: '/api/v1/models/available',
+            headers: { ...person, 'x-keeco-context': 'enterprise-admin' }
+          })
+        ).statusCode
+      ).toBe(403);
+      expect(
+        (
+          await app.inject({
+            url: `/api/v1/models/available?workContextId=${joined.id}`,
+            headers: person
+          })
+        ).statusCode
+      ).toBe(200);
+      expect(
+        (
+          await app.inject({
+            url: `/api/v1/models/available?workContextId=${personalId}`,
+            headers: enterprise
+          })
+        ).statusCode
+      ).toBe(403);
+
+      for (const query of ['', `${joined.id}&workContextId=${joined.id}`]) {
+        expect(
+          (
+            await app.inject({
+              url: `/api/v1/models/available?workContextId=${query}`,
+              headers: enterprise
+            })
+          ).statusCode
+        ).toBe(403);
+      }
+      await pool.query("UPDATE identity_tenants SET status='suspended' WHERE id='enterprise'");
+      expect(
+        (await app.inject({ url: '/api/v1/models/available', headers: enterprise })).statusCode
+      ).toBe(403);
+      expect(
+        (await app.inject({ url: '/api/v1/models/available', headers: person })).statusCode
+      ).toBe(200);
+      await pool.query("UPDATE identity_tenants SET status='active' WHERE id='enterprise'");
+      await pool.query("UPDATE identity_accounts SET status='disabled' WHERE id=$1", [
+        initial.json().accountId
+      ]);
+      for (const headers of [person, enterprise]) {
+        expect((await app.inject({ url: '/api/v1/models/available', headers })).statusCode).toBe(
+          401
+        );
+      }
+      await pool.query("UPDATE identity_accounts SET status='active' WHERE id=$1", [
+        initial.json().accountId
+      ]);
+      await pool.query("UPDATE identity_tenants SET sso_required=true WHERE id='enterprise'");
+      expect(
+        (await app.inject({ url: '/api/v1/models/available', headers: enterprise })).json().error
+          .code
+      ).toBe('enterprise_authentication_required');
+      expect(
+        (await app.inject({ url: '/api/v1/model-providers?scope=own', headers: person })).statusCode
+      ).toBe(200);
+      await pool.query("UPDATE identity_tenants SET sso_required=false WHERE id='enterprise'");
+      await app.listen({ host: '127.0.0.1', port: 0 });
+      const address = app.server.address();
+      if (!address || typeof address === 'string') throw new Error('Expected TCP address');
+      socket = new WebSocket(
+        `ws://127.0.0.1:${address.port}/api/self/v1/collaboration-runtime-channel`,
+        'tlaic.collaboration-runtime.v1',
+        { headers: enterprise }
+      );
+      await once(socket, 'open');
+      const socketClosed = once(socket, 'close');
+      const left = await app.inject({
+        method: 'POST',
+        url: '/api/v1/account/contexts/leave',
+        headers: person,
+        payload: { contextId: joined.id }
+      });
+      expect(left.statusCode).toBe(200);
+      socket.send(
+        JSON.stringify({
+          version: 1,
+          kind: 'command',
+          type: 'collaboration.subscribe',
+          id: 'after-leave',
+          scope: 'collaboration',
+          collaborationId: 'irrelevant-after-revocation',
+          sentAt: new Date().toISOString(),
+          payload: { afterSequence: 0 }
+        })
+      );
+      const abort = setTimeout(() => socket?.terminate(), 3000);
+      try {
+        expect((await socketClosed)[0]).toBe(1008);
+      } finally {
+        clearTimeout(abort);
+      }
+      expect(
+        (await app.inject({ url: '/api/v1/models/available', headers: enterprise })).statusCode
+      ).toBe(403);
+      // Restoring the historical tenant row cannot silently rejoin an account
+      // or resurrect worker liveness after the membership was explicitly left.
+      await pool.query("UPDATE identity_users SET status='active' WHERE id=$1", [joined.id]);
+      expect(await identities.isAccountSubjectActive(joined.id)).toBe(false);
+      expect(
+        (await app.inject({ url: '/api/v1/models/available', headers: enterprise })).statusCode
+      ).toBe(403);
+      const final = await app.inject({ url: '/api/v1/model-providers?scope=own', headers: person });
+      expect(final.statusCode).toBe(200);
+      expect(final.json().data).toMatchObject([{ id: provider.json().data.id }]);
+      const audit = await pool.query(
+        "SELECT actor_user_id,actor_kind,actor_subject_id FROM identity_audit_log WHERE action='account.context.leave'"
+      );
+      expect(audit.rows).toEqual([
+        { actor_user_id: null, actor_kind: 'account', actor_subject_id: initial.json().accountId }
+      ]);
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: '/api/v1/account/contexts/leave',
+            headers: person,
+            payload: { contextId: personalId }
+          })
+        ).statusCode
+      ).toBe(409);
+
+      // Matching an existing email never establishes a participation link.
+      await identities.createUser({
+        id: 'same-email',
+        tenantId: 'separate-company',
+        email: 'person@example.test',
+        displayName: 'Someone',
+        roles: ['member'],
+        passwordHash: await hashPassword('another-password-123')
+      });
+      const service = new AccountParticipationService(pool);
+      await identities.createUser({
+        id: 'disabled-admin',
+        tenantId: 'enterprise',
+        email: 'disabled@example.test',
+        displayName: 'Disabled administrator',
+        roles: ['tenant_admin'],
+        passwordHash: 'unusable:fixture'
+      });
+      await pool.query(
+        "UPDATE identity_accounts SET status='disabled' WHERE id=(SELECT account_id FROM identity_account_memberships WHERE user_id='disabled-admin')"
+      );
+      await expect(service.leave('enterprise-admin', 'enterprise-admin')).rejects.toMatchObject({
+        code: 'last_administrator'
+      });
+      await expect(service.resolve(personalId, 'same-email')).rejects.toMatchObject({
+        code: 'context_unavailable'
+      });
+      expect((await service.list(personalId)).contexts).toHaveLength(2);
+    } finally {
+      socket?.terminate();
+      try {
+        await app?.close();
+      } finally {
+        try {
+          await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        } finally {
+          await pool.end();
+        }
+      }
+    }
+  }, 60_000);
+
+  it('backfills independent accounts without rewriting old subjects, passwords or sessions', async () => {
+    const loaded = await loadConfig(databaseConfig);
+    if (!loaded.database) throw new Error('Integration database is not configured');
+    const schema = `account_backfill_${randomBytes(8).toString('hex')}`;
+    const pool = createPool({ ...loaded.database, schema }, () => {});
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-account-backfill-'));
+    try {
+      for (const name of await readdir(resolve('migrations'))) {
+        if (/^\d{4}_.*\.sql$/.test(name) && name < '0079')
+          await cp(resolve('migrations', name), join(directory, name));
+      }
+      await migrate(pool, directory, schema);
+      const identities = new PgIdentityStore(pool);
+      for (const tenantId of ['one', 'two'])
+        await identities.createUser({
+          id: `old-${tenantId}`,
+          tenantId,
+          email: 'same@example.test',
+          displayName: tenantId,
+          roles: ['member'],
+          passwordHash: 'opaque-legacy-hash'
+        });
+      await identities.createSession({
+        id: 'old-session',
+        userId: 'old-one',
+        tenantId: 'one',
+        tokenHash: 'opaque-token-hash',
+        rememberMe: false,
+        expiresAt: '2030-01-01T00:00:00Z',
+        ip: null,
+        userAgent: null
+      });
+      const before = await pool.query('SELECT * FROM identity_users ORDER BY id');
+      const sessionBefore = await pool.query('SELECT * FROM identity_sessions ORDER BY id');
+      await migrate(pool, resolve('migrations'), schema, {
+        allowUuidV7DataRewrite: true,
+        allowRuntimeIdentityRename: true
+      });
+      expect((await pool.query('SELECT * FROM identity_users ORDER BY id')).rows).toEqual(
+        before.rows
+      );
+      expect((await pool.query('SELECT * FROM identity_sessions ORDER BY id')).rows).toEqual(
+        sessionBefore.rows
+      );
+      const service = new AccountParticipationService(pool);
+      const first = await service.list('old-one');
+      const second = await service.list('old-two');
+      expect(first.accountId).not.toBe(second.accountId);
+      expect(first.contexts.map((item) => item.id)).toEqual(['old-one']);
+      await expect(service.resolve('old-one', 'old-two')).rejects.toMatchObject({
+        code: 'context_unavailable'
+      });
+      expect(await migrate(pool, resolve('migrations'), schema)).toEqual([]);
+      // A deleted subject ID may be reused by an import. It must not recover
+      // the old account or fail because that account's metadata still exists.
+      await pool.query("DELETE FROM identity_users WHERE id='old-two'");
+      await identities.createUser({
+        id: 'old-two',
+        tenantId: 'two',
+        email: 'replacement@example.test',
+        displayName: 'Replacement',
+        roles: ['member'],
+        passwordHash: 'opaque-new-hash'
+      });
+      expect((await service.list('old-two')).accountId).not.toBe(second.accountId);
+    } finally {
+      try {
+        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      } finally {
+        await pool.end();
+        await rm(directory, { recursive: true, force: true });
+      }
+    }
+  }, 60_000);
+});

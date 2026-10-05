@@ -118,7 +118,7 @@ describe('AgentDebugConversationRuntime', () => {
       prompt: '追问',
       history: [
         { role: 'user', content: '第一问' },
-        { role: 'assistant', content: 'answer:execution-1' }
+        { role: 'agent', content: 'answer:execution-1' }
       ],
       signal: new AbortController().signal,
       onActivity: (value) => secondActivities.push(value)

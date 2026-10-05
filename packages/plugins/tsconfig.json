@@ -1,0 +1,56 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../skills"
+    },
+    {
+      "path": "../agent-context"
+    },
+    {
+      "path": "../automation"
+    },
+    {
+      "path": "../conversion"
+    },
+    {
+      "path": "../harness"
+    },
+    {
+      "path": "../identity"
+    },
+    {
+      "path": "../memory"
+    },
+    {
+      "path": "../memory-workbench"
+    },
+    {
+      "path": "../model-gateway"
+    },
+    {
+      "path": "../monitor"
+    },
+    {
+      "path": "../office"
+    },
+    {
+      "path": "../tags"
+    },
+    {
+      "path": "../websearch"
+    },
+    {
+      "path": "../cordis"
+    },
+    {
+      "path": "../cordis-plugin-loader"
+    }
+  ]
+}

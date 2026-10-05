@@ -1,9 +1,9 @@
-import { Service, type Context, type Plugin } from 'cordis';
+import { Service, type Context, type Plugin } from '@keeco/cordis';
 import type { GatewayApiKeyStore } from './port.js';
 import { GatewayKeyService, type GatewayKeyServiceOptions } from './service.js';
 import { GovernedGatewayKeyService, type GovernedGatewayKeyServiceDeps } from './governed.js';
 
-declare module 'cordis' {
+declare module '@keeco/cordis' {
   interface Context {
     gatewayKeys: GatewayKeyServiceHost;
     gatewayGovernedKeys: GovernedGatewayKeyServiceHost;

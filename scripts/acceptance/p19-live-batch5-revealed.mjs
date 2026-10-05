@@ -74,7 +74,9 @@ for (const path of [
   '/api/v1/automation-tasks/update'
 ]) {
   const refused = await call('POST', path, cookie, {});
-  if (refused.status !== 501) fail(`${path}: ${refused.status} (501 by design)`);
+  if (refused.status === 501)
+    fail(`${path}: business migration incomplete (501); error-contract behavior is not acceptance`);
+  else fail(`${path}: business write/readback assertions must be implemented before acceptance`);
 }
 
 // ---- websearch admin surface (now discovery-visible)

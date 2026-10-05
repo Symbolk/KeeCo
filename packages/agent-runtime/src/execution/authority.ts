@@ -1,5 +1,11 @@
 import type { RunSubmit } from '@keeco/contracts';
+import { createHash } from 'node:crypto';
 import { runBudgetSchema } from '@keeco/contracts';
+import { verifyGraphPlan } from '../graph/plan.js';
+import type { GraphPlan } from '../graph/plan-types.js';
+import { stableJSON } from '../graph/snapshot.js';
+import { GRAPH_BINDING_VERSION, modelForBoundCall, type BoundGraph } from './graph-binding.js';
+import { compileGenerationParameters } from './providers/generation-parameters.js';
 import type {
   DispatchRevalidation,
   DispatchRefusal,
@@ -17,21 +23,51 @@ import {
 import type {
   BoundAgent,
   BoundModel,
+  BoundPlugin,
   BoundSkill,
   BoundTool,
   ServiceScopeCeiling,
   TargetRequirements
 } from './binding.js';
-import type { SubmissionResolver, DispatchRevalidator } from './resolver.js';
+import type {
+  SubmissionResolver,
+  DispatchRevalidator,
+  AgentSubmissionReference,
+  ModelSubmissionReference
+} from './resolver.js';
 import { DEFAULT_RUN_BUDGET } from '../service.js';
+import {
+  ModelParameterError,
+  parameterProfileOf,
+  parameterProfileDigest,
+  resolveModelParameters,
+  requestedModelParameters
+} from './providers/parameters.js';
+import { matchesAgentSelection, matchesModelSelection } from './resolver.js';
 import {
   MODEL_CAPABILITY_ID,
   PLUGIN_CAPABILITY_PREFIX,
   admissibleCapabilityTarget,
   pluginCapabilityId,
-  type ExecutionTarget
+  type ExecutionTarget,
+  type ToolCapability
 } from './target.js';
+import { PluginExecutionTarget } from './plugin-target.js';
 import type { DispatchClaim, RunScope } from '../store/port.js';
+
+function declaredPluginOperations(capability: {
+  readonly inputSchema?: Record<string, unknown>;
+}): readonly string[] | null {
+  const properties = capability.inputSchema?.['properties'];
+  if (typeof properties !== 'object' || properties === null || Array.isArray(properties))
+    return null;
+  const operation = (properties as Record<string, unknown>)['operation'];
+  if (typeof operation !== 'object' || operation === null || Array.isArray(operation)) return null;
+  const values = (operation as Record<string, unknown>)['enum'];
+  return Array.isArray(values) && values.every((value) => typeof value === 'string')
+    ? values
+    : null;
+}
 
 /**
  * E01 production execution-binding authority — the DOMAIN admission compiler
@@ -118,10 +154,21 @@ export interface ServiceAccountLivenessAuthority {
  * structural shapes directly.
  */
 export interface ReleaseSpecView {
+  /** Server-proven published instruction bytes; never Session/user reference text. */
+  readonly instructions?: { readonly system: string };
   readonly executionRequirements: {
     readonly networkPolicy: string;
-    readonly deploymentTarget: string;
-    readonly sandboxProvider: string;
+    readonly deploymentTarget?: string;
+    readonly sandboxProvider?: string;
+    /**
+     * Graph definitions (P14/F06) carry their own wall-clock and node-run
+     * budgets plus an optional sandbox pin. graphPins compares this view
+     * byte-for-byte against the sealed plan's definition, so a producer over
+     * a graph spec must project them verbatim — never a filtered subset.
+     */
+    readonly maxWallTimeSeconds?: number;
+    readonly maxNodeRuns?: number;
+    readonly sandbox?: boolean;
   };
   readonly pluginBindings: readonly {
     readonly id: string;
@@ -136,8 +183,12 @@ export interface ReleaseSpecView {
 }
 
 export interface ReleaseConfigurationView {
-  /** Dependency id → catalog model selected by the durable closure. */
-  readonly models: readonly { readonly dependencyId: string; readonly modelId: string }[];
+  /** Exact non-secret route semantics selected by the durable release closure. */
+  readonly models: readonly (ResolvedModelView & {
+    readonly dependencyId: string;
+    readonly modelId: string;
+    readonly revisionDigest: string;
+  })[];
   /** Dependency id → pinned skill revision (agent-platform dependency pin). */
   readonly skills: readonly {
     readonly dependencyId: string;
@@ -148,12 +199,23 @@ export interface ReleaseConfigurationView {
   readonly plugins: readonly {
     readonly dependencyId: string;
     readonly pluginKey: string;
+    /** Exact candidate resolution; optional only for historical release views. */
+    readonly resolutionDigest?: string;
     readonly definitionRevisionDigest: string;
     readonly allowedOperations: readonly string[];
+    /** Exact provider/source closure selected by candidate resolution. */
+    readonly provider?: NonNullable<BoundPlugin['provider']>;
   }[];
 }
 
 export interface InstalledReleaseView {
+  /** Only supplied after the owning domain verifies a versioned graph artifact. */
+  readonly graph?: {
+    readonly plan: GraphPlan;
+    readonly artifactRevisionDigest: string;
+    /** Verified artifact runtime placement, distinct from workload container settings. */
+    readonly runtimeRequirements: TargetRequirements;
+  };
   readonly installation: {
     readonly id: string;
     readonly version: number;
@@ -209,6 +271,7 @@ export class ModelAuthorityError extends Error {
 
 /** The non-secret semantics of one authorized model resolution. */
 export interface ResolvedModelView {
+  readonly protocolCapabilities?: unknown;
   readonly modelCatalogId: string;
   readonly routeId: string;
   readonly providerId: string;
@@ -226,7 +289,9 @@ export interface ModelAuthority {
   /** Resolves and authorizes one identifier for a principal. */
   resolveAuthorized(
     principal: { tenantId: string; userId: string },
-    identifier: string
+    identifier: string,
+    /** When sealed, select this exact catalog row; never retry by name. */
+    catalogId?: string
   ): Promise<ResolvedModelView>;
   /** The principal's default model identifier, or null when none resolves. */
   defaultIdentifier(principal: { tenantId: string; userId: string }): Promise<string | null>;
@@ -239,9 +304,17 @@ export interface ModelAuthority {
  * contentDigest — recomputed by the adapter from the stored manifest.
  */
 export interface SkillRevisionView {
+  /** Identity and content of the owning domain's exact publication reference. */
+  readonly publicationDigest?: string | null;
   readonly skillId: string;
   readonly status: string;
   readonly revoked: boolean;
+  /**
+   * B07/V92: the owning SKILL record's lifecycle status ('active' /
+   * 'archived'), when the authority reports it. Archiving withdraws the
+   * skill from NEW seals; existing sealed pins are frozen (bytes + source).
+   */
+  readonly skillStatus?: string;
   readonly sourceDigest: string;
   readonly manifestDigest: string | null;
   readonly entryContentDigest: string | null;
@@ -273,9 +346,44 @@ export interface SkillAuthority {
   getInstruction(
     tenantId: string,
     revisionId: string,
-    /** E01 round-7: dispatch-time cancellation, relayed to the byte read. */
-    context?: { signal?: AbortSignal }
+    /**
+     * E01 round-7: dispatch-time cancellation, relayed to the byte read.
+     * B07/V92: `pinned` names a SEALED pin's digests — the read then serves
+     * the frozen bytes of a since-revoked revision (revocation is a flag
+     * flip; the digest equality is the freeze proof) instead of refusing.
+     */
+    context?: {
+      signal?: AbortSignal;
+      pinned?: { manifestDigest: string; entryContentDigest: string };
+    }
   ): Promise<SkillInstructionView>;
+}
+
+/**
+ * Best-effort skill-use telemetry backed by REAL execution evidence (§7.5 of
+ * the 2026-10-01 Skill Hub handoff). 'read' fires when verified instruction
+ * bytes are served into a run's dispatch assembly; 'applied' fires when the
+ * sealed pin is accepted into that assembly — the ledger's run row (which
+ * persists the pin) is the adoption evidence, so a fact never precedes its
+ * proof. Facts are emitted AFTER the underlying operation succeeded and are
+ * fire-and-forget: a recorder failure (including a thrown error) must never
+ * affect admission or dispatch, which is why the authority swallows it.
+ */
+/** One use fact — named so inline recorders (worker/app composition) can be
+ *  explicitly typed where no contextual type reaches them. */
+export interface SkillUseFact {
+  readonly useKind: 'read' | 'applied';
+  readonly tenantId: string;
+  readonly principal: { readonly kind: 'user' | 'service'; readonly id: string } | null;
+  readonly runId: string | null;
+  readonly skillId: string;
+  readonly revisionId: string;
+  readonly manifestDigest: string | null;
+  readonly entryContentDigest: string | null;
+}
+
+export interface SkillUseRecorder {
+  record(fact: SkillUseFact): Promise<void>;
 }
 
 export interface PluginInstallationView {
@@ -318,10 +426,28 @@ export interface ExecutionBindingAuthorityDeps {
   readonly model: ModelAuthority | null;
   /** Skill revision reads; null = pinned-skill runs refuse. */
   readonly skills: SkillAuthority | null;
+  /**
+   * Optional skill-use recorder (hub use facts). Absent = no telemetry; the
+   * authority never depends on it for admission decisions.
+   */
+  readonly skillUses?: SkillUseRecorder | null;
   /** Plugin installation reads; null = plugin-backed runs refuse. */
   readonly plugins: PluginAuthority | null;
+  /** Server-owned native selection resolver; no wire-supplied binding facts are trusted. */
+  readonly sessionPlugins?: (
+    principal: ExecutionPrincipal,
+    selections: readonly import('@keeco/contracts').SessionPluginSelection[]
+  ) => Promise<readonly BoundTool[]>;
+
   /** The SAME target instances the dispatcher executes on. */
   readonly targets: readonly ExecutionTarget[];
+  /**
+   * B03: publication identity of the harness generation backing an
+   * installation, read from the instance associations when the composition
+   * provides the mapping; absent = the publication fact is not sealed
+   * (historical shape), never guessed.
+   */
+  readonly pluginPublicationOf?: (installationId: string) => Promise<string | undefined>;
   readonly scope: RunScope;
 }
 
@@ -346,13 +472,32 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
   constructor(private readonly deps: ExecutionBindingAuthorityDeps) {}
 
   async resolveForSubmission(input: {
+    readonly plugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
+    readonly skills?: readonly { skillId: string; revisionId: string }[];
     readonly submission: RunSubmit;
     readonly principal: ExecutionPrincipal | null;
     readonly scope: RunScope;
-    readonly agent: { agentId: string; installationId: string } | null;
+    readonly agent: AgentSubmissionReference | null;
     readonly existing: ExecutionBinding | null;
+    readonly model?: ModelSubmissionReference;
   }): Promise<SubmissionResolution> {
     const { submission, principal, scope, agent, existing } = input;
+    let requestedParameters:
+      import('./providers/parameters.js').ModelParameterSelections | undefined;
+    try {
+      requestedParameters = requestedModelParameters(submission);
+    } catch {
+      return refuse('model_parameters_invalid', 'model execution preferences are invalid');
+    }
+    const selected =
+      input.model ??
+      (submission.modelPreference ? { identifier: submission.modelPreference } : null);
+    if (
+      input.model &&
+      submission.modelPreference &&
+      input.model.identifier !== submission.modelPreference
+    )
+      return refuse('model_route_drift', 'model choice differs from the server-owned selection');
     if (!principal)
       return refuse('principal_missing', 'runs execute only under a server-derived principal');
     if (principal.tenantId !== scope.tenantId || principal.workspaceId !== scope.workspaceId)
@@ -367,6 +512,36 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (existing) {
       const inheritance = this.inheritanceRefusal(existing, principal, scope, agent);
       if (inheritance) return inheritance;
+      if (selected && !matchesModelSelection(existing.model, selected))
+        return refuse('model_route_drift', 'a continuation cannot change its accepted model');
+      for (const selection of input.skills ?? []) {
+        const pinned = existing.skills.find((skill) => skill.skillId === selection.skillId);
+        if (!pinned || pinned.revisionId !== selection.revisionId)
+          return refuse(
+            'skill_selection_unauthorized',
+            'a continuation cannot expand or change its sealed skills'
+          );
+      }
+      if (
+        requestedParameters &&
+        Object.entries(requestedParameters).some(
+          ([key, value]) => existing.model?.parameters?.[key] !== value
+        )
+      )
+        return refuse(
+          'model_parameters_invalid',
+          'a continuation cannot change its accepted parameters'
+        );
+      if (submission.modelParameterProfileRevision !== undefined) {
+        const refreshed = await this.modelFact(
+          principal,
+          existing.model?.identifier ?? null,
+          existing.model?.modelCatalogId,
+          requestedParameters,
+          submission.modelParameterProfileRevision
+        );
+        if (!refreshed.ok) return refreshed;
+      }
       const verified = await this.verifyBindingFacts(existing, null);
       return verified.ok ? { ok: true, binding: existing } : verified;
     }
@@ -386,18 +561,30 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       deploymentTarget: null,
       sandboxProvider: null
     };
-    let releaseModelIdentifier: string | null = null;
+    let releaseModel: ReleaseConfigurationView['models'][number] | null = null;
+    let graphRelease: InstalledReleaseView | null = null;
     let releaseSkills: BoundSkill[] = [];
     let releaseTools: BoundTool[] = [];
     if (agent) {
       const release = await this.resolveRelease(scope, agent);
       if (!release.ok) return release;
       boundAgent = release.agent;
+      const drift = this.expectedAgentRefusal(boundAgent, agent);
+      if (drift) return drift;
       targetRequirements = release.requirements;
-      releaseModelIdentifier = release.modelIdentifier;
+      releaseModel = release.model;
+      graphRelease = release.graphRelease;
       releaseSkills = release.skills;
       releaseTools = release.tools;
     }
+
+    // Installed-agent publications own their skill pins; a submission may
+    // never add its own on top (mirrors the plugin-selection refusal).
+    if (agent && input.skills?.length)
+      return refuse(
+        'skill_selection_unauthorized',
+        'an installed agent publication controls its own skills; a request may not add skill pins'
+      );
 
     // E01 round-5: the SEALED tool facts are the run's entire tool surface —
     // for installed-agent runs exactly what the published configuration
@@ -413,22 +600,122 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           'unknown_capability',
           `requested tool(s) ${widened.join(', ')} are not part of the installed release's authorized configuration; refusing instead of widening the published tool surface`
         );
+      if (submission.tools !== undefined) {
+        const requested = new Set(submission.tools);
+        sealedTools = releaseTools.filter((tool) => requested.has(tool.capability));
+      }
     } else {
       const tools = this.toolFacts(submission.tools ?? [], targetRequirements);
       if (!tools.ok) return tools;
       sealedTools = tools.tools;
+      if (input.plugins?.length) {
+        if (!this.deps.sessionPlugins)
+          return refuse('missing_service', 'Native session plugin resolver unavailable');
+        try {
+          const selected = await this.deps.sessionPlugins(principal, input.plugins);
+          if (new Set(selected.map((t) => t.capability)).size !== selected.length)
+            return refuse('unknown_capability', 'Duplicate plugin selections');
+          sealedTools = [...sealedTools, ...selected];
+        } catch {
+          return refuse('plugin_operation_revoked', 'Selected plugin changed or is unavailable');
+        }
+      }
     }
 
-    const model = await this.modelFact(principal, releaseModelIdentifier);
+    if (graphRelease) {
+      if (
+        selected ||
+        Object.keys(requestedParameters ?? {}).length ||
+        submission.modelParameterProfileRevision
+      )
+        return refuse(
+          'model_not_authorized',
+          'Graph model choices are fixed by their node dependencies; a global model override is not applicable'
+        );
+      const graph = await this.graphFact(graphRelease, principal);
+      if (!graph.ok) return graph;
+      try {
+        return {
+          ok: true,
+          binding: buildExecutionBinding({
+            principal,
+            agent: boundAgent,
+            model: null,
+            graph: graph.graph,
+            tools: sealedTools,
+            skills: releaseSkills,
+            budget: runBudgetSchema.parse({ ...DEFAULT_RUN_BUDGET, ...(submission.budget ?? {}) }),
+            targetRequirements,
+            compilerVersion: BINDING_COMPILER_VERSION
+          })
+        };
+      } catch {
+        return refuse('missing_service', 'Graph execution binding could not be constructed');
+      }
+    }
+
+    if (
+      releaseModel &&
+      selected &&
+      selected.identifier !== releaseModel.modelId &&
+      selected.identifier !== releaseModel.modelCatalogId
+    )
+      return refuse('model_not_authorized', 'model choice is outside the installed publication');
+    const model = await this.modelFact(
+      principal,
+      releaseModel?.modelId ?? selected?.identifier ?? null,
+      releaseModel?.modelCatalogId ?? selected?.expected?.modelCatalogId,
+      selected?.parameters ?? requestedParameters,
+      selected?.parameterProfileRevision ?? submission.modelParameterProfileRevision
+    );
     if (!model.ok) return model;
+    if (
+      submission.modelParameterProfileRevision !== undefined &&
+      submission.modelParameterProfileRevision !== model.model.parameterProfileRevision
+    )
+      return refuse(
+        'model_parameter_profile_drift',
+        'parameter revision differs from the server-owned selection'
+      );
+    if (
+      requestedParameters &&
+      Object.entries(requestedParameters).some(
+        ([key, value]) => model.model.parameters?.[key] !== value
+      )
+    )
+      return refuse(
+        'model_parameters_invalid',
+        'parameters differ from the server-owned selection'
+      );
+    if (selected && !matchesModelSelection(model.model, selected))
+      return refuse('model_route_drift', 'model no longer matches the reviewed selection');
+    if (
+      releaseModel &&
+      model.model?.semanticDigest !==
+        modelSemanticDigest({ ...releaseModel, identifier: releaseModel.modelId })
+    ) {
+      return refuse(
+        'model_route_drift',
+        'model route/provider semantics no longer match the published configuration; publish a new revision instead of rerouting'
+      );
+    }
 
     try {
+      // Session input skill selection: free runs seal exactly the explicitly
+      // selected (and just-verified) revisions; installed-agent runs already
+      // refused the combination above — the publication owns their skills.
+      let sealedSkills = releaseSkills;
+      if (!agent && input.skills?.length) {
+        const selected = await this.selectedSkills(input.skills, principal);
+        if (!selected.ok) return selected;
+        sealedSkills = selected.skills;
+      }
       const binding = buildExecutionBinding({
         principal,
         agent: boundAgent,
         model: model.model,
         tools: sealedTools,
-        skills: releaseSkills,
+        skills: sealedSkills,
         // Same merge the run ledger will enforce (DEFAULT_RUN_BUDGET is the
         // shared constant) so the sealed budget equals the accepted budget.
         budget: runBudgetSchema.parse({
@@ -456,6 +743,11 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         'missing_binding',
         'claimed run carries no execution binding; dispatch refused'
       );
+    try {
+      modelForBoundCall(binding, claim.call, claim.command.capabilityId, claim.run.id);
+    } catch {
+      return refuse('binding_digest_drift', 'Graph call does not match a sealed model node');
+    }
     return this.verifyBindingFacts(binding, claim.command.capabilityId);
   }
 
@@ -471,7 +763,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     binding: ExecutionBinding,
     principal: ExecutionPrincipal,
     scope: RunScope,
-    agent: { agentId: string; installationId: string } | null
+    agent: AgentSubmissionReference | null
   ): FactRefusal | null {
     if (
       binding.principal.tenantId !== principal.tenantId ||
@@ -493,6 +785,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       );
     const sealed = binding.agent;
     if (agent) {
+      const drift = this.expectedAgentRefusal(sealed, agent);
+      if (drift) return drift;
       if (
         !sealed ||
         sealed.agentId !== agent.agentId ||
@@ -506,6 +800,20 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       return refuse(
         'agent_pin_drift',
         'the sealed binding pins an agent but the continuation declares none'
+      );
+    return null;
+  }
+
+  private expectedAgentRefusal(
+    agent: BoundAgent | null,
+    selected: AgentSubmissionReference
+  ): FactRefusal | null {
+    const expected = selected.expected;
+    if (!expected) return null;
+    if (!matchesAgentSelection(agent, selected))
+      return refuse(
+        'agent_pin_drift',
+        'The publication changed after selection; confirm a new plan instead of substituting its execution configuration'
       );
     return null;
   }
@@ -654,7 +962,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         readonly ok: true;
         readonly agent: BoundAgent;
         readonly requirements: TargetRequirements;
-        readonly modelIdentifier: string | null;
+        readonly model: ReleaseConfigurationView['models'][number] | null;
+        readonly graphRelease: InstalledReleaseView | null;
         readonly skills: BoundSkill[];
         readonly tools: BoundTool[];
       }
@@ -680,23 +989,28 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       );
 
     const spec = release.spec;
-    const requirements: TargetRequirements = {
+    const requirements: TargetRequirements = release.graph?.runtimeRequirements ?? {
       networkPolicy: spec.executionRequirements.networkPolicy,
-      deploymentTarget: spec.executionRequirements.deploymentTarget,
+      deploymentTarget: spec.executionRequirements.deploymentTarget ?? null,
       sandboxProvider:
         spec.executionRequirements.sandboxProvider === ''
           ? null
-          : spec.executionRequirements.sandboxProvider
+          : (spec.executionRequirements.sandboxProvider ?? null)
     };
     const modelDeps = spec.dependencyRequirements.filter((dep) => dep.kind === 'model');
     const skillDeps = spec.dependencyRequirements.filter((dep) => dep.kind === 'skill');
+    if (spec.dependencyRequirements.some((dep) => dep.kind === 'agent'))
+      return refuse(
+        'missing_service',
+        'Agent dependency execution is not implemented; refusing instead of ignoring the declared dependency'
+      );
     const pluginDeps = spec.dependencyRequirements.filter((dep) => dep.kind === 'plugin');
 
-    let modelIdentifier: string | null = null;
-    if (modelDeps.length > 0) {
+    let model: ReleaseConfigurationView['models'][number] | null = null;
+    if (modelDeps.length > 0 && !release.graph) {
       const resolved = await this.releaseModelIdentifier(modelDeps, release.configuration);
       if (!resolved.ok) return resolved;
-      modelIdentifier = resolved.identifier;
+      model = resolved.model;
     }
     const skills = await this.releaseSkills(skillDeps, release.configuration, scope.tenantId);
     if (!skills.ok) return skills;
@@ -725,9 +1039,131 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         compilerVersion: release.candidate.compilerVersion
       },
       requirements,
-      modelIdentifier,
+      model,
+      graphRelease: release.graph ? release : null,
       skills: skills.skills,
       tools: tools.tools
+    };
+  }
+
+  private graphPins(release: InstalledReleaseView): {
+    plan: GraphPlan;
+    artifactRevisionDigest: string;
+    pins: ReleaseConfigurationView['models'];
+    nodes: BoundGraph['nodes'];
+  } {
+    if (!release.graph) throw new Error('Graph artifact unavailable');
+    const plan = verifyGraphPlan(release.graph.plan);
+    const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+    const withoutArtifact = (deps: ReleaseSpecView['dependencyRequirements']) =>
+      [...deps].filter((dep) => dep.kind !== 'artifact').sort((a, b) => order(a.id, b.id));
+    if (
+      stableJSON(withoutArtifact(plan.definition.dependencyRequirements)) !==
+        stableJSON(withoutArtifact(release.spec.dependencyRequirements)) ||
+      stableJSON(plan.definition.executionRequirements) !==
+        stableJSON(release.spec.executionRequirements) ||
+      stableJSON(plan.definition.pluginBindings) !== stableJSON(release.spec.pluginBindings)
+    )
+      throw new Error('Graph plan does not match its publication');
+    const dependencies = plan.definition.dependencyRequirements.filter(
+      (dep) => dep.kind === 'model'
+    );
+    const models = release.configuration?.models ?? [];
+    if (
+      models.length !== dependencies.length ||
+      new Set(models.map((pin) => pin.dependencyId)).size !== models.length
+    )
+      throw new Error('Graph model configuration is incomplete or ambiguous');
+    const pins = dependencies
+      .map((dep) => {
+        const pin = models.find((model) => model.dependencyId === dep.id);
+        if (!pin || pin.revisionDigest !== dep.revisionDigest)
+          throw new Error('Graph model revision is not resolved');
+        return pin;
+      })
+      .sort((a, b) => order(a.dependencyId, b.dependencyId));
+    const nodes = plan.nodes
+      .flatMap(({ node }) => {
+        const dependencyId =
+          node.kind === 'ModelCall'
+            ? node.config.modelCall.modelDependencyId
+            : node.kind === 'AgentStep'
+              ? node.config.agentStep.modelDependencyId
+              : node.kind === 'IntentDetector'
+                ? node.config.intentDetector.modelDependencyId
+                : null;
+        const parameters =
+          node.kind === 'ModelCall'
+            ? node.config.modelCall.parameters
+            : node.kind === 'AgentStep'
+              ? node.config.agentStep.parameters
+              : undefined;
+        return dependencyId
+          ? [
+              {
+                nodeId: node.id,
+                dependencyId,
+                ...(parameters && Object.keys(parameters).length
+                  ? { parameters: structuredClone(parameters) }
+                  : {})
+              }
+            ]
+          : [];
+      })
+      .sort((a, b) => order(a.nodeId, b.nodeId));
+    return { plan, pins, nodes, artifactRevisionDigest: release.graph.artifactRevisionDigest };
+  }
+
+  private async graphFact(
+    release: InstalledReleaseView,
+    principal: ExecutionPrincipal
+  ): Promise<FactRefusal | { ok: true; graph: BoundGraph }> {
+    let description: ReturnType<ExecutionBindingAuthority['graphPins']>;
+    try {
+      description = this.graphPins(release);
+    } catch {
+      return refuse(
+        'missing_service',
+        'Graph artifact and model dependency closure are not verifiable'
+      );
+    }
+    const models: BoundGraph['models'][number][] = [];
+    for (const pin of description.pins) {
+      const result = await this.modelFact(principal, pin.modelId, pin.modelCatalogId);
+      if (!result.ok) return result;
+      if (result.model.semanticDigest !== modelSemanticDigest({ ...pin, identifier: pin.modelId }))
+        return refuse('model_route_drift', 'Graph model no longer matches its published route');
+      models.push({
+        dependencyId: pin.dependencyId,
+        revisionDigest: pin.revisionDigest,
+        model: result.model
+      });
+    }
+    try {
+      for (const node of description.nodes) {
+        if (node.parameters)
+          compileGenerationParameters(
+            models.find((pin) => pin.dependencyId === node.dependencyId)!.model.routeProtocol,
+            node.parameters,
+            {}
+          );
+      }
+    } catch (error) {
+      return refuse(
+        'model_parameters_invalid',
+        error instanceof Error ? error.message : '模型生成参数无效。'
+      );
+    }
+    return {
+      ok: true,
+      graph: {
+        version: GRAPH_BINDING_VERSION,
+        planDigest: description.plan.digest,
+        definitionDigest: description.plan.definitionDigest,
+        artifactRevisionDigest: description.artifactRevisionDigest,
+        models,
+        nodes: description.nodes
+      }
     };
   }
 
@@ -739,20 +1175,30 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
   private async releaseModelIdentifier(
     modelDeps: readonly { id: string; kind: string; revisionDigest: string }[],
     configuration: ReleaseConfigurationView | null
-  ): Promise<FactRefusal | { readonly ok: true; readonly identifier: string }> {
+  ): Promise<
+    FactRefusal | { readonly ok: true; readonly model: ReleaseConfigurationView['models'][number] }
+  > {
     if (!configuration)
       return refuse(
         'missing_service',
         'the release declares model dependencies but has no resolved configuration; run refused instead of using a default model'
       );
+    // This executor has one language-model slot. Never silently ignore other
+    // declared model dependencies or accept ambiguous duplicate pins.
+    if (modelDeps.length !== 1 || configuration.models.length > 1) {
+      return refuse(
+        'missing_service',
+        `the published configuration must resolve exactly one model; dependencies: ${modelDeps.map((dep) => dep.id).join(', ') || '(none)'}, resolved entries: ${configuration.models.length}`
+      );
+    }
     const dep = modelDeps[0]!;
     const entry = configuration.models.find((model) => model.dependencyId === dep.id);
-    if (!entry)
+    if (!entry || entry.revisionDigest !== dep.revisionDigest)
       return refuse(
         'missing_service',
         `model dependency ${dep.id} has no resolved configuration entry; run refused`
       );
-    return { ok: true, identifier: entry.modelId };
+    return { ok: true, model: entry };
   }
 
   /**
@@ -792,6 +1238,17 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       }
       const refusal = this.skillViewRefusal(view);
       if (refusal) return refusal;
+      // Historical closures already sealed the exact revision ID alongside
+      // its canonical manifest digest. Preserve them only when those actual
+      // bytes still verify below; never accept an arbitrary legacy digest.
+      if (
+        view.publicationDigest !== dep.revisionDigest &&
+        view.manifestDigest !== dep.revisionDigest
+      )
+        return refuse(
+          'skill_revoked',
+          `skill revision ${entry.revisionId} does not match the published dependency identity and content`
+        );
       // E01 round-5: metadata 'ready' is NOT executed-ready — the entry bytes
       // must actually load and digest-match before the pin is sealed, so a
       // run accepted here can always be assembled later.
@@ -814,17 +1271,71 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     return { ok: true, skills: pins };
   }
 
-  /** View-level skill refusal shared by submission and revalidation. */
+  /** View-level skill refusal for NEW seals (submission and fresh resolution). */
   private skillViewRefusal(view: SkillRevisionView): FactRefusal | null {
     if (view.revoked) return refuse('skill_revoked', 'the skill revision was revoked');
     if (view.status !== 'ready')
       return refuse('skill_bytes_missing', 'the skill revision is not resolved');
+    // B07/V92: archiving withdraws the skill from NEW seals — an archived
+    // skill contributes nothing to runs that have not sealed yet.
+    if (view.skillStatus !== undefined && view.skillStatus !== 'active')
+      return refuse('skill_revoked', 'the owning skill is archived; new pins are refused');
     if (view.entryContentDigest === null || view.manifestDigest === null)
       return refuse(
         'skill_bytes_missing',
         'the skill revision has no verifiable entry content digest; refusing instead of executing unverified bytes'
       );
     return null;
+  }
+
+  /**
+   * Session input skill selection: each explicit {skillId, revisionId} is
+   * re-verified against the skills authority — the revision must exist,
+   * belong to the named skill, be live/ready, and its entry bytes must load
+   * and digest-match before the pin is sealed (the same E01 round-5
+   * guarantee the release path enforces). An id alone grants nothing.
+   */
+  private async selectedSkills(
+    selections: readonly { skillId: string; revisionId: string }[],
+    principal: ExecutionPrincipal
+  ): Promise<FactRefusal | { readonly ok: true; readonly skills: BoundSkill[] }> {
+    if (!this.deps.skills)
+      return refuse(
+        'missing_service',
+        'skill authority unavailable; pinned-skill runs are refused'
+      );
+    const pins: BoundSkill[] = [];
+    for (const selection of selections) {
+      let view: SkillRevisionView;
+      try {
+        view = await this.deps.skills.getRevision(principal.tenantId, selection.revisionId);
+      } catch {
+        return refuse('skill_revoked', `skill revision ${selection.revisionId} no longer exists`);
+      }
+      if (view.skillId !== selection.skillId)
+        return refuse(
+          'skill_selection_unauthorized',
+          `skill revision ${selection.revisionId} does not belong to the selected skill`
+        );
+      const refusal = this.skillViewRefusal(view);
+      if (refusal) return refusal;
+      const loaded = await this.loadInstruction(
+        this.deps.skills,
+        principal.tenantId,
+        selection.revisionId,
+        view.manifestDigest,
+        view.entryContentDigest
+      );
+      if (!loaded.ok) return loaded;
+      pins.push({
+        skillId: view.skillId,
+        revisionId: selection.revisionId,
+        revisionSourceDigest: view.sourceDigest,
+        manifestDigest: view.manifestDigest,
+        entryContentDigest: view.entryContentDigest
+      });
+    }
+    return { ok: true, skills: pins };
   }
 
   /**
@@ -840,7 +1351,11 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     revisionId: string,
     manifestDigest: string | null,
     entryContentDigest: string | null,
-    context?: { signal?: AbortSignal }
+    context?: {
+      signal?: AbortSignal;
+      /** B07/V92: sealed pin digests — the read serves the frozen bytes. */
+      pinned?: { manifestDigest: string; entryContentDigest: string };
+    }
   ): Promise<{ readonly ok: true; readonly instruction: SkillInstructionView } | FactRefusal> {
     let instruction: SkillInstructionView;
     try {
@@ -921,6 +1436,14 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           'missing_service',
           `plugin dependency ${dep.id} has no matching resolved revision; run refused`
         );
+      if (
+        resolution.provider &&
+        resolution.provider.definitionRevisionDigest !== resolution.definitionRevisionDigest
+      )
+        return refuse(
+          'plugin_operation_revoked',
+          `plugin dependency ${dep.id} carries a provider for a different definition revision; run refused`
+        );
       const excess = binding.operations.filter(
         (operation) => !resolution.allowedOperations.includes(operation)
       );
@@ -929,20 +1452,33 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           'plugin_operation_revoked',
           `plugin binding ${binding.id} declares operations outside the resolved grant (${excess.join('/')})`
         );
-      const pkg = packages.find((entry) => entry.packageKey === resolution.pluginKey);
+      const exactPackageProvider = resolution.provider?.kind === 'package';
+      const installation = exactPackageProvider
+        ? installations.find((entry) => entry.id === resolution.provider?.sourceId)
+        : undefined;
+      const pkg = exactPackageProvider
+        ? packages.find((entry) => entry.id === installation?.packageId)
+        : packages.find((entry) => entry.packageKey === resolution.pluginKey);
       if (!pkg || pkg.status === 'withdrawn')
         return refuse(
           'plugin_operation_revoked',
           `plugin ${resolution.pluginKey} has no live package; run refused`
         );
-      const installation = installations.find(
-        (entry) =>
-          entry.packageId === pkg.id &&
-          entry.revokedAt === null &&
-          entry.desiredState === 'enabled' &&
-          entry.observedState === 'active'
-      );
-      if (!installation)
+      const liveInstallation =
+        installation ??
+        installations.find(
+          (entry) =>
+            entry.packageId === pkg.id &&
+            entry.revokedAt === null &&
+            entry.desiredState === 'enabled' &&
+            entry.observedState === 'active'
+        );
+      if (
+        !liveInstallation ||
+        liveInstallation.revokedAt !== null ||
+        liveInstallation.desiredState !== 'enabled' ||
+        liveInstallation.observedState !== 'active'
+      )
         return refuse(
           'plugin_operation_revoked',
           `plugin ${resolution.pluginKey} has no live enabled installation; run refused`
@@ -960,17 +1496,39 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           'unknown_capability',
           `plugin ${resolution.pluginKey} requires capability ${capability} but no execution target satisfying the binding requirements declares it; run refused`
         );
+      const publication = this.deps.pluginPublicationOf
+        ? await this.deps.pluginPublicationOf(liveInstallation.id)
+        : undefined;
+      const declaredOperations = declaredPluginOperations(admissible.capability);
+      const unavailable = binding.operations.filter(
+        (operation) => !declaredOperations?.includes(operation)
+      );
+      if (!declaredOperations || unavailable.length > 0)
+        return refuse(
+          'plugin_operation_revoked',
+          `plugin ${resolution.pluginKey} no longer exposes the resolved operations ${unavailable.join('/') || '(unknown)'}; run refused`
+        );
       tools.push({
         capability,
         capabilityVersion: admissible.capability.version,
         plugin: {
-          installationId: installation.id,
-          installationControlVersion: installation.controlVersion,
+          installationId: liveInstallation.id,
+          installationControlVersion: liveInstallation.controlVersion,
+          ...(resolution.resolutionDigest !== undefined
+            ? { resolutionDigest: resolution.resolutionDigest }
+            : {}),
           packageKey: pkg.packageKey,
           packageVersion: pkg.version,
-          packageDigest: pkg.digest
+          packageDigest: pkg.digest,
+          ...(resolution.provider ? { provider: structuredClone(resolution.provider) } : {})
         },
-        operations: [...binding.operations]
+        operations: [...binding.operations],
+        // B03 sealed executor facts: the live registry's epoch pins the exact
+        // instance dispatch resolves; the schema digest pins the accepted
+        // input shape; the publication pins the generation backing the
+        // installation (when the composition provides the mapping).
+        ...executorSealFacts(this.deps.targets, admissible.capability),
+        ...(publication ? { publicationId: publication } : {})
       });
     }
     return { ok: true, tools };
@@ -1041,6 +1599,34 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (release.candidate.behaviorDigest !== pinned.behaviorDigest)
       mismatches.push('behaviorDigest');
     if (release.decision.id !== pinned.decisionId) mismatches.push('decision');
+    if (binding.graph) {
+      try {
+        const graph = this.graphPins(release);
+        if (
+          stableJSON(release.graph!.runtimeRequirements) !==
+            stableJSON(binding.targetRequirements) ||
+          graph.plan.digest !== binding.graph.planDigest ||
+          graph.plan.definitionDigest !== binding.graph.definitionDigest ||
+          graph.artifactRevisionDigest !== binding.graph.artifactRevisionDigest ||
+          stableJSON(graph.nodes) !== stableJSON(binding.graph.nodes) ||
+          graph.pins.length !== binding.graph.models.length ||
+          graph.pins.some((pin) => {
+            const sealed = binding.graph!.models.find(
+              (entry) => entry.dependencyId === pin.dependencyId
+            );
+            return (
+              !sealed ||
+              sealed.revisionDigest !== pin.revisionDigest ||
+              sealed.model.semanticDigest !==
+                modelSemanticDigest({ ...pin, identifier: pin.modelId })
+            );
+          })
+        )
+          mismatches.push('graph');
+      } catch {
+        mismatches.push('graph');
+      }
+    } else if (release.graph) mismatches.push('graph');
     if (mismatches.length > 0)
       return {
         refusal: refuse(
@@ -1065,7 +1651,10 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
    */
   private async modelFact(
     principal: ExecutionPrincipal,
-    releaseModelIdentifier: string | null
+    releaseModelIdentifier: string | null,
+    catalogId?: string,
+    parameters?: import('./providers/parameters.js').ModelParameterSelections,
+    expectedRevision?: string
   ): Promise<{ readonly ok: true; readonly model: BoundModel } | FactRefusal> {
     if (!this.deps.model)
       return refuse(
@@ -1086,42 +1675,67 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         'model_unavailable',
         'no enabled default model resolves for this principal; runs are refused rather than unbound'
       );
-    const resolved = await this.resolveModelFact(this.deps.model, subject, identifier);
+    const resolved = await this.resolveModelFact(
+      this.deps.model,
+      subject,
+      identifier,
+      catalogId,
+      parameters,
+      expectedRevision
+    );
     if (!resolved.ok) return resolved;
     return { ok: true, model: resolved.model };
   }
 
   /** Re-resolves the pinned identifier and compares SEMANTIC digests. */
   private async modelDriftRefusal(binding: ExecutionBinding): Promise<FactRefusal | null> {
-    const pinned = binding.model;
-    if (!pinned) return null;
-    if (!this.deps.model)
-      return refuse(
-        'missing_service',
-        'model authority unavailable; a pinned model run cannot be verified and is refused'
+    const pins = binding.graph
+      ? binding.graph.models.map((entry) => entry.model)
+      : binding.model
+        ? [binding.model]
+        : [];
+    for (const pinned of pins) {
+      if (!this.deps.model)
+        return refuse(
+          'missing_service',
+          'model authority unavailable; a pinned model run cannot be verified and is refused'
+        );
+      const subject = {
+        tenantId: binding.principal.tenantId,
+        userId: binding.principal.subject.id
+      };
+      const resolved = await this.resolveModelFact(
+        this.deps.model,
+        subject,
+        pinned.identifier,
+        pinned.modelCatalogId
       );
-    const subject = {
-      tenantId: binding.principal.tenantId,
-      userId: binding.principal.subject.id
-    };
-    const resolved = await this.resolveModelFact(this.deps.model, subject, pinned.identifier);
-    if (!resolved.ok) return resolved;
-    if (resolved.model.semanticDigest !== pinned.semanticDigest)
-      return refuse(
-        'model_route_drift',
-        `model ${pinned.identifier} now resolves to different route/provider semantics than the sealed binding; refusing instead of rerouting`
-      );
+      if (!resolved.ok) return resolved;
+      if (resolved.model.semanticDigest !== pinned.semanticDigest)
+        return refuse(
+          'model_route_drift',
+          `model ${pinned.identifier} now resolves to different route/provider semantics than the sealed binding; refusing instead of rerouting`
+        );
+      if (resolved.model.parameterProfileDigest !== pinned.parameterProfileDigest)
+        return refuse(
+          'model_parameter_profile_drift',
+          'model parameter profile changed after admission'
+        );
+    }
     return null;
   }
 
   private async resolveModelFact(
     authority: ModelAuthority,
     subject: { tenantId: string; userId: string },
-    identifier: string
+    identifier: string,
+    catalogId?: string,
+    parameters?: import('./providers/parameters.js').ModelParameterSelections,
+    expectedRevision?: string
   ): Promise<{ readonly ok: true; readonly model: BoundModel } | FactRefusal> {
     let view: ResolvedModelView;
     try {
-      view = await authority.resolveAuthorized(subject, identifier);
+      view = await authority.resolveAuthorized(subject, identifier, catalogId);
     } catch (error) {
       if (error instanceof ModelAuthorityError) {
         if (error.code === 'model_not_authorized')
@@ -1143,7 +1757,29 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       upstreamModelId: view.upstreamModelId,
       providerBaseUrl: view.providerBaseUrl
     };
-    return { ok: true, model: { ...fact, semanticDigest: modelSemanticDigest(fact) } };
+    try {
+      const profile = parameterProfileOf(view.routeProtocol, view.protocolCapabilities);
+      const values = resolveModelParameters(profile, parameters, expectedRevision);
+      return {
+        ok: true,
+        model: {
+          ...fact,
+          semanticDigest: modelSemanticDigest(fact),
+          ...(profile
+            ? {
+                parameterProfileDigest: parameterProfileDigest(profile)!,
+                parameterProfileRevision: profile.revision,
+                parameters: values
+              }
+            : {})
+        }
+      };
+    } catch (error) {
+      return refuse(
+        error instanceof ModelParameterError ? error.code : 'model_parameters_invalid',
+        'model parameter profile or selections are invalid'
+      );
+    }
   }
 
   // -- tools / skills / plugins (wire + dispatch) -----------------------------
@@ -1187,6 +1823,16 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
   }
 
   /** Pinned skill revisions must still be live, ready and digest-identical. */
+  /**
+   * B07/V92 freeze-the-pin: a sealed binding necessarily predates any later
+   * revocation or archive of its pinned revisions, and the pin holds FIXED
+   * bytes and source. Revalidation proves the freeze — the same revision
+   * must still exist and still carry the SEALED digests. A later `revoked`
+   * flag or archived skill does not unpin it; NEW seals (releaseSkills →
+   * skillViewRefusal) refuse those states instead. Only drift from the
+   * sealed digests, a lost revision identity, or bytes that can no longer
+   * be produced refuse here.
+   */
   private async skillsRefusal(binding: ExecutionBinding): Promise<FactRefusal | null> {
     if (binding.skills.length === 0) return null;
     if (!this.deps.skills)
@@ -1199,12 +1845,18 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       try {
         view = await this.deps.skills.getRevision(binding.principal.tenantId, pinned.revisionId);
       } catch {
-        return refuse('skill_revoked', `skill revision ${pinned.revisionId} no longer exists`);
+        // The pinned bytes can no longer even be produced — that is missing
+        // bytes, not an unpinning.
+        return refuse(
+          'skill_bytes_missing',
+          `skill revision ${pinned.revisionId} no longer exists; the pinned bytes cannot be produced`
+        );
       }
-      if (view.skillId !== pinned.skillId || view.revoked)
-        return refuse('skill_revoked', `skill revision ${pinned.revisionId} was revoked`);
-      const content = this.skillViewRefusal(view);
-      if (content) return content;
+      if (view.skillId !== pinned.skillId)
+        return refuse(
+          'skill_revoked',
+          `skill revision ${pinned.revisionId} no longer matches the sealed skill identity`
+        );
       if (
         view.sourceDigest !== pinned.revisionSourceDigest ||
         view.manifestDigest !== pinned.manifestDigest ||
@@ -1248,6 +1900,25 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     } catch {
       return refuse('missing_service', 'plugin authority failed; call refused (fail closed)');
     }
+    if (!release) {
+      if (!this.deps.sessionPlugins || pinned.some((t) => !t.plugin))
+        return refuse('plugin_operation_revoked', 'Free-run plugin authority unavailable');
+      try {
+        const live = await this.deps.sessionPlugins(
+          binding.principal,
+          pinned.map((t) => ({
+            installationId: t.plugin!.installationId,
+            controlVersion: t.plugin!.installationControlVersion,
+            operations: [...t.operations]
+          }))
+        );
+        if (stableJSON(live) !== stableJSON(pinned))
+          return refuse('plugin_operation_revoked', 'Native session plugin binding changed');
+      } catch {
+        return refuse('plugin_operation_revoked', 'Native session plugin grant revoked');
+      }
+      return null;
+    }
     for (const tool of pinned) {
       const pin = tool.plugin;
       if (pin) {
@@ -1279,12 +1950,40 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         const narrowed = tool.operations.filter(
           (operation) => !grant?.allowedOperations.includes(operation)
         );
-        if (!grant || narrowed.length > 0)
+        const providerDrift =
+          pin?.provider !== undefined &&
+          (!grant?.provider || stableJSON(grant.provider) !== stableJSON(pin.provider));
+        const resolutionDrift =
+          pin?.resolutionDigest !== undefined && grant?.resolutionDigest !== pin.resolutionDigest;
+        if (!grant || narrowed.length > 0 || providerDrift || resolutionDrift)
           return refuse(
             'plugin_operation_revoked',
             !grant
               ? `plugin ${pluginKey} no longer has a resolved operation grant; call refused`
-              : `plugin ${pluginKey} operations ${narrowed.join('/')} are outside the current grant; call refused instead of executing revoked operations`
+              : resolutionDrift
+                ? `plugin ${pluginKey} no longer matches the sealed candidate resolution; call refused`
+                : providerDrift
+                  ? `plugin ${pluginKey} no longer matches the sealed provider revision; call refused`
+                  : `plugin ${pluginKey} operations ${narrowed.join('/')} are outside the current grant; call refused instead of executing revoked operations`
+          );
+        const admissible = admissibleCapabilityTarget(
+          this.deps.targets,
+          tool.capability,
+          binding.targetRequirements
+        );
+        if (!admissible?.capability || admissible.capability.version !== tool.capabilityVersion)
+          return refuse(
+            'plugin_operation_revoked',
+            `plugin ${pluginKey} no longer has the execution target version sealed by this run; call refused`
+          );
+        const declaredOperations = declaredPluginOperations(admissible.capability);
+        const unavailable = tool.operations.filter(
+          (operation) => !declaredOperations?.includes(operation)
+        );
+        if (!declaredOperations || unavailable.length > 0)
+          return refuse(
+            'plugin_operation_revoked',
+            `plugin ${pluginKey} no longer exposes the sealed operations ${unavailable.join('/') || '(unknown)'}; call refused`
           );
       }
     }
@@ -1303,32 +2002,97 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
    */
   async instructionsFor(
     binding: ExecutionBinding,
-    context?: { signal?: AbortSignal }
+    context?: { signal?: AbortSignal; runId?: string }
   ): Promise<
     | { readonly ok: true; readonly instructions: readonly { revisionId: string; text: string }[] }
     | { readonly ok: false; readonly reason: SubmissionRefusal; readonly message: string }
   > {
-    if (binding.skills.length === 0) return { ok: true, instructions: [] };
+    const instructions: { revisionId: string; text: string }[] = [];
+    if (binding.agent) {
+      const checked = await this.agentPinRefusal(binding);
+      if (checked.refusal) return checked.refusal;
+      const published = checked.release?.spec.instructions;
+      if (!published)
+        return {
+          ok: false,
+          reason: 'missing_service',
+          message:
+            'Published agent instructions unavailable; pinned run cannot assemble instructions'
+        };
+      if (published.system.trim())
+        instructions.push({ revisionId: binding.agent.revisionId, text: published.system });
+    }
+    if (binding.skills.length === 0) return { ok: true, instructions };
     if (!this.deps.skills)
       return {
         ok: false,
         reason: 'missing_service',
         message: 'skill authority unavailable; skill-pinned run cannot assemble instructions'
       };
-    const instructions: { revisionId: string; text: string }[] = [];
     for (const pinned of binding.skills) {
+      // A seal without content digests cannot PROVE frozen bytes (B07/V92
+      // requires digest equality); the seal path itself verifies digests
+      // before pinning, so reaching here with null means a legacy or corrupt
+      // binding — refuse rather than assemble unprovable content.
+      if (pinned.manifestDigest === null || pinned.entryContentDigest === null)
+        return {
+          ok: false,
+          reason: 'skill_bytes_missing',
+          message: `skill revision ${pinned.revisionId} was sealed without content digests; frozen bytes cannot be proven`
+        };
+      // B07/V92 freeze: dispatch assembly reads the SEALED pin's frozen
+      // bytes — a since-revoked revision still serves exactly these digests.
       const loaded = await this.loadInstruction(
         this.deps.skills,
         binding.principal.tenantId,
         pinned.revisionId,
         pinned.manifestDigest,
         pinned.entryContentDigest,
-        context
+        {
+          ...(context?.signal ? { signal: context.signal } : {}),
+          pinned: {
+            manifestDigest: pinned.manifestDigest,
+            entryContentDigest: pinned.entryContentDigest
+          }
+        }
       );
       if (!loaded.ok) return { ok: false, reason: loaded.reason, message: loaded.message };
       instructions.push({ revisionId: pinned.revisionId, text: loaded.instruction.text });
+      // §7.5 use evidence: verified bytes were actually served for this run.
+      this.recordSkillUse('read', binding, pinned, context?.runId ?? null);
     }
+    // Assembly accepted: the ledger row persists these pins, so 'applied'
+    // now has run-backed adoption evidence for every sealed skill.
+    for (const pinned of binding.skills)
+      this.recordSkillUse('applied', binding, pinned, context?.runId ?? null);
     return { ok: true, instructions };
+  }
+
+  /** Fire-and-forget use-fact emission; recorder errors are swallowed by design. */
+  private recordSkillUse(
+    useKind: 'read' | 'applied',
+    binding: ExecutionBinding,
+    pinned: BoundSkill,
+    runId: string | null
+  ): void {
+    const recorder = this.deps.skillUses;
+    if (!recorder) return;
+    void (async () => {
+      try {
+        await recorder.record({
+          useKind,
+          tenantId: binding.principal.tenantId,
+          principal: { kind: binding.principal.subject.kind, id: binding.principal.subject.id },
+          runId,
+          skillId: pinned.skillId,
+          revisionId: pinned.revisionId,
+          manifestDigest: pinned.manifestDigest,
+          entryContentDigest: pinned.entryContentDigest
+        });
+      } catch {
+        // Telemetry must never fail admission or dispatch.
+      }
+    })();
   }
 }
 
@@ -1369,4 +2133,47 @@ function uncoveredScopeDimensions(
     if (!covered) uncovered.push(dimension);
   }
   return uncovered;
+}
+
+// ---------------------------------------------------------------------------
+// B03 sealed executor facts
+// ---------------------------------------------------------------------------
+
+/**
+ * Executor facts sealed with every plugin-backed tool (B03): the live
+ * registry's epoch (pinned dispatch) and a digest over the capability's
+ * model-facing input schema. Both are omitted — never guessed — when no
+ * target in the array exposes a registry, preserving the historical binding
+ * shape.
+ */
+export function executorSealFacts(
+  targets: readonly ExecutionTarget[],
+  capability: ToolCapability
+): { executorEpoch?: number; schemaDigest?: string } {
+  const registryTarget = targets.find(
+    (target): target is PluginExecutionTarget =>
+      target instanceof PluginExecutionTarget && target.executorRegistry !== null
+  );
+  const facts: { executorEpoch?: number; schemaDigest?: string } = {};
+  if (registryTarget) facts.executorEpoch = registryTarget.executorRegistry!.snapshotEpoch;
+  if (capability.inputSchema !== undefined)
+    facts.schemaDigest = `sha256:${createHash('sha256')
+      .update(stableSchemaText(capability.inputSchema))
+      .digest('hex')}`;
+  return facts;
+}
+
+/** Deterministic text for a capability schema: sorted keys, no key order leaks. */
+function stableSchemaText(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableSchemaText).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const keys = Object.keys(value as Record<string, unknown>).sort();
+    return `{${keys
+      .map(
+        (key) =>
+          `${JSON.stringify(key)}:${stableSchemaText((value as Record<string, unknown>)[key])}`
+      )
+      .join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
 }

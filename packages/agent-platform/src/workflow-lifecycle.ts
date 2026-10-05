@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { AgentPlatformError } from './types.js';
 import { DIGEST_PATTERN } from './spec.js';
 import type { ReleaseChannel } from './lifecycle.js';
@@ -24,18 +25,15 @@ import type { ReleaseChannel } from './lifecycle.js';
  *   within this platform (same boundary as P12b).
  */
 
-export const newWorkflowSnapshotId = () => `wsh_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-export const newWorkflowCandidateId = () => `wcnd_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-export const newWorkflowEvidenceId = () => `wev_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-export const newWorkflowDecisionId = () => `wdec_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-export const newWorkflowReleaseId = () => `wrel_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-export const newWorkflowRevocationId = () => `wrvk_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-export const newWorkflowRuntimeRevisionId = () =>
-  `wrr_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-export const newWorkflowDeploymentRevisionId = () =>
-  `wdep_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-export const newWorkflowCompositionRevisionId = () =>
-  `wcomp_${randomUUID().replace(/-/g, '').slice(0, 21)}`;
+export const newWorkflowSnapshotId = () => newEntityId();
+export const newWorkflowCandidateId = () => newEntityId();
+export const newWorkflowEvidenceId = () => newEntityId();
+export const newWorkflowDecisionId = () => newEntityId();
+export const newWorkflowReleaseId = () => newEntityId();
+export const newWorkflowRevocationId = () => newEntityId();
+export const newWorkflowRuntimeRevisionId = () => newEntityId();
+export const newWorkflowDeploymentRevisionId = () => newEntityId();
+export const newWorkflowCompositionRevisionId = () => newEntityId();
 
 /** The suite this platform can really execute: canonical spec validation. */
 export const SPEC_CANONICAL_SUITE = 'spec-canonical';
@@ -152,6 +150,7 @@ export interface WorkflowRuntimeRevisionRecord {
   readonly runtimeRevisionDigest: string;
   readonly compositionRevisionId: string;
   readonly compositionRevisionDigest: string;
+  readonly pluginResolutionDigests: readonly string[];
   readonly createdAt: Date;
 }
 
@@ -310,9 +309,13 @@ export function mintRuntimeRevision(input: {
   tenantId: string;
   release: WorkflowProductionReleaseRecord;
   planDigest: string;
+  pluginResolutionDigests: readonly string[];
   now: Date;
 }): WorkflowRuntimeRevisionRecord {
   const { release } = input;
+  const pluginResolutionDigests = [...input.pluginResolutionDigests].sort();
+  if (pluginResolutionDigests.some((digest) => !DIGEST_PATTERN.test(digest)))
+    throw new AgentPlatformError('agent_invalid', 'plugin resolution digest is malformed');
   const deploymentRevisionId = newWorkflowDeploymentRevisionId();
   const deploymentRevisionDigest = sha256(
     stableStringify({
@@ -348,11 +351,12 @@ export function mintRuntimeRevision(input: {
   const compositionRevisionId = newWorkflowCompositionRevisionId();
   const compositionRevisionDigest = sha256(
     stableStringify({
-      schemaVersion: 'workflow-runtime-composition.tlaic.io/v1',
+      schemaVersion: 'workflow-runtime-composition.tlaic.io/v2',
       tenantId: input.tenantId,
       id: compositionRevisionId,
       deploymentRevisionDigest,
-      runtimeRevisionDigest
+      runtimeRevisionDigest,
+      pluginResolutionDigests
     })
   );
   return {
@@ -368,6 +372,7 @@ export function mintRuntimeRevision(input: {
     runtimeRevisionDigest,
     compositionRevisionId,
     compositionRevisionDigest,
+    pluginResolutionDigests,
     createdAt: input.now
   };
 }

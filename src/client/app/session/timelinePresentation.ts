@@ -1,0 +1,361 @@
+/** Presentation groups retain the store's order and use settlement facts, never a timer, to finish. */
+import {
+  record,
+  presentCall,
+  callFamily,
+  hasPendingApproval,
+  callPresentationRole
+} from './callPresentation';
+import { previewText, timelineEntries, type SessionViewState } from './sessionReducer';
+import type { SessionItemView } from './types';
+export type TimelineEntry = ReturnType<typeof timelineEntries>[number];
+export interface ProcessEntry {
+  kind: 'process';
+  key: string;
+  entries: TimelineEntry[];
+  settled: boolean;
+  running: boolean;
+  attention: boolean;
+  outcome?: string;
+  duration?: string;
+}
+/** What a running turn is doing at this moment, latest step first. */
+export type LiveActivity =
+  | { kind: 'approval'; item: SessionItemView }
+  /** A tool call whose arguments (often a whole file) are still being written. */
+  | { kind: 'draft'; itemId: string }
+  | { kind: 'call'; item: SessionItemView }
+  | { kind: 'reply'; itemId: string }
+  | { kind: 'thinking' };
+/**
+ * Everything the agent did in answer to one input: one author, one process,
+ * one answer. Files and interactive surfaces follow the answer; settlement
+ * failures stay visible after them.
+ */
+export interface TurnEntry {
+  kind: 'turn';
+  key: string;
+  /** Present when the turn used at least one real tool. */
+  process?: ProcessEntry;
+  /** Intermediate prose, plans and notes of a turn without tools. */
+  inline: TimelineEntry[];
+  answer?: TimelineEntry;
+  /** Interactive surfaces and delivery manifests. */
+  surfaces: TimelineEntry[];
+  /** Latest version of each file produced in the turn, then file notices. */
+  files: TimelineEntry[];
+  notices: TimelineEntry[];
+  running: boolean;
+  /** While running, the latest plan stays beside the live status instead of
+   * in the step flow; it returns to its place once the turn settles. */
+  plan?: TimelineEntry;
+  /** Present while running. */
+  live?: LiveActivity;
+  /** When the user asked, else the earliest recorded time of the turn, in epoch ms. */
+  startedAt?: number;
+}
+export type PresentationEntry = TimelineEntry | TurnEntry;
+
+export function durationLabel(start: number, end: number): string | undefined {
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return undefined;
+  const seconds = Math.round((end - start) / 1000);
+  if (seconds < 1) return '不到 1 秒';
+  if (seconds < 60) return `${seconds} 秒`;
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes} 分钟${seconds % 60 ? ` ${seconds % 60} 秒` : ''}`;
+}
+
+const TERMINAL = ['succeeded', 'failed', 'canceled', 'cancelled'];
+export function timeOf(item: SessionItemView): number | undefined {
+  const at = Date.parse(String(record(item.payload)?.timelineAt));
+  return Number.isFinite(at) ? at : undefined;
+}
+const inputSeqOf = (value: unknown): string | undefined =>
+  typeof value === 'number' && Number.isSafeInteger(value)
+    ? String(value)
+    : typeof value === 'string' && /^\d+$/.test(value)
+      ? value
+      : undefined;
+
+export function presentationEntries(state: SessionViewState): PresentationEntry[] {
+  const all = Object.values(state.items);
+  const isModelDispatch = (payload: unknown): boolean => {
+    const view = presentCall(payload);
+    return view.identity === 'model.generate' || view.activity?.action === 'generate';
+  };
+  // A model dispatch is the turn itself, represented by its message or the
+  // live status. Only a failure without any message stays as a visible fact.
+  const hiddenModelDispatch = (item: (typeof all)[number]): boolean => {
+    if (!isModelDispatch(item.payload)) return false;
+    const p = record(item.payload);
+    const hasMessage =
+      typeof p?.runId === 'string' &&
+      typeof p.callId === 'string' &&
+      all.some((candidate) => {
+        const message = record(candidate.payload);
+        return (
+          candidate.kind === 'agent_message' &&
+          message?.runId === p.runId &&
+          message?.callId === p.callId
+        );
+      });
+    return hasMessage || !['failed', 'unknown'].includes(presentCall(item.payload).status);
+  };
+  const draftTool = (entry: TimelineEntry): string | undefined =>
+    entry.kind === 'preview' && state.previews[entry.itemId]?.tool
+      ? (state.previews[entry.itemId]!.tool!.name ?? '')
+      : undefined;
+  const isDraft = (entry: TimelineEntry): boolean => draftTool(entry) !== undefined;
+  const raw = timelineEntries(state).filter((entry) => {
+    // Plan updates are shown by the plan card itself.
+    if (entry.kind === 'preview') return !draftTool(entry)?.startsWith('agent.');
+    return (
+      entry.item.kind !== 'call' ||
+      (callPresentationRole(entry.item.payload) !== 'internal' &&
+        !hiddenModelDispatch(entry.item) &&
+        (!entry.item.parentItemId ||
+          !all.some(
+            (parent) => parent.kind === 'call' && parent.itemId === entry.item.parentItemId
+          )))
+    );
+  });
+  const runOf = (entry: TimelineEntry): string | undefined => {
+    if (entry.kind === 'preview') return state.previews[entry.itemId]?.runId;
+    const payload = record(entry.item.payload);
+    return typeof payload?.runId === 'string' ? payload.runId : undefined;
+  };
+  const inputOfRun = new Map<string, string>();
+  for (const item of all) {
+    const p = record(item.payload);
+    const seq = inputSeqOf(p?.sourceInputSeq);
+    if (typeof p?.runId === 'string' && seq !== undefined) inputOfRun.set(p.runId, seq);
+  }
+  const turnKey = (entry: TimelineEntry): string | undefined => {
+    const runId = runOf(entry);
+    const payload = entry.kind === 'item' ? record(entry.item.payload) : undefined;
+    const seq = inputSeqOf(payload?.sourceInputSeq) ?? (runId ? inputOfRun.get(runId) : undefined);
+    return seq !== undefined ? `input:${seq}` : runId ? `run:${runId}` : undefined;
+  };
+  const member = (entry: TimelineEntry): boolean => {
+    if (entry.kind === 'preview') return true;
+    const kind = entry.item.kind;
+    if (kind === 'call' || kind === 'agent_message') return true;
+    if (['artifact_version', 'plan', 'surface', 'question'].includes(kind))
+      return turnKey(entry) !== undefined;
+    return kind === 'notice' && runOf(entry) !== undefined;
+  };
+  // File links and delivery rows are recorded by the session, not the run.
+  // They join a turn already open for the same input but never start one.
+  const joins = (entry: TimelineEntry, key: string | undefined): boolean =>
+    key !== undefined &&
+    entry.kind === 'item' &&
+    ['resource_notice', 'delivery'].includes(entry.item.kind) &&
+    turnKey(entry) === key;
+  // Adoption receipts can be recorded after the dispatch they enabled.
+  // They are metadata, not a later execution step that turns the final answer into progress.
+  const substantive = (entry: TimelineEntry): boolean => {
+    if (entry.kind === 'preview') return true;
+    if (entry.item.kind === 'agent_message') return true;
+    if (entry.item.kind !== 'call') return false;
+    const p = record(entry.item.payload);
+    const action = presentCall(entry.item.payload).activity?.action;
+    return (
+      !['skillLoad', 'pluginLoad'].includes(action ?? '') &&
+      !['skill.applied', 'plugin.applied'].includes(String(p?.lastEventType))
+    );
+  };
+  const settlementOf = (runId: string) =>
+    all.find((i) => {
+      const p = record(i.payload);
+      return p?.runId === runId && p?.lastEventType === 'run.settled';
+    });
+
+  /** `askedAt`: when the user message this turn answers was sent. */
+  const buildTurn = (entries: TimelineEntry[], key: string, askedAt?: number): TurnEntry => {
+    const runIds = [...new Set(entries.map(runOf).filter((id): id is string => !!id))];
+    const isSettlement = (entry: TimelineEntry): boolean =>
+      entry.kind === 'item' && record(entry.item.payload)?.lastEventType === 'run.settled';
+    const notices = entries.filter(
+      (entry) =>
+        isSettlement(entry) &&
+        (entry.kind !== 'item' ||
+          entry.item.kind !== 'agent_message' ||
+          ['failed', 'canceled', 'cancelled'].includes(
+            String(record(entry.item.payload)?.status)
+          ))
+    );
+    const surfaces = entries.filter(
+      (e) => e.kind === 'item' && ['surface', 'delivery'].includes(e.item.kind)
+    );
+    const fileNotices = entries.filter(
+      (e) => e.kind === 'item' && e.item.kind === 'resource_notice'
+    );
+    const latestFile = new Map<string, TimelineEntry>();
+    for (const entry of entries) {
+      if (entry.kind !== 'item' || entry.item.kind !== 'artifact_version') continue;
+      const resourceId = record(entry.item.payload)?.resourceId;
+      latestFile.set(typeof resourceId === 'string' ? resourceId : entry.item.itemId, entry);
+    }
+    const files = [...latestFile.values(), ...fileNotices];
+    const flow = entries.filter(
+      (entry) =>
+        !notices.includes(entry) &&
+        !surfaces.includes(entry) &&
+        !fileNotices.includes(entry) &&
+        !(entry.kind === 'item' && entry.item.kind === 'artifact_version')
+    );
+    const last = flow.findLast(substantive);
+    // A call still being written is a step: text before it is not the answer.
+    const answer =
+      last &&
+      ((last.kind === 'preview' && !isDraft(last)) ||
+        (last.kind === 'item' && last.item.kind === 'agent_message'))
+        ? last
+        : undefined;
+    const allSteps = answer ? flow.filter((entry) => entry !== answer) : flow;
+    const calls = allSteps.flatMap((e) =>
+      e.kind === 'item' && e.item.kind === 'call' && callPresentationRole(e.item.payload) === 'call'
+        ? [e.item]
+        : []
+    );
+    const drafts = allSteps.filter(isDraft);
+    const settlements = runIds.map(settlementOf);
+    const terminal =
+      runIds.length > 0 &&
+      settlements.every((s) => TERMINAL.includes(String(record(s?.payload)?.status)));
+    const outcome = record(settlements.at(-1)?.payload)?.status;
+    const family = callFamily(calls, all).filter(
+      (i) => i.kind === 'call' && callPresentationRole(i.payload) === 'call'
+    );
+    const legacySettled =
+      runIds.length === 0 &&
+      !!answer &&
+      family.every((i) =>
+        ['succeeded', 'failed', 'cancelled'].includes(presentCall(i.payload).status)
+      );
+    const settled = terminal || legacySettled;
+    const runningCalls = family.filter((i) => presentCall(i.payload).status === 'running');
+    const running =
+      !settled &&
+      (runningCalls.length > 0 ||
+        entries.some((e) => e.kind === 'preview') ||
+        (!!state.session?.mainRunId && runIds.includes(state.session.mainRunId) && !!state.liveRun));
+    const isPlan = (entry: TimelineEntry) => entry.kind === 'item' && entry.item.kind === 'plan';
+    const plan = running ? allSteps.findLast(isPlan) : undefined;
+    const steps = running ? allSteps.filter((entry) => !isPlan(entry)) : allSteps;
+    const attention = family.some((i) => hasPendingApproval(i.payload));
+    let live: LiveActivity | undefined;
+    if (running) {
+      const isRunningCall = (entry: TimelineEntry) =>
+        entry.kind === 'item' &&
+        entry.item.kind === 'call' &&
+        callPresentationRole(entry.item.payload) === 'call' &&
+        presentCall(entry.item.payload).status === 'running';
+      const latest = flow.findLast(
+        (entry) =>
+          isDraft(entry) || isRunningCall(entry) || (entry.kind === 'preview' && !isDraft(entry))
+      );
+      const pending = family.findLast((i) => hasPendingApproval(i.payload));
+      // A running delegation reports its deepest running step.
+      const deepest = (item: SessionItemView): SessionItemView => {
+        const child = runningCalls.findLast((candidate) => candidate.parentItemId === item.itemId);
+        return child ? deepest(child) : item;
+      };
+      live = pending
+        ? { kind: 'approval', item: pending }
+        : latest?.kind === 'preview' && isDraft(latest)
+          ? { kind: 'draft', itemId: latest.itemId }
+          : latest?.kind === 'item'
+            ? { kind: 'call', item: deepest(latest.item) }
+            : latest?.kind === 'preview' && previewText(state, latest.itemId)
+              ? { kind: 'reply', itemId: latest.itemId }
+              : { kind: 'thinking' };
+    }
+    const recordedAt = entries.flatMap((entry) => {
+      const at = entry.kind === 'item' ? timeOf(entry.item) : undefined;
+      return at === undefined ? [] : [at];
+    });
+    if (askedAt !== undefined) recordedAt.push(askedAt);
+    let process: ProcessEntry | undefined;
+    if (calls.length || drafts.length) {
+      // Hidden model dispatches still contribute their real start timestamps.
+      const timedCalls = runIds.length
+        ? all.filter(
+            (item) =>
+              item.kind === 'call' &&
+              callPresentationRole(item.payload) === 'call' &&
+              runIds.includes(String(record(item.payload)?.runId)) &&
+              !item.parentItemId
+          )
+        : calls;
+      const starts = timedCalls
+        .map((i) => Date.parse(String(record(i.payload)?.timelineAt)))
+        .filter(Number.isFinite);
+      const end = Date.parse(String(record(settlements.at(-1)?.payload)?.timelineAt));
+      process = {
+        kind: 'process',
+        key,
+        entries: steps,
+        settled,
+        running,
+        attention,
+        outcome: typeof outcome === 'string' ? outcome : undefined,
+        duration:
+          terminal && starts.length ? durationLabel(Math.min(...starts), end) : undefined
+      };
+    }
+    return {
+      kind: 'turn',
+      key,
+      ...(process ? { process } : {}),
+      inline: process ? [] : steps,
+      ...(answer ? { answer } : {}),
+      surfaces,
+      files,
+      notices,
+      running,
+      ...(plan ? { plan } : {}),
+      ...(live ? { live } : {}),
+      ...(recordedAt.length ? { startedAt: Math.min(...recordedAt) } : {})
+    };
+  };
+
+  const result: PresentationEntry[] = [];
+  let turn: { key: string | undefined; entries: TimelineEntry[] } | undefined;
+  let askedAt: number | undefined;
+  const close = () => {
+    if (!turn) return;
+    const first = turn.entries[0]!;
+    // A steer message can split one input's work into two visible turns.
+    const firstId = first.kind === 'item' ? first.item.itemId : `preview:${first.itemId}`;
+    result.push(buildTurn(turn.entries, `${turn.key ?? 'turn'}:${firstId}`, askedAt));
+    turn = undefined;
+    askedAt = undefined;
+  };
+  for (const entry of raw) {
+    if (turn && joins(entry, turn.key)) {
+      turn.entries.push(entry);
+      continue;
+    }
+    if (!member(entry)) {
+      close();
+      result.push(entry);
+      if (entry.kind === 'item' && entry.item.kind === 'user_message')
+        askedAt = timeOf(entry.item);
+      continue;
+    }
+    const key = turnKey(entry);
+    const prior = turn?.entries.at(-1);
+    // Records without run identity: a reply ends its turn, as before.
+    if (
+      turn &&
+      (turn.key !== key ||
+        (key === undefined && prior?.kind === 'item' && prior.item.kind === 'agent_message'))
+    )
+      close();
+    turn ??= { key, entries: [] };
+    turn.entries.push(entry);
+  }
+  close();
+  return result;
+}

@@ -12,13 +12,13 @@ import {
   Select,
   Space,
   Spin,
-  Tabs,
   Tag,
   Tree,
   Typography
 } from 'antd';
-import { ArrowLeft, Database, Download, Upload } from 'lucide-react';
+import { ArrowLeft, Download, Upload } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
@@ -38,7 +38,8 @@ import {
   useSelfCoreMemory,
   useUpdateSelfCoreMemory
 } from '@tlaic/shared/hooks';
-import { ProPageContainer } from '@tlaic/shared/ui';
+import { ResourceExplorer } from '../../workspace/ResourceExplorer';
+import { memorySections, type MemorySection } from '../../workspace/ResourcePanels';
 import { MarketplaceTagFilter } from '../MarketplaceTagFilter';
 import MemoryGraph from './MemoryGraph';
 import MemoryPluginPanel from './MemoryPluginPanel';
@@ -72,11 +73,20 @@ const coreTabLabels: Record<CoreMemoryTab, string> = {
 
 export default function MemoryWorkbenchPage() {
   const { message } = App.useApp();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedSection = searchParams.get('section');
+  const linkedItemId = searchParams.get('itemId')?.trim() || undefined;
   const user = useCurrentUser();
   const userDisplayName = user?.name?.trim() || user?.email?.trim() || '当前账号';
   const [scopeReady, setScopeReady] = useState(false);
-  const [pageView, setPageView] = useState<MemoryPageView>('core');
-  const [coreTab, setCoreTab] = useState<CoreMemoryTab>('text');
+  const [pageView, setPageView] = useState<MemoryPageView>(
+    linkedItemId || requestedSection === 'archive' ? 'workbench' : 'core'
+  );
+  const [coreTab, setCoreTab] = useState<CoreMemoryTab>(
+    requestedSection === 'private' || requestedSection === 'team' || requestedSection === 'tenant'
+      ? requestedSection
+      : 'text'
+  );
   const coreMemory = useSelfCoreMemory({ enabled: scopeReady, retry: false });
   const updateCoreMemory = useUpdateSelfCoreMemory();
   const coreMemoryRef = useRef<SelfCoreMemoryUserView | undefined>(undefined);
@@ -120,20 +130,38 @@ export default function MemoryWorkbenchPage() {
 
   useEffect(() => {
     setLocalItems([]);
-    setSelectedId(undefined);
+    setSelectedId(linkedItemId);
     setCheckedIds(new Set());
     setPreview(undefined);
     previewRef.current = undefined;
     setPreviewItemId(undefined);
     setPreviewSaveState('idle');
-    setPageView('core');
+    setPageView(linkedItemId ? 'workbench' : 'core');
     setCoreTab('text');
     coreMemoryRef.current = undefined;
     setCoreSaveStates({ text: 'idle', private: 'idle' });
     const scope = beginActiveTenantScope(user?.tenantId);
     setScopeReady(Boolean(user?.tenantId));
     return scope.release;
-  }, [user?.tenantId, user?.id]);
+  }, [user?.tenantId, user?.id, linkedItemId]);
+
+  useEffect(() => {
+    setPageView(linkedItemId || requestedSection === 'archive' ? 'workbench' : 'core');
+    setCoreTab(
+      requestedSection === 'private' || requestedSection === 'team' || requestedSection === 'tenant'
+        ? requestedSection
+        : 'text'
+    );
+  }, [requestedSection, linkedItemId, user?.tenantId, user?.id]);
+
+  function openSection(section: MemorySection) {
+    const next = new URLSearchParams(searchParams);
+    next.delete('itemId');
+    next.set('section', section);
+    setSearchParams(next, { replace: true });
+    setPageView(section === 'archive' ? 'workbench' : 'core');
+    if (section !== 'archive') setCoreTab(section);
+  }
 
   useEffect(() => {
     coreMemoryRef.current = coreMemory.data?.user;
@@ -144,7 +172,7 @@ export default function MemoryWorkbenchPage() {
     [localItems, query.data?.items]
   );
   const adapters = health.data?.adapters?.length ? health.data.adapters : fallbackImportAdapters;
-  const plugins = health.data?.plugins ?? [];
+  const plugins = health.data?.connections ?? health.data?.plugins ?? [];
   const onlinePlugins = plugins.filter((plugin) => plugin.status === 'online');
   const activePluginId =
     pluginId && plugins.some((plugin) => plugin.id === pluginId)
@@ -306,57 +334,54 @@ export default function MemoryWorkbenchPage() {
   }
 
   return (
-    <ProPageContainer scrollable className="memory-workbench-page">
-      <div className={`memory-workbench${pageView === 'core' ? ' memory-personal-view' : ''}`}>
-        <header className="memory-page-header">
-          {pageView === 'core' ? (
-            <Tabs
-              className="app-page-tabs"
-              activeKey={coreTab}
-              onChange={(key) => setCoreTab(key as CoreMemoryTab)}
-              items={Object.entries(coreTabLabels).map(([key, label]) => ({ key, label }))}
-            />
-          ) : (
-            <div className="memory-page-heading">
-              <h1 className="memory-page-title">个人记忆</h1>
-            </div>
-          )}
-          <div className="memory-page-actions">
-            {pageView === 'core' ? (
-              <Button icon={<Database size={15} />} onClick={() => setPageView('workbench')}>
-                导入与浏览
+    <ResourceExplorer
+      title="记忆"
+      className="memory-explorer"
+      section={pageView === 'workbench' ? 'archive' : coreTab}
+      sections={memorySections}
+      onChange={openSection}
+      actions={
+        <div className="memory-page-actions">
+          {pageView === 'core' ? null : (
+            <>
+              <Button icon={<ArrowLeft size={15} />} onClick={() => openSection('text')}>
+                返回核心记忆
               </Button>
-            ) : (
-              <>
-                <Button icon={<ArrowLeft size={15} />} onClick={() => setPageView('core')}>
-                  返回核心记忆
-                </Button>
-                <Button
-                  icon={<Download size={15} />}
-                  onClick={() => directoryInput.current?.click()}
-                >
-                  导入目录
-                </Button>
-                <Button icon={<Upload size={15} />} onClick={() => fileInput.current?.click()}>
-                  导入文件
-                </Button>
-                <Button onClick={() => void loadSample()} loading={importer.isPending}>
-                  加载示例
-                </Button>
-                <Button onClick={() => setTab('plugin')}>试召回</Button>
-                <Button
-                  type="primary"
-                  disabled={onlinePlugins.length === 0 || checkedIds.size === 0}
-                  loading={push.isPending}
-                  onClick={() => void pushSelected()}
-                >
-                  推送到插件（{checkedIds.size}）
-                </Button>
-              </>
-            )}
-          </div>
-        </header>
-
+              <Button icon={<Download size={15} />} onClick={() => directoryInput.current?.click()}>
+                导入目录
+              </Button>
+              <Button icon={<Upload size={15} />} onClick={() => fileInput.current?.click()}>
+                导入文件
+              </Button>
+              <Button onClick={() => void loadSample()} loading={importer.isPending}>
+                加载示例
+              </Button>
+              <Button onClick={() => setTab('plugin')}>试召回</Button>
+              <Button
+                type="primary"
+                disabled={onlinePlugins.length === 0 || checkedIds.size === 0}
+                loading={push.isPending}
+                onClick={() => void pushSelected()}
+              >
+                推送到记忆连接（{checkedIds.size}）
+              </Button>
+            </>
+          )}
+        </div>
+      }
+      footer={
+        <span>
+          {pageView === 'workbench'
+            ? visibleItems.length + ' 条记录'
+            : coreTab === 'private'
+              ? '仅自己可见'
+              : coreTab === 'text'
+                ? '在你参与的对话中使用'
+                : '共享记忆 · 只读'}
+        </span>
+      }
+    >
+      <div className={`memory-workbench${pageView === 'core' ? ' memory-personal-view' : ''}`}>
         {!user?.tenantId && (
           <Card className="memory-tenant-warning">
             <Space direction="vertical" size={4}>
@@ -446,7 +471,7 @@ export default function MemoryWorkbenchPage() {
               <div>
                 <Typography.Title level={2}>导入与浏览</Typography.Title>
                 <Typography.Text type="secondary">
-                  管理外部记忆文件、会话轨迹和记忆插件数据。
+                  管理外部记忆文件、会话轨迹和记忆连接数据。
                 </Typography.Text>
               </div>
             </div>
@@ -457,7 +482,7 @@ export default function MemoryWorkbenchPage() {
                 <Select
                   value={activePluginId}
                   className="memory-toolbar-select"
-                  placeholder="选择记忆插件"
+                  placeholder="选择记忆连接"
                   options={plugins.map((plugin) => ({
                     value: plugin.id,
                     label: `${plugin.name || plugin.id}${plugin.status === 'online' ? '' : '（不可用）'}`
@@ -493,7 +518,7 @@ export default function MemoryWorkbenchPage() {
                     { label: '图谱', value: 'graph' },
                     { label: '会话与轨迹', value: 'sessions' },
                     { label: '文件目录', value: 'tree' },
-                    { label: '插件数据', value: 'plugin' }
+                    { label: '连接数据', value: 'plugin' }
                   ]}
                 />
                 <div className="memory-content-body">
@@ -655,7 +680,7 @@ export default function MemoryWorkbenchPage() {
           </div>
         )}
       </Modal>
-    </ProPageContainer>
+    </ResourceExplorer>
   );
 }
 
@@ -663,19 +688,20 @@ function describePluginBadge(health?: {
   status?: string;
   connected?: boolean;
   plugins?: Array<{ id?: string; name?: string; status?: string }>;
+  connections?: Array<{ id?: string; name?: string; status?: string }>;
 }): { status: 'default' | 'success' | 'warning'; text: string } {
-  const plugins = health?.plugins ?? [];
+  const plugins = health?.connections ?? health?.plugins ?? [];
   if (!plugins.length || health?.status === 'none') {
-    return { status: 'default', text: '暂无记忆插件' };
+    return { status: 'default', text: '暂无记忆连接' };
   }
   const online = plugins.filter((plugin) => plugin.status === 'online').length;
   if (online === plugins.length) {
-    return { status: 'success', text: `${online} 个插件在线` };
+    return { status: 'success', text: `${online} 个连接在线` };
   }
   if (online > 0) {
-    return { status: 'warning', text: `${online} / ${plugins.length} 个插件在线` };
+    return { status: 'warning', text: `${online} / ${plugins.length} 个连接在线` };
   }
-  return { status: 'warning', text: '已配置插件当前不可用' };
+  return { status: 'warning', text: '已配置连接当前不可用' };
 }
 
 function previewEditorStatusText(state: MemoryEditorSaveState): string {
@@ -830,12 +856,12 @@ function MemoryDetail({
           {item.latestPush ? (
             <details style={{ marginTop: 12 }}>
               <summary>同步记录</summary>
-              <p>目标插件：{item.latestPush.pluginId}</p>
+              <p>目标连接：{item.latestPush.pluginId}</p>
               <p>尝试标识：{item.latestPush.id}</p>
-              {item.latestPush.sessionId && <p>插件会话：{item.latestPush.sessionId}</p>}
+              {item.latestPush.sessionId && <p>连接会话：{item.latestPush.sessionId}</p>}
               {item.latestPush.error && <p>{item.latestPush.error}</p>}
               {['pending', 'unknown'].includes(item.latestPush.status) && (
-                <p>请在插件会话中核对本次结果。系统会保留原记录，避免重复推送。</p>
+                <p>请在连接会话中核对本次结果。系统会保留原记录，避免重复推送。</p>
               )}
             </details>
           ) : null}

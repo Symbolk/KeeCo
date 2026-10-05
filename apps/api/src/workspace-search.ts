@@ -1,0 +1,405 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { Pool, QueryResultRow } from 'pg';
+import { z } from 'zod';
+
+const requestSchema = z.object({
+  query: z.string().trim().max(120).default(''),
+  category: z
+    .enum([
+      'all',
+      'files',
+      'knowledge',
+      'collaborations',
+      'matters',
+      'memory',
+      'capabilities',
+      'other'
+    ])
+    .default('all'),
+  offset: z.number().int().min(0).max(2000).default(0)
+});
+
+export type WorkspaceSearchCategory = z.infer<typeof requestSchema>['category'];
+export interface WorkspaceSearchResult {
+  id: string;
+  kind: string;
+  category: Exclude<WorkspaceSearchCategory, 'all'>;
+  title: string;
+  excerpt: string;
+  location: string;
+  href: string;
+  updatedAt: string;
+  matchedField: 'title' | 'content';
+}
+
+type Actor = { tenantId: string; userId: string };
+type SearchRow = QueryResultRow & {
+  id: string;
+  kind: string;
+  title: string;
+  excerpt: string;
+  location: string;
+  updated_at: Date;
+  matched_field: 'title' | 'content';
+  parent_id?: string;
+  scope?: string;
+};
+type SearchSource = {
+  category: WorkspaceSearchResult['category'];
+  sql: string;
+};
+
+// Each source applies the same actor restriction as its owning product surface.
+// These bounded live queries avoid a stale search index exposing removed content.
+const sources: SearchSource[] = [
+  {
+    category: 'files',
+    sql: `
+      WITH latest_documents AS (
+        SELECT DISTINCT ON (document_id) document_id AS id,
+          COALESCE(NULLIF(source_name, ''), document_id || '.' || format) AS title,
+          format, content, created_at
+        FROM document_revisions
+        WHERE tenant_id=$1 AND owner_user_id=$2
+        ORDER BY document_id, version DESC
+      ), entries AS (
+        SELECT id, 'folder'::text AS kind, name AS title, ''::text AS excerpt,
+          '我的文件'::text AS location, created_at AS updated_at,
+          'title'::text AS matched_field, parent_id,
+          NULL::text AS scope
+        FROM file_directories WHERE tenant_id=$1 AND owner_user_id=$2
+          AND ($3='' OR strpos(lower(name), $3)>0)
+        UNION ALL
+        SELECT d.id, 'document', COALESCE(p.name, d.title),
+          CASE WHEN d.format IN ('md','txt') AND octet_length(d.content)<1048576
+            THEN left(convert_from(d.content, 'UTF8'), 180) ELSE '' END,
+          '我的文件', d.created_at,
+          CASE WHEN strpos(lower(COALESCE(p.name, d.title)), $3)>0 THEN 'title' ELSE 'content' END,
+          p.parent_id, NULL
+        FROM latest_documents d
+        LEFT JOIN file_placements p ON p.tenant_id=$1 AND p.owner_user_id=$2
+          AND p.source_kind='document' AND p.source_id=d.id
+        WHERE $3='' OR strpos(lower(COALESCE(p.name, d.title)), $3)>0
+          OR (d.format IN ('md','txt') AND octet_length(d.content)<1048576
+            AND strpos(lower(convert_from(d.content, 'UTF8')), $3)>0)
+        UNION ALL
+        SELECT substring(a.idempotency_key from length('document-host:' || $2 || ':') + 1),
+          'attachment', COALESCE(p.name, a.name), '', '我的文件', a.updated_at,
+          'title', p.parent_id, NULL
+        FROM artifacts a
+        LEFT JOIN file_placements p ON p.tenant_id=$1 AND p.owner_user_id=$2
+          AND p.source_kind='attachment'
+          AND p.source_id=substring(a.idempotency_key from length('document-host:' || $2 || ':') + 1)
+        WHERE a.tenant_id=$1 AND a.created_by=$2 AND a.status='available'
+          AND starts_with(a.idempotency_key, 'document-host:' || $2 || ':')
+          AND ($3='' OR strpos(lower(COALESCE(p.name, a.name)), $3)>0)
+      )
+      SELECT * FROM entries ORDER BY updated_at DESC LIMIT $4 OFFSET $5`
+  },
+  {
+    category: 'knowledge',
+    sql: `
+      WITH entries AS (
+        SELECT b.id, 'knowledge-base'::text AS kind, b.name AS title,
+          b.description AS excerpt,
+          CASE WHEN b.owner_user_id IS NULL THEN '团队知识' ELSE '个人知识' END AS location,
+          b.updated_at, 'title'::text AS matched_field, NULL::text AS parent_id,
+          CASE WHEN b.owner_user_id IS NULL THEN 'tenant' ELSE 'self' END AS scope
+        FROM knowledge_bases b
+        WHERE b.tenant_id=$1 AND (b.owner_user_id IS NULL OR b.owner_user_id=$2)
+          AND b.enabled AND ($3='' OR strpos(lower(b.name || ' ' || b.description), $3)>0)
+        UNION ALL
+        SELECT d.id, 'knowledge-document', d.name, COALESCE(ch.content, ''),
+          CASE WHEN b.owner_user_id IS NULL THEN '团队知识 · ' ELSE '个人知识 · ' END || b.name,
+          d.updated_at,
+          CASE WHEN strpos(lower(d.name), $3)>0 THEN 'title' ELSE 'content' END,
+          b.id,
+          CASE WHEN b.owner_user_id IS NULL THEN 'tenant' ELSE 'self' END
+        FROM knowledge_documents d
+        JOIN knowledge_bases b ON b.id=d.knowledge_base_id AND b.tenant_id=d.tenant_id
+        LEFT JOIN LATERAL (
+          SELECT left(c.content, 180) AS content
+          FROM embedded_knowledge_chunks c
+          WHERE b.engine_type='embedded' AND c.dataset_id=b.engine_dataset_id
+            AND c.document_id=d.engine_document_id AND $3<>''
+            AND strpos(lower(c.content), $3)>0
+          ORDER BY c.ordinal LIMIT 1
+        ) ch ON true
+        WHERE d.tenant_id=$1 AND d.status<>'deleted' AND b.enabled
+          AND (b.owner_user_id IS NULL OR b.owner_user_id=$2)
+          AND ($3='' OR strpos(lower(d.name), $3)>0 OR ch.content IS NOT NULL)
+      )
+      SELECT * FROM entries ORDER BY updated_at DESC LIMIT $4 OFFSET $5`
+  },
+  {
+    category: 'collaborations',
+    sql: `
+      SELECT c.id, 'collaboration'::text AS kind, c.title,
+        COALESCE(m.content, c.purpose) AS excerpt, 'KeeCo 协作'::text AS location,
+        c.updated_at,
+        CASE WHEN strpos(lower(c.title), $3)>0 THEN 'title' ELSE 'content' END AS matched_field
+      FROM collaborations c
+      LEFT JOIN LATERAL (
+        SELECT left(cm.content, 180) AS content
+        FROM collaboration_messages cm
+        WHERE cm.collaboration_id=c.id AND cm.withdrawn_at IS NULL
+          AND $3<>'' AND strpos(lower(cm.content), $3)>0
+        ORDER BY cm.created_at DESC LIMIT 1
+      ) m ON true
+      WHERE c.tenant_id=$1
+        AND EXISTS (SELECT 1 FROM collaboration_participants p
+          WHERE p.collaboration_id=c.id AND p.principal_type='human'
+            AND p.principal_id=$2 AND p.status='active')
+        AND ($3='' OR strpos(lower(c.title || ' ' || c.purpose), $3)>0 OR m.content IS NOT NULL)
+      ORDER BY c.updated_at DESC LIMIT $4 OFFSET $5`
+  },
+  {
+    category: 'matters',
+    sql: `
+      SELECT m.id, 'matter'::text AS kind, m.title,
+        left(m.description, 180) AS excerpt, '事项与任务'::text AS location,
+        m.updated_at,
+        CASE WHEN strpos(lower(m.title), $3)>0 THEN 'title' ELSE 'content' END AS matched_field
+      FROM matters m
+      WHERE m.tenant_id=$1
+        AND EXISTS (SELECT 1 FROM matter_members mm
+          WHERE mm.tenant_id=m.tenant_id AND mm.matter_id=m.id
+            AND mm.principal_type='human' AND mm.principal_id=$2 AND mm.status='active')
+        AND ($3='' OR strpos(lower(m.title || ' ' || m.description), $3)>0)
+      ORDER BY m.updated_at DESC LIMIT $4 OFFSET $5`
+  },
+  {
+    category: 'memory',
+    sql: `
+      WITH entries AS (
+        SELECT item_id AS id, 'memory'::text AS kind,
+          COALESCE(content->>'Title', item_id) AS title,
+          left(COALESCE(content->>'Summary', content->>'RawMarkdown', ''), 180) AS excerpt,
+          '我的记忆'::text AS location, updated_at,
+          CASE WHEN strpos(lower(COALESCE(content->>'Title', '')), $3)>0
+            THEN 'title' ELSE 'content' END AS matched_field
+        FROM memory_workbench_items
+        WHERE tenant_id=$1 AND user_id=$2
+          AND ($3='' OR strpos(lower(COALESCE(content->>'Title','') || ' ' ||
+            COALESCE(content->>'Summary','') || ' ' || COALESCE(content->>'RawMarkdown','')), $3)>0)
+        UNION ALL
+        SELECT id, 'core-memory', '我的个人记忆',
+          left(COALESCE(memory->>'text',''), 180), '我的记忆', updated_at,
+          'content'
+        FROM identity_users WHERE tenant_id=$1 AND id=$2
+          AND ($3='' OR strpos(lower(COALESCE(memory->>'text','') || ' ' ||
+            COALESCE(memory->>'private','')), $3)>0)
+      ) SELECT * FROM entries ORDER BY updated_at DESC LIMIT $4 OFFSET $5`
+  },
+  {
+    category: 'capabilities',
+    sql: `
+      WITH entries AS (
+        SELECT id, 'agent'::text AS kind, name AS title, ''::text AS excerpt,
+          '智能体中心'::text AS location, updated_at,
+          'title'::text AS matched_field, NULL::text AS scope
+        FROM agents a WHERE tenant_id=$1
+          AND (created_by=$2 OR EXISTS (SELECT 1 FROM agent_installations ai
+            WHERE ai.tenant_id=a.tenant_id AND ai.agent_id=a.id AND ai.status='installed'))
+          AND ($3='' OR strpos(lower(name), $3)>0)
+        UNION ALL
+        SELECT id, 'skill', name, description, '技能', updated_at,
+          CASE WHEN strpos(lower(name), $3)>0 THEN 'title' ELSE 'content' END, NULL
+        FROM skills WHERE tenant_id=$1 AND status='active'
+          AND ($3='' OR strpos(lower(name || ' ' || description), $3)>0)
+        UNION ALL
+        SELECT id, 'workflow', name, description, '工作流', updated_at,
+          CASE WHEN strpos(lower(name), $3)>0 THEN 'title' ELSE 'content' END, NULL
+        FROM workflows WHERE tenant_id=$1 AND created_by=$2
+          AND ($3='' OR strpos(lower(name || ' ' || description), $3)>0)
+        UNION ALL
+        SELECT package_key, 'plugin', COALESCE(NULLIF(display->>'name',''), package_key),
+          COALESCE(display->>'description',''), '插件', updated_at,
+          CASE WHEN strpos(lower(COALESCE(display->>'name', package_key)), $3)>0
+            THEN 'title' ELSE 'content' END, source_namespace
+        FROM plugin_market_catalog_entries WHERE tenant_id=$1
+          AND ($3='' OR strpos(lower(COALESCE(display->>'name','') || ' ' ||
+            COALESCE(display->>'description','') || ' ' || package_key), $3)>0)
+        UNION ALL
+        SELECT id, 'model', display_name, COALESCE(upstream_model_name, ''),
+          '模型', updated_at,
+          CASE WHEN strpos(lower(display_name), $3)>0 THEN 'title' ELSE 'content' END, NULL
+        FROM models m WHERE tenant_id=$1 AND NOT deleted AND status='enabled'
+          AND (owner_user_id=$2 OR EXISTS (SELECT 1 FROM model_grants g
+            WHERE g.tenant_id=m.tenant_id AND g.model_catalog_id=m.id
+              AND g.status='active' AND NOT g.deleted
+              AND ((g.scope='tenant' AND g.subject_id=$1)
+                OR (g.scope='user' AND g.subject_id=$2))))
+          AND ($3='' OR strpos(lower(display_name || ' ' ||
+            COALESCE(upstream_model_name,'')), $3)>0)
+      )
+      SELECT * FROM entries ORDER BY updated_at DESC LIMIT $4 OFFSET $5`
+  },
+  {
+    category: 'other',
+    sql: `
+      WITH entries AS (
+        SELECT id, 'automation'::text AS kind, definition->>'name' AS title,
+          left(COALESCE(definition->>'prompt', ''), 180) AS excerpt,
+          '自动任务'::text AS location, updated_at,
+          CASE WHEN strpos(lower(COALESCE(definition->>'name','')), $3)>0
+            THEN 'title' ELSE 'content' END AS matched_field
+        FROM automation_tasks WHERE tenant_id=$1 AND owner_user_id=$2 AND deleted_at IS NULL
+          AND ($3='' OR strpos(lower(COALESCE(definition->>'name','') || ' ' ||
+            COALESCE(definition->>'prompt','')), $3)>0)
+        UNION ALL
+        SELECT id, 'notification', title, left(body, 180), '通知中心', updated_at,
+          CASE WHEN strpos(lower(title), $3)>0 THEN 'title' ELSE 'content' END
+        FROM app_notifications WHERE tenant_id=$1 AND user_id=$2
+          AND ($3='' OR strpos(lower(title || ' ' || body), $3)>0)
+      )
+      SELECT * FROM entries ORDER BY updated_at DESC LIMIT $4 OFFSET $5`
+  }
+];
+
+// Document authority predates the optional file directory migration. Keep
+// those owned documents searchable while a node is waiting for that migration.
+const filesWithoutDirectories = `
+  WITH latest_documents AS (
+    SELECT DISTINCT ON (document_id) document_id AS id,
+      COALESCE(NULLIF(source_name, ''), document_id || '.' || format) AS title,
+      format, content, created_at
+    FROM document_revisions
+    WHERE tenant_id=$1 AND owner_user_id=$2
+    ORDER BY document_id, version DESC
+  ), entries AS (
+    SELECT id, 'document'::text AS kind, title,
+      CASE WHEN format IN ('md','txt') AND octet_length(content)<1048576
+        THEN left(convert_from(content, 'UTF8'), 180) ELSE '' END AS excerpt,
+      '我的文件'::text AS location, created_at AS updated_at,
+      CASE WHEN strpos(lower(title), $3)>0 THEN 'title' ELSE 'content' END AS matched_field,
+      NULL::text AS parent_id, NULL::text AS scope
+    FROM latest_documents
+    WHERE $3='' OR strpos(lower(title), $3)>0
+      OR (format IN ('md','txt') AND octet_length(content)<1048576
+        AND strpos(lower(convert_from(content, 'UTF8')), $3)>0)
+    UNION ALL
+    SELECT substring(idempotency_key from length('document-host:' || $2 || ':') + 1),
+      'attachment', name, '', '我的文件', updated_at, 'title', NULL, NULL
+    FROM artifacts
+    WHERE tenant_id=$1 AND created_by=$2 AND status='available'
+      AND starts_with(idempotency_key, 'document-host:' || $2 || ':')
+      AND ($3='' OR strpos(lower(name), $3)>0)
+  )
+  SELECT * FROM entries ORDER BY updated_at DESC LIMIT $4 OFFSET $5`;
+
+function href(row: SearchRow): string {
+  const id = encodeURIComponent(row.id);
+  switch (row.kind) {
+    case 'folder':
+      return `/files?folderId=${id}`;
+    case 'document':
+    case 'attachment':
+      return `/files?${row.parent_id ? `folderId=${encodeURIComponent(row.parent_id)}&` : ''}fileKind=${row.kind}&fileId=${id}`;
+    case 'knowledge-base':
+      return `/knowledge?scope=${row.scope}&id=${id}`;
+    case 'knowledge-document':
+      return `/knowledge?scope=${row.scope}&id=${encodeURIComponent(row.parent_id ?? '')}&documentId=${id}`;
+    case 'collaboration':
+      return `/?cid=${id}`;
+    case 'matter':
+      return `/matter?matterId=${id}`;
+    case 'memory':
+      return `/memory/personal?itemId=${id}`;
+    case 'core-memory':
+      return '/memory/personal';
+    case 'agent':
+      return `/market/agent?id=${id}`;
+    case 'skill':
+      return `/market/skill?id=${id}`;
+    case 'workflow':
+      return `/market/workflow?id=${id}`;
+    case 'plugin':
+      return `/market/plugin?id=${id}&sourceId=${encodeURIComponent(row.scope ?? '')}`;
+    case 'model':
+      return '/market/models';
+    case 'automation':
+      return `/automations?id=${id}`;
+    default:
+      return '/notifications';
+  }
+}
+
+export function registerWorkspaceSearchRoutes(
+  app: FastifyInstance,
+  options: { pool: Pool | null; resolveActor: (request: FastifyRequest) => Actor | null }
+): void {
+  app.post('/api/v1/search/query', async (request, reply) => {
+    const parsed = requestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: { code: 'search_invalid', message: '搜索条件无效' } });
+    }
+    const actor = options.resolveActor(request);
+    if (!actor) {
+      return reply
+        .code(401)
+        .send({ error: { code: 'authentication_required', message: '请先登录' } });
+    }
+    if (!options.pool) {
+      return reply
+        .code(503)
+        .send({ error: { code: 'search_unavailable', message: '搜索服务暂不可用' } });
+    }
+    const query = parsed.data.query.toLocaleLowerCase();
+    let selected = sources.filter(
+      (source) => parsed.data.category === 'all' || source.category === parsed.data.category
+    );
+    if (selected.some((source) => source.category === 'files')) {
+      const readiness = await options.pool.query<{ ready: boolean }>(
+        "SELECT to_regclass('file_directories') IS NOT NULL AND to_regclass('file_placements') IS NOT NULL AS ready"
+      );
+      if (!readiness.rows[0]?.ready) {
+        selected = selected.map((source) =>
+          source.category === 'files' ? { ...source, sql: filesWithoutDirectories } : source
+        );
+      }
+    }
+    const limit = parsed.data.category === 'all' ? 5 : 20;
+    const settled = await Promise.allSettled(
+      selected.map((source) =>
+        options.pool!.query<SearchRow>(source.sql, [
+          actor.tenantId,
+          actor.userId,
+          query,
+          limit + 1,
+          parsed.data.category === 'all' ? 0 : parsed.data.offset
+        ])
+      )
+    );
+    const results: WorkspaceSearchResult[] = [];
+    const unavailable: WorkspaceSearchResult['category'][] = [];
+    let hasMore = false;
+    settled.forEach((outcome, index) => {
+      const category = selected[index]!.category;
+      if (outcome.status === 'rejected') {
+        request.log.error({ err: outcome.reason, category }, 'workspace search source failed');
+        unavailable.push(category);
+        return;
+      }
+      if (outcome.value.rows.length > limit) hasMore = true;
+      for (const row of outcome.value.rows.slice(0, limit)) {
+        results.push({
+          id: row.id,
+          kind: row.kind,
+          category,
+          title: row.title,
+          excerpt: row.excerpt ?? '',
+          location: row.location,
+          href: href(row),
+          updatedAt: row.updated_at.toISOString(),
+          matchedField: row.matched_field
+        });
+      }
+    });
+    results.sort((a, b) => {
+      if (a.matchedField !== b.matchedField) return a.matchedField === 'title' ? -1 : 1;
+      return b.updatedAt.localeCompare(a.updatedAt);
+    });
+    return reply.send({ items: results, unavailable, hasMore });
+  });
+}

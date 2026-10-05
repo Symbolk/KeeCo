@@ -1,3 +1,4 @@
+import { ApplicationGlyph } from '../../shared/ui/ApplicationGlyph';
 import { ProLayout, type MenuDataItem } from '@ant-design/pro-components';
 import { AutoComplete, Breadcrumb, Button } from 'antd';
 import { ArrowLeft, Search } from 'lucide-react';
@@ -153,7 +154,7 @@ export function AdminProLayout({
       value: item.to,
       label: (
         <div className="admin-console-search-option">
-          <Icon size={16} aria-hidden="true" />
+          <ApplicationGlyph icon={Icon} size={16} />
           <span className="admin-console-search-option-label">{label}</span>
           <span className="admin-console-search-option-group">{groupLabel}</span>
         </div>
@@ -220,7 +221,7 @@ export function AdminProLayout({
             return [
               {
                 key: target.key,
-                icon: <Icon size={15} aria-hidden="true" />,
+                icon: <ApplicationGlyph icon={Icon} size={15} />,
                 label: child.label ?? tFallback(t, target.i18nKey, target.fallbackLabel)
               }
             ];
@@ -412,7 +413,7 @@ function buildProMenuNode(
   return {
     path: `/__menu/${node.key}`,
     name: node.label,
-    icon: <Icon size={16} aria-hidden="true" />,
+    icon: <ApplicationGlyph icon={Icon} size={16} />,
     children
   };
 }
@@ -429,7 +430,7 @@ function buildProDirectItem(
   return {
     path: navigationPathname(item.to),
     name,
-    icon: <Icon size={16} aria-hidden="true" />
+    icon: <ApplicationGlyph icon={Icon} size={16} />
   };
 }
 

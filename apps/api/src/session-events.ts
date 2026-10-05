@@ -1,0 +1,405 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { SessionEventsPage, SessionStreamEnvelope } from '@keeco/contracts';
+import {
+  SessionEventReader,
+  withSessionActivity,
+  SessionItemProjection,
+  SessionPreviewHub,
+  readingPositionOf,
+  type SessionEventAccess,
+  type SessionProjectionStore,
+  type SessionStore,
+  type SessionTenantScope
+} from '@keeco/session';
+
+/**
+ * US06 session event surface (contract §12.8 / UX §12): the durable tail with
+ * opaque audience/policy-bound cursors, the rebuildable item projection, and
+ * the SSE envelope stream that separates durable events from droppable
+ * preview frames and resync notices.
+ *
+ * The routes stay thin: the reader owns cursor semantics, the projection owns
+ * item folding, the hub owns transient frames. Nothing here writes execution
+ * facts. Access is membership-derived per request AND re-derived per poll —
+ * a membership change must narrow an open stream, not just future ones.
+ */
+
+interface RouteFailure {
+  status: number;
+  code: string;
+  message: string;
+}
+
+export interface SessionEventRouteOptions {
+  /** Reconcile existing execution receipts into rebuildable Session events. */
+  reconcileMessages?: (scope: SessionTenantScope, sessionId: string) => Promise<void>;
+  /** Read-model refresh independent of the long-running dispatch pump. */
+  refreshActivity?: (scope: SessionTenantScope, sessionId: string) => Promise<void>;
+  previewVisible?: (
+    scope: SessionTenantScope,
+    sessionId: string,
+    frame: import('@keeco/contracts').SessionPreviewFrame,
+    access: SessionEventAccess
+  ) => Promise<boolean>;
+  /** Authorized items are hydrated from their existing fact owners. */
+  hydrateItems?: (
+    scope: SessionTenantScope,
+    items: import('@keeco/contracts').SessionItemView[]
+  ) => Promise<import('@keeco/contracts').SessionItemView[]>;
+  store: SessionStore & SessionProjectionStore;
+  reader: SessionEventReader;
+  projection: SessionItemProjection;
+  hub: SessionPreviewHub;
+  resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
+  /** Concurrent SSE streams this process admits (default 200). */
+  maxStreams?: number;
+  /** Durable-tail poll cadence in ms (default 1000). */
+  pollIntervalMs?: number;
+  /** Heartbeat cadence in ms (default 15000). */
+  heartbeatMs?: number;
+  now?: () => Date;
+}
+
+export function registerSessionEventRoutes(
+  app: FastifyInstance,
+  options: SessionEventRouteOptions
+): void {
+  const { store, reader, projection, hub, resolveActor } = options;
+  const maxStreams = options.maxStreams ?? 200;
+  const pollIntervalMs = options.pollIntervalMs ?? 1_000;
+  const heartbeatMs = options.heartbeatMs ?? 15_000;
+  const streams = new Set<() => void>();
+  // Message reconciliation is recovery for receipts the live path missed. It
+  // scans the session's runs, so concurrent readers share one pass and a pass
+  // finished in the last few seconds stands for the next read.
+  const reconciles = new Map<string, { at: number; pending?: Promise<void> }>();
+  const reconcileMessages = (scope: SessionTenantScope, sessionId: string): Promise<void> => {
+    if (!options.reconcileMessages) return Promise.resolve();
+    const key = `${scope.tenantId}\u0000${sessionId}`;
+    const state = reconciles.get(key);
+    if (state?.pending) return state.pending;
+    if (state && Date.now() - state.at < 3_000) return Promise.resolve();
+    const pending = options.reconcileMessages(scope, sessionId).finally(() => {
+      reconciles.set(key, { at: Date.now() });
+      if (reconciles.size > 4096) reconciles.clear();
+    });
+    reconciles.set(key, { at: state?.at ?? 0, pending });
+    return pending;
+  };
+
+  const failure = (request: FastifyRequest, reply: FastifyReply, error: RouteFailure) => {
+    reply.code(error.status).send({
+      error: { code: error.code, message: error.message, requestId: request.id }
+    });
+  };
+
+  /**
+   * Membership-derived reader access, via the ONE shared derivation (US08
+   * policy.ts): routes, context assembly, summaries and exports all decide
+   * visibility through `readingPositionOf`, so this stream can never disagree
+   * with the model-input gate or the export scope.
+   */
+  const accessFor = async (
+    scope: SessionTenantScope,
+    userId: string,
+    sessionId: string
+  ): Promise<{ ok: true; access: SessionEventAccess } | RouteFailure> => {
+    const session = await store.getSession(scope, sessionId);
+    if (!session || session.lifecycle === 'tombstoned') {
+      return { status: 404, code: 'session_not_found', message: '会话不存在。' };
+    }
+    const memberships = await store.listMemberships(scope, sessionId);
+    const position = readingPositionOf(session, memberships, 'human', userId);
+    if (!position) {
+      return { status: 403, code: 'permission_denied', message: '无权访问该会话。' };
+    }
+    return { ok: true, access: position };
+  };
+
+  // ---- Durable tail: JSON pages + SSE stream on one path -----------------------------
+
+  app.get('/api/v1/sessions/:sessionId/events', async (request, reply) => {
+    const principal = resolveActor(request);
+    if (!principal) {
+      return failure(request, reply, {
+        status: 401,
+        code: 'AUTHENTICATION_REQUIRED',
+        message: '需要登录后使用会话。'
+      });
+    }
+    const { sessionId } = request.params as { sessionId: string };
+    const scope: SessionTenantScope = { tenantId: principal.tenantId };
+    const probed = await accessFor(scope, principal.userId, sessionId);
+    if (!('ok' in probed)) return failure(request, reply, probed);
+    const query = request.query as Record<string, string | undefined>;
+    const accept = String(request.headers.accept ?? '');
+    if (query['stream'] === '1' || accept.includes('text/event-stream')) {
+      // A reader that loads its item snapshot after subscribing asks for the
+      // live head: replaying the whole log first would delay every new fact.
+      const startCursor =
+        query['cursor'] ??
+        (query['from'] === 'head'
+          ? await reader.cursorAt(
+              scope,
+              sessionId,
+              probed.access,
+              await store.eventHead(scope, sessionId)
+            )
+          : undefined);
+      return streamTail(
+        request,
+        reply,
+        scope,
+        sessionId,
+        startCursor,
+        probed.access,
+        principal.userId
+      );
+    }
+    const limit = Number(query['limit']);
+    const { page } = await reader.pageWithReason(scope, sessionId, probed.access, {
+      ...(query['cursor'] !== undefined ? { cursor: query['cursor'] } : {}),
+      ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
+    });
+    const current = await accessFor(scope, principal.userId, sessionId);
+    if (!('ok' in current)) return failure(request, reply, current);
+    if (
+      current.access.audience !== probed.access.audience ||
+      current.access.historyFromInputSeq !== probed.access.historyFromInputSeq
+    )
+      return failure(request, reply, {
+        status: 409,
+        code: 'policy_changed',
+        message: '会话权限已变化，请重新读取。'
+      });
+    return reply.send(page satisfies SessionEventsPage);
+  });
+
+  // ---- Items: the semantic timeline (rebuildable projection) --------------------------
+
+  app.get('/api/v1/sessions/:sessionId/items', async (request, reply) => {
+    const principal = resolveActor(request);
+    if (!principal) {
+      return failure(request, reply, {
+        status: 401,
+        code: 'AUTHENTICATION_REQUIRED',
+        message: '需要登录后使用会话。'
+      });
+    }
+    const { sessionId } = request.params as { sessionId: string };
+    const scope: SessionTenantScope = { tenantId: principal.tenantId };
+    const probed = await accessFor(scope, principal.userId, sessionId);
+    if (!('ok' in probed)) return failure(request, reply, probed);
+    // Catch the fold up before reading: items must never trail the log the
+    // client just paged through.
+    await Promise.all([
+      reconcileMessages(scope, sessionId),
+      options.refreshActivity?.(scope, sessionId)
+    ]);
+    const projected = await projection.advance(scope, sessionId);
+    const query = request.query as Record<string, string | undefined>;
+    const after = Number(query['after']);
+    const before = Number(query['before']);
+    const limit = Number(query['limit']);
+    const page = await reader.items(scope, sessionId, probed.access, store, {
+      ...(Number.isInteger(after) && after >= 0 ? { afterSeq: after } : {}),
+      ...(Number.isSafeInteger(before) && before >= 0 ? { beforeSeq: before } : {}),
+      ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
+    });
+    const items = options.hydrateItems ? await options.hydrateItems(scope, page.items) : page.items;
+    const current = await accessFor(scope, principal.userId, sessionId);
+    if (!('ok' in current)) return failure(request, reply, current);
+    if (
+      current.access.audience !== probed.access.audience ||
+      current.access.historyFromInputSeq !== probed.access.historyFromInputSeq
+    )
+      return failure(request, reply, {
+        status: 409,
+        code: 'policy_changed',
+        message: '会话权限已变化，请重新读取。'
+      });
+    return reply.send({
+      ...page,
+      ...(Number.isSafeInteger(before) && before >= 0
+        ? { through: Math.max(page.through, projected.throughSeq) }
+        : {}),
+      items: items.map(withSessionActivity),
+      policyRevision: (await store.getSession(scope, sessionId))?.policyRevision,
+      cursor: await reader.cursorAt(scope, sessionId, probed.access, projected.throughSeq)
+    });
+  });
+
+  // ---- SSE stream ---------------------------------------------------------------------
+
+  const streamTail = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    scope: SessionTenantScope,
+    sessionId: string,
+    startCursor: string | undefined,
+    initialAccess: SessionEventAccess,
+    userId: string
+  ): Promise<FastifyReply> => {
+    if (streams.size >= maxStreams) {
+      return reply.code(503).send({
+        error: { code: 'STREAM_LIMIT', message: 'Stream limit reached', requestId: request.id }
+      });
+    }
+    let access: SessionEventAccess = initialAccess;
+    let cursor: string | undefined = startCursor;
+    reply.hijack();
+    reply.raw.writeHead(200, {
+      'content-type': 'text/event-stream',
+      'cache-control': 'no-store',
+      'x-accel-buffering': 'no',
+      'x-request-id': request.id
+    });
+    reply.raw.flushHeaders();
+
+    let closed = false;
+    let pollTimer: ReturnType<typeof setInterval> | undefined = undefined;
+    let heartbeatTimer: ReturnType<typeof setInterval> | undefined = undefined;
+    let unsubscribe: () => void = () => {};
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      if (pollTimer) clearInterval(pollTimer);
+      if (heartbeatTimer) clearInterval(heartbeatTimer);
+      unsubscribe();
+      streams.delete(close);
+      reply.raw.end();
+    };
+
+    /** Synchronous whole-frame write, so frames never interleave on the wire.
+     * A short burst may exceed the socket buffer; a reader that falls this far
+     * behind reconnects from its durable cursor instead of growing memory. */
+    const emit = (envelope: SessionStreamEnvelope, sseId?: string) => {
+      if (closed) return;
+      const id = sseId !== undefined ? `id: ${sseId}\n` : '';
+      const frame = `${id}event: session\ndata: ${JSON.stringify(envelope).replace(/\n/g, '\\n')}\n\n`;
+      reply.raw.write(frame);
+      if (reply.raw.writableLength > 2 * 1024 * 1024) close();
+    };
+
+    // Serialized tail: durable reads and their writes run in order, so pages
+    // and heartbeats keep their sequence.
+    let tail: Promise<void> = Promise.resolve();
+    const enqueue = (step: () => Promise<void>): void => {
+      if (closed) return;
+      tail = tail.then(step).catch(() => close());
+    };
+
+    const poll = async (): Promise<void> => {
+      if (closed) return;
+      // Re-derive access every poll: revocation narrows an OPEN stream, and a
+      // policy change surfaces as resync instead of silent re-scoping.
+      const rederived = await accessFor(scope, userId, sessionId);
+      if (!('ok' in rederived)) {
+        close();
+        return;
+      }
+      if (
+        rederived.access.audience !== access.audience ||
+        rederived.access.historyFromInputSeq !== access.historyFromInputSeq
+      )
+        previewRuns.clear();
+      access = rederived.access;
+      await options.refreshActivity?.(scope, sessionId);
+      // Drain a backlog in one tick instead of one bounded page per second.
+      for (let pages = 0; pages < 20 && !closed; pages++) {
+        const { page, resync } = await reader.pageWithReason(
+          scope,
+          sessionId,
+          access,
+          cursor !== undefined ? { cursor } : {}
+        );
+        if (closed) return;
+        // Membership may change while the durable page is being read.
+        const confirmed = await accessFor(scope, userId, sessionId);
+        if (!('ok' in confirmed)) {
+          close();
+          return;
+        }
+        if (
+          confirmed.access.audience !== access.audience ||
+          confirmed.access.historyFromInputSeq !== access.historyFromInputSeq
+        ) {
+          cursor = undefined;
+          previewRuns.clear();
+          emit({
+            kind: 'resync_required',
+            reason: 'policy_changed',
+            policyRevision: page.policyRevision
+          });
+          return;
+        }
+        if (resync !== undefined) {
+          emit(
+            { kind: 'resync_required', reason: resync, policyRevision: page.policyRevision },
+            page.cursor
+          );
+          cursor = page.cursor;
+          return;
+        }
+        if (page.events.length > 0) emit({ kind: 'events', page }, page.cursor);
+        // The reader advances over hidden facts too; retain that progress even
+        // when there is no visible envelope to send.
+        const advanced = page.cursor !== cursor;
+        cursor = page.cursor;
+        if (page.events.length < 100 || !advanced) return;
+      }
+    };
+
+    // Live preview frames ride their own subscription; they are transient and
+    // carry NO SSE id — a reconnect must never resume from a preview. Access
+    // is the one re-derived on every poll; a run's visibility is fixed by its
+    // source input, so it is decided once per run and access revision.
+    // Frames never wait behind a durable page read.
+    const previewRuns = new Map<string, Promise<boolean>>();
+    const previewAllowed = (frame: import('@keeco/contracts').SessionPreviewFrame) => {
+      if (!options.previewVisible)
+        return Promise.resolve(access.historyFromInputSeq === 0 && access.audience === 'owner');
+      // Decisions are shared only by frames of the same run and item family
+      // (the item id up to its run id, e.g. `message:{runId}`).
+      const at = frame.itemId.indexOf(`:${frame.runId}:`);
+      const key = at > 0 ? frame.itemId.slice(0, at + frame.runId.length + 1) : undefined;
+      const known = key !== undefined ? previewRuns.get(key) : undefined;
+      if (known) return known;
+      const decided = options.previewVisible(scope, sessionId, frame, access).catch(() => false);
+      if (key !== undefined) previewRuns.set(key, decided);
+      return decided;
+    };
+    let previewChain: Promise<void> = Promise.resolve();
+    unsubscribe = hub.subscribe(sessionId, (frame) => {
+      if (closed) return;
+      previewChain = previewChain
+        .then(async () => {
+          if (!closed && (await previewAllowed(frame))) emit({ kind: 'preview', frame });
+        })
+        .catch(() => close());
+    });
+
+    streams.add(close);
+    reply.raw.on('close', close);
+    let pollPending = false;
+    const schedulePoll = () => {
+      if (closed || pollPending) return;
+      pollPending = true;
+      enqueue(async () => {
+        try {
+          await poll();
+        } finally {
+          pollPending = false;
+        }
+      });
+    };
+    schedulePoll();
+    pollTimer = setInterval(schedulePoll, pollIntervalMs);
+    heartbeatTimer = setInterval(() => {
+      enqueue(async () => {
+        emit({ kind: 'heartbeat', at: new Date().toISOString() });
+      });
+    }, heartbeatMs);
+    return reply;
+  };
+}

@@ -1,3 +1,4 @@
+import { reasoningProfile } from './fixtures/model-parameters.js';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -10,11 +11,13 @@ import {
   TenantScopeModelAccessPolicy,
   createDispatchModelClient,
   resolveAuthorizedModel,
+  resolveAuthorizedModelById,
   type CatalogActor,
   type ModelCatalogStore
 } from '@keeco/model-gateway';
 import {
   modelSemanticDigest,
+  parameterProfileDigest,
   type InvocationContext,
   type ModelClient
 } from '@keeco/agent-runtime';
@@ -42,6 +45,7 @@ import {
 interface Captured {
   url: string;
   auth: string | null;
+  tier: string | undefined;
   body: Record<string, unknown>;
 }
 
@@ -57,6 +61,7 @@ async function loopbackProvider(): Promise<{ baseUrl: string; requests: Captured
       requests.push({
         url: request.url ?? '',
         auth: request.headers.authorization ?? null,
+        tier: request.headers['x-model-tier'] as string | undefined,
         body: raw ? (JSON.parse(raw) as Record<string, unknown>) : {}
       });
       respondJson(response, {
@@ -94,7 +99,12 @@ afterEach(async () => {
   );
 });
 
-const ADMIN: CatalogActor = { tenantId: 't1', userId: 'admin-1', admin: true };
+const ADMIN: CatalogActor = {
+  tenantId: 't1',
+  userId: 'admin-1',
+  admin: true,
+  managementScope: 'platform'
+};
 
 async function makeCatalog(): Promise<{
   store: ModelCatalogStore;
@@ -144,7 +154,10 @@ const RUN_PRINCIPAL = {
   source: 'http-session'
 } as const;
 
-function invocation(sealedDigest: string | null): InvocationContext {
+function invocation(
+  sealedDigest: string | null,
+  catalogId: string | null = null
+): InvocationContext {
   return {
     runId: 'run_dispatchtest1',
     callId: 'call_dispatchtes1',
@@ -153,6 +166,7 @@ function invocation(sealedDigest: string | null): InvocationContext {
     bindingDigest: `sha256:${'a'.repeat(64)}`,
     principal: RUN_PRINCIPAL,
     modelIdentifier: 'gpt-loopback',
+    modelCatalogId: catalogId,
     modelSemanticDigest: sealedDigest,
     agentReleaseId: null,
     // A model call seals no tool fact (round-6: tool is for business targets).
@@ -162,13 +176,15 @@ function invocation(sealedDigest: string | null): InvocationContext {
 
 /** Seals the digest exactly the way the binding authority does at submission. */
 async function sealCurrentDigest(
-  store: ModelCatalogStore
+  store: ModelCatalogStore,
+  catalogId?: string
 ): Promise<{ digest: string; modelCatalogId: string }> {
-  const binding = await resolveAuthorizedModel(
+  const resolve = catalogId === undefined ? resolveAuthorizedModel : resolveAuthorizedModelById;
+  const binding = await resolve(
     store,
     new TenantScopeModelAccessPolicy(store),
     { tenantId: 't1', userId: RUN_PRINCIPAL.subjectId },
-    'gpt-loopback'
+    catalogId ?? 'gpt-loopback'
   );
   return {
     digest: modelSemanticDigest({
@@ -192,6 +208,102 @@ const resolveDefault = async (store: ModelCatalogStore): Promise<string> => {
 };
 
 describe('dispatch model client: sealed semantics verified at the final resolution (round-4 defect 3)', () => {
+  it('uses the chosen private model among shared names and never falls back after revocation', async () => {
+    const { store, service, credentials } = await makeCatalog();
+    const shared = await loopbackProvider();
+    const personal = await loopbackProvider();
+    await seed(service, { baseUrl: shared.baseUrl, apiKey: 'shared-fixture-key' });
+    const own: CatalogActor = { ...ADMIN, userId: RUN_PRINCIPAL.subjectId, managementScope: 'own' };
+    const provider = await service.createProvider(own, {
+      providerKey: 'personal',
+      name: 'Personal',
+      baseUrl: personal.baseUrl,
+      apiKey: 'personal-fixture-key',
+      rpmLimit: null,
+      tpmLimit: null
+    });
+    const model = await service.createModel(own, {
+      providerId: provider.id,
+      modelId: 'gpt-loopback',
+      legacyModelIds: [],
+      upstreamModelId: 'personal-upstream',
+      displayName: 'Personal',
+      protocol: 'openai.chat'
+    });
+    const sealed = await sealCurrentDigest(store, model.id);
+    const seen: string[] = [];
+    // No public-name or default lookup is permitted after a model is sealed.
+    store.findModelsByIdentifier = async () => {
+      throw new Error('Unexpected name lookup');
+    };
+    const client = createDispatchModelClient({
+      store,
+      policy: new TenantScopeModelAccessPolicy(store),
+      credentials,
+      fallbackPrincipal: { tenantId: 't1', userId: 'worker' },
+      resolveDefaultIdentifier: async () => {
+        throw new Error('Unexpected default lookup');
+      },
+      onQuota: async (binding) => {
+        seen.push(binding.model.id);
+      }
+    });
+    const request = {
+      transcript: [{ role: 'user' as const, content: 'Use my chosen model' }],
+      tools: [],
+      invocation: invocation(sealed.digest, sealed.modelCatalogId)
+    };
+    await client.generate(request);
+    expect(personal.requests).toHaveLength(1);
+    expect(personal.requests[0]?.auth).toBe('Bearer personal-fixture-key');
+    expect(personal.requests[0]?.body['model']).toBe('personal-upstream');
+    expect(shared.requests).toHaveLength(0);
+    expect(seen).toEqual([model.id]);
+    await store.updateProvider('t1', provider.id, {
+      credentialRef: credentials.seal('rotated-fixture-key')
+    });
+    await client.generate(request);
+    expect(personal.requests[1]?.auth).toBe('Bearer rotated-fixture-key');
+    await store.deleteModel('t1', model.id, RUN_PRINCIPAL.subjectId);
+    await expect(client.generate(request)).rejects.toMatchObject({ code: 'modelhub_not_found' });
+    expect(personal.requests).toHaveLength(2);
+    expect(shared.requests).toHaveLength(0);
+    expect(seen).toEqual([model.id, model.id]);
+  });
+
+  it.each(['modelIdentifier', 'modelCatalogId', 'modelSemanticDigest'] as const)(
+    'refuses missing sealed %s before choosing a model',
+    async (field) => {
+      const { store, credentials } = await makeCatalog();
+      let lookups = 0;
+      store.getModel = async () => {
+        lookups++;
+        return null;
+      };
+      const client = createDispatchModelClient({
+        store,
+        credentials,
+        policy: new TenantScopeModelAccessPolicy(store),
+        fallbackPrincipal: { tenantId: 't1', userId: 'worker' },
+        resolveDefaultIdentifier: async () => {
+          lookups++;
+          return 'fallback';
+        }
+      });
+      await expect(
+        client.generate({
+          transcript: [],
+          tools: [],
+          invocation: {
+            ...invocation(`sha256:${'a'.repeat(64)}`, 'catalog-id'),
+            [field]: null
+          }
+        })
+      ).rejects.toThrow('model_route_drift');
+      expect(lookups).toBe(0);
+    }
+  );
+
   it('sealed digest → exactly one request on the sealed route; quota and metering see the same binding', async () => {
     const { store, service, credentials } = await makeCatalog();
     const providerA = await loopbackProvider();
@@ -218,7 +330,7 @@ describe('dispatch model client: sealed semantics verified at the final resoluti
     const response = await client.generate({
       transcript: [{ role: 'user', content: 'hello' }],
       tools: [],
-      invocation: invocation(sealed.digest)
+      invocation: invocation(sealed.digest, sealed.modelCatalogId)
     });
     expect(response.content).toBe('loopback says hi');
     expect(providerA.requests).toHaveLength(1);
@@ -278,7 +390,7 @@ describe('dispatch model client: sealed semantics verified at the final resoluti
       client.generate({
         transcript: [{ role: 'user', content: 'hello' }],
         tools: [],
-        invocation: invocation(sealed.digest)
+        invocation: invocation(sealed.digest, sealed.modelCatalogId)
       })
     ).rejects.toThrow(/model_route_drift/);
     expect(providerA.requests).toHaveLength(0);
@@ -306,7 +418,7 @@ describe('dispatch model client: sealed semantics verified at the final resoluti
         tools: [],
         invocation: invocation(null)
       })
-    ).rejects.toThrow(/model_route_drift.*no sealed model digest/);
+    ).rejects.toThrow(/model_route_drift.*sealed model identity and digest/);
     expect(providerA.requests).toHaveLength(0);
   });
 
@@ -329,5 +441,64 @@ describe('dispatch model client: sealed semantics verified at the final resoluti
     });
     expect(response.content).toBe('loopback says hi');
     expect(providerA.requests).toHaveLength(1);
+  });
+});
+
+describe('dispatch parameter profile authority', () => {
+  it('compiles sealed values to HTTP and refuses same-revision profile drift before quota or credentials', async () => {
+    const { store, service, credentials } = await makeCatalog();
+    const server = await loopbackProvider();
+    await seed(service, { baseUrl: server.baseUrl, apiKey: 'profile-fixture-key' });
+    const sealed = await sealCurrentDigest(store);
+    await service.updateModel(ADMIN, sealed.modelCatalogId, {
+      protocolCapabilities: { 'openai.chat': { parameterProfile: reasoningProfile } }
+    });
+    let quota = 0;
+    const client = createDispatchModelClient({
+      store,
+      credentials,
+      policy: new TenantScopeModelAccessPolicy(store),
+      fallbackPrincipal: { tenantId: 't1', userId: 'user-a' },
+      resolveDefaultIdentifier: resolveDefault,
+      onQuota: async () => {
+        quota++;
+      }
+    });
+    const request = {
+      transcript: [],
+      tools: [],
+      invocation: {
+        ...invocation(sealed.digest, sealed.modelCatalogId),
+        modelParameterProfileDigest: parameterProfileDigest(reasoningProfile)!,
+        modelParameters: { 'reasoning.effort': 'high' }
+      }
+    };
+    await client.generate(request);
+    expect(server.requests).toHaveLength(1);
+    expect(server.requests[0]).toMatchObject({
+      auth: 'Bearer profile-fixture-key',
+      tier: 'premium',
+      body: { model: 'gpt-loopback-upstream', reasoning_effort: 'high' }
+    });
+    expect(server.requests[0]!.url).toContain('service_tier=priority');
+    expect(quota).toBe(1);
+    await expect(
+      client.generate({
+        ...request,
+        invocation: { ...request.invocation, modelParameters: { 'unknown.control': true } }
+      })
+    ).rejects.toThrow('model_parameters_invalid');
+    expect(quota).toBe(1);
+    const changed = structuredClone(reasoningProfile);
+    changed.controls[0]!.bindings[0]!.path = 'verbosity';
+    await service.updateModel(ADMIN, sealed.modelCatalogId, {
+      protocolCapabilities: { 'openai.chat': { parameterProfile: changed } }
+    });
+    await expect(client.generate(request)).rejects.toThrow('model_parameter_profile_drift');
+    expect(server.requests).toHaveLength(1);
+    expect(quota).toBe(1);
+    await expect(
+      client.generate({ ...request, invocation: invocation(sealed.digest, sealed.modelCatalogId) })
+    ).rejects.toThrow('model_parameter_profile_drift');
   });
 });

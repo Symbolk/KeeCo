@@ -1,3 +1,8 @@
+import { useSystemAppearance } from '../shared/systemAppearance/useSystemAppearance';
+import {
+  createSystemAppearanceTheme,
+  mergeSystemComponents
+} from '../shared/systemAppearance/tokens';
 import { App as AntApp, ConfigProvider, theme as antdTheme } from 'antd';
 import { ProConfigProvider } from '@ant-design/pro-components';
 import enUS from 'antd/locale/en_US';
@@ -137,6 +142,8 @@ function useSystemPrefersDark() {
 
 /** App 应用根：ConfigProvider + Suspense + Outlet。 */
 export default function AppRoot() {
+  const { style: systemStyle } = useSystemAppearance();
+  const systemTheme = createSystemAppearanceTheme(systemStyle);
   const { i18n } = useTranslation();
   const siteTheme = appSiteConfig.theme;
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => readStoredThemeMode());
@@ -256,42 +263,46 @@ export default function AppRoot() {
           controlHeightLG: 44,
           borderRadius: 8,
           fontFamily: resolveAppearanceFontStack(fontId),
-          fontSize: resolveAppearanceFontSizePx(fontSize)
+          fontSize: resolveAppearanceFontSizePx(fontSize),
+          ...systemTheme.token
         },
-        components: {
-          Button: {
-            defaultBg: isDarkTheme ? '#111827' : siteTheme.container,
-            defaultBorderColor: isDarkTheme ? 'rgba(148, 163, 184, 0.28)' : siteTheme.border,
-            defaultHoverBg: isDarkTheme ? 'rgba(139, 92, 246, 0.14)' : siteTheme.primarySoft,
-            defaultHoverBorderColor: themePalette.primary,
-            defaultHoverColor: themePalette.primary,
-            fontWeight: 600,
-            primaryShadow: `0 2px 6px color-mix(in srgb, ${themePalette.primary} 18%, transparent)`,
-            defaultShadow: 'none',
-            dangerShadow: 'none'
+        components: mergeSystemComponents(
+          {
+            Button: {
+              defaultBg: isDarkTheme ? '#111827' : siteTheme.container,
+              defaultBorderColor: isDarkTheme ? 'rgba(148, 163, 184, 0.28)' : siteTheme.border,
+              defaultHoverBg: isDarkTheme ? 'rgba(139, 92, 246, 0.14)' : siteTheme.primarySoft,
+              defaultHoverBorderColor: themePalette.primary,
+              defaultHoverColor: themePalette.primary,
+              fontWeight: 600,
+              primaryShadow: `0 2px 6px color-mix(in srgb, ${themePalette.primary} 18%, transparent)`,
+              defaultShadow: 'none',
+              dangerShadow: 'none'
+            },
+            Card: {
+              headerBg: isDarkTheme ? '#111827' : siteTheme.container,
+              headerFontSize: 15
+            },
+            Input: {
+              activeBorderColor: themePalette.primary,
+              activeShadow: focusShadow,
+              hoverBorderColor: themePalette.primary
+            },
+            Select: {
+              activeBorderColor: themePalette.primary,
+              activeOutlineColor: focusShadow,
+              hoverBorderColor: themePalette.primary
+            },
+            Table: {
+              borderColor: isDarkTheme ? 'rgba(148, 163, 184, 0.18)' : siteTheme.split,
+              headerBg: isDarkTheme ? '#182235' : '#F8FAFC',
+              headerColor: isDarkTheme ? '#F8FAFC' : siteTheme.heading,
+              rowHoverBg: isDarkTheme ? 'rgba(64, 150, 255, 0.12)' : siteTheme.primarySoft,
+              rowSelectedBg: isDarkTheme ? 'rgba(64, 150, 255, 0.16)' : siteTheme.primarySoft
+            }
           },
-          Card: {
-            headerBg: isDarkTheme ? '#111827' : siteTheme.container,
-            headerFontSize: 15
-          },
-          Input: {
-            activeBorderColor: themePalette.primary,
-            activeShadow: focusShadow,
-            hoverBorderColor: themePalette.primary
-          },
-          Select: {
-            activeBorderColor: themePalette.primary,
-            activeOutlineColor: focusShadow,
-            hoverBorderColor: themePalette.primary
-          },
-          Table: {
-            borderColor: isDarkTheme ? 'rgba(148, 163, 184, 0.18)' : siteTheme.split,
-            headerBg: isDarkTheme ? '#182235' : '#F8FAFC',
-            headerColor: isDarkTheme ? '#F8FAFC' : siteTheme.heading,
-            rowHoverBg: isDarkTheme ? 'rgba(64, 150, 255, 0.12)' : siteTheme.primarySoft,
-            rowSelectedBg: isDarkTheme ? 'rgba(64, 150, 255, 0.16)' : siteTheme.primarySoft
-          }
-        }
+          systemStyle
+        )
       }}
     >
       <ProConfigProvider dark={isDarkTheme}>

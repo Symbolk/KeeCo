@@ -117,7 +117,12 @@ export function readModelParameters(spec: AgentSpec): ModelParameters {
 }
 
 export function readModelDependencyId(spec: AgentSpec): string | undefined {
-  return findPrimaryAgentStep(spec)?.config.agentStep.modelDependencyId;
+  if (spec.graph.nodes.length > 0) {
+    return findPrimaryAgentStep(spec)?.config.agentStep.modelDependencyId;
+  }
+  // Legacy conversational agents store the model pin directly in dependencies.
+  const models = spec.dependencyRequirements.filter(({ kind }) => kind === 'model');
+  return models.length === 1 ? models[0]?.id : undefined;
 }
 
 export function applyAgentStepModelConfig(
@@ -161,7 +166,7 @@ export function applyConversationalModelPin(
   spec: AgentSpec,
   pin: ConversationalModelPin
 ): AgentSpec {
-  const dependencyId = pin.modelCatalogId.trim().toLowerCase();
+  const dependencyId = pin.modelCatalogId.trim();
   const modelId = pin.modelId.trim();
   const revisionDigest = pin.revisionDigest.trim();
   if (!dependencyId || !modelId || !revisionDigest) {
@@ -189,13 +194,11 @@ export function reconcileConversationalModelPin(
   models: readonly { modelCatalogId?: string; modelId: string }[],
   revision?: { revisionDigest: string }
 ): AgentSpec {
-  const dependencyId = readModelDependencyId(spec)?.trim().toLowerCase();
+  const dependencyId = readModelDependencyId(spec)?.trim();
   if (isUnresolvedStudioModelDependency(dependencyId) || !revision) return spec;
-  const model = models.find(
-    ({ modelCatalogId }) => modelCatalogId?.trim().toLowerCase() === dependencyId
-  );
+  const model = models.find(({ modelCatalogId }) => modelCatalogId?.trim() === dependencyId);
   if (!model?.modelCatalogId) return spec;
-  const expectedId = model.modelCatalogId.trim().toLowerCase();
+  const expectedId = model.modelCatalogId.trim();
   const requirement = spec.dependencyRequirements.find(({ kind }) => kind === 'model');
   if (
     dependencyId === expectedId &&

@@ -1,4 +1,5 @@
 import type { Pool, QueryResult, QueryResultRow } from 'pg';
+import { newEntityId } from '@keeco/ids';
 import type {
   A2AInboundIntentRecord,
   A2AObservationCursorRecord,
@@ -224,7 +225,7 @@ export class PgA2AProtocolStore implements A2AProtocolStore {
        ON CONFLICT (peer_key, message_id, agent_key) DO NOTHING
        RETURNING *`,
       [
-        `a2ai_${input.messageId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+        newEntityId(),
         input.tenantId,
         input.workspaceId,
         input.peerKey,
@@ -384,7 +385,7 @@ export class PgA2AProtocolStore implements A2AProtocolStore {
        ON CONFLICT (peer_id, message_id, scope_key) DO NOTHING
        RETURNING *`,
       [
-        `a2ao_${input.messageId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+        newEntityId(),
         input.peerId,
         input.messageId,
         input.tenantId,

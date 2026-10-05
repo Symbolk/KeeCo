@@ -1,3 +1,4 @@
+import { HistoricalIdentityStore } from './helpers/historical-identity-store.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -11,7 +12,6 @@ import {
   IdentityAuthorizationService,
   InvalidRolesError,
   PgIdentityAuditWriter,
-  PgIdentityStore,
   PgIdentityTransactor,
   PgRoleDirectoryStore,
   RoleAdministrationError,
@@ -47,7 +47,7 @@ const FIXED_NOW = new Date('2026-09-19T00:00:00Z');
 
 interface World {
   pool: Pool;
-  users: PgIdentityStore;
+  users: HistoricalIdentityStore;
   directory: PgRoleDirectoryStore;
   transactor: PgIdentityTransactor;
   audit: PgIdentityAuditWriter;
@@ -86,7 +86,7 @@ describePg('P01b PostgreSQL authority rehearsal', () => {
       // The migration rehearsal IS the reviewed entrypoint: projection
       // writes require the explicit narrow mode. A default-constructed
       // store in the same pre-migration world FAILS LOUDLY instead.
-      const strictBeforeMigration = new PgIdentityStore(pool);
+      const strictBeforeMigration = new HistoricalIdentityStore(pool);
       const strictFailure = await strictBeforeMigration
         .createUser({
           id: 'legacy-strict',
@@ -105,7 +105,7 @@ describePg('P01b PostgreSQL authority rehearsal', () => {
       // pre-0040 baseline the first failure is undefined_column (status is a
       // 0040 addition), not undefined_table. The strict path still fails loudly.
       expect((strictFailure as { code?: string }).code).toBe('42703');
-      const legacyUsers = new PgIdentityStore(pool, { preMigrationProjectionWrites: true });
+      const legacyUsers = new HistoricalIdentityStore(pool, { preMigrationProjectionWrites: true });
       await legacyUsers.createUser({
         id: 'legacy-employee',
         tenantId: TENANT,
@@ -153,7 +153,7 @@ describePg('P01b PostgreSQL authority rehearsal', () => {
       }
 
       // --- post-migration users take the strict binding path --------------
-      const users = new PgIdentityStore(pool);
+      const users = new HistoricalIdentityStore(pool);
       const mkUser = (id: string, tenantId: string, roles: readonly string[]) =>
         users.createUser({
           id,

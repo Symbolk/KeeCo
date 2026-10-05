@@ -33,12 +33,12 @@ import type {
 } from '@a2a-js/sdk';
 import { Role, TaskState } from '@a2a-js/sdk';
 import type { AgentRunService, EventsPage, RunRecord, RunStore } from '@keeco/agent-runtime';
+import { newEntityId } from '@keeco/ids';
 import type { A2AAuthorizationPort, A2ATransportPrincipal } from './authz.js';
 import { isA2ATransportPrincipal } from './authz.js';
 import type { A2ACardSource, A2APublishedAgent } from './card.js';
 import { agentEndpointUrl, projectAgentCard } from './card.js';
 import {
-  externalId,
   inboundRequestDigest,
   isTerminalRunStatus,
   peerKeyOf,
@@ -81,10 +81,51 @@ export interface A2AInboundConfig {
   readonly now?: () => Date;
 }
 
+/**
+ * US11 unified-Session projection for one durably accepted inbound peer task
+ * (migration map §2: 对端任务作为 Session 的 child Run + 参与者事实).
+ * Structural by design — the real adapter lives in the composition root over
+ * the session stores; this package stays session-agnostic. Failures throw
+ * AFTER the durable accept; the intent replay re-projects idempotently.
+ */
+export interface A2ASessionProjection {
+  projectPeerTask(input: {
+    readonly run: { readonly id: string; readonly tenantId: string; readonly workspaceId: string };
+    /** The addressed local agent endpoint key. */
+    readonly agentKey: string;
+    /** Pinned installation identity when the publication pins one; null for free agents. */
+    readonly agent: { readonly agentId: string; readonly installationId: string } | null;
+    /** Stable composite peer identity (peerKeyOf). */
+    readonly peerKey: string;
+    /** The A2A conversation id (the intent's contextId). */
+    readonly contextId: string;
+    /** The authenticated boundary principal — the session owner subject. */
+    readonly ownerSubject: { readonly kind: 'user' | 'service'; readonly id: string };
+    /** The origin message text (session title derivation). */
+    readonly prompt: string;
+  }): Promise<void>;
+}
+
 export interface A2AInboundDeps {
   readonly agents: A2ACardSource;
   readonly authorization: A2AAuthorizationPort;
   readonly runService: AgentRunService;
+  /**
+   * B08 single-loop routing (I-12 either/or): called after a durable
+   * accept. 'bridge' → the orchestrator's DSH loop advances this run;
+   * 'legacy' → the ledger loop as before; 'unrouted' → refused or awaiting
+   * a matching execution owner (R09.2), never a silent legacy handoff.
+   */
+  readonly routeRun?: (run: {
+    readonly id: string;
+    readonly tenantId: string;
+  }) => Promise<'bridge' | 'legacy' | 'unrouted'>;
+  /**
+   * US11 unified-Session projection for accepted peer tasks (child Run +
+   * participant facts). Absent keeps legacy behavior; the composition root
+   * injects the real adapter whenever the session surface exists.
+   */
+  readonly sessionProjection?: A2ASessionProjection | null;
   readonly runStore: RunStore;
   readonly protocolStore: A2AProtocolStore;
   readonly config: A2AInboundConfig;
@@ -131,10 +172,7 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
     this.agent = agent;
     this.admission = admission;
     this.now = deps.config.now ?? (() => new Date());
-    this.makeId =
-      deps.config.makeId ??
-      ((prefix, seed) =>
-        externalId(prefix, seed, `${Math.random().toString(36)}${Date.now().toString(36)}`));
+    this.makeId = deps.config.makeId ?? (() => newEntityId());
   }
 
   async getAgentCard(): Promise<AgentCard> {
@@ -438,6 +476,9 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
         // ledger inconsistency, never a cross-agent run handover.
         if (existingBinding.agentKey !== this.agent.agentKey)
           throw rpcError(-32603, 'bound task does not belong to this agent endpoint');
+        // Replay also (re)projects: a first attempt may have failed between
+        // the durable accept and the session binding (US11).
+        await this.project(existingRun, peerKey, principal, intent.contextId, text);
         return { intent, binding: existingBinding, run: existingRun };
       }
     }
@@ -471,6 +512,8 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
         A2A_SERVER_ERROR.IDEMPOTENCY_CONFLICT,
         `local submit key ${intent.localSubmitKey} exists with a different digest`
       );
+    if (this.deps.routeRun)
+      await this.deps.routeRun({ id: submission.run.id, tenantId: submission.run.tenantId });
     const run = submission.run;
 
     // Concurrent duplicate sends mint different ids; the FIRST binding wins
@@ -501,8 +544,30 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
         now: this.now()
       });
     }
+    // US11: project the accepted peer task into the unified Session (child
+    // run + participant facts) after the durable intent/binding writes.
+    await this.project(run, peerKey, principal, intent.contextId, text);
     this.deps.config.kickExecution?.();
     return { intent, binding: bind.record, run };
+  }
+
+  /** US11: delegate the unified-Session projection to the composed adapter. */
+  private async project(
+    run: RunRecord,
+    peerKey: string,
+    principal: A2ATransportPrincipal,
+    contextId: string,
+    prompt: string
+  ): Promise<void> {
+    await this.deps.sessionProjection?.projectPeerTask({
+      run: { id: run.id, tenantId: run.tenantId, workspaceId: run.workspaceId },
+      agentKey: this.agent.agentKey,
+      agent: this.agent.agent,
+      peerKey,
+      contextId,
+      ownerSubject: { kind: principal.kind, id: principal.id },
+      prompt
+    });
   }
 
   private snapshotTask(

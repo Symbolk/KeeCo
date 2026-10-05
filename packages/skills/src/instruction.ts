@@ -240,6 +240,30 @@ async function awaitBounded<T>(work: Promise<T>, guard: ReadGuard): Promise<Boun
  * skill_bytes_missing — 'ready' metadata never substitutes for authorized,
  * verified bytes.
  */
+/**
+ * B07/V92: a pinned read must return exactly the SEALED bytes. The domain
+ * re-verified the manifest against its own sealed digest and the entry bytes
+ * against the manifest's content digest above; this final check ties both to
+ * the pin the caller sealed — any drift refuses instead of serving content
+ * the run never accepted.
+ */
+function verifyPinnedInstruction(
+  pinned: { manifestDigest: string; entryContentDigest: string } | null,
+  document: SkillInstructionDocument,
+  revision: SkillRevisionRecord
+): SkillInstructionDocument {
+  if (!pinned) return document;
+  if (
+    document.manifestDigest !== pinned.manifestDigest ||
+    document.entry.contentDigest !== pinned.entryContentDigest
+  )
+    throw new SkillError(
+      'skill_bytes_missing',
+      `skill revision ${revision.id} bytes no longer match the sealed pin digests; refusing instead of serving drifted content`
+    );
+  return document;
+}
+
 export async function readInstructionDocument(input: {
   tenantId: string;
   revision: SkillRevisionRecord;
@@ -248,23 +272,39 @@ export async function readInstructionDocument(input: {
   signal?: AbortSignal;
   /** Per-read deadline override; defaults to SKILL_READ_DEADLINE_MS. */
   deadlineMs?: number;
+  /**
+   * B07/V92 freeze-the-pin: a SEALED pin's expected digests. When present
+   * the read serves the FROZEN bytes of a since-revoked revision —
+   * revocation is a flag flip, the bytes are immutable, and the final
+   * digest equality IS the freeze proof. Drifted bytes still refuse; a
+   * non-pinned read keeps refusing revoked revisions outright.
+   */
+  pinned?: { manifestDigest: string; entryContentDigest: string };
 }): Promise<SkillInstructionDocument> {
   const { tenantId, revision } = input;
   const artifacts = input.artifacts ?? null;
+  const pinned = input.pinned ?? null;
   if (revision.tenantId !== tenantId || !isTrustedRevision(tenantId, revision))
     throw new SkillError(
       'revision_not_found',
       `skill revision ${revision.id} does not belong to tenant ${tenantId}`
     );
-  if (revision.revoked)
+  if (revision.revoked && !pinned)
     throw new SkillError(
       'skill_revoked',
       `skill revision ${revision.id} is revoked; its instruction bytes are not readable`
     );
-  if (revision.status !== 'ready' || revision.manifest === null || revision.manifestDigest === null)
+  if (revision.manifest === null || revision.manifestDigest === null)
     throw new SkillError(
       'skill_bytes_missing',
       `skill revision ${revision.id} stores no canonical manifest to verify instruction bytes against`
+    );
+  // A pinned read proves the freeze by digests alone; metadata status is a
+  // seal-time concern, not a byte-availability fact.
+  if (!pinned && revision.status !== 'ready')
+    throw new SkillError(
+      'skill_bytes_missing',
+      `skill revision ${revision.id} is not resolved to verifiable bytes`
     );
   let canonical: CanonicalManifestResult;
   try {
@@ -301,13 +341,17 @@ export async function readInstructionDocument(input: {
           'skill_bytes_missing',
           `skill revision ${revision.id} inline template does not match its sealed digest`
         );
-      return {
-        text,
-        entry,
-        manifestDigest: canonical.digest,
-        schemaVersion: canonical.schemaVersion,
-        artifactId: null
-      };
+      return verifyPinnedInstruction(
+        pinned,
+        {
+          text,
+          entry,
+          manifestDigest: canonical.digest,
+          schemaVersion: canonical.schemaVersion,
+          artifactId: null
+        },
+        revision
+      );
     }
     // v2 needs the byte port: without it the read fails closed (legacy
     // assemblies keep the v1 template path above).
@@ -316,7 +360,11 @@ export async function readInstructionDocument(input: {
         'skill_bytes_missing',
         `the skills service has no artifact byte port assembled; v2 instruction bytes of revision ${revision.id} cannot be read — a content digest alone authorizes nothing`
       );
-    return await readEntryBytes(tenantId, revision, entry, artifacts, canonical.digest, guard);
+    return verifyPinnedInstruction(
+      pinned,
+      await readEntryBytes(tenantId, revision, entry, artifacts, canonical.digest, guard),
+      revision
+    );
   } finally {
     guard.release();
   }

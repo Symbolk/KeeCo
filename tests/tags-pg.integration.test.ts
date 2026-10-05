@@ -142,7 +142,7 @@ describeP21a('global tags PostgreSQL persistence (exclusive schema)', () => {
         sortOrder: 7
       })
     );
-    expect(first.id).toMatch(/^[A-Za-z0-9]{12}$/);
+    expect(first.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     const merged = await service.create(
       MANAGER,
       createCommand({ label: '  vision ', badge: 'NEW', status: 'disabled' })

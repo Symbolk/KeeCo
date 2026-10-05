@@ -19,7 +19,16 @@ export {
   verifyUnmodifiedExport
 } from './document.js';
 export type { InspectView } from './document.js';
-export { zipFromParts, parseZip, writeZip, replaceZipParts } from './zip.js';
+export { zipFromParts, parseZip, readPartBytes, writeZip, replaceZipParts } from './zip.js';
+export {
+  parseXml,
+  walkElements,
+  directChildren,
+  attr,
+  applyBytePatches,
+  escapeXmlText
+} from './xml.js';
+export type { XmlElement, XmlNode } from './xml.js';
 export type { KernelHost } from './host.js';
 export { layoutOverflow } from './model.js';
 export { createPresentation } from './create.js';

@@ -1,0 +1,26 @@
+.system-appearance-preview {
+  margin-top: 24px;
+}
+.system-appearance-preview p {
+  color: var(--app-muted, var(--tlaic-color-text-secondary));
+  font-size: 12px;
+  margin: 0 0 15px;
+}
+.system-appearance-preview-controls {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) 140px auto;
+  gap: 10px;
+}
+.system-appearance-preview-switch {
+  margin-top: 16px;
+  color: var(--app-muted, var(--tlaic-color-text-secondary));
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .system-appearance-preview-controls {
+    grid-template-columns: 1fr 1fr;
+  }
+  .system-appearance-preview-controls > input {
+    grid-column: 1 / -1;
+  }
+}

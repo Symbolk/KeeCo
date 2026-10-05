@@ -1,0 +1,409 @@
+import { applicationCatalog } from '../../shared/applications/catalog';
+import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  ArrowLeft,
+  ArrowRight,
+  ChevronRight,
+  Clock3,
+  Folder,
+  Users,
+  Compass,
+  Store,
+  Sparkles,
+  Bot,
+  Server,
+  Workflow,
+  Search,
+  X
+} from 'lucide-react';
+import { useAuth } from '@tlaic/shared/auth';
+import {
+  useKnowledgeBases,
+  useMatters,
+  usePluginCatalogPreview,
+  useAaasAgents,
+  useSelfWorkflows,
+  useSelfSkills,
+  useStandardPackageSkills
+} from '@tlaic/shared/hooks';
+import { ResourceExplorer } from './ResourceExplorer';
+import { CompactFilesBrowser } from './CompactFilesBrowser';
+import { ApplicationIcon } from './applications';
+import { QueryMessage, WidgetSections, WidgetResourceList } from './WorkspacePanelPrimitives';
+import { marketPluginHref, marketWorkflowEditorHref } from '../pages/marketRoutes';
+import { agentMentionNavigationState } from '../agentLaunchNavigation';
+import '../desktop/DesktopHome.css';
+import './WorkspaceAppPanels.css';
+
+export type FilesSection = 'self' | 'tenant' | 'results';
+export type MarketSection = 'explore' | 'plugins' | 'skills' | 'agents' | 'models' | 'workflows';
+export const filesPanelHref = (section: FilesSection) => `/files?section=${section}`;
+export const marketPanelHref = (section: MarketSection) =>
+  section === 'explore' ? '/market?view=explore' : `/market/${section}`;
+
+export function FilesPanel({
+  section,
+  onChange,
+  onLocationChange
+}: {
+  section: FilesSection;
+  onChange: (section: FilesSection) => void;
+  onLocationChange?: (href: string) => void;
+}) {
+  const signedIn = useAuth().status === 'authenticated';
+  const navigation = (
+    <WidgetSections
+      label="资料范围"
+      className="os-files-sections"
+      value={section}
+      onChange={onChange}
+      options={[
+        { value: 'self', label: '个人空间', icon: Folder },
+        { value: 'tenant', label: '团队空间', icon: Users },
+        { value: 'results', label: '工作成果', icon: Clock3 }
+      ]}
+    />
+  );
+  return (
+    <CompactFilesBrowser
+      signedIn={signedIn}
+      section={section}
+      navigation={navigation}
+      onLocationChange={onLocationChange}
+      scopeContent={section !== 'self' ? <FilesScopeResources section={section} /> : undefined}
+    />
+  );
+}
+
+export function FilesScopeResources({
+  section,
+  expanded = false
+}: {
+  section: FilesSection;
+  expanded?: boolean;
+}) {
+  const signedIn = useAuth().status === 'authenticated';
+  const knowledge = useKnowledgeBases(section === 'tenant' ? 'tenant' : 'self', {
+    enabled: signedIn && section !== 'results',
+    retry: false
+  });
+  const tasks = useMatters(
+    { limit: expanded ? 30 : 8, relationship: 'all' },
+    { enabled: signedIn && section === 'results', retry: false }
+  );
+  const rows =
+    section === 'results'
+      ? (tasks.data?.data ?? []).map((task) => ({
+          id: task.matterId,
+          title: task.title,
+          to: `/matter?matterId=${encodeURIComponent(task.matterId)}`
+        }))
+      : (knowledge.data ?? []).map((base) => ({
+          id: base.id,
+          title: base.name,
+          description: `${base.itemCount} 篇文档`,
+          to: `/knowledge?scope=${section}&id=${encodeURIComponent(base.id)}`
+        }));
+
+  return (
+    <WidgetResourceList
+      signedIn={signedIn}
+      query={section === 'results' ? tasks : knowledge}
+      items={rows}
+      empty={
+        section === 'results'
+          ? '还没有工作成果'
+          : section === 'self'
+            ? '还没有个人知识资料'
+            : '还没有团队知识资料'
+      }
+    />
+  );
+}
+
+const categories = (['agents', 'plugins', 'skills', 'workflows'] as const).map((value) => ({
+  value,
+  title: value === 'agents' ? '智能体' : applicationCatalog[value].name,
+  description: applicationCatalog[value].description,
+  icon: applicationCatalog[value].icon
+}));
+const marketSectionNames: Record<MarketSection, string> = {
+  explore: '探索能力',
+  agents: '智能体',
+  plugins: '插件',
+  skills: '技能',
+  workflows: '工作流',
+  models: '模型'
+};
+interface MarketPreviewItem {
+  id: string;
+  title: string;
+  description?: string;
+  to: string;
+  state?: ReturnType<typeof agentMentionNavigationState>;
+}
+
+export function MarketPanel({
+  section,
+  onChange,
+  expanded = false,
+  children,
+  actions
+}: {
+  section: MarketSection;
+  onChange: (section: MarketSection) => void;
+  expanded?: boolean;
+  children?: ReactNode;
+  actions?: ReactNode;
+}) {
+  const { status, user } = useAuth();
+  const signedIn = status === 'authenticated';
+  const [filter, setFilter] = useState({ section, value: '' });
+  const filterValue = filter.section === section ? filter.value : '';
+  const options = { enabled: signedIn && !expanded, retry: false };
+  const plugins = usePluginCatalogPreview(
+    user?.tenantId ?? '',
+    options.enabled && section === 'plugins'
+  );
+  const agents = useAaasAgents(undefined, {
+    ...options,
+    enabled: options.enabled && section === 'agents'
+  });
+  const workflows = useSelfWorkflows({
+    ...options,
+    enabled: options.enabled && section === 'workflows'
+  });
+  const skills = useSelfSkills({ ...options, enabled: options.enabled && section === 'skills' });
+  const packages = useStandardPackageSkills({
+    ...options,
+    enabled: options.enabled && section === 'skills'
+  });
+  const ids = new Set((packages.data ?? []).map((item) => item.skillId));
+  const skillRows = [
+    ...(packages.data ?? []).map((item) => ({
+      id: `${item.packageId}:${item.componentId}`,
+      title: item.name,
+      description: item.description,
+      to: item.skillId
+        ? `/market/skills?skill=${encodeURIComponent(item.skillId)}`
+        : `/market/skills?keyword=${encodeURIComponent(item.name)}`
+    })),
+    ...(skills.data ?? [])
+      .filter((item) => !ids.has(item.id))
+      .map((item) => ({
+        id: item.id,
+        title: item.name,
+        description: item.description,
+        to: `/market/skills?skill=${encodeURIComponent(item.id)}`
+      }))
+  ];
+  const rows: MarketPreviewItem[] =
+    section === 'plugins'
+      ? (plugins.data?.items ?? []).map(({ product }) => ({
+          id: `${product.sourceNamespace}:${product.packageKey}`,
+          title: product.name,
+          description: product.summary,
+          to: marketPluginHref(product.packageKey, product.sourceNamespace)
+        }))
+      : section === 'agents'
+        ? (agents.data ?? []).map((agent) => ({
+            id: agent.id,
+            title: agent.name,
+            description: agent.subtitle || agent.description,
+            to: '/agent',
+            state: agentMentionNavigationState(agent)
+          }))
+        : section === 'workflows'
+          ? (workflows.data ?? []).map((workflow) => ({
+              id: workflow.id,
+              title: workflow.name,
+              description: workflow.description,
+              to: marketWorkflowEditorHref(workflow.id)
+            }))
+          : skillRows;
+  const currentQuery =
+    section === 'plugins'
+      ? plugins
+      : section === 'agents'
+        ? agents
+        : section === 'workflows'
+          ? workflows
+          : {
+              isLoading: skills.isLoading || packages.isLoading,
+              error: skills.error || packages.error,
+              refetch: () => Promise.all([skills.refetch(), packages.refetch()])
+            };
+  const keyword = filterValue.trim().toLocaleLowerCase();
+  const visibleRows = rows.filter((item) =>
+    `${item.title} ${item.description ?? ''}`.toLocaleLowerCase().includes(keyword)
+  );
+  const category = categories.find((item) => item.value === section);
+  if (expanded) {
+    const sections = [
+      { value: 'explore' as const, label: '探索能力', icon: Compass },
+      { value: 'plugins' as const, label: '插件', icon: applicationCatalog.plugins.icon },
+      { value: 'skills' as const, label: '技能', icon: Sparkles },
+      { value: 'agents' as const, label: '智能体', icon: Bot },
+      { value: 'models' as const, label: '模型', icon: applicationCatalog.models.icon },
+      { value: 'workflows' as const, label: '工作流', icon: Workflow }
+    ];
+    return (
+      <ResourceExplorer
+        title="应用商店"
+        className="market-explorer"
+        section={section}
+        sections={sections}
+        onChange={onChange}
+        actions={actions}
+      >
+        {section === 'explore' ? (
+          <>
+            <div className="market-explore-heading">
+              <h1>为你的工作，添一种能力</h1>
+              <p>找到合适的伙伴、工具与经验。</p>
+            </div>
+            <div className="market-category-grid">
+              {[
+                ...categories,
+                {
+                  value: 'models' as const,
+                  title: '模型',
+                  description: applicationCatalog.models.description,
+                  icon: applicationCatalog.models.icon
+                }
+              ].map((item) => (
+                <button key={item.value} onClick={() => onChange(item.value)}>
+                  <ApplicationIcon index={0} icon={item.icon} />
+                  <strong>{item.title}</strong>
+                  <small>{item.description}</small>
+                  <ChevronRight size={16} />
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          children
+        )}
+      </ResourceExplorer>
+    );
+  }
+  return (
+    <>
+      {(section !== 'explore' || actions) && (
+        <div className="market-widget-toolbar">
+          {section !== 'explore' && (
+            <button
+              className="market-widget-back"
+              type="button"
+              onClick={() => onChange('explore')}
+            >
+              <ArrowLeft size={14} aria-hidden="true" />
+              返回能力入口
+            </button>
+          )}
+          {actions}
+        </div>
+      )}
+      {section !== 'explore' && section !== 'models' && signedIn && (
+        <label className="market-widget-search">
+          <Search size={14} aria-hidden="true" />
+          <input
+            type="search"
+            aria-label={`筛选${marketSectionNames[section]}列表`}
+            placeholder="筛选当前列表"
+            value={filterValue}
+            onChange={(event) => setFilter({ section, value: event.target.value })}
+          />
+          {filterValue && (
+            <button
+              type="button"
+              aria-label="清除筛选"
+              onClick={() => setFilter({ section, value: '' })}
+            >
+              <X size={13} />
+            </button>
+          )}
+        </label>
+      )}
+      <div
+        className="os-widget-section"
+        role="region"
+        aria-label={section === 'explore' ? '探索能力' : `${marketSectionNames[section]}列表`}
+      >
+        {section === 'explore' ? (
+          <div className="os-market-list compact-market-categories">
+            {categories.map((item) => {
+              const content = (
+                <>
+                  <ApplicationIcon index={0} icon={item.icon} className="os-app-icon" />
+                  <span>
+                    <strong>{item.title}</strong>
+                    <small>{item.description}</small>
+                  </span>
+                  <ChevronRight size={15} />
+                </>
+              );
+              return (
+                <button
+                  type="button"
+                  key={item.value}
+                  data-market-category={item.value}
+                  aria-label={'浏览' + item.title}
+                  onClick={() => onChange(item.value)}
+                >
+                  {content}
+                </button>
+              );
+            })}
+          </div>
+        ) : section === 'models' ? (
+          <Link className="market-widget-models" to={marketPanelHref('models')}>
+            <Server size={22} /> 浏览模型目录 <ArrowRight size={16} />
+          </Link>
+        ) : (
+          <QueryMessage
+            signedIn={signedIn}
+            loading={currentQuery.isLoading}
+            error={currentQuery.error}
+            retry={currentQuery.refetch}
+            count={visibleRows.length}
+            empty={keyword ? '没有匹配的结果' : `暂无可用${marketSectionNames[section]}`}
+            emptyDescription={
+              keyword ? '试试其他关键词，或清除筛选。' : '可以切换分类，或打开完整目录浏览。'
+            }
+          >
+            <ul className="market-widget-results">
+              {visibleRows.map((item) => (
+                <li key={item.id}>
+                  <Link to={item.to} state={item.state}>
+                    <ApplicationIcon
+                      index={0}
+                      icon={category?.icon ?? applicationCatalog.market.icon}
+                    />
+                    <span>
+                      <strong>{item.title}</strong>
+                      {item.description && <small>{item.description}</small>}
+                    </span>
+                    <ChevronRight size={14} aria-hidden="true" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </QueryMessage>
+        )}
+      </div>
+      {!expanded && (
+        <Link
+          to={section === 'explore' ? '/market?view=explore' : marketPanelHref(section)}
+          className="os-card-footer"
+        >
+          <span>
+            {section === 'explore' ? '发现适合你的工具' : `查看全部${marketSectionNames[section]}`}
+          </span>
+          <ArrowRight size={14} />
+        </Link>
+      )}
+    </>
+  );
+}

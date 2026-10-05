@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Context, type Fiber } from 'cordis';
+import { Context, type Fiber } from '@keeco/cordis';
 import {
   ASSET_SLOTS,
   MAX_BACKGROUND_BYTES,

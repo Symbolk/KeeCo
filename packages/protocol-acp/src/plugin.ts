@@ -1,8 +1,13 @@
-import { Service, type Context, type Plugin } from 'cordis';
+import { Service, type Context, type Plugin } from '@keeco/cordis';
 import type { AgentRunService, RunHistoryReader, RunStore } from '@keeco/agent-runtime';
 import type { AcpAdmissionAuthority } from './admission.js';
 import type { AcpAuthorizationPort } from './authz.js';
-import { AcpAgentRole, type AcpAgentProfile, type AcpAgentRoleConfig } from './agent.js';
+import {
+  AcpAgentRole,
+  type AcpAgentProfile,
+  type AcpAgentRoleConfig,
+  type AcpSessionProjection
+} from './agent.js';
 import {
   AcpClientRole,
   type AcpAgentHostPort,
@@ -70,6 +75,14 @@ export interface AcpProtocolPluginDeps {
   readonly admission?: { authority: AcpAdmissionAuthority; required?: boolean } | null;
   /** Per-turn workspace grant provider (client role fs/terminal, P07-L). */
   readonly workspace?: AcpWorkspaceGrantProvider | null;
+  /**
+   * US11 unified-Session projection (agent role): forwarded into the
+   * AcpAgentRole deps — the exact field the A2A plugin's deps interface was
+   * missing when its routeRun was silently dropped by a TS excess-property
+   * spread bypass, so every new deps field here MUST be forwarded explicitly
+   * below and asserted by a plugin-boundary test.
+   */
+  readonly sessionProjection?: AcpSessionProjection | null;
   readonly observe?: AcpObservationSink | null;
 }
 
@@ -92,6 +105,9 @@ export class AcpProtocolService extends Service {
       ...(deps.history !== undefined ? { history: deps.history } : {}),
       ...(deps.executionScope !== undefined ? { executionScope: deps.executionScope } : {}),
       ...(deps.admission !== undefined ? { admission: deps.admission } : {}),
+      ...(deps.sessionProjection !== undefined
+        ? { sessionProjection: deps.sessionProjection }
+        : {}),
       config: {
         ...config.agent,
         profile: config.profile,
@@ -154,7 +170,7 @@ export class AcpProtocolService extends Service {
   }
 }
 
-declare module 'cordis' {
+declare module '@keeco/cordis' {
   interface Context {
     acpProtocol: AcpProtocolService;
   }

@@ -1,6 +1,9 @@
 import {
   canonicalRoleCode,
+  isInfrastructurePermission,
+  isTenantRoleTemplate,
   validateRoleAssignment,
+  type DirectoryTx,
   type EffectiveAccess,
   type IdentityAuditEntry,
   type IdentityAuditWriter,
@@ -76,6 +79,24 @@ export class AuthorizationUnavailableError extends Error {
   }
 }
 
+/** US08: the session-side facts authorization needs — supplied structurally
+ * by the composition root so identity never imports the session package. */
+export interface SessionResourceSource {
+  /** Effective session role, or null when the principal is not a member. */
+  sessionRole(input: {
+    tenantId: string;
+    sessionId: string;
+    principalType: 'human' | 'agent' | 'service';
+    principalId: string;
+  }): Promise<'owner' | 'editor' | 'reviewer' | 'viewer' | null>;
+  /**
+   * Explicit role→permission-code grants for THIS decision's session (e.g.
+   * from bound resource declarations). The operator/composition root owns
+   * the taxonomy; identity never guesses code semantics.
+   */
+  grantedCodes(input: { tenantId: string; sessionId: string }): Promise<ReadonlySet<string>>;
+}
+
 export type RoleAdministrationKind =
   'unauthenticated' | 'forbidden' | 'invalid' | 'unavailable' | 'not_found';
 
@@ -102,6 +123,15 @@ export interface IdentityAuthorizationDeps {
   /** The role/permission directory authority. Null wiring is unavailable. */
   directory: RoleDirectoryStore | null;
   /**
+   * US08 session-scoped resource authorization (契约 §6 — tool params and
+   * artifact previews share the session audience). The composition root
+   * wires the session membership source (over SessionParticipants /
+   * readingPositionOf — the ONE derivation) plus the explicit role→code
+   * grants. Absent = no session grants exist and authorizeWithSession is a
+   * pure passthrough to authorize(): today's behavior, unchanged.
+   */
+  sessionResources?: SessionResourceSource | null;
+  /**
    * Service-account facts for `subjectKind: 'service'` queries. Optional:
    * null/absent wiring makes a SERVICE-subject authorize throw
    * AuthorizationUnavailableError (fail-closed), while user-subject queries
@@ -110,15 +140,24 @@ export interface IdentityAuthorizationDeps {
   serviceAccounts?: ServiceAccountAuthority | null;
   transactor: IdentityTransactor | null;
   audit: IdentityAuditWriter | null;
+  /**
+   * L2 expert-mode switch (RBAC target design §3/阶段 2): tenant custom roles
+   * stay refused until the operator explicitly enables them in YAML
+   * (`identity.customRoles.enabled`). Default OFF — an expert mode that was
+   * never switched on does not exist.
+   */
+  customRolesEnabled?: boolean;
   now?: () => Date;
 }
 
 export class IdentityAuthorizationService {
   private readonly users: IdentityStore | null;
   private readonly directory: RoleDirectoryStore | null;
+  private readonly sessionResources: SessionResourceSource | null;
   private readonly serviceAccounts: ServiceAccountAuthority | null;
   private readonly transactor: IdentityTransactor | null;
   private readonly audit: IdentityAuditWriter | null;
+  private readonly customRolesEnabled: boolean;
   private readonly now: () => Date;
   private closedFlag = false;
   private active = 0;
@@ -127,9 +166,11 @@ export class IdentityAuthorizationService {
   constructor(deps: IdentityAuthorizationDeps) {
     this.users = deps.users;
     this.directory = deps.directory;
+    this.sessionResources = deps.sessionResources ?? null;
     this.serviceAccounts = deps.serviceAccounts ?? null;
     this.transactor = deps.transactor;
     this.audit = deps.audit;
+    this.customRolesEnabled = deps.customRolesEnabled ?? false;
     this.now = deps.now ?? (() => new Date());
   }
 
@@ -259,7 +300,8 @@ export class IdentityAuthorizationService {
       if (!this.users) throw new AuthorizationUnavailableError();
       const subject = await this.users.getUser(query.subjectId);
       if (!subject) return deny('unknown_subject');
-      if (subject.status !== 'active') return deny('subject_inactive');
+      if (subject.status !== 'active' || !(await this.users.isAccountSubjectActive(subject.id)))
+        return deny('subject_inactive');
 
       const resolved = await this.resolveAnchor(subject.tenantId, query.scope);
       if (!resolved.ok) return resolved.deny;
@@ -272,6 +314,37 @@ export class IdentityAuthorizationService {
         ? { allowed: true, reason: 'allow' }
         : deny('not_granted');
     });
+  }
+
+  /**
+   * US08 session-scoped resource decision (契约 §6): directory grants OR
+   * session-role grants allow. The session side never widens identity
+   * verdicts beyond the codes the composition root declared for the
+   * session, subject status/tenant gates still apply (they run inside
+   * authorize), and with no session source wired this is a pure
+   * passthrough — identity behavior is unchanged for every existing caller.
+   */
+  async authorizeWithSession(
+    query: AuthorizationQuery & { sessionId: string }
+  ): Promise<AuthorizationDecision> {
+    if (!this.sessionResources) return this.authorize(query);
+    const base = await this.authorize(query);
+    if (base.allowed) return base;
+    const role = await this.sessionResources.sessionRole({
+      tenantId:
+        query.scope.kind === 'tenant'
+          ? query.scope.tenantId
+          : /* platform scope has no session anchor */ '',
+      sessionId: query.sessionId,
+      principalType: query.subjectKind === 'service' ? 'service' : 'human',
+      principalId: query.subjectId
+    });
+    if (!role) return base;
+    const codes = await this.sessionResources.grantedCodes({
+      tenantId: query.scope.kind === 'tenant' ? query.scope.tenantId : '',
+      sessionId: query.sessionId
+    });
+    return codes.has(query.permission) ? { allowed: true, reason: 'allow' } : base;
   }
 
   /**
@@ -330,7 +403,7 @@ export class IdentityAuthorizationService {
       const subject = await this.users.getUser(subjectId);
       if (!subject)
         throw new RoleAdministrationError('not_found', 'user_not_found', 'User not found');
-      if (subject.status !== 'active') {
+      if (subject.status !== 'active' || !(await this.users.isAccountSubjectActive(subject.id))) {
         throw new RoleAdministrationError('forbidden', 'subject_inactive', 'Subject is not active');
       }
       const resolved = await this.resolveAnchor(subject.tenantId, scope);
@@ -353,7 +426,171 @@ export class IdentityAuthorizationService {
     this.assertOpen();
     return this.track(async () => {
       await this.requireCatalogRead(actor);
-      return this.requireDirectory().listPermissions();
+      const catalog = await this.requireDirectory().listPermissions();
+      // D3 presentation layering: the infrastructure tier (sandbox.* /
+      // agent.runtime.* / platform.*) is presented to platform principals
+      // only. Judgment is untouched — tenant holders keep the codes; this is
+      // the catalog VIEW, not the authority (no migration, no rescoping).
+      if (actor.tenantId === '') return catalog;
+      return catalog.filter((entry) => !isInfrastructurePermission(entry.code));
+    });
+  }
+
+  /**
+   * Tenant custom roles (legacy 0279 template system) — L2 expert mode. The
+   * capability is gated by `customRolesEnabled` (config
+   * `identity.customRoles.enabled`, DEFAULT OFF): when off, every define/assign
+   * refuses with `custom_roles_disabled` regardless of actor authority — an
+   * expert mode that is not enabled does not exist. When on, the actor must be
+   * a tenant-scoped member administrator (`user.create`, the same gate as
+   * legacy roles/update), the template must be a tenant template, and the
+   * mutation + audit commit atomically on the directory transaction.
+   */
+  async defineTenantRole(input: {
+    actor: AuthorizationActor;
+    id: string;
+    name: string;
+    permissionTemplate: string;
+    ipAddress?: string | undefined;
+    userAgent?: string | undefined;
+  }): Promise<void> {
+    this.assertOpen();
+    return this.track(async () => {
+      const { actor } = input;
+      this.assertCustomRolesEnabled();
+      await this.withinTenantGovernance(actor, 'user.create', async (directory, tx) => {
+        if (!isTenantRoleTemplate(input.permissionTemplate)) {
+          throw new RoleAdministrationError(
+            'invalid',
+            'invalid_roles',
+            `invalid permission template: ${input.permissionTemplate}`
+          );
+        }
+        await directory.defineTenantRole(
+          {
+            id: input.id,
+            tenantId: actor.tenantId,
+            name: input.name,
+            permissionTemplate: input.permissionTemplate,
+            status: 'active'
+          },
+          tx
+        );
+        await this.audit!.record(
+          {
+            tenantId: actor.tenantId,
+            actorUserId: actor.userId,
+            action: 'identity.tenant_role.define',
+            resourceType: 'tenant_role',
+            resourceId: input.id,
+            ipAddress: input.ipAddress,
+            userAgent: input.userAgent,
+            payload: { name: input.name, permissionTemplate: input.permissionTemplate },
+            at: this.now().toISOString()
+          },
+          tx
+        );
+      });
+    });
+  }
+
+  /** Expert-mode tenant role assignment — same gate and guard as define. */
+  async assignTenantRole(input: {
+    actor: AuthorizationActor;
+    userId: string;
+    roleId: string;
+    scope: 'tenant' | 'team';
+    ipAddress?: string | undefined;
+    userAgent?: string | undefined;
+  }): Promise<void> {
+    this.assertOpen();
+    return this.track(async () => {
+      const { actor } = input;
+      this.assertCustomRolesEnabled();
+      await this.withinTenantGovernance(actor, 'user.create', async (directory, tx) => {
+        await directory.assignTenantRole(
+          {
+            tenantId: actor.tenantId,
+            userId: input.userId,
+            roleId: input.roleId,
+            scope: input.scope,
+            status: 'active'
+          },
+          tx
+        );
+        await this.audit!.record(
+          {
+            tenantId: actor.tenantId,
+            actorUserId: actor.userId,
+            action: 'identity.tenant_role.assign',
+            resourceType: 'tenant_role',
+            resourceId: input.roleId,
+            ipAddress: input.ipAddress,
+            userAgent: input.userAgent,
+            payload: { userId: input.userId, scope: input.scope },
+            at: this.now().toISOString()
+          },
+          tx
+        );
+      });
+    });
+  }
+
+  /** Expert-mode kill switch: off means refuse before any authority read. */
+  private assertCustomRolesEnabled(): void {
+    if (!this.customRolesEnabled) {
+      throw new RoleAdministrationError(
+        'forbidden',
+        'custom_roles_disabled',
+        'Custom roles are an expert mode; enable identity.customRoles.enabled to use them'
+      );
+    }
+  }
+
+  /**
+   * Shared prologue for tenant governance mutations: wiring check, tenant
+   * scope check, then run `work` INSIDE one directory transaction in which
+   * the actor is row-locked and re-authorized for `permission` (the same
+   * lock-then-judge pattern as replaceUserRoles — a racing revocation cannot
+   * validate a stale grant). Mutation and audit commit atomically.
+   */
+  private async withinTenantGovernance(
+    actor: AuthorizationActor,
+    permission: string,
+    work: (directory: RoleDirectoryStore, tx: DirectoryTx) => Promise<void>
+  ): Promise<void> {
+    if (!this.directory || !this.users || !this.transactor || !this.audit) {
+      throw new RoleAdministrationError(
+        'unavailable',
+        'identity_unavailable',
+        'Identity role administration is not fully wired'
+      );
+    }
+    if (actor.tenantId === '') {
+      throw new RoleAdministrationError('forbidden', 'forbidden', 'Not allowed');
+    }
+    const directory = this.directory;
+    await this.transactor.within(async (tx) => {
+      const locked = await directory.lockGovernanceSubject(actor.userId, tx);
+      if (!locked) {
+        throw new RoleAdministrationError('unauthenticated', 'unauthenticated', 'Unknown actor');
+      }
+      const access = await this.actorAccess(actor);
+      if (!access.permissions.includes(permission)) {
+        throw new RoleAdministrationError('forbidden', 'forbidden', `${permission} is required`);
+      }
+      // D7 presentation cut at the governance boundary: member/role
+      // administration concepts do not exist in a personal space — this is
+      // not insufficient permission (403), the surface is absent (404).
+      const kind = await directory.getTenantKind(actor.tenantId, tx);
+      if (kind === 'personal' || kind === 'team') {
+        throw new RoleAdministrationError(
+          'not_found',
+          kind === 'team' ? 'team_space' : 'personal_space',
+          'Organization role administration is not available in this work context'
+        );
+      }
+      await work(directory, tx);
     });
   }
 
@@ -442,6 +679,17 @@ export class IdentityAuthorizationService {
         if (tenantStatus === 'suspended') {
           throw new RoleAdministrationError('forbidden', 'tenant_suspended', 'Tenant is suspended');
         }
+        // D7: role administration does not exist in a personal space — the
+        // sole member already holds tenant_admin and can never be demoted or
+        // removed (a personal space must have its owner).
+        const tenantKind = await directory.getTenantKind(subject.tenantId, tx);
+        if (tenantKind === 'personal' || tenantKind === 'team') {
+          throw new RoleAdministrationError(
+            'not_found',
+            tenantKind === 'team' ? 'team_space' : 'personal_space',
+            'Organization role administration is not available in this work context'
+          );
+        }
         const actorAccess = await directory.effectiveAccess(actor.tenantId, actor.userId, tx);
         if (!validateRoleAssignment(actorAccess.roles, input.roles)) {
           throw new RoleAdministrationError(
@@ -488,7 +736,7 @@ export class IdentityAuthorizationService {
     if (!subject) {
       throw new RoleAdministrationError('unauthenticated', 'unauthenticated', 'Unknown actor');
     }
-    if (subject.status !== 'active') {
+    if (subject.status !== 'active' || !(await this.users.isAccountSubjectActive(subject.id))) {
       throw new RoleAdministrationError('forbidden', 'subject_inactive', 'Actor is not active');
     }
     if (subject.tenantId !== actor.tenantId) {

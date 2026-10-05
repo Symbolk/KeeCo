@@ -1,0 +1,504 @@
+/* Mobile is a full-page workspace: one navigation bar, one scroll owner,
+   and a composer that participates in the remaining visual viewport. */
+.desktop-workspace:is(.workspace-ios, .workspace-android) {
+  --mobile-top-inset: env(safe-area-inset-top, 0px);
+  --mobile-bottom-inset: env(safe-area-inset-bottom, 0px);
+  height: var(--mobile-viewport-height, 100dvh);
+  background: var(--app-surface, #fff);
+}
+.desktop-workspace:is(.workspace-ios, .workspace-android) .desktop-workspace-home {
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: none;
+  scroll-padding-block: 12px 100px;
+}
+.os-desktop:is(.os-ios, .os-android) {
+  --os-ink: var(--app-text, #24262b);
+  --os-muted: var(--app-muted, #787c85);
+  --os-accent: var(--app-primary, #6451c8);
+  --os-surface: var(--app-surface, #fff);
+  --os-inner: var(--app-surface, #fff);
+  --os-line: var(--app-border, #e8eaed);
+  --os-selection: var(--app-primary-soft, #f0edf9);
+  --os-radius: 22px;
+  min-height: 100%;
+  padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  background: var(--app-bg, #f7f8fa);
+}
+.os-desktop.os-android {
+  --os-radius: 18px;
+}
+.os-desktop:is(.os-ios, .os-android)::before {
+  display: none;
+}
+.os-desktop:is(.os-ios, .os-android) .os-topbar {
+  padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 8px
+    max(16px, env(safe-area-inset-left));
+  gap: 8px;
+  max-width: 640px;
+}
+.os-desktop:is(.os-ios, .os-android) .os-brand img {
+  width: 100px;
+}
+.os-desktop:is(.os-ios, .os-android) .os-topbar-actions {
+  gap: 0;
+}
+.os-desktop:is(.os-ios, .os-android) .os-topbar-actions > :is(a, button) {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.os-desktop:is(.os-ios, .os-android) .os-topbar-actions > button[aria-label='搜索工作空间'] {
+  display: grid;
+}
+.os-desktop:is(.os-ios, .os-android) .os-desktop-content {
+  max-width: 640px;
+  padding-inline: max(20px, env(safe-area-inset-left)) max(20px, env(safe-area-inset-right));
+}
+.os-desktop:is(.os-ios, .os-android) .os-desktop-grid {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 24px;
+}
+.os-desktop:is(.os-ios, .os-android) .os-desktop-grid > * {
+  min-width: 0;
+  width: 100%;
+}
+.os-desktop:is(.os-ios, .os-android) .os-session-compose {
+  padding: 24px 0 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.os-desktop:is(.os-ios, .os-android) .os-session-compose-heading {
+  display: block;
+  margin: 0 0 24px;
+}
+.os-desktop:is(.os-ios, .os-android) .os-session-compose-heading .os-orb {
+  display: none;
+}
+.os-desktop:is(.os-ios, .os-android) .os-session-compose-heading h1 {
+  font-size: clamp(24px, 6.8vw, 30px);
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  line-height: 1.4;
+}
+.os-desktop:is(.os-ios, .os-android) .os-session-compose-heading p {
+  margin: 8px 0 0;
+  color: var(--os-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.os-desktop:is(.os-ios, .os-android) .os-home-composer {
+  margin: 0;
+}
+.os-desktop:is(.os-ios, .os-android) .os-home-composer .agent-home-composer {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 12px;
+  min-height: 148px;
+  border: 1px solid var(--os-line);
+  border-radius: var(--os-radius);
+  background: var(--os-inner);
+  box-shadow: 0 4px 16px #18233105;
+}
+.os-desktop:is(.os-ios, .os-android) .os-home-composer .agent-composer__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.os-desktop:is(.os-ios, .os-android) .os-home-composer .agent-composer__actions {
+  gap: 2px;
+}
+.os-desktop:is(.os-ios, .os-android) .os-home-composer textarea {
+  min-height: 76px !important;
+  max-height: min(180px, 25dvh);
+  font-size: 16px;
+  padding: 4px;
+}
+html:is([data-system-style='ios'], [data-system-style='android'])
+  .agent-home-composer
+  textarea::placeholder {
+  color: var(--app-muted, #787c85);
+}
+.os-desktop:is(.os-ios, .os-android)
+  .os-home-composer
+  :is(
+    .agent-home-circle-action,
+    .agent-home-send,
+    .agent-home-permission,
+    .agent-home-model-config
+  ) {
+  min-width: 44px;
+  width: 44px;
+  height: 44px;
+}
+.os-desktop:is(.os-ios, .os-android) .os-capabilities {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 14px 0 0;
+}
+.os-desktop:is(.os-ios, .os-android) .os-capabilities button {
+  min-height: 44px;
+  padding: 8px;
+  justify-content: center;
+  font-size: 12px;
+  background: transparent;
+  border: 1px solid var(--os-line);
+  border-radius: 12px;
+  color: var(--os-muted);
+}
+.os-desktop:is(.os-ios, .os-android) .os-suggestions {
+  display: none;
+}
+.os-mobile-apps > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.os-mobile-apps h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.os-mobile-apps > header a {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  font-size: 12px;
+  color: var(--os-muted);
+}
+.os-desktop:is(.os-ios, .os-android) .os-launcher {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.os-desktop:is(.os-ios, .os-android) .os-launcher > :is(a, button) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  min-height: 68px;
+  text-align: center;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+.os-desktop:is(.os-ios, .os-android) .os-launcher .os-app-icon {
+  width: 42px;
+  height: 42px;
+}
+.os-desktop:is(.os-ios, .os-android) .os-launcher strong {
+  font-size: 12px;
+  font-weight: 500;
+}
+.os-desktop:is(.os-ios, .os-android) .os-launcher :is(small, .os-launcher-chevron) {
+  display: none;
+}
+.desktop-workspace .os-desktop:is(.os-ios, .os-android) .os-desktop-grid > .os-market {
+  container-type: inline-size;
+}
+.desktop-workspace .os-desktop:is(.os-ios, .os-android) .os-resource-card {
+  min-height: 220px;
+}
+.os-desktop:is(.os-ios, .os-android) .os-card:not(.os-session-compose) {
+  background: var(--os-surface);
+  border: 1px solid var(--os-line);
+  box-shadow: none;
+}
+.os-desktop:is(.os-ios, .os-android) .os-card-open {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+.os-desktop:is(.os-ios, .os-android) .os-mobile-navigation {
+  bottom: var(--mobile-keyboard-inset, 0px);
+  padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right));
+  background: var(--os-surface);
+  border-top: 1px solid var(--os-line);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.os-desktop:is(.os-ios, .os-android) .os-mobile-navigation a {
+  min-height: 48px;
+  justify-content: center;
+}
+.desktop-workspace:is(.workspace-ios, .workspace-android) .desktop-workspace-switchbar {
+  display: none;
+}
+.desktop-workspace:is(.workspace-ios, .workspace-android) .desktop-application-window {
+  inset: var(--mobile-top-inset) 0 0;
+  border: 0;
+  border-radius: 0;
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  padding-bottom: var(--mobile-bottom-inset);
+  box-sizing: border-box;
+  max-height: none;
+  box-shadow: none;
+}
+.desktop-workspace:is(.workspace-ios, .workspace-android) .desktop-window-titlebar {
+  flex-basis: 56px;
+  gap: 0;
+  padding-inline: 6px;
+  background: var(--app-surface, #fff);
+  cursor: default;
+  touch-action: auto;
+}
+.desktop-workspace:is(.workspace-ios, .workspace-android) .desktop-window-titlebar button {
+  min-width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+}
+.desktop-workspace:is(.workspace-ios, .workspace-android) .window-back-button {
+  display: grid;
+}
+.desktop-workspace:is(.workspace-ios, .workspace-android) .desktop-window-identity {
+  display: none;
+}
+.desktop-workspace:is(.workspace-ios, .workspace-android) .desktop-window-page-toolbar {
+  overflow: hidden;
+}
+.desktop-workspace:is(.workspace-ios, .workspace-android)
+  .desktop-window-titlebar:has(.desktop-window-page-toolbar:empty)
+  .desktop-window-identity {
+  display: flex;
+  min-width: 0;
+}
+.desktop-workspace:is(.workspace-ios, .workspace-android) .desktop-window-identity strong {
+  display: block;
+}
+.desktop-workspace:is(.workspace-ios, .workspace-android)
+  .desktop-window-identity
+  > .desktop-application-artwork {
+  display: none;
+}
+.desktop-workspace:is(.workspace-ios, .workspace-android)
+  .desktop-window-page-toolbar
+  .sess-header {
+  padding: 0;
+  gap: 0;
+}
+.desktop-workspace:is(.workspace-ios, .workspace-android) .sess-header-main {
+  margin-inline: 6px;
+}
+.desktop-workspace:is(.workspace-ios, .workspace-android) .sess-header-actions {
+  gap: 0;
+}
+.desktop-workspace:is(.workspace-ios, .workspace-android) .sess-header-main h1 {
+  font-size: 14px;
+}
+/* A definite height all the way to sess-root prevents the conversation from
+   growing past the viewport or collapsing to its initial loading state. */
+.desktop-window-content .app-site-shell-in-window .app-site-content-workspace {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+html:is([data-system-style='ios'], [data-system-style='android']) .sess-composer-wrap {
+  padding: 8px 12px 12px;
+}
+html:is([data-system-style='ios'], [data-system-style='android']) .sess-composer {
+  width: 100%;
+}
+html:is([data-system-style='ios'], [data-system-style='android'])
+  .sess-composer
+  .agent-home-composer {
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  gap: 4px;
+  min-height: 108px;
+  border-radius: 20px;
+  box-shadow: 0 2px 12px #18233106;
+}
+html[data-system-style='android'] .sess-composer .agent-home-composer {
+  border-radius: 16px;
+}
+html:is([data-system-style='ios'], [data-system-style='android']) .sess-composer textarea {
+  font-size: 16px;
+  max-height: min(140px, 22dvh);
+  padding: 3px 4px;
+}
+html:is([data-system-style='ios'], [data-system-style='android'])
+  .sess-composer
+  :is(
+    .agent-home-circle-action,
+    .agent-home-send,
+    .agent-home-permission,
+    .agent-home-model-config
+  ) {
+  min-width: 44px;
+  width: 44px;
+  height: 44px;
+}
+html:is([data-system-style='ios'], [data-system-style='android']) .sess-composer-context {
+  padding-inline: 12px;
+  max-height: 30%;
+  overflow-y: auto;
+}
+html:is([data-system-style='ios'], [data-system-style='android']) .sess-column {
+  padding: 24px 20px;
+}
+html:is([data-system-style='ios'], [data-system-style='android']) .sess-scroll {
+  scrollbar-gutter: auto;
+}
+html:is([data-system-style='ios'], [data-system-style='android']) .sess-icon-button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.os-desktop:is(.os-ios, .os-android) .os-search-input-row {
+  padding: 10px 12px;
+  gap: 8px;
+}
+.os-desktop:is(.os-ios, .os-android) .os-search-input-row > button {
+  flex: 0 0 44px;
+  min-height: 44px;
+}
+.os-desktop:is(.os-ios, .os-android) .os-search-filters button {
+  min-height: 44px;
+}
+.os-desktop:is(.os-ios, .os-android) .os-search-panel {
+  background: var(--os-surface);
+  color: var(--os-ink);
+  border-color: var(--os-line);
+}
+@media (max-height: 520px) {
+  .os-desktop:is(.os-ios, .os-android) .os-session-compose {
+    padding-top: 8px;
+  }
+  .os-desktop:is(.os-ios, .os-android) .os-session-compose-heading {
+    margin-bottom: 12px;
+  }
+  .os-desktop:is(.os-ios, .os-android) .os-capabilities {
+    display: none;
+  }
+  .os-desktop:is(.os-ios, .os-android) .os-home-composer .agent-home-composer {
+    min-height: 128px;
+  }
+  .os-desktop:is(.os-ios, .os-android) .os-home-composer textarea {
+    min-height: 52px !important;
+  }
+}
+html:is([data-system-style='ios'], [data-system-style='android']) .workspace-applications-modal {
+  top: max(12px, env(safe-area-inset-top));
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+html:is([data-system-style='ios'], [data-system-style='android'])
+  .workspace-applications-modal
+  .ant-modal-body {
+  max-height: calc(var(--mobile-viewport-height, 100dvh) - 120px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+html:is([data-system-style='ios'], [data-system-style='android']) .workspace-applications-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.os-desktop:is(.os-ios, .os-android):has(textarea:focus) .os-mobile-navigation {
+  display: none;
+}
+.os-desktop:is(.os-ios, .os-android) .os-search-backdrop {
+  bottom: var(--mobile-keyboard-inset, 0px);
+  padding-top: max(12px, env(safe-area-inset-top));
+}
+.os-desktop:is(.os-ios, .os-android) .os-search-panel {
+  max-height: calc(var(--mobile-viewport-height, 100dvh) - 32px);
+}
+
+.os-desktop:is(.os-ios, .os-android) .os-topbar-actions .os-account {
+  color: var(--os-ink);
+  background: var(--os-selection);
+  width: 36px;
+  height: 36px;
+  margin-left: 4px;
+}
+html:is([data-system-style='ios'], [data-system-style='android']) .sess-root {
+  --sess-text: var(--app-text, #22252b);
+  --sess-muted: var(--app-muted, #737981);
+  --sess-border: var(--app-border, #e8eaed);
+  --sess-surface: var(--app-surface, #fff);
+  --sess-subtle: var(--app-bg, #f7f8fa);
+  --sess-accent: var(--app-primary, #5e4bc8);
+}
+
+html:is([data-system-style='ios'], [data-system-style='android']) .sess-history {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: min(300px, 84%);
+  z-index: 6;
+  box-shadow: 8px 0 28px #22252b14;
+}
+.sess-history-dismiss {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border: 0;
+  background: #11182730;
+}
+html:is([data-system-style='ios'], [data-system-style='android']) .sess-history-search input {
+  font-size: 16px;
+}
+html:is([data-system-style='ios'], [data-system-style='android'])
+  :is(.sess-history-entry, .sess-new-session) {
+  min-height: 44px;
+}
+
+html:is([data-system-style='ios'], [data-system-style='android'])
+  .sess-root
+  .agent-home-composer
+  textarea:focus-visible {
+  outline: none;
+}
+/* The desktop dark palette uses translucent glass; mobile surfaces stay opaque. */
+html.theme-dark .os-desktop:is(.os-ios, .os-android) {
+  --os-ink: var(--app-text, #e6e8ee);
+  --os-muted: var(--app-muted, #a7b0c0);
+  --os-surface: var(--app-surface, #161e2e);
+  --os-inner: var(--app-surface, #161e2e);
+  --os-line: var(--app-border, #30394a);
+}
+html.theme-dark .os-desktop:is(.os-ios, .os-android) .os-launcher,
+html.theme-dark .os-desktop:is(.os-ios, .os-android) .os-launcher > :is(a, button) {
+  background: transparent;
+}
+html.theme-dark .os-desktop:is(.os-ios, .os-android) .os-mobile-navigation {
+  background: var(--os-surface);
+}
+.os-desktop:is(.os-ios, .os-android) .os-mobile-navigation a {
+  color: var(--os-muted);
+}
+.os-desktop:is(.os-ios, .os-android) .os-mobile-navigation a[aria-current] {
+  color: var(--os-accent);
+}
+html:is([data-system-style='ios'], [data-system-style='android'])
+  :is(.sess-new-session, .sess-side) {
+  background: var(--sess-surface);
+  color: var(--sess-text);
+}
+html:is([data-system-style='ios'], [data-system-style='android'])
+  :is(.sess-history-entry, .sess-toolbar-button, .sess-chip-button) {
+  color: var(--sess-text);
+}
+html:is([data-system-style='ios'], [data-system-style='android'])
+  :is(
+    .sess-history-entry:hover,
+    .sess-history-entry[aria-current='page'],
+    .sess-icon-button:hover
+  ) {
+  background: color-mix(in srgb, var(--sess-text) 8%, var(--sess-surface));
+}

@@ -8,11 +8,22 @@ import type {
   WorkflowMetadata,
   WorkflowSpec
 } from '../agentLifecycle';
-import type { AuthorizationGroup } from './agentLifecycle';
+import type {
+  AuthorizationGroup,
+  PluginProviderSelection,
+  PluginResolution
+} from './agentLifecycle';
 import { apiQuery, apiUpdate, apiCommand } from './client';
 import { ApiError } from './errors';
 
 /** Canvas workflow authoring API — independent of agents. */
+
+export interface WorkflowApprover {
+  id: string;
+  email: string;
+  displayName: string;
+  status: 'active';
+}
 
 export interface WorkflowGraphKindCount {
   kind: string;
@@ -163,6 +174,7 @@ export interface WorkflowProductionRelease {
   createdBy: string;
   createdAt: string;
   revoked: boolean;
+  runtimeRevisionId?: string;
   revocationId?: string;
   revocationReasonCode?: string;
   revokedBy?: string;
@@ -199,6 +211,7 @@ export interface WorkflowProductionReleasePublication {
 }
 
 export interface CompileWorkflowDebugRuntimeRevisionRequest {
+  candidateId?: string;
   environmentId?: string;
 }
 
@@ -300,6 +313,7 @@ function readWorkflowList(payload: unknown): Workflow[] {
 }
 
 export const workflowApi = {
+  listApprovers: () => apiQuery<{ members: WorkflowApprover[] }>('/api/v1/workflows/approvers'),
   listWorkflows: async () => readWorkflowList(await apiQuery<unknown>('/api/v1/workflows')),
   /** Marketplace surface: member-scoped read of the tenant workflow catalog. */
   listSelfWorkflows: async () =>
@@ -368,6 +382,16 @@ export const workflowApi = {
     apiCommand<WorkflowProductionCandidateResult>('/api/v1/workflows/candidates', undefined, {
       query: { workflowId: workflowId }
     }),
+  resolveCandidatePlugins: (
+    workflowId: string,
+    candidateId: string,
+    selections: PluginProviderSelection[]
+  ) =>
+    apiCommand<Array<Omit<PluginResolution, 'agentId'> & { workflowId: string }>>(
+      '/api/v1/workflows/candidates/plugin-resolutions',
+      { selections },
+      { query: { workflowId, candidateId } }
+    ),
   validateProductionCandidate: (workflowId: string, candidateId: string) =>
     apiCommand<WorkflowProductionValidationEvidence[]>(
       '/api/v1/workflows/candidates/validations',
@@ -395,6 +419,11 @@ export const workflowApi = {
     apiQuery<WorkflowProductionRevision[]>('/api/v1/workflows/revisions', {
       query: { workflowId: workflowId }
     }),
+  getProductionRevision: (workflowId: string, revisionId: string) =>
+    apiQuery<WorkflowProductionRevision & { canonicalSpec: WorkflowSpec }>(
+      '/api/v1/workflows/revisions/detail',
+      { query: { workflowId, revisionId } }
+    ),
   createProductionRelease: (
     workflowId: string,
     body: {

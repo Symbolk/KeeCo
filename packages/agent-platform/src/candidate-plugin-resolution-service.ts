@@ -1,5 +1,7 @@
 import { AgentPlatformError } from './types.js';
 import type { AgentCandidateRecord } from './lifecycle.js';
+import type { WorkflowCandidateRecord } from './workflow-lifecycle.js';
+import { parseWorkflowSpec } from './workflow-spec.js';
 import type { AgentPlatformStore } from './store.js';
 import {
   newPluginDefinition,
@@ -8,9 +10,11 @@ import {
   newPluginProviderRevisionId,
   newPluginResolution,
   newPluginResolutionId,
+  newWorkflowPluginResolution,
   type PluginDefinitionRecord,
   type PluginProviderRevisionRecord,
-  type PluginResolutionRecord
+  type PluginResolutionRecord,
+  type WorkflowPluginResolutionRecord
 } from './plugin-resolution.js';
 import type {
   PackageProviderSelection,
@@ -32,11 +36,9 @@ import type {
  *   snapshot into the candidate row itself (canonicalSpec + behaviorDigest +
  *   candidateDigest on AgentCandidateRecord), so that consistency check is an
  *   identity by construction and the spec is taken from the candidate.
- * - The legacy transactor wraps the whole resolve in one PG transaction. The
- *   platform store port is per-method atomic; a mid-chain failure may leave
- *   materialized definitions/providers (immutable, content-addressed rows —
- *   harmless) but never a partial resolution set, because resolutions are
- *   only readable after the full loop succeeds.
+ * - Materialized definitions/providers are immutable content-addressed rows.
+ *   The candidate's complete resolution set is sealed in one store transaction;
+ *   all package bindings are checked before that transaction commits.
  * - The legacy PluginProviderSourceValidator adapter lives in the plugin
  *   bridge (not ported, P10 projection plane). The validator port here is
  *   optional and only consulted on the package materialization path, which
@@ -62,6 +64,32 @@ export interface ResolveCandidatePluginsCommand {
   readonly candidateId: string;
   readonly selections: readonly PluginProviderSelectionInput[];
 }
+
+export interface ResolveWorkflowCandidatePluginsCommand {
+  readonly workflowId: string;
+  readonly candidateId: string;
+  readonly selections: readonly PluginProviderSelectionInput[];
+}
+
+type ResolutionSpec = {
+  readonly pluginBindings: readonly {
+    readonly id: string;
+    readonly pluginDependencyId: string;
+    readonly operations: readonly string[];
+  }[];
+  readonly dependencyRequirements: readonly {
+    readonly id: string;
+    readonly kind: string;
+    readonly revisionDigest: string;
+  }[];
+};
+
+type ResolutionBuilder<T> = (source: {
+  dependency: ResolutionSpec['dependencyRequirements'][number];
+  binding: ResolutionSpec['pluginBindings'][number];
+  definition: PluginDefinitionRecord;
+  provider: PluginProviderRevisionRecord;
+}) => T;
 
 /** Legacy service.PluginProviderSourceValidator (optional; see header). */
 export interface PluginProviderSourceValidator {
@@ -179,7 +207,7 @@ export class CandidatePluginResolutionService {
       tenantId: actor.tenantId,
       id: this.ids.providerRevision(),
       definition,
-      kind: 'package',
+      kind: source.providerKind ?? 'package',
       protocol: source.protocol,
       sourceId: source.installationHandle,
       sourceRevisionId: source.componentKey,
@@ -219,7 +247,69 @@ export class CandidatePluginResolutionService {
         'plugin_resolution_candidate_required',
         'Plugin resolution requires an exact candidate.'
       );
-    const selections = this.normalizeSelections(command.selections);
+    const candidate = await this.store.getCandidate(actor.tenantId, candidateId);
+    if (!candidate || candidate.agentId !== agentId || candidate.tenantId !== actor.tenantId)
+      throw new AgentPlatformError('agent_candidate_not_found', 'candidate not found');
+    return this.resolveBindings(
+      actor,
+      candidate.canonicalSpec,
+      command.selections,
+      ({ dependency, binding, definition, provider }) =>
+        newPluginResolution({
+          id: this.ids.resolution(),
+          candidate: this.candidatePin(candidate),
+          dependency,
+          binding,
+          definition,
+          provider,
+          actor: actor.userId,
+          now: this.now()
+        }),
+      (resolutions) => this.store.createOrGetPluginResolutionsBatch(resolutions)
+    );
+  }
+
+  async resolveWorkflowCandidatePlugins(
+    actor: PluginResolutionActor,
+    command: ResolveWorkflowCandidatePluginsCommand
+  ): Promise<WorkflowPluginResolutionRecord[]> {
+    const workflowId = command.workflowId.trim();
+    const candidateId = command.candidateId.trim();
+    if (workflowId === '' || candidateId === '')
+      throw new AgentPlatformError(
+        'plugin_resolution_candidate_required',
+        'Plugin resolution requires an exact candidate.'
+      );
+    const candidate = await this.store.getWorkflowCandidate(actor.tenantId, candidateId);
+    if (!candidate || candidate.workflowId !== workflowId || candidate.tenantId !== actor.tenantId)
+      throw new AgentPlatformError('workflow_candidate_not_found', 'candidate not found');
+    return this.resolveBindings(
+      actor,
+      parseWorkflowSpec(candidate.canonicalSpec),
+      command.selections,
+      ({ dependency, binding, definition, provider }) =>
+        newWorkflowPluginResolution({
+          id: this.ids.resolution(),
+          candidate: this.workflowCandidatePin(candidate),
+          dependency,
+          binding,
+          definition,
+          provider,
+          actor: actor.userId,
+          now: this.now()
+        }),
+      (resolutions) => this.store.createOrGetWorkflowPluginResolutionsBatch(resolutions)
+    );
+  }
+
+  private async resolveBindings<T extends PluginResolutionRecord | WorkflowPluginResolutionRecord>(
+    actor: PluginResolutionActor,
+    spec: ResolutionSpec,
+    selected: readonly PluginProviderSelectionInput[],
+    build: ResolutionBuilder<T>,
+    persist: (resolutions: readonly T[]) => Promise<T[]>
+  ): Promise<T[]> {
+    const selections = this.normalizeSelections(selected);
     const pluginSources = new Map<string, PackageProviderSource>();
     for (const [bindingId, selection] of selections) {
       if (selection.package == null) continue;
@@ -237,10 +327,6 @@ export class CandidatePluginResolutionService {
       );
     }
 
-    const candidate = await this.store.getCandidate(actor.tenantId, candidateId);
-    if (!candidate || candidate.agentId !== agentId || candidate.tenantId !== actor.tenantId)
-      throw new AgentPlatformError('agent_candidate_not_found', 'candidate not found');
-    const spec = candidate.canonicalSpec;
     if (selections.size !== spec.pluginBindings.length)
       throw new AgentPlatformError(
         'plugin_provider_selection_incomplete',
@@ -249,7 +335,7 @@ export class CandidatePluginResolutionService {
     const dependencies = new Map(
       spec.dependencyRequirements.map((dependency) => [dependency.id, dependency] as const)
     );
-    const resolutions: PluginResolutionRecord[] = [];
+    const requested: T[] = [];
     for (const binding of spec.pluginBindings) {
       const selection = selections.get(binding.id);
       if (!selection)
@@ -292,31 +378,13 @@ export class CandidatePluginResolutionService {
           );
         provider = foundProvider;
       }
-      const requested = newPluginResolution({
-        id: this.ids.resolution(),
-        candidate: this.candidatePin(candidate),
-        dependency,
-        binding,
-        definition,
-        provider,
-        actor: actor.userId,
-        now: this.now()
-      });
-      const { resolution: stored } = await this.store.createOrGetPluginResolution(requested);
-      if (stored.resolutionDigest !== requested.resolutionDigest)
-        throw new AgentPlatformError(
-          'plugin_resolution_binding_conflict',
-          'Plugin binding is already resolved to different immutable content.'
-        );
-      resolutions.push(stored);
+      const resolution = build({ dependency, binding, definition, provider });
+      requested.push(resolution);
     }
-    resolutions.sort((a, b) =>
-      a.bindingId < b.bindingId ? -1 : a.bindingId > b.bindingId ? 1 : 0
-    );
 
-    // Binding happens after persistence, exactly like the legacy
-    // post-transaction loop; it only runs for package-selected bindings.
-    for (const resolution of resolutions) {
+    // A binder must attest the current exact installation without durable side
+    // effects. A failed or withdrawn component cannot leave a readable subset.
+    for (const resolution of requested) {
       const source = pluginSources.get(resolution.bindingId);
       if (!source) continue;
       await this.binder?.bindPlugin(
@@ -324,7 +392,7 @@ export class CandidatePluginResolutionService {
         pluginBindingFromResolution(resolution, source.endpoint)
       );
     }
-    return resolutions;
+    return persist(requested);
   }
 
   /** Legacy ListCandidatePluginResolutions. */
@@ -333,6 +401,13 @@ export class CandidatePluginResolutionService {
     candidateId: string
   ): Promise<PluginResolutionRecord[]> {
     return this.store.listPluginResolutions(actor.tenantId, candidateId.trim());
+  }
+
+  listWorkflowCandidatePluginResolutions(
+    actor: PluginResolutionActor,
+    candidateId: string
+  ): Promise<WorkflowPluginResolutionRecord[]> {
+    return this.store.listWorkflowPluginResolutions(actor.tenantId, candidateId.trim());
   }
 
   private candidatePin(candidate: AgentCandidateRecord): {
@@ -348,11 +423,25 @@ export class CandidatePluginResolutionService {
       candidateDigest: candidate.candidateDigest
     };
   }
+
+  private workflowCandidatePin(candidate: WorkflowCandidateRecord): {
+    tenantId: string;
+    workflowId: string;
+    id: string;
+    candidateDigest: string;
+  } {
+    return {
+      tenantId: candidate.tenantId,
+      workflowId: candidate.workflowId,
+      id: candidate.id,
+      candidateDigest: candidate.candidateDigest
+    };
+  }
 }
 
 /** Legacy pluginBindingFromResolution. */
 export function pluginBindingFromResolution(
-  resolution: PluginResolutionRecord,
+  resolution: PluginResolutionRecord | WorkflowPluginResolutionRecord,
   endpoint: string
 ): PluginBinding {
   return {

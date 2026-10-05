@@ -1,3 +1,5 @@
+import { newEntityId } from '@keeco/ids';
+
 /**
  * Service-account domain types (P01c), ported from the legacy gateway
  * governance contract (`internal/modules/gateway`):
@@ -116,16 +118,6 @@ export function normalizeServiceAccountStatus(status: string | undefined): Servi
   return status?.trim().toLowerCase() === 'disabled' ? 'disabled' : 'active';
 }
 
-/**
- * Legacy 12-char alphanumeric short id (`gen_short_id`). The rng contract is
- * `() => number` over [0,1) exactly like Math.random: the first round's
- * `(n: number) => number` signature silently passed 62 to Math.random —
- * which ignores it — making every id "aaaaaaaaaaaa" and the second create
- * in one store spin in the collision loop forever.
- */
-export function newServiceAccountId(random: () => number = Math.random): string {
-  const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-  let id = '';
-  for (let i = 0; i < 12; i += 1) id += alphabet[Math.floor(random() * alphabet.length)];
-  return id;
+export function newServiceAccountId(): string {
+  return newEntityId();
 }

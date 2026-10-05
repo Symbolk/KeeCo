@@ -7,9 +7,23 @@
   },
   "include": ["src/**/*.ts"],
   "references": [
-    { "path": "../contracts" },
-    { "path": "../agent-runtime" },
-    { "path": "../plugin-platform" },
-    { "path": "../secrets" }
+    {
+      "path": "../ids"
+    },
+    {
+      "path": "../contracts"
+    },
+    {
+      "path": "../agent-runtime"
+    },
+    {
+      "path": "../plugin-platform"
+    },
+    {
+      "path": "../secrets"
+    },
+    {
+      "path": "../cordis"
+    }
   ]
 }

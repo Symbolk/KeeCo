@@ -107,6 +107,33 @@ export interface AcpAgentRoleConfig {
   readonly now?: () => Date;
 }
 
+/**
+ * US11 inbound peer-protocol entry projection (migration map §2, the ACP half
+ * of the A2A/ACP row): every durably accepted editor turn projects into the
+ * unified Session for its ACP conversation — the turn's run binds as a CHILD
+ * run (an inbound editor turn never competes for the human mainline's single
+ * live-root slot) and the conversation converges on one Session keyed by the
+ * (agent, admission scope, protocol session) composite. The protocol adapter
+ * keeps its own turn/run facts; this port carries product identity only.
+ * Failure discipline (same as `AgentRuntimeTrigger.record` / the A2A entry):
+ * a projection failure throws AFTER the durable turn↔run binding, so the
+ * protocol request fails honestly and the retry — or restart recovery, which
+ * re-projects every open turn — converges idempotently.
+ */
+export interface AcpSessionProjection {
+  projectEditorTurn(input: {
+    readonly run: { readonly id: string; readonly tenantId: string; readonly workspaceId: string };
+    readonly agentKey: string;
+    readonly agent: { readonly agentId: string; readonly installationId: string } | null;
+    readonly sessionKey: string;
+    readonly sessionId: string;
+    /** Unambiguous admission-scope encoding (`acpScopeKey` of the session scope). */
+    readonly scopeKey: string;
+    readonly ownerSubject: { readonly kind: 'user' | 'service'; readonly id: string };
+    readonly prompt: string;
+  }): Promise<void>;
+}
+
 export interface AcpAgentRoleDeps {
   /** REQUIRED: trusted auth port; principals never come from the stream. */
   readonly authorization: AcpAuthorizationPort;
@@ -134,6 +161,28 @@ export interface AcpAgentRoleDeps {
    */
   readonly executionScope?: { readonly tenantId: string; readonly workspaceId: string } | null;
   /**
+   * B08 single-loop routing (I-12 either/or; §27.3 R09.2): called after a
+   * durable accept. 'bridge' → the orchestrator's DSH loop advances the run;
+   * 'legacy' → the ledger loop as before; 'unrouted' → refused or awaiting a
+   * matching execution owner, never a silent legacy handoff. Absent = always
+   * legacy.
+   */
+  readonly routeRun?: (run: {
+    readonly id: string;
+    readonly tenantId: string;
+  }) => Promise<'bridge' | 'legacy' | 'unrouted'>;
+  /**
+   * P11/V94 cancel convergence for bridge-served runs in THIS process: after
+   * the durable runService.cancel flips the row terminal, this stops the
+   * bridged agent loop promptly and releases its orchestrator bookkeeping
+   * (an unarmed bridged run has no settlement watcher to clean it up, and an
+   * armed one would otherwise wait for the loop's next dispatch refusal).
+   * Best-effort beside the authoritative row: absent or false (run not held
+   * here) never fails the protocol cancel — a remote holder converges
+   * through the ledger's beginDispatch `run-not-running` refusal.
+   */
+  readonly cancelBridgedRun?: (runId: string) => Promise<boolean>;
+  /**
    * C4 admission (P01c §4 ACP): stdio connections present a host-minted,
    * protocol-stream-unforgeable admission handle that resolves to the acting
    * subject (with credential refs / user-session reference). With
@@ -144,6 +193,15 @@ export interface AcpAgentRoleDeps {
     readonly authority: AcpAdmissionAuthority;
     readonly required?: boolean;
   } | null;
+  /**
+   * US11 unified-Session projection port: after the durable turn↔run binding
+   * (prompt path, crash-window resubmit and restart recovery alike) the turn
+   * projects into the neutral Session for this ACP conversation. Absent = no
+   * projection (protocol facts only, pre-US11 behavior). A failure throws
+   * after the durable accept; the next attempt or recovery re-projects
+   * idempotently.
+   */
+  readonly sessionProjection?: AcpSessionProjection | null;
   readonly config: AcpAgentRoleConfig;
   readonly observe?: AcpObservationSink | null;
 }
@@ -383,6 +441,11 @@ export class AcpAgentRole {
         continue;
       }
       const run = await this.deps.runStore.getRun(turn.runId);
+      // US11: re-project BEFORE settlement — a projection failure keeps the
+      // turn open (this loop throws), so the next recover() retries the same
+      // idempotent projection instead of settling a turn whose Session fact
+      // never landed. Already-projected turns converge as no-ops.
+      if (run) await this.projectEditorTurn(session, turn, run);
       if (run && isTerminalRunStatus(run.status)) {
         await settleTurnFromRun(this.deps.protocolStore, turn, run, this.now());
         settled += 1;
@@ -403,6 +466,35 @@ export class AcpAgentRole {
       }
     }
     return { resubmitted, settled, refused };
+  }
+
+  /**
+   * US11 unified-Session projection: maps one durably bound editor turn into
+   * the neutral Session for its ACP conversation. Module-internal: shared by
+   * the connection's turn path, crash-window resubmission and restart
+   * recovery — every path that lands a turn↔run binding projects through this
+   * single method, so re-deriving the input from persisted facts (session
+   * scope, turn prompt) keeps all three lanes identical. The session's scope
+   * IS the owning principal's scope (checked at session creation), so the
+   * projection owner is never elevated above what admission admitted.
+   */
+  async projectEditorTurn(
+    session: AcpSessionRecord,
+    turn: Readonly<Pick<AcpTurnRecord, 'promptText'>>,
+    run: { readonly id: string; readonly tenantId: string; readonly workspaceId: string }
+  ): Promise<void> {
+    const projection = this.deps.sessionProjection;
+    if (!projection) return;
+    await projection.projectEditorTurn({
+      run: { id: run.id, tenantId: run.tenantId, workspaceId: run.workspaceId },
+      agentKey: this.deps.config.profile.agentKey,
+      agent: this.deps.config.profile.agent,
+      sessionKey: session.sessionKey,
+      sessionId: session.sessionId,
+      scopeKey: acpScopeKey(session.scope),
+      ownerSubject: { kind: session.scope.ownerSubjectKind, id: session.scope.ownerSubjectId },
+      prompt: turn.promptText
+    });
   }
 
   /**
@@ -505,6 +597,12 @@ export class AcpAgentRole {
       state: 'running',
       now: this.now()
     });
+    // US11: durable turn↔run binding first, projection second — a failure
+    // here throws with the turn left open, and the next recover() re-derives
+    // the same input and re-projects idempotently.
+    await this.projectEditorTurn(session, turn, submission.run);
+    if (this.deps.routeRun)
+      await this.deps.routeRun({ id: submission.run.id, tenantId: submission.run.tenantId });
     this.deps.config.kickExecution?.();
     void this.followRunUntilTerminal(turn.turnId, submission.run.id);
     return 'submitted';
@@ -1023,6 +1121,14 @@ export class AcpAgentConnection {
     } catch {
       /* cancel of an already-terminal run is not an error */
     }
+    // P11/V94: converge the in-process bridge loop after the durable cancel.
+    if (this.deps.cancelBridgedRun) {
+      try {
+        await this.deps.cancelBridgedRun(open.runId);
+      } catch {
+        /* the ledger refusal converges a holder this hook could not stop */
+      }
+    }
   }
 
   private async handleCancel(params: CancelNotification): Promise<void> {
@@ -1180,6 +1286,24 @@ export class AcpAgentConnection {
       state: 'running',
       now: this.now()
     });
+    // US11: durable turn↔run binding first, projection second (same lane as
+    // routeRun/kick below) — a projection failure rejects the request AFTER
+    // the durable accept; the editor's retry replays the turn's deterministic
+    // submit key and re-projects idempotently. The rejection names the
+    // projection failure honestly (never a generic internal error): the turn
+    // stands run-bound and recovery settles it from the ledger.
+    try {
+      await this.role.projectEditorTurn(session, turn, run);
+    } catch (error) {
+      throw new RequestError(
+        ACP_ERROR.UNKNOWN_OUTCOME,
+        `turn projection failed after the durable accept: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+        { runId: run.id, sessionKey: session.sessionKey, turnSeq: turn.turnSeq }
+      );
+    }
+    if (this.deps.routeRun) await this.deps.routeRun({ id: run.id, tenantId: run.tenantId });
     this.deps.config.kickExecution?.();
     const outcome = await this.followRun(sessionId, turn.turnId, run.id);
     if (outcome.outcome === 'aborted') {
@@ -1243,6 +1367,15 @@ export class AcpAgentConnection {
           await this.deps.runService.cancel(runId);
         } catch {
           /* racing terminal states are fine */
+        }
+        // P11/V94: same convergence as cancelActiveTurn — stop the local
+        // bridge loop promptly; a remote holder converges via the ledger.
+        if (this.deps.cancelBridgedRun) {
+          try {
+            await this.deps.cancelBridgedRun(runId);
+          } catch {
+            /* the ledger refusal converges a remote holder */
+          }
         }
         continue;
       }

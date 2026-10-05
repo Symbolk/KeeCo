@@ -1,9 +1,10 @@
+import { toModelMessageRole } from '@tlaic/shared/agent/messageRole';
 import {
   ApiError,
   apiProblemCode,
   agentExecutionsApi,
   agentLifecycleApi,
-  createClientRandomId,
+  createClientCorrelationToken,
   type AgentDebugRuntimeRevision,
   type AgentExecutionObservationView,
   type AgentExecutionView
@@ -88,7 +89,7 @@ function questionFromInput(input: AgentStudioPreviewExecutionInput) {
 
 function payloadFromInput(input: AgentStudioPreviewExecutionInput) {
   const history = (input.history ?? [])
-    .map(({ role, content }) => ({ role, content: content.trim() }))
+    .map(({ role, content }) => ({ role: toModelMessageRole(role), content: content.trim() }))
     .filter(({ content }) => content);
   return {
     question: questionFromInput(input),
@@ -308,7 +309,7 @@ export class AgentDebugConversationRuntime {
           {
             triggerId: trigger.triggerId,
             kind: 'manual',
-            deliveryKey: `agent-studio:${this.options.agentId}:${createClientRandomId()}`,
+            deliveryKey: `agent-studio:${this.options.agentId}:${createClientCorrelationToken()}`,
             payload: payloadFromInput(input)
           }
         );

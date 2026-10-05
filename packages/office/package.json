@@ -15,8 +15,9 @@
   "dependencies": {
     "@keeco/document": "0.1.0",
     "@keeco/office-kernel": "0.1.0",
-    "cordis": "4.0.0-rc.10",
+    "@keeco/cordis": "0.1.0",
     "jpeg-js": "0.4.4",
+    "pdfjs-dist": "6.2.108",
     "pngjs": "7.0.0"
   },
   "devDependencies": {

@@ -1,0 +1,56 @@
+import { describe, it, expect } from 'vitest';
+import { foldInputProcessing, isRunInputProcessed } from '@keeco/harness';
+import type { SessionEvent } from '@keeco/harness/runtime/session';
+const message = (inputId: string) => ({ id: inputId, source: { kind: 'user', inputId } });
+const events = (end: string, secondQueued = true): SessionEvent[] =>
+  [
+    {
+      type: 'agent/inbox/spliced',
+      data: { target: 'next-turn', start: 0, inserted: [message('first')] }
+    },
+    { type: 'turn/start', data: { turn: 1 } },
+    {
+      type: 'agent/inbox/spliced',
+      data: { target: 'next-turn', start: 0, removedCount: 1, inserted: [] }
+    },
+    ...(secondQueued
+      ? [
+          {
+            type: 'agent/inbox/spliced',
+            data: { target: 'next-turn', start: 0, inserted: [message('second')] }
+          }
+        ]
+      : []),
+    { type: 'turn/end', data: { turn: 1, reason: { kind: end } } }
+  ].map((event, seq) => ({ ...event, seq, time: seq })) as unknown as SessionEvent[];
+describe('CR01/CR05 durable processing evidence', () => {
+  it.each([true, false])(
+    'completed first turn excludes unclaimed second input, persisted splice=%s',
+    (splice) => {
+      const folded = foldInputProcessing(events('completed', splice));
+      expect([...folded.completed.keys()]).toEqual(['first']);
+      expect(folded.completed.has('second')).toBe(false);
+      expect(folded.unresolved.size).toBe(0);
+    }
+  );
+  it.each(['interrupted', 'forked', 'blocked'])(
+    'synthetic or suspended %s does not confirm processing',
+    (reason) => {
+      const folded = foldInputProcessing(events(reason));
+      expect(folded.completed.size).toBe(0);
+      expect([...folded.unresolved]).toEqual(['first']);
+    }
+  );
+  it('legacy delivery is not processing proof', () => {
+    expect(
+      isRunInputProcessed({
+        inputId: 'old',
+        inputSeq: 1,
+        role: 'user',
+        content: 'old',
+        createdAt: '',
+        deliveredAt: 'old'
+      })
+    ).toBe(false);
+  });
+});

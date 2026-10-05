@@ -22,11 +22,23 @@ export interface ChannelEventHeaders {
   readonly query: Readonly<Record<string, string | string[] | undefined>>;
 }
 
-/** Legacy ChannelDecodeOutcome: exactly one of challenge / message / ignored. */
+/** Legacy ChannelDecodeOutcome: exactly one of challenge / message / ignored,
+ *  plus the WeChat binding-code descriptor (host-side binding is the P01 gap;
+ *  the surface answers it bounded, never faked). */
 export interface ChannelDecodeOutcome {
   readonly challenge?: string;
   readonly message?: import('./types.js').InboundMessage;
   readonly ignored?: string;
+  readonly binding?: ChannelBindingRequest;
+}
+
+/** Legacy WeChat binding outcome: a binding-code command detected in text. */
+export interface ChannelBindingRequest {
+  readonly providerUserId: string;
+  readonly providerTenantId: string;
+  readonly code: string;
+  readonly acknowledgeText: string;
+  readonly providerConversation: string;
 }
 
 /**
@@ -73,14 +85,28 @@ export class ChannelRegistry {
   private readonly senderMap = new Map<ChannelProvider, OutboundSender>();
 
   constructor(adapters: readonly ChannelAdapter[] = []) {
-    for (const adapter of adapters) {
-      if (!validChannelProvider(adapter.provider) || (!adapter.decoder && !adapter.sender))
-        throw new ChannelError('channel_unavailable', 'messaging: channel is unavailable');
-      if (this.decoders.has(adapter.provider) || this.senderMap.has(adapter.provider))
-        throw new ChannelError('channel_unavailable', 'messaging: channel is unavailable');
-      if (adapter.decoder) this.decoders.set(adapter.provider, adapter.decoder);
-      if (adapter.sender) this.senderMap.set(adapter.provider, adapter.sender);
-    }
+    for (const adapter of adapters) this.register(adapter);
+  }
+
+  /** The contributing Cordis plugin owns this registration and its removal. */
+  register(adapter: ChannelAdapter): () => void {
+    if (!validChannelProvider(adapter.provider) || (!adapter.decoder && !adapter.sender))
+      throw new ChannelError('channel_unavailable', 'messaging: channel is unavailable');
+    if (this.decoders.has(adapter.provider) || this.senderMap.has(adapter.provider))
+      throw new ChannelError('channel_unavailable', 'messaging: channel is unavailable');
+    if (adapter.decoder) this.decoders.set(adapter.provider, adapter.decoder);
+    if (adapter.sender) this.senderMap.set(adapter.provider, adapter.sender);
+    let removed = false;
+    return () => {
+      if (removed) return;
+      removed = true;
+      this.decoders.delete(adapter.provider);
+      this.senderMap.delete(adapter.provider);
+    };
+  }
+
+  sender(provider: ChannelProvider): OutboundSender | null {
+    return this.senderMap.get(provider) ?? null;
   }
 
   /** Legacy Decoder: nil-safe lookup. */

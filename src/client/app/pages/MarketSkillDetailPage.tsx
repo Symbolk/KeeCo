@@ -3,10 +3,15 @@ import { App, Button, Tabs, Tag } from 'antd';
 import { ArrowLeft, ArrowUpRight, BookOpen, FileCode2, FileText, Folder, Zap } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import remarkGfm from 'remark-gfm';
 import { formatFullDateTime } from '@tlaic/shared/domain';
-import { useSelfSkillAsset, useSelfSkill, useSelfSkillRevision } from '@tlaic/shared/hooks';
+import {
+  useSelfSkillAsset,
+  useSelfSkill,
+  useSelfSkillRevision,
+  useRecordSkillDiscovery
+} from '@tlaic/shared/hooks';
 import { QueryState } from '@tlaic/shared/ui';
 import { useTranslation } from 'react-i18next';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
@@ -16,12 +21,14 @@ import { marketProductStatus } from './MarketProductCard';
 import { marketPathForTab } from './marketRoutes';
 import { parseSkillCatalog, type SkillCatalogDetail } from './skillCatalog';
 import './MarketSkillDetailPage.css';
+import { skillLaunchNavigationState } from '../skillLaunchNavigation';
 
 export default function MarketSkillDetailPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { t } = useTranslation();
   const signedIn = useSignedIn();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const id = searchParams.get('id')?.trim() ?? '';
   const selectedPath = searchParams.get('file')?.trim() ?? '';
   const [tab, setTab] = useState(() => (selectedPath ? 'files' : 'overview'));
@@ -65,7 +72,10 @@ export default function MarketSkillDetailPage() {
   function openFile(path: string) {
     const next = new URLSearchParams(searchParams);
     next.set('file', path);
-    setSearchParams(next, { replace: true });
+    navigate(
+      { pathname: location.pathname, search: next.toString() },
+      { replace: true, state: location.state }
+    );
     setTab('files');
   }
 
@@ -238,24 +248,40 @@ function SkillSidebar({
   fileCount: number;
 }) {
   const navigate = useNavigate();
+  const recordDiscovery = useRecordSkillDiscovery();
   const status = marketProductStatus(skill);
   const version = skill.latestRevisionNumber > 0 ? `v${skill.latestRevisionNumber}` : '尚未发布';
-  const canUse = status.tone === 'ready' && skill.latestRevisionStatus === 'ready';
-  const prompt = `请使用技能 ${skill.key || skill.id}（${skill.name}）协助完成当前任务。`;
+  const canUse =
+    status.tone === 'ready' &&
+    skill.latestRevisionStatus === 'ready' &&
+    Boolean(skill.latestRevisionId);
   return (
     <aside className="market-skill-sidebar" aria-label="技能使用与来源">
       <section className="market-skill-acquire">
         <span className="market-skill-sidebar-eyebrow">专业技能</span>
         <h2>用在下一项工作中</h2>
-        <p>带上任务要求和相关资料，在协作中调用这项技能。</p>
+        <p>带上任务要求和相关资料，在会话中使用这项技能。</p>
         <Button
           type="primary"
           block
           disabled={!canUse}
           icon={<ArrowUpRight size={16} aria-hidden />}
-          onClick={() => navigate(`/?${new URLSearchParams({ prompt })}`)}
+          onClick={() => {
+            if (!canUse || !skill.latestRevisionId) return;
+            const selection = {
+              skillId: skill.id,
+              revisionId: skill.latestRevisionId,
+              name: skill.name
+            };
+            if (skill.key?.startsWith('linkee.'))
+              recordDiscovery.mutate({
+                skillId: selection.skillId,
+                revisionId: selection.revisionId
+              });
+            navigate('/session', { state: skillLaunchNavigationState(selection) });
+          }}
         >
-          去协作中使用
+          在会话中使用
         </Button>
         <SkillActions skill={skill} />
         {status.tone !== 'ready' ? (
@@ -360,8 +386,7 @@ function SkillUsage({ catalog }: { catalog: SkillCatalogDetail }) {
 
 function SkillActions({ skill }: { skill: TenantSkillView }) {
   const { message } = App.useApp();
-  const identity = skill.key || skill.id;
-  const prompt = `请使用技能 ${identity}（${skill.name}）协助完成当前任务。`;
+  const prompt = `请使用“${skill.name}”协助完成当前任务。`;
 
   async function copyText(text: string, ok: string) {
     if (!navigator.clipboard?.writeText) {
@@ -386,14 +411,6 @@ function SkillActions({ skill }: { skill: TenantSkillView }) {
         onClick={() => void copyText(prompt, '调用指令已复制')}
       >
         复制调用指令
-      </Button>
-      <Button
-        size="small"
-        aria-label="复制标识"
-        icon={<CopyOutlined aria-hidden />}
-        onClick={() => void copyText(identity, '标识已复制')}
-      >
-        复制标识
       </Button>
     </div>
   );

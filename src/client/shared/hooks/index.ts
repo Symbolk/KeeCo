@@ -49,7 +49,7 @@ import {
   providersApi,
   quotaApi,
   collaborationDefaultsApi,
-  collaborationPluginCatalogApi,
+  sessionPluginCatalogApi,
   collaborationsApi,
   mattersApi,
   runtimeModelPreferenceApi,
@@ -102,6 +102,8 @@ export * from './conversion';
 export * from './knowledge';
 export * from './memoryWorkbench';
 export * from './selfCoreMemory';
+export * from './pluginCatalogPreview';
+export * from './skillHub';
 export { queryKeys } from './queryKeys';
 import type {
   AgentLaunchResult,
@@ -278,8 +280,6 @@ import type {
   OrgSyncResult,
   OrgSyncStrategy,
   ServiceAccountView,
-  SetAgentFavoriteRequest,
-  SetAgentFavoriteResult,
   SyncExchangeRateRequest,
   SuspendTenantRequest,
   TableQueryParams,
@@ -307,6 +307,7 @@ import type {
   PluginConfigurationWrite,
   TenantQuota,
   TenantSkillView,
+  StandardPackageSkillView,
   CreateTenantSkillRequest,
   CreateTenantSkillRevisionRequest,
   RevokeTenantSkillRevisionRequest,
@@ -579,25 +580,7 @@ export function useAaasAgents(search?: string, options?: QueryOpts<AaasAgentView
   const params = { search: search?.trim() || undefined };
   return useQuery<AaasAgentView[], ApiError>({
     queryKey: queryKeys.agentCenter.selfAgents(params),
-    queryFn: async () => unwrap(await aaasApi.listAgents(params)),
-    ...options
-  });
-}
-
-export function useAaasMineAgents(search?: string, options?: QueryOpts<AaasAgentView[]>) {
-  const params = { search: search?.trim() || undefined };
-  return useQuery<AaasAgentView[], ApiError>({
-    queryKey: queryKeys.agentCenter.selfMineAgents(params),
-    queryFn: async () => unwrap(await aaasApi.listMineAgents(params)),
-    ...options
-  });
-}
-
-export function useAaasDiscoverAgents(search?: string, options?: QueryOpts<AaasAgentView[]>) {
-  const params = { search: search?.trim() || undefined };
-  return useQuery<AaasAgentView[], ApiError>({
-    queryKey: queryKeys.agentCenter.selfDiscoverAgents(params),
-    queryFn: async () => unwrap(await aaasApi.listDiscoverAgents(params)),
+    queryFn: async () => unwrap(await agentCenterApi.listSelfAgents(params)),
     ...options
   });
 }
@@ -2303,43 +2286,6 @@ export function useDecideRuntimeHumanTask(
   });
 }
 
-export function useSetAgentFavorite(
-  options?: UseMutationOptions<
-    SetAgentFavoriteResult,
-    ApiError,
-    { id: string; body: SetAgentFavoriteRequest }
-  >
-) {
-  const qc = useQueryClient();
-  return useMutation<
-    SetAgentFavoriteResult,
-    ApiError,
-    { id: string; body: SetAgentFavoriteRequest }
-  >({
-    ...options,
-    mutationFn: ({ id, body }) => agentCenterApi.setFavorite(id, body),
-    onSuccess: (data, variables, context, mutationContext) => {
-      qc.setQueriesData<AaasAgentView[]>({ queryKey: queryKeys.agentCenter.selfAll }, (current) => {
-        if (!Array.isArray(current)) return current;
-        return current.map((agent) =>
-          agent.id === data.id || agent.tenantAgentId === data.id
-            ? {
-                ...agent,
-                favorite: data.favorite,
-                usageCount: data.usageCount ?? agent.usageCount
-              }
-            : agent
-        );
-      });
-      options?.onSuccess?.(data, variables, context, mutationContext);
-    },
-    onSettled: async (...args) => {
-      await qc.invalidateQueries({ queryKey: queryKeys.agentCenter.selfAll });
-      await options?.onSettled?.(...args);
-    }
-  });
-}
-
 export function useTenantAgentCenterAgents(
   search?: string,
   options?: QueryOpts<TenantAgentAdminView[]>
@@ -2364,6 +2310,14 @@ export function useSelfSkills(options?: QueryOpts<TenantSkillView[]>) {
   return useQuery<TenantSkillView[], ApiError>({
     queryKey: queryKeys.selfSkills.skills,
     queryFn: async () => unwrap(await selfSkillsApi.listSkills()),
+    ...options
+  });
+}
+
+export function useStandardPackageSkills(options?: QueryOpts<StandardPackageSkillView[]>) {
+  return useQuery<StandardPackageSkillView[], ApiError>({
+    queryKey: queryKeys.selfSkills.standardPackages,
+    queryFn: async () => unwrap(await selfSkillsApi.listStandardPackageSkills()),
     ...options
   });
 }
@@ -2629,6 +2583,7 @@ export function useCreateTenantSkill(
     mutationFn: (body) => tenantSkillsApi.createSkill(body),
     onSuccess: (...args) => {
       qc.invalidateQueries({ queryKey: queryKeys.tenantSkills.skills });
+      qc.invalidateQueries({ queryKey: queryKeys.selfSkills.skills });
       options?.onSuccess?.(...args);
     },
     ...options
@@ -4778,14 +4733,15 @@ export function useCollaborationDefaultsQuery(options?: QueryOpts<CollaborationD
 
 export { useRuntimeModes } from './runtimeModes';
 
-export function useCollaborationPluginCatalog(options?: QueryOpts<CollaborationPluginCatalogView>) {
+export function useSessionPluginCatalog(options?: QueryOpts<CollaborationPluginCatalogView>) {
   return useQuery<CollaborationPluginCatalogView, ApiError>({
-    queryKey: queryKeys.collaborationPluginCatalog.current,
-    queryFn: () => collaborationPluginCatalogApi.get(),
+    queryKey: queryKeys.sessionPluginCatalog.current,
+    queryFn: () => sessionPluginCatalogApi.get(),
     staleTime: 60_000,
     ...options
   });
 }
+export const useCollaborationPluginCatalog = useSessionPluginCatalog;
 
 export function useUpdateCollaborationDefaults(
   options?: UseMutationOptions<CollaborationDefaultsView, ApiError, CollaborationDefaultsView>

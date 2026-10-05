@@ -1,11 +1,15 @@
 export * from './domain/state.js';
+export * from './domain/approval.js';
 export * from './domain/driver.js';
 export * from './domain/toolInput.js';
 export * from './store/port.js';
 export * from './store/memory.js';
 export * from './store/pg.js';
+export * from './store/session-authorization.js';
+export * from './store/pg-publications.js';
 export * from './execution/model.js';
 export * from './execution/binding.js';
+export * from './execution/graph-binding.js';
 export * from './execution/authority.js';
 export * from './execution/resolver.js';
 export * from './execution/history.js';
@@ -14,6 +18,7 @@ export * from './execution/target.js';
 // independent worker imports the SAME trusted-context target; the API edge
 // only assembles (registers) executors.
 export * from './execution/plugin-target.js';
+export * from './execution/publication.js';
 export * from './execution/providers.js';
 export * from './execution/isolated.js';
 // P07-L (root export, per docs/verification/P07-L.md §3): long-lived OS-isolated

@@ -40,6 +40,8 @@ function MarketPluginDetailContent() {
   const [tab, setTab] = useState('overview');
   const offerId = searchParams.get('id')?.trim() ?? '';
   const sourceNamespace = searchParams.get('sourceId')?.trim() ?? '';
+  const standardPackageId =
+    sourceNamespace === 'agent-plugins' ? (searchParams.get('packageId')?.trim() ?? '') : '';
   const catalogQuery = usePluginMarketOffers(
     { pageSize: 100 },
     { enabled: signedIn && Boolean(offerId) && !sourceNamespace }
@@ -64,9 +66,14 @@ function MarketPluginDetailContent() {
     enabled: signedIn && Boolean(user?.tenantId) && Boolean(offerId) && !sourceNamespace
   });
   const exactCatalog = useQuery({
-    queryKey: queryKeys.pluginMarket.catalogEntry(user?.tenantId ?? '', sourceNamespace, offerId),
+    queryKey: [
+      ...queryKeys.pluginMarket.catalogEntry(user?.tenantId ?? '', sourceNamespace, offerId),
+      standardPackageId
+    ],
     queryFn: ({ signal }) =>
-      pluginMarketApi.findEnterpriseCatalogEntry(sourceNamespace, offerId, signal),
+      standardPackageId
+        ? pluginMarketApi.findStandardPackageRevision(offerId, standardPackageId, signal)
+        : pluginMarketApi.findEnterpriseCatalogEntry(sourceNamespace, offerId, signal),
     enabled: signedIn && Boolean(user?.tenantId) && Boolean(offerId) && Boolean(sourceNamespace)
   });
   const catalogDocument = sourceNamespace

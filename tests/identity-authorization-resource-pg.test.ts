@@ -1,3 +1,4 @@
+import { HistoricalIdentityStore } from './helpers/historical-identity-store.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -11,7 +12,6 @@ import {
   AuthorizationUnavailableError,
   IdentityAuthorizationService,
   PgIdentityAuditWriter,
-  PgIdentityStore,
   PgIdentityTransactor,
   PgRoleDirectoryStore,
   PgServiceAccountStore,
@@ -48,7 +48,7 @@ const ADMIN: AuthorizationActor = { tenantId: TENANT, userId: 'res-admin' };
 
 interface World {
   pool: Pool;
-  users: PgIdentityStore;
+  users: HistoricalIdentityStore;
   directory: PgRoleDirectoryStore;
   judge: IdentityAuthorizationService;
   accounts: ServiceAccountService;
@@ -81,7 +81,7 @@ describePg('round 22 resource-authorization PostgreSQL rehearsal', () => {
       ] as const) {
         await pool.query(`INSERT INTO identity_tenants (id, name) VALUES ('${id}', '${label}')`);
       }
-      const users = new PgIdentityStore(pool);
+      const users = new HistoricalIdentityStore(pool);
       const mkUser = (id: string, tenantId: string, roles: readonly string[]) =>
         users.createUser({
           id,
@@ -108,6 +108,14 @@ describePg('round 22 resource-authorization PostgreSQL rehearsal', () => {
         for (const id of ['0050', '0055']) {
           await client.query(await readFile(await migrationFile(id), 'utf8'));
         }
+        // The historical baseline accepts only 12-character service-account IDs.
+        // Exercise current writers with the forward-compatible 0112 constraint.
+        await client.query(`
+          ALTER TABLE identity_service_accounts DROP CONSTRAINT identity_service_accounts_id_check;
+          ALTER TABLE identity_service_accounts ADD CONSTRAINT identity_service_accounts_id_check
+            CHECK (id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+              OR id ~ '^[A-Za-z0-9]{12}$');
+        `);
       } finally {
         client.release();
       }

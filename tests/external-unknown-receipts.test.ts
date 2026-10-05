@@ -344,7 +344,7 @@ if (existsSync(databaseConfig)) {
       const pool = createPool(config.database, () => {});
       try {
         await pool.query(
-          'TRUNCATE agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, agent_import_records'
+          'TRUNCATE workflow_runtime_waits, workflow_effect_resolutions, agent_executions, agent_execution_plugin_pins, agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, agent_import_records'
         );
       } finally {
         await pool.end();

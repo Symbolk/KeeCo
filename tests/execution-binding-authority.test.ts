@@ -1,3 +1,9 @@
+import {
+  CollaborationService,
+  InMemoryCollaborationStore,
+  InMemoryCollaborationDefaultsStore
+} from '@keeco/collaboration';
+import { reasoningProfile, executionPreferenceProfile } from './fixtures/model-parameters.js';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
@@ -13,8 +19,11 @@ import {
   MODEL_CAPABILITY_ID,
   ModelAuthorityError,
   modelSemanticDigest,
+  invocationOf,
   type AccountAuthority,
+  type AgentSubmissionReference,
   type AgentPinAuthority,
+  type BoundPlugin,
   type DispatchClaim,
   type DriverTranscriptEntry,
   type ExecutionBinding,
@@ -38,6 +47,7 @@ import {
   type SkillAuthority,
   type SkillInstructionView,
   type SkillRevisionView,
+  type SkillUseRecorder,
   type SubmissionResolution,
   type SubmissionRefusal,
   type ToolCapability
@@ -147,6 +157,9 @@ const PLATFORM_REQUIREMENTS = {
 } as const;
 
 const EMPTY_SPEC: ReleaseSpecView = {
+  // Published releases carry their (possibly empty) system prompt; the
+  // instruction assembler skips a blank system and serves skill pins only.
+  instructions: { system: '' },
   executionRequirements: PLATFORM_REQUIREMENTS,
   pluginBindings: [],
   dependencyRequirements: []
@@ -190,15 +203,20 @@ function skillView(
   options: {
     status?: string;
     revoked?: boolean;
+    skillStatus?: string;
     sourceDigest?: string;
+    publicationDigest?: string | null;
     manifestDigest?: string | null;
     entryContentDigest?: string | null;
   } = {}
 ): SkillRevisionView {
   return {
     skillId: SKILL_IDS.skillId,
+    publicationDigest:
+      options.publicationDigest === undefined ? digest(41) : options.publicationDigest,
     status: options.status ?? 'ready',
     revoked: options.revoked ?? false,
+    ...(options.skillStatus !== undefined ? { skillStatus: options.skillStatus } : {}),
     sourceDigest: options.sourceDigest ?? digest(11),
     // Nullable digests: an explicit null must survive (?? would swallow it).
     manifestDigest: options.manifestDigest === undefined ? digest(12) : options.manifestDigest,
@@ -254,7 +272,13 @@ const pluginCapability: ToolCapability = {
   version: '0.0.1',
   sideEffect: 'none',
   description: 'Harness-declared plugin execution capability',
-  inputSchema: { type: 'object' },
+  inputSchema: {
+    type: 'object',
+    properties: {
+      operation: { type: 'string', enum: ['search.query', 'extra.op', 'fs.write'] }
+    },
+    required: ['operation']
+  },
   async run() {
     return { ok: true };
   }
@@ -655,8 +679,10 @@ interface SubmitOptions {
   submission?: RunSubmit;
   principal?: ExecutionPrincipal | null;
   scope?: RunScope;
-  agent?: { agentId: string; installationId: string } | null;
+  agent?: AgentSubmissionReference | null;
   existing?: ExecutionBinding | null;
+  /** Server-owned session input skill selections (SubmissionContext.skills). */
+  skills?: readonly { skillId: string; revisionId: string }[];
 }
 
 async function submit(
@@ -668,7 +694,8 @@ async function submit(
     principal: options.principal === undefined ? PRINCIPAL : options.principal,
     scope: options.scope === undefined ? SCOPE : options.scope,
     agent: options.agent === undefined ? null : options.agent,
-    existing: options.existing === undefined ? null : options.existing
+    existing: options.existing === undefined ? null : options.existing,
+    ...(options.skills?.length ? { skills: options.skills } : {})
   });
 }
 
@@ -766,7 +793,11 @@ interface PluginFixture extends AuthorityFixture {
   readonly pluginRuns: { operation: string; input: Record<string, unknown> }[];
   readonly spec: ReleaseSpecView;
   /** Replace the CURRENT grant (post-acceptance narrowing/revocation). */
-  reGrant(allowedOperations: string[]): void;
+  reGrant(
+    allowedOperations: string[],
+    provider?: NonNullable<BoundPlugin['provider']>,
+    resolutionDigest?: string
+  ): void;
 }
 
 /** Agent release with one plugin binding; the executor is FIRST-PARTY real. */
@@ -777,6 +808,9 @@ function pluginAuthorityFixture(options: {
   executorVersion?: string;
   /** Round-6: a custom first-party executor (e.g. trusted-context capture). */
   executor?: PluginOperationExecutor;
+  pluginKey?: string;
+  provider?: NonNullable<BoundPlugin['provider']>;
+  resolutionDigest?: string;
   now?: (() => Date) | undefined;
 }): PluginFixture {
   const pluginRuns: { operation: string; input: Record<string, unknown> }[] = [];
@@ -784,6 +818,7 @@ function pluginAuthorityFixture(options: {
     options.executor ?? harnessPluginExecutor(pluginRuns, options.executorVersion)
   ]);
   const spec: ReleaseSpecView = {
+    instructions: { system: '' },
     executionRequirements: PLATFORM_REQUIREMENTS,
     pluginBindings: [
       {
@@ -796,15 +831,21 @@ function pluginAuthorityFixture(options: {
       { id: PLUGIN.dependencyId, kind: 'plugin', revisionDigest: PLUGIN.definitionDigest }
     ]
   };
-  const configurationOf = (allowedOperations: string[]): ReleaseConfigurationView => ({
+  const configurationOf = (
+    allowedOperations: string[],
+    provider = options.provider,
+    resolutionDigest = options.resolutionDigest
+  ): ReleaseConfigurationView => ({
     models: [],
     skills: [],
     plugins: [
       {
         dependencyId: PLUGIN.dependencyId,
-        pluginKey: PLUGIN.packageKey,
+        pluginKey: options.pluginKey ?? PLUGIN.packageKey,
         definitionRevisionDigest: PLUGIN.definitionDigest,
-        allowedOperations
+        allowedOperations,
+        ...(resolutionDigest !== undefined ? { resolutionDigest } : {}),
+        ...(provider ? { provider } : {})
       }
     ]
   });
@@ -820,10 +861,14 @@ function pluginAuthorityFixture(options: {
     ...fixture,
     pluginRuns,
     spec,
-    reGrant(allowedOperations: string[]) {
+    reGrant(
+      allowedOperations: string[],
+      provider = options.provider,
+      resolutionDigest = options.resolutionDigest
+    ) {
       fixture.state.release = releaseView({
         spec,
-        configuration: configurationOf(allowedOperations)
+        configuration: configurationOf(allowedOperations, provider, resolutionDigest)
       });
     }
   };
@@ -836,6 +881,7 @@ function skillAuthorityFixture(options: {
   now?: (() => Date) | undefined;
 }): AuthorityFixture {
   const spec: ReleaseSpecView = {
+    instructions: { system: '' },
     executionRequirements: PLATFORM_REQUIREMENTS,
     pluginBindings: [],
     dependencyRequirements: [
@@ -1036,6 +1082,76 @@ describe('execution-binding authority: account liveness', () => {
 // ---------------------------------------------------------------------------
 
 describe('execution-binding authority: release configuration is honored (round-4 defect 2)', () => {
+  it('conflicts when a native idempotency key is reused for a newly selected publication', async () => {
+    const fixture = makeAuthority({ release: releaseView() });
+    const agent = { agentId: AGENT_IDS.agentId, installationId: AGENT_IDS.installationId };
+    const expected = {
+      installationVersion: 2,
+      releaseId: AGENT_IDS.releaseId,
+      revisionId: AGENT_IDS.revisionId,
+      revisionDigest: RELEASE_DIGESTS.revision
+    };
+    const input = { idempotencyKey: 'selected-publication-replay', prompt: 'Execute my selection' };
+    const first = await fixture.service.submit(input, {
+      principal: PRINCIPAL,
+      agent: { ...agent, expected }
+    });
+    expect(first.outcome).toBe('created');
+    if (first.outcome !== 'created') throw new Error('first run was not created');
+    const changed = {
+      ...expected,
+      releaseId: 'rel_replacement',
+      revisionId: 'rev_replacement',
+      revisionDigest: digest(77)
+    };
+    fixture.state.release = releaseView(changed);
+    const second = await fixture.service.submit(input, {
+      principal: PRINCIPAL,
+      agent: { ...agent, expected: changed }
+    });
+    expect(second).toMatchObject({ outcome: 'conflict', run: { id: first.run.id } });
+    // An unpinned replay of the same Agent still identifies the original run.
+    expect(await fixture.service.submit(input, { principal: PRINCIPAL, agent })).toMatchObject({
+      outcome: 'duplicate',
+      run: { id: first.run.id }
+    });
+    expect(
+      await fixture.service.submit(input, { principal: PRINCIPAL, agent: null })
+    ).toMatchObject({ outcome: 'conflict', run: { id: first.run.id } });
+    expect(
+      (await fixture.store.getRunByIdempotency(SCOPE, input.idempotencyKey))?.binding?.agent
+    ).toMatchObject(expected);
+  });
+
+  it.each(['installationVersion', 'releaseId', 'revisionId', 'revisionDigest'] as const)(
+    'refuses changed selected %s before writing a native Run and on inheritance',
+    async (field) => {
+      const fixture = makeAuthority({ release: releaseView() });
+      const agent = { agentId: AGENT_IDS.agentId, installationId: AGENT_IDS.installationId };
+      const binding = bindingOf(await submit(fixture, { agent }));
+      const expected = {
+        installationVersion: 2,
+        releaseId: AGENT_IDS.releaseId,
+        revisionId: AGENT_IDS.revisionId,
+        revisionDigest: RELEASE_DIGESTS.revision
+      };
+      const changed = { ...expected, [field]: field === 'installationVersion' ? 999 : 'changed' };
+      const selected = { ...agent, expected: changed };
+      const accepted = await submit(fixture, { agent: { ...agent, expected } });
+      expect(accepted.ok).toBe(true);
+      expect(refusalOf(await submit(fixture, { agent: selected, existing: binding })).reason).toBe(
+        'agent_pin_drift'
+      );
+      expect(
+        await fixture.service.submit(
+          { idempotencyKey: 'selection-race', prompt: 'Do not replace the selected publication' },
+          { principal: PRINCIPAL, agent: selected }
+        )
+      ).toMatchObject({ outcome: 'refused', reason: 'agent_pin_drift' });
+      expect(await fixture.store.getRunByIdempotency(SCOPE, 'selection-race')).toBeNull();
+    }
+  );
+
   it('seals the full agent pin chain for installed-agent runs', async () => {
     const fixture = makeAuthority({ release: releaseView() });
     const binding = bindingOf(
@@ -1090,7 +1206,14 @@ describe('execution-binding authority: release configuration is honored (round-4
       release: releaseView({
         spec,
         configuration: {
-          models: [{ dependencyId: 'dep_model00001', modelId: MODEL_B }],
+          models: [
+            {
+              ...VIEW_B,
+              dependencyId: 'dep_model00001',
+              modelId: MODEL_B,
+              revisionDigest: digest(4)
+            }
+          ],
           skills: [],
           plugins: []
         }
@@ -1104,6 +1227,70 @@ describe('execution-binding authority: release configuration is honored (round-4
     // The principal default is MODEL_A; the closure selected MODEL_B — config wins.
     expect(binding.model?.identifier).toBe(MODEL_B);
     expect(fixture.state.modelLog).toEqual([`resolve:${MODEL_B}`]);
+  });
+
+  it('preserves the selected catalog across submission, recovery and dispatched invocation', async () => {
+    const selected: (string | undefined)[] = [];
+    const fixture = makeAuthority({
+      release: releaseView({
+        spec: {
+          executionRequirements: PLATFORM_REQUIREMENTS,
+          pluginBindings: [],
+          dependencyRequirements: [{ id: 'model', kind: 'model', revisionDigest: digest(4) }]
+        },
+        configuration: {
+          models: [
+            { ...VIEW_B, modelId: MODEL_A, dependencyId: 'model', revisionDigest: digest(4) }
+          ],
+          skills: [],
+          plugins: []
+        }
+      }),
+      deps: () => ({
+        model: {
+          async defaultIdentifier() {
+            throw new Error('Published model has no default fallback');
+          },
+          async resolveAuthorized(_principal, _identifier, catalogId) {
+            selected.push(catalogId);
+            return catalogId === VIEW_B.modelCatalogId ? VIEW_B : VIEW_A;
+          }
+        }
+      })
+    });
+    const agent = { agentId: AGENT_IDS.agentId, installationId: AGENT_IDS.installationId };
+    const claim = await claimRun(fixture, { agent });
+    const binding = claim.run.binding!;
+    expect(binding.model?.modelCatalogId).toBe(VIEW_B.modelCatalogId);
+    expect(bindingOf(await submit(fixture, { existing: binding, agent }))).toEqual(binding);
+    expect(await fixture.authority.revalidateForDispatch(claim)).toEqual({ ok: true });
+    const invocation = invocationOf(claim, { id: 'attempt-recovered', generation: 2 });
+    expect(invocation.modelCatalogId).toBe(VIEW_B.modelCatalogId);
+    expect(invocation.modelIdentifier).toBe(MODEL_A);
+    expect(selected).toEqual([VIEW_B.modelCatalogId, VIEW_B.modelCatalogId, VIEW_B.modelCatalogId]);
+  });
+
+  it('refuses a declared Agent dependency instead of silently dropping it', async () => {
+    const fixture = makeAuthority({
+      release: releaseView({
+        spec: {
+          executionRequirements: PLATFORM_REQUIREMENTS,
+          pluginBindings: [],
+          dependencyRequirements: [{ id: 'delegate', kind: 'agent', revisionDigest: digest(4) }]
+        }
+      })
+    });
+    const refusal = refusalOf(
+      await submit(fixture, {
+        agent: {
+          agentId: AGENT_IDS.agentId,
+          installationId: AGENT_IDS.installationId
+        }
+      })
+    );
+    expect(refusal.reason).toBe('missing_service');
+    expect(refusal.message).toContain('Agent dependency');
+    expect(fixture.state.modelLog).toEqual([]);
   });
 
   it('refuses a model-dependent release without a closure or entry — never the default', async () => {
@@ -1128,8 +1315,77 @@ describe('execution-binding authority: release configuration is honored (round-4
     expect(noEntry.state.modelLog).toEqual([]);
   });
 
+  it.each([
+    'modelCatalogId',
+    'routeId',
+    'providerId',
+    'routeProtocol',
+    'upstreamModelId',
+    'providerBaseUrl'
+  ] as const)('refuses published model %s drift before admitting a new run', async (field) => {
+    const configuration: ReleaseConfigurationView = {
+      models: [{ ...VIEW_B, dependencyId: 'model', modelId: MODEL_B, revisionDigest: digest(4) }],
+      skills: [],
+      plugins: []
+    };
+    const fixture = makeAuthority({
+      release: releaseView({
+        spec: {
+          executionRequirements: PLATFORM_REQUIREMENTS,
+          pluginBindings: [],
+          dependencyRequirements: [{ id: 'model', kind: 'model', revisionDigest: digest(4) }]
+        },
+        configuration
+      })
+    });
+    fixture.state.resolvedViews.set(MODEL_B, { ...VIEW_B, [field]: `${VIEW_B[field]}-changed` });
+    expect(
+      refusalOf(
+        await submit(fixture, {
+          agent: { agentId: AGENT_IDS.agentId, installationId: AGENT_IDS.installationId }
+        })
+      ).reason
+    ).toBe('model_route_drift');
+    expect(fixture.state.modelCalls).toHaveLength(0);
+  });
+
+  it('refuses a mismatched model revision and ambiguous model dependencies', async () => {
+    const configuration: ReleaseConfigurationView = {
+      models: [{ ...VIEW_B, dependencyId: 'model', modelId: MODEL_B, revisionDigest: digest(5) }],
+      skills: [],
+      plugins: []
+    };
+    for (const dependencies of [
+      [{ id: 'model', kind: 'model', revisionDigest: digest(4) }],
+      [
+        { id: 'model', kind: 'model', revisionDigest: digest(5) },
+        { id: 'second', kind: 'model', revisionDigest: digest(5) }
+      ]
+    ]) {
+      const fixture = makeAuthority({
+        release: releaseView({
+          spec: {
+            executionRequirements: PLATFORM_REQUIREMENTS,
+            pluginBindings: [],
+            dependencyRequirements: dependencies
+          },
+          configuration
+        })
+      });
+      expect(
+        refusalOf(
+          await submit(fixture, {
+            agent: { agentId: AGENT_IDS.agentId, installationId: AGENT_IDS.installationId }
+          })
+        ).reason
+      ).toBe('missing_service');
+      expect(fixture.state.modelLog).toEqual([]);
+    }
+  });
+
   it('seals skill pins with all three verified digests', async () => {
     const spec: ReleaseSpecView = {
+      instructions: { system: '' },
       executionRequirements: PLATFORM_REQUIREMENTS,
       pluginBindings: [],
       dependencyRequirements: [
@@ -1171,6 +1427,7 @@ describe('execution-binding authority: release configuration is honored (round-4
 
   it('refuses revoked, unresolved and unverifiable skill revisions', async () => {
     const spec: ReleaseSpecView = {
+      instructions: { system: '' },
       executionRequirements: PLATFORM_REQUIREMENTS,
       pluginBindings: [],
       dependencyRequirements: [
@@ -1198,6 +1455,19 @@ describe('execution-binding authority: release configuration is honored (round-4
       fixture.state.skills.set(SKILL_IDS.revisionId, view);
       return fixture;
     };
+    for (const publicationDigest of [null, digest(99)]) {
+      expect(
+        refusalOf(await submit(withSkill(skillView({ publicationDigest })), { agent })).reason
+      ).toBe('skill_revoked');
+    }
+    expect(
+      bindingOf(
+        await submit(
+          withSkill(skillView({ publicationDigest: null, manifestDigest: digest(41) })),
+          { agent }
+        )
+      ).skills[0]?.revisionId
+    ).toBe(SKILL_IDS.revisionId);
     expect(refusalOf(await submit(withSkill(skillView({ revoked: true })), { agent })).reason).toBe(
       'skill_revoked'
     );
@@ -1215,6 +1485,7 @@ describe('execution-binding authority: release configuration is honored (round-4
 
   it('refuses a skill config pin whose digest does not match the spec dependency', async () => {
     const spec: ReleaseSpecView = {
+      instructions: { system: '' },
       executionRequirements: PLATFORM_REQUIREMENTS,
       pluginBindings: [],
       dependencyRequirements: [
@@ -1247,8 +1518,9 @@ describe('execution-binding authority: release configuration is honored (round-4
     ).toBe('missing_service');
   });
 
-  it('revalidation re-verifies pinned skills: revocation and digest drift both refuse', async () => {
+  it('revalidation FREEZES sealed skill pins (B07/V92): later revocation or archive does not unpin; drift still refuses', async () => {
     const spec: ReleaseSpecView = {
+      instructions: { system: '' },
       executionRequirements: PLATFORM_REQUIREMENTS,
       pluginBindings: [],
       dependencyRequirements: [
@@ -1276,16 +1548,63 @@ describe('execution-binding authority: release configuration is honored (round-4
       key: 'skill-claim-0001',
       agent: { agentId: AGENT_IDS.agentId, installationId: AGENT_IDS.installationId }
     });
+    // The pin sealed fixed bytes and source: a LATER revocation (or archive
+    // of the owning skill) does not unpin it — the frozen bytes still serve.
     fixture.state.skills.set(SKILL_IDS.revisionId, skillView({ revoked: true }));
-    expect(await fixture.authority.revalidateForDispatch(claim)).toMatchObject({
-      ok: false,
-      reason: 'skill_revoked'
-    });
+    expect(await fixture.authority.revalidateForDispatch(claim)).toEqual({ ok: true });
+    fixture.state.skills.set(SKILL_IDS.revisionId, skillView({ skillStatus: 'archived' }));
+    expect(await fixture.authority.revalidateForDispatch(claim)).toEqual({ ok: true });
+    // Drift from the sealed digests refuses — that is the freeze proof.
     fixture.state.skills.set(SKILL_IDS.revisionId, skillView({ sourceDigest: digest(77) }));
     expect(await fixture.authority.revalidateForDispatch(claim)).toMatchObject({
       ok: false,
       reason: 'skill_revoked'
     });
+    // A revision that can no longer be produced at all is missing bytes.
+    fixture.state.skills.delete(SKILL_IDS.revisionId);
+    expect(await fixture.authority.revalidateForDispatch(claim)).toMatchObject({
+      ok: false,
+      reason: 'skill_bytes_missing'
+    });
+  });
+
+  it('seals refuse archived skills and revoked revisions (B07/V92: withdrawal binds NEW contributions)', async () => {
+    const spec: ReleaseSpecView = {
+      instructions: { system: '' },
+      executionRequirements: PLATFORM_REQUIREMENTS,
+      pluginBindings: [],
+      dependencyRequirements: [
+        { id: SKILL_IDS.dependencyId, kind: 'skill', revisionDigest: digest(41) }
+      ]
+    };
+    const agent = { agentId: AGENT_IDS.agentId, installationId: AGENT_IDS.installationId };
+    const withSkill = (view: SkillRevisionView) => {
+      const fixture = makeAuthority({
+        release: releaseView({
+          spec,
+          configuration: {
+            models: [],
+            skills: [
+              {
+                dependencyId: SKILL_IDS.dependencyId,
+                revisionId: SKILL_IDS.revisionId,
+                revisionDigest: digest(41)
+              }
+            ],
+            plugins: []
+          }
+        })
+      });
+      fixture.state.skills.set(SKILL_IDS.revisionId, view);
+      return fixture;
+    };
+    expect(await submit(withSkill(skillView()), { agent })).toMatchObject({ ok: true });
+    expect(
+      refusalOf(await submit(withSkill(skillView({ skillStatus: 'archived' })), { agent })).reason
+    ).toBe('skill_revoked');
+    expect(refusalOf(await submit(withSkill(skillView({ revoked: true })), { agent })).reason).toBe(
+      'skill_revoked'
+    );
   });
 
   it('seals plugin tool facts under plugin.<key> with exactly the spec operations', async () => {
@@ -1341,7 +1660,10 @@ describe('execution-binding authority: release configuration is honored (round-4
           packageVersion: PLUGIN.version,
           packageDigest: PLUGIN.packageDigest
         },
-        operations: ['search.query']
+        operations: ['search.query'],
+        // B03: the sealed schema digest (input schema pin) rides with the
+        // tool fact — deterministic per the declared schema.
+        schemaDigest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/)
       }
     ]);
   });
@@ -1811,6 +2133,33 @@ describe('execution-binding authority: sealed tool surface reaches the model (ro
     expect(fixture.target.modelRequests).toEqual([]);
   });
 
+  it('an explicit submission tool list narrows the published release surface', async () => {
+    const fixture = pluginAuthorityFixture({
+      specOperations: ['search.query'],
+      grantOperations: ['search.query']
+    });
+    const withoutPlugins = await fixture.service.submit(
+      { idempotencyKey: 'r5-narrow-empty-0001', prompt: 'hello', tools: [] },
+      { principal: PRINCIPAL, agent: AGENT }
+    );
+    if (withoutPlugins.outcome !== 'created') throw new Error(JSON.stringify(withoutPlugins));
+    expect(withoutPlugins.run.binding?.tools).toEqual([]);
+
+    const withPublishedPlugin = await fixture.service.submit(
+      {
+        idempotencyKey: 'r5-narrow-plugin-0001',
+        prompt: 'hello',
+        tools: [`plugin.${PLUGIN.packageKey}`]
+      },
+      { principal: PRINCIPAL, agent: AGENT }
+    );
+    if (withPublishedPlugin.outcome !== 'created')
+      throw new Error(JSON.stringify(withPublishedPlugin));
+    expect(withPublishedPlugin.run.binding?.tools.map((tool) => tool.capability)).toEqual([
+      `plugin.${PLUGIN.packageKey}`
+    ]);
+  });
+
   it('recovery re-dispatches the SAME sealed toolset after a worker crash', async () => {
     const clock = { now: new Date('2026-09-19T00:00:00.000Z') };
     const fixture = pluginAuthorityFixture({
@@ -1852,6 +2201,74 @@ describe('execution-binding authority: sealed tool surface reaches the model (ro
 // ---------------------------------------------------------------------------
 
 describe('execution-binding authority: current operation grants at dispatch (round-5 item 2)', () => {
+  it('refuses an empty candidate resolution digest instead of omitting the pin', async () => {
+    const fixture = pluginAuthorityFixture({
+      specOperations: ['search.query'],
+      grantOperations: ['search.query'],
+      resolutionDigest: ''
+    });
+    expect(refusalOf(await submit(fixture, { agent: AGENT })).reason).toBe('missing_service');
+  });
+
+  it('seals the candidate resolution digest into the Run and refuses a different current resolution', async () => {
+    const selected = digest(41);
+    const fixture = pluginAuthorityFixture({
+      specOperations: ['search.query'],
+      grantOperations: ['search.query'],
+      resolutionDigest: selected
+    });
+    const accepted = await submit(fixture, { agent: AGENT });
+    const binding = bindingOf(accepted);
+    expect(binding.tools[0]?.plugin?.resolutionDigest).toBe(selected);
+    const claim = await claimRun(fixture, { key: 'r5-resolution-drift-0001', agent: AGENT });
+    expect(claim.run.binding?.tools[0]?.plugin?.resolutionDigest).toBe(selected);
+    fixture.reGrant(['search.query'], undefined, digest(42));
+    expect(await fixture.authority.revalidateForDispatch(claim)).toMatchObject({
+      ok: false,
+      reason: 'plugin_operation_revoked'
+    });
+  });
+
+  it('seals an exact package-provider source and refuses provider revision drift', async () => {
+    const pluginKey = 'plugin-standard-mcp-component-001';
+    const provider: NonNullable<BoundPlugin['provider']> = {
+      definitionRevisionDigest: PLUGIN.definitionDigest,
+      providerRevisionId: 'pvr_standardmcp001',
+      providerRevisionDigest: digest(32),
+      kind: 'package',
+      protocol: 'mcp',
+      sourceId: PLUGIN.installationId,
+      sourceRevisionId: 'component-mcp-001',
+      sourceRevisionDigest: digest(33),
+      interfaceSchemaDigest: digest(34),
+      policyDigest: digest(35)
+    };
+    const fixture = pluginAuthorityFixture({
+      specOperations: ['search.query'],
+      grantOperations: ['search.query'],
+      pluginKey,
+      provider,
+      executor: { ...harnessPluginExecutor([]), pluginKey }
+    });
+    const accepted = await submit(fixture, { agent: AGENT });
+    const pin = bindingOf(accepted).tools[0]?.plugin;
+    expect(pin).toMatchObject({
+      installationId: PLUGIN.installationId,
+      packageKey: PLUGIN.packageKey,
+      provider
+    });
+
+    const claim = await claimRun(fixture, {
+      key: 'r5-provider-drift-0001',
+      agent: AGENT
+    });
+    fixture.reGrant(['search.query'], { ...provider, policyDigest: digest(36) });
+    expect(await fixture.authority.revalidateForDispatch(claim)).toMatchObject({
+      ok: false,
+      reason: 'plugin_operation_revoked'
+    });
+  });
+
   it('emptying the current grant after acceptance refuses dispatch — zero handler runs', async () => {
     const fixture = pluginAuthorityFixture({
       specOperations: ['search.query'],
@@ -2139,6 +2556,243 @@ describe('execution-binding authority: skill instructions reach the model (round
 });
 
 // ---------------------------------------------------------------------------
+// US11: session input skill selection (free-run context skills) + hub use facts
+// ---------------------------------------------------------------------------
+
+describe('execution-binding authority: session input skill selection (US11)', () => {
+  /** A revision keyed under an arbitrary id, owning skill id included. */
+  function selectionView(
+    skillId: string,
+    options: Parameters<typeof skillView>[0] = {}
+  ): SkillRevisionView {
+    return { ...skillView(options), skillId };
+  }
+
+  it('seals server-owned selections with every verified digest', async () => {
+    const fixture = makeAuthority();
+    fixture.state.skills.set('srev_selected01', selectionView('skl_selected01'));
+    const binding = bindingOf(
+      await submit(fixture, {
+        skills: [{ skillId: 'skl_selected01', revisionId: 'srev_selected01' }]
+      })
+    );
+    expect(binding.skills).toEqual([
+      {
+        skillId: 'skl_selected01',
+        revisionId: 'srev_selected01',
+        revisionSourceDigest: digest(11),
+        manifestDigest: digest(12),
+        entryContentDigest: sha(DEFAULT_SKILL_TEXT)
+      }
+    ]);
+  });
+
+  it('seals multiple selections in the submitted order', async () => {
+    const fixture = makeAuthority();
+    fixture.state.skills.set('srev_sel_a', selectionView('skl_sel_a'));
+    fixture.state.skills.set('srev_sel_b', selectionView('skl_sel_b'));
+    const binding = bindingOf(
+      await submit(fixture, {
+        skills: [
+          { skillId: 'skl_sel_b', revisionId: 'srev_sel_b' },
+          { skillId: 'skl_sel_a', revisionId: 'srev_sel_a' }
+        ]
+      })
+    );
+    expect(binding.skills.map((skill) => skill.skillId)).toEqual(['skl_sel_b', 'skl_sel_a']);
+  });
+
+  it('refuses a selection whose revision belongs to another skill', async () => {
+    const fixture = makeAuthority();
+    fixture.state.skills.set('srev_other_owner', selectionView('skl_somebody_else'));
+    expect(
+      refusalOf(
+        await submit(fixture, {
+          skills: [{ skillId: 'skl_selected01', revisionId: 'srev_other_owner' }]
+        })
+      ).reason
+    ).toBe('skill_selection_unauthorized');
+  });
+
+  it('refuses missing, revoked, unresolved, archived and unverifiable selections', async () => {
+    const missing = makeAuthority();
+    expect(
+      refusalOf(
+        await submit(missing, {
+          skills: [{ skillId: 'skl_ghost', revisionId: 'srev_ghost' }]
+        })
+      ).reason
+    ).toBe('skill_revoked');
+
+    const withView = (view: SkillRevisionView, revisionId = 'srev_under_test') => {
+      const fixture = makeAuthority();
+      fixture.state.skills.set(revisionId, view);
+      return fixture;
+    };
+    const skillId = 'skl_under_test';
+    expect(
+      refusalOf(
+        await submit(withView(selectionView(skillId, { revoked: true })), {
+          skills: [{ skillId, revisionId: 'srev_under_test' }]
+        })
+      ).reason
+    ).toBe('skill_revoked');
+    expect(
+      refusalOf(
+        await submit(withView(selectionView(skillId, { status: 'needs_resolution' })), {
+          skills: [{ skillId, revisionId: 'srev_under_test' }]
+        })
+      ).reason
+    ).toBe('skill_bytes_missing');
+    // B07/V92: an archived owning skill contributes nothing to NEW seals.
+    expect(
+      refusalOf(
+        await submit(withView(selectionView(skillId, { skillStatus: 'archived' })), {
+          skills: [{ skillId, revisionId: 'srev_under_test' }]
+        })
+      ).reason
+    ).toBe('skill_revoked');
+    expect(
+      refusalOf(
+        await submit(withView(selectionView(skillId, { entryContentDigest: null })), {
+          skills: [{ skillId, revisionId: 'srev_under_test' }]
+        })
+      ).reason
+    ).toBe('skill_bytes_missing');
+    expect(
+      refusalOf(
+        await submit(withView(selectionView(skillId, { manifestDigest: null })), {
+          skills: [{ skillId, revisionId: 'srev_under_test' }]
+        })
+      ).reason
+    ).toBe('skill_bytes_missing');
+  });
+
+  it('refuses selections whose bytes fail the digest cross-check', async () => {
+    const fixture = makeAuthority();
+    fixture.state.skills.set('srev_tampered', selectionView('skl_tampered'));
+    fixture.state.skillTexts.set('srev_tampered', 'bytes that do not match the pinned digest');
+    expect(
+      refusalOf(
+        await submit(fixture, {
+          skills: [{ skillId: 'skl_tampered', revisionId: 'srev_tampered' }]
+        })
+      ).reason
+    ).toBe('skill_bytes_missing');
+  });
+
+  it('fails closed when the skills authority is unavailable', async () => {
+    const fixture = makeAuthority({ deps: () => ({ skills: null }) });
+    expect(
+      refusalOf(
+        await submit(fixture, {
+          skills: [{ skillId: 'skl_noauth', revisionId: 'srev_noauth' }]
+        })
+      ).reason
+    ).toBe('missing_service');
+  });
+
+  it('an installed-agent publication owns its skills; a request may not add pins', async () => {
+    const fixture = makeAuthority({ release: releaseView() });
+    fixture.state.skills.set('srev_agent_side', selectionView('skl_agent_side'));
+    expect(
+      refusalOf(
+        await submit(fixture, {
+          agent: { agentId: AGENT_IDS.agentId, installationId: AGENT_IDS.installationId },
+          skills: [{ skillId: 'skl_agent_side', revisionId: 'srev_agent_side' }]
+        })
+      ).reason
+    ).toBe('skill_selection_unauthorized');
+  });
+
+  it('a continuation may subset its sealed skills but never expand or change them', async () => {
+    const fixture = makeAuthority();
+    fixture.state.skills.set('srev_cont_a', selectionView('skl_cont_a'));
+    fixture.state.skills.set('srev_cont_b', selectionView('skl_cont_b'));
+    const sealed = bindingOf(
+      await submit(fixture, {
+        skills: [{ skillId: 'skl_cont_a', revisionId: 'srev_cont_a' }]
+      })
+    );
+    // Same selection replays.
+    expect(
+      bindingOf(
+        await submit(fixture, {
+          existing: sealed,
+          skills: [{ skillId: 'skl_cont_a', revisionId: 'srev_cont_a' }]
+        })
+      ).skills
+    ).toEqual(sealed.skills);
+    // Expanding the sealed set refuses.
+    expect(
+      refusalOf(
+        await submit(fixture, {
+          existing: sealed,
+          skills: [
+            { skillId: 'skl_cont_a', revisionId: 'srev_cont_a' },
+            { skillId: 'skl_cont_b', revisionId: 'srev_cont_b' }
+          ]
+        })
+      ).reason
+    ).toBe('skill_selection_unauthorized');
+    // Subsetting (none carried) is allowed — only expansion is refused.
+    expect(bindingOf(await submit(fixture, { existing: sealed })).skills).toEqual(sealed.skills);
+  });
+
+  it('records read/applied use facts from real dispatch evidence and swallows recorder errors', async () => {
+    const facts: Parameters<SkillUseRecorder['record']>[0][] = [];
+    let failNext = false;
+    const recorder: SkillUseRecorder = {
+      async record(fact) {
+        if (failNext) throw new Error('recorder store down');
+        facts.push(fact);
+      }
+    };
+    const fixture = makeAuthority({ deps: () => ({ skillUses: recorder }) });
+    fixture.state.skills.set('srev_facts', selectionView('skl_facts'));
+    const binding = bindingOf(
+      await submit(fixture, {
+        skills: [{ skillId: 'skl_facts', revisionId: 'srev_facts' }]
+      })
+    );
+    const assembled = await fixture.authority.instructionsFor(binding, { runId: 'run_facts01' });
+    if (!assembled.ok) throw new Error(`instructionsFor refused: ${assembled.reason}`);
+    expect(assembled.instructions).toEqual([
+      { revisionId: 'srev_facts', text: DEFAULT_SKILL_TEXT }
+    ]);
+    // Fire-and-forget: let the microtasks settle before asserting.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(facts).toEqual([
+      {
+        useKind: 'read',
+        tenantId: binding.principal.tenantId,
+        principal: { kind: binding.principal.subject.kind, id: binding.principal.subject.id },
+        runId: 'run_facts01',
+        skillId: 'skl_facts',
+        revisionId: 'srev_facts',
+        manifestDigest: digest(12),
+        entryContentDigest: sha(DEFAULT_SKILL_TEXT)
+      },
+      {
+        useKind: 'applied',
+        tenantId: binding.principal.tenantId,
+        principal: { kind: binding.principal.subject.kind, id: binding.principal.subject.id },
+        runId: 'run_facts01',
+        skillId: 'skl_facts',
+        revisionId: 'srev_facts',
+        manifestDigest: digest(12),
+        entryContentDigest: sha(DEFAULT_SKILL_TEXT)
+      }
+    ]);
+    // A failing recorder never fails the assembly.
+    failNext = true;
+    const again = await fixture.authority.instructionsFor(binding, { runId: 'run_facts02' });
+    expect(again.ok).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Round-7: cancellation travels the whole instruction chain
 // ---------------------------------------------------------------------------
 
@@ -2301,10 +2955,13 @@ describe('plugin execution target: trusted first-party executor接点 (round-5 i
     expect(runs).toEqual([]);
   });
 
-  it('refuses a second registration of the same plugin key at a different version', () => {
+  it('refuses a second registration of the same plugin key at either version', () => {
     const runs: { operation: string; input: Record<string, unknown> }[] = [];
     const target = createPluginTarget([harnessPluginExecutor(runs, '1.0.0')]);
     expect(() => target.register(harnessPluginExecutor(runs, '2.0.0'))).toThrow(
+      /already registered/
+    );
+    expect(() => target.register(harnessPluginExecutor(runs, '1.0.0'))).toThrow(
       /already registered/
     );
   });
@@ -2642,8 +3299,8 @@ describe('plugin execution target: trusted invocation context (round-6 item 2)',
   });
 
   it('production registry stays honestly empty — no plugin capability executable or declared', () => {
-    expect(trustedPluginExecutors).toEqual([]);
-    const production = createPluginTarget(trustedPluginExecutors);
+    expect(trustedPluginExecutors()).toEqual([]);
+    const production = createPluginTarget(trustedPluginExecutors());
     expect(production.canExecute(`plugin.${PLUGIN.packageKey}`)).toBe(false);
     expect(production.describeCapability(`plugin.${PLUGIN.packageKey}`)).toBeNull();
   });
@@ -2793,5 +3450,376 @@ describe('plugin execution target: neutral unknown-effect declaration (round-8 R
     // The round never folded: no second model call was created, so the model
     // was never offered a "tool failed, please retry" prompt.
     expect(fixture.model?.requests).toHaveLength(1);
+  });
+});
+
+describe('explicit model selection admission', () => {
+  it('executes the chosen model and rejects a changed choice under the same key', async () => {
+    const fixture = makeAuthority({
+      responses: [{ content: 'chosen model result', toolCalls: [] }]
+    });
+    const input = {
+      idempotencyKey: 'chosen-model-run',
+      prompt: 'Choose B',
+      modelPreference: MODEL_B
+    };
+    const created = await fixture.service.submit(input, { principal: PRINCIPAL });
+    expect(created).toMatchObject({
+      outcome: 'created',
+      run: { binding: { model: { identifier: MODEL_B, ...VIEW_B } } }
+    });
+    await fixture.service.dispatchAll();
+    expect(fixture.target.modelRequests[0]?.invocation?.modelIdentifier).toBe(MODEL_B);
+    fixture.state.defaultIdentifier = MODEL_A;
+    expect(await fixture.service.submit(input, { principal: PRINCIPAL })).toMatchObject({
+      outcome: 'duplicate'
+    });
+    expect(
+      await fixture.service.submit({ ...input, modelPreference: MODEL_A }, { principal: PRINCIPAL })
+    ).toMatchObject({ outcome: 'conflict' });
+    expect(
+      await fixture.service.submit(
+        { idempotencyKey: input.idempotencyKey, prompt: input.prompt },
+        { principal: PRINCIPAL }
+      )
+    ).toMatchObject({ outcome: 'conflict' });
+    expect(fixture.target.modelRequests).toHaveLength(1);
+  });
+
+  it('preflights without writing, pins route semantics and refuses drift or revoked access', async () => {
+    const fixture = makeAuthority();
+    const input = {
+      idempotencyKey: 'review-model-plan',
+      prompt: 'Select B',
+      modelPreference: MODEL_B
+    };
+    const prepared = await fixture.service.prepareModelSelection(input, { principal: PRINCIPAL });
+    if (prepared.outcome !== 'resolved') throw new Error('model was not resolved');
+    expect(prepared.model.expected?.modelCatalogId).toBe(VIEW_B.modelCatalogId);
+    expect(await fixture.store.listRuns(SCOPE, { limit: 10 })).toEqual([]);
+    fixture.state.resolvedViews.set(MODEL_B, { ...VIEW_B, upstreamModelId: 'changed' });
+    expect(
+      await fixture.service.submit(input, { principal: PRINCIPAL, model: prepared.model })
+    ).toMatchObject({ outcome: 'refused', reason: 'model_route_drift' });
+    fixture.state.resolvedViews.set(MODEL_B, VIEW_B);
+    fixture.state.resolveFailure = new ModelAuthorityError('model_not_authorized', 'revoked');
+    expect(
+      await fixture.service.submit(input, { principal: PRINCIPAL, model: prepared.model })
+    ).toMatchObject({ outcome: 'refused', reason: 'model_not_authorized' });
+    expect(await fixture.store.listRuns(SCOPE, { limit: 10 })).toEqual([]);
+    expect(fixture.target.modelRequests).toHaveLength(0);
+  });
+
+  it('cannot widen a published model closure or change the inherited model', async () => {
+    const fixture = makeAuthority({
+      release: releaseView({
+        spec: {
+          ...EMPTY_SPEC,
+          dependencyRequirements: [{ id: 'model', kind: 'model', revisionDigest: digest(10) }]
+        },
+        configuration: {
+          models: [
+            { ...VIEW_A, dependencyId: 'model', modelId: MODEL_A, revisionDigest: digest(10) }
+          ],
+          skills: [],
+          plugins: []
+        }
+      })
+    });
+    const agent = { agentId: AGENT_IDS.agentId, installationId: AGENT_IDS.installationId };
+    const input = {
+      idempotencyKey: 'bounded-model-selection',
+      prompt: 'Choose model',
+      modelPreference: MODEL_B
+    };
+    expect(await fixture.service.submit(input, { principal: PRINCIPAL, agent })).toMatchObject({
+      outcome: 'refused',
+      reason: 'model_not_authorized'
+    });
+    const first = await fixture.service.submit(
+      { ...input, modelPreference: MODEL_A },
+      { principal: PRINCIPAL, agent }
+    );
+    if (first.outcome !== 'created') throw new Error('expected first execution');
+    expect(
+      await fixture.service.submit(
+        { ...input, idempotencyKey: 'changed-continuation' },
+        { principal: PRINCIPAL, agent, existingBinding: first.run.binding }
+      )
+    ).toMatchObject({ outcome: 'refused', reason: 'model_route_drift' });
+    expect(await fixture.store.listRuns(SCOPE, { limit: 10 })).toHaveLength(1);
+  });
+
+  it('accepts the published catalog UUID selected by the existing frontend', async () => {
+    const fixture = makeAuthority({
+      release: releaseView({
+        spec: {
+          ...EMPTY_SPEC,
+          dependencyRequirements: [{ id: 'model', kind: 'model', revisionDigest: digest(10) }]
+        },
+        configuration: {
+          models: [
+            { ...VIEW_A, dependencyId: 'model', modelId: MODEL_A, revisionDigest: digest(10) }
+          ],
+          skills: [],
+          plugins: []
+        }
+      })
+    });
+    fixture.state.resolvedViews.set(VIEW_A.modelCatalogId, VIEW_A);
+    const result = await fixture.service.submit(
+      {
+        idempotencyKey: 'published-catalog-selection',
+        prompt: 'Use published model',
+        modelPreference: VIEW_A.modelCatalogId
+      },
+      {
+        principal: PRINCIPAL,
+        agent: { agentId: AGENT_IDS.agentId, installationId: AGENT_IDS.installationId }
+      }
+    );
+    expect(result).toMatchObject({
+      outcome: 'created',
+      run: { binding: { model: { modelCatalogId: VIEW_A.modelCatalogId } } }
+    });
+  });
+
+  it('keeps legacy digests stable and canonicalizes server pins after JSONB key reordering', () => {
+    const input = { idempotencyKey: 'model-digest-test', prompt: 'unchanged' };
+    const legacy = createHash('sha256')
+      .update(
+        JSON.stringify({
+          prompt: input.prompt,
+          tools: [],
+          budget: null,
+          principal: { kind: 'user', id: PRINCIPAL.subject.id },
+          history: null
+        })
+      )
+      .digest('hex');
+    expect(AgentRunService.digest(input, PRINCIPAL)).toBe(legacy);
+    const pin = {
+      identifier: MODEL_B,
+      expected: { modelCatalogId: VIEW_B.modelCatalogId, semanticDigest: digest(3) }
+    };
+    expect(AgentRunService.digest(input, PRINCIPAL, null, undefined, undefined, pin)).toBe(
+      AgentRunService.digest(input, PRINCIPAL, null, undefined, undefined, {
+        expected: { semanticDigest: digest(3), modelCatalogId: VIEW_B.modelCatalogId },
+        identifier: MODEL_B
+      })
+    );
+  });
+});
+
+describe('parameter profile binding lifecycle', () => {
+  it('refuses explicit neutral preferences without declared controls before creating a run', async () => {
+    const fixture = makeAuthority();
+    for (const preferences of [
+      { thinkingEffort: 'standard' as const },
+      { speedPreference: 'balanced' as const }
+    ]) {
+      expect(
+        await fixture.service.submit(
+          {
+            idempotencyKey: 'unsupported-preferences',
+            prompt: 'hello',
+            ...preferences
+          },
+          { principal: PRINCIPAL }
+        )
+      ).toMatchObject({
+        outcome: 'refused',
+        reason: 'model_parameters_invalid'
+      });
+    }
+    fixture.state.resolvedViews.set(MODEL_A, {
+      ...VIEW_A,
+      protocolCapabilities: { parameterProfile: reasoningProfile }
+    });
+    expect(
+      await fixture.service.submit(
+        {
+          idempotencyKey: 'unsupported-speed',
+          prompt: 'hello',
+          thinkingEffort: 'high',
+          speedPreference: 'balanced'
+        },
+        { principal: PRINCIPAL }
+      )
+    ).toMatchObject({
+      outcome: 'refused',
+      reason: 'model_parameters_invalid'
+    });
+    expect(await fixture.store.listRuns(SCOPE, { limit: 10 })).toEqual([]);
+    expect(fixture.target.modelRequests).toHaveLength(0);
+  });
+
+  it('captures defaults, rejects parameter changes in continuations and refuses drift before dispatch', async () => {
+    const fixture = makeAuthority();
+    fixture.state.resolvedViews.set(MODEL_A, {
+      ...VIEW_A,
+      protocolCapabilities: { parameterProfile: reasoningProfile }
+    });
+    const binding = bindingOf(await submit(fixture));
+    expect(binding.model?.parameters).toEqual({ 'reasoning.effort': 'medium' });
+    expect(binding.model?.parameterProfileRevision).toBe('profile-1');
+    expect(
+      refusalOf(
+        await submit(fixture, {
+          existing: binding,
+          submission: {
+            idempotencyKey: 'changed-parameter',
+            prompt: 'hello',
+            modelParameters: { 'reasoning.effort': 'high' }
+          }
+        })
+      ).reason
+    ).toBe('model_parameters_invalid');
+    expect(
+      refusalOf(
+        await submit(fixture, {
+          submission: {
+            idempotencyKey: 'unknown-parameter',
+            prompt: 'hello',
+            modelParameters: { 'unknown.control': true }
+          }
+        })
+      ).reason
+    ).toBe('model_parameters_invalid');
+    const claim = await claimRun(fixture);
+    const changed = structuredClone(reasoningProfile);
+    changed.controls[0]!.default = 'high';
+    fixture.state.resolvedViews.set(MODEL_A, {
+      ...VIEW_A,
+      protocolCapabilities: { parameterProfile: changed }
+    });
+    expect(await fixture.authority.revalidateForDispatch(claim)).toMatchObject({
+      ok: false,
+      reason: 'model_parameter_profile_drift'
+    });
+    expect(refusalOf(await submit(fixture, { existing: binding })).reason).toBe(
+      'model_parameter_profile_drift'
+    );
+    expect(fixture.state.modelCalls).toEqual([]);
+    fixture.state.resolvedViews.set(MODEL_A, VIEW_A);
+    expect(refusalOf(await submit(fixture, { existing: binding })).reason).toBe(
+      'model_parameter_profile_drift'
+    );
+  });
+
+  it('projects explicit parameters from persisted authority into actual model invocation', async () => {
+    const fixture = makeAuthority({ responses: [{ content: 'done', toolCalls: [] }] });
+    fixture.state.resolvedViews.set(MODEL_A, {
+      ...VIEW_A,
+      protocolCapabilities: { parameterProfile: reasoningProfile }
+    });
+    const result = await fixture.service.submit(
+      {
+        idempotencyKey: 'explicit-parameter',
+        prompt: 'hello',
+        modelParameters: { 'reasoning.effort': 'high' },
+        modelParameterProfileRevision: 'profile-1'
+      },
+      { principal: PRINCIPAL }
+    );
+    expect(result.outcome).toBe('created');
+    await fixture.service.dispatchAll();
+    expect(fixture.model?.requests[0]?.invocation).toMatchObject({
+      modelParameters: { 'reasoning.effort': 'high' },
+      modelParameterProfileDigest: expect.stringMatching(/^sha256:/)
+    });
+  });
+});
+
+it('compiles a parameter-only plan against the selected Agent publication model instead of the user default', async () => {
+  const defaults = new InMemoryCollaborationDefaultsStore();
+  await defaults.write(
+    { tenantId: SCOPE.tenantId, userId: PRINCIPAL.subject.id },
+    {
+      modelPreference: MODEL_A,
+      permissionMode: 'on_demand',
+      thinkingEffort: 'high',
+      speedPreference: 'balanced',
+      pluginIds: []
+    }
+  );
+  const fixture = makeAuthority({
+    responses: [{ content: 'done', toolCalls: [] }],
+    release: releaseView({
+      spec: {
+        ...EMPTY_SPEC,
+        dependencyRequirements: [{ id: 'dep_model00001', kind: 'model', revisionDigest: digest(4) }]
+      },
+      configuration: {
+        models: [
+          { ...VIEW_B, dependencyId: 'dep_model00001', modelId: MODEL_B, revisionDigest: digest(4) }
+        ],
+        skills: [],
+        plugins: []
+      }
+    })
+  });
+  fixture.state.resolvedViews.set(MODEL_B, {
+    ...VIEW_B,
+    protocolCapabilities: { parameterProfile: executionPreferenceProfile }
+  });
+  const collaboration = new CollaborationService({
+    defaults,
+    store: new InMemoryCollaborationStore(),
+    runs: fixture.service,
+    runLedger: fixture.store,
+    scope: SCOPE,
+    publishedAgents: {
+      async resolve(input) {
+        return {
+          agentId: input.agentId,
+          prompt: input.outerPrompt,
+          tools: [],
+          pin: {
+            installationId: AGENT_IDS.installationId,
+            installationVersion: 2,
+            releaseId: AGENT_IDS.releaseId,
+            revisionId: AGENT_IDS.revisionId,
+            revisionDigest: RELEASE_DIGESTS.revision
+          }
+        };
+      }
+    }
+  });
+  const col = await collaboration.createCollaboration({
+    kind: 'group',
+    purpose: 'general',
+    title: 'Agent parameters',
+    ownerId: PRINCIPAL.subject.id
+  });
+  const principal = {
+    subjectKind: 'user' as const,
+    subjectId: PRINCIPAL.subject.id,
+    source: 'ws-session'
+  };
+  const draft = await collaboration.draftPlan({
+    collaborationId: col.id,
+    requestKey: 'agent-parameter-plan',
+    goal: 'use the published model',
+    agentIds: [AGENT_IDS.agentId],
+    modelParameters: { 'reasoning.effort': 'high' },
+    principal
+  });
+  if (draft.outcome !== 'drafted') throw new Error(JSON.stringify(draft));
+  expect(draft.plan.content['modelSelection']).toMatchObject({
+    identifier: MODEL_B,
+    parameters: { 'reasoning.effort': 'high' }
+  });
+  expect(fixture.state.modelLog).toEqual([`resolve:${MODEL_B}`]);
+  const confirmed = await collaboration.confirmPlan(
+    col.id,
+    { planId: draft.plan.planId, planRevision: draft.plan.planRevision, digest: draft.plan.digest },
+    principal
+  );
+  expect(confirmed.outcome).toBe('confirmed');
+  await fixture.service.dispatchAll();
+  expect(fixture.model?.requests[0]?.invocation).toMatchObject({
+    modelIdentifier: MODEL_B,
+    modelParameters: { 'reasoning.effort': 'high' }
   });
 });

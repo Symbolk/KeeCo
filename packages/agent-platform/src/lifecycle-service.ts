@@ -21,6 +21,13 @@ import { canonicalizeSpec, type AgentSpec } from './spec.js';
 import type { AgentPlatformStore } from './store.js';
 import { AgentPlatformError, type AgentDraftRecord, type AgentRevisionRecord } from './types.js';
 import { newRevisionId } from './authoring.js';
+import {
+  NATIVE_ARTIFACT_DEPENDENCY,
+  readNativeGraphPlan,
+  verifyNativeCandidate
+} from './native-build.js';
+import { isGraphAgentSpec } from './graph-definition/index.js';
+import { verifyAdmissionProof } from './admission-proof.js';
 
 /**
  * Admission / release lifecycle service (P12b). Chain: draft (P12a) →
@@ -103,7 +110,7 @@ export class AgentLifecycleService {
 
   /**
    * Record an attested decision. An approval mints the immutable revision
-   * with candidate/decision provenance in the same call (the legacy chain
+   * with candidate/decision provenance in the same transaction (the legacy chain
    * requires exactly this provenance before any release can exist).
    */
   async recordDecision(input: {
@@ -140,47 +147,7 @@ export class AgentLifecycleService {
       actor: input.actor,
       now: this.now()
     });
-    // Decisions are content-addressed: an identical decision body replays to
-    // the existing row instead of violating the digest uniqueness.
-    const prior = await this.store.listDecisionsForCandidate(input.tenantId, candidate.id);
-    const replayedDecision = prior.find((d) => d.decisionDigest === decision.decisionDigest);
-    if (replayedDecision) {
-      let replayRevision: AgentRevisionRecord | null = null;
-      if (replayedDecision.outcome === 'approved') {
-        const revisions = await this.store.listRevisions(candidate.tenantId, candidate.agentId, {
-          limit: 200
-        });
-        replayRevision =
-          revisions.find((r) => r.revisionDigest === candidate.candidateDigest) ?? null;
-      }
-      return { decision: replayedDecision, revision: replayRevision };
-    }
-    await this.store.insertDecision(decision);
-
-    let revision: AgentRevisionRecord | null = null;
-    if (decision.outcome === 'approved') {
-      revision = {
-        id: newRevisionId(),
-        tenantId: candidate.tenantId,
-        agentId: candidate.agentId,
-        canonicalSpec: structuredClone(candidate.canonicalSpec),
-        behaviorDigest: candidate.behaviorDigest,
-        revisionDigest: candidate.candidateDigest,
-        candidateId: candidate.id,
-        decisionId: decision.id,
-        createdBy: decision.createdBy,
-        createdAt: this.now()
-      };
-      // Same candidate approved twice: the revision digest is unique per
-      // agent — reuse the existing immutable row instead of duplicating it.
-      const prior = await this.store.listRevisions(candidate.tenantId, candidate.agentId, {
-        limit: 200
-      });
-      const duplicate = prior.find((r) => r.revisionDigest === revision!.revisionDigest);
-      if (duplicate) revision = duplicate;
-      else await this.store.insertRevision(revision);
-    }
-    return { decision, revision };
+    return this.store.commitAdmissionDecision(decision, newRevisionId());
   }
 
   /** Current effective admission state of a candidate. */
@@ -188,8 +155,21 @@ export class AgentLifecycleService {
     tenantId: string,
     candidateId: string
   ): Promise<'pending' | 'approved' | 'denied' | 'revoked'> {
-    await this.getCandidate(tenantId, candidateId);
-    return admissionStatusOf(await this.store.listDecisionsForCandidate(tenantId, candidateId));
+    const candidate = await this.getCandidate(tenantId, candidateId);
+    const decisions = await this.store.listDecisionsForCandidate(tenantId, candidateId);
+    const status = admissionStatusOf(decisions);
+    if (status !== 'approved') return status;
+    for (const decision of decisions) {
+      if (!decisionLive(decisions, decision.id, candidate)) continue;
+      try {
+        await verifyAdmissionProof(this.store, candidate, decision);
+        return 'approved';
+      } catch (error) {
+        if (!(error instanceof AgentPlatformError) || error.code !== 'agent_approval_unverified')
+          throw error;
+      }
+    }
+    return 'pending';
   }
 
   /** Publish requires an admission-minted revision that is not revoked. */
@@ -212,11 +192,11 @@ export class AgentLifecycleService {
         'agent_approval_required',
         'revision was not minted by an admission approval'
       );
-    const status = await this.admissionStatus(input.tenantId, revision.candidateId);
-    if (status === 'revoked')
-      throw new AgentPlatformError('agent_approval_revoked', 'the approving decision was revoked');
-    if (status !== 'approved')
-      throw new AgentPlatformError('agent_approval_required', 'candidate is not approved');
+    if (!(await this.revisionApprovalLive(revision)))
+      throw new AgentPlatformError(
+        'agent_approval_revoked',
+        'the specific approving decision is not live'
+      );
 
     const base = {
       id: newReleaseId(),
@@ -291,12 +271,13 @@ export class AgentLifecycleService {
     // admission closes installs exactly like it closes execution (legacy
     // ExecutionAuthority semantics).
     const revision = await this.store.getRevision(input.tenantId, release.revisionId);
-    if (!revision || revision.candidateId === null)
+    if (!revision || revision.candidateId === null || revision.decisionId === null)
       throw new AgentPlatformError('agent_approval_required', 'release lacks admission provenance');
-    const status = await this.admissionStatus(input.tenantId, revision.candidateId);
-    if (status !== 'approved')
+    if (revision.agentId !== release.agentId || revision.revisionDigest !== release.revisionDigest)
+      throw new AgentPlatformError('agent_binding_drift', 'release revision mismatch');
+    if (!(await this.revisionApprovalLive(revision)))
       throw new AgentPlatformError(
-        status === 'revoked' ? 'agent_approval_revoked' : 'agent_approval_required',
+        'agent_approval_revoked',
         'the admission behind this release is not live'
       );
     const now = this.now();
@@ -374,15 +355,39 @@ export class AgentLifecycleService {
       const revoked = await this.store.getRevocationForRelease(input.tenantId, release.id);
       if (revoked) continue;
       const revision = await this.store.getRevision(input.tenantId, release.revisionId);
-      if (!revision || revision.candidateId === null) continue;
-      const status = await this.admissionStatus(input.tenantId, revision.candidateId);
-      if (status !== 'approved') continue;
+      if (
+        !revision ||
+        revision.agentId !== release.agentId ||
+        revision.revisionDigest !== release.revisionDigest
+      )
+        continue;
+      if (!(await this.revisionApprovalLive(revision))) continue;
       return { release, revision, canonicalSpec: revision.canonicalSpec };
     }
     throw new AgentPlatformError(
       'agent_release_not_found',
       'no live published release for this agent'
     );
+  }
+
+  private async revisionApprovalLive(revision: AgentRevisionRecord): Promise<boolean> {
+    if (revision.candidateId === null || revision.decisionId === null) return false;
+    const candidate = await this.store.getCandidate(revision.tenantId, revision.candidateId);
+    if (
+      !candidate ||
+      candidate.agentId !== revision.agentId ||
+      candidate.behaviorDigest !== revision.behaviorDigest ||
+      candidate.candidateDigest !== revision.revisionDigest
+    )
+      return false;
+    const decisions = await this.store.listDecisionsForCandidate(revision.tenantId, candidate.id);
+    if (!decisionLive(decisions, revision.decisionId, candidate)) return false;
+    await verifyAdmissionProof(
+      this.store,
+      candidate,
+      decisions.find((row) => row.id === revision.decisionId)!
+    );
+    return true;
   }
 
   /**
@@ -395,11 +400,15 @@ export class AgentLifecycleService {
    * approving decision (alive, not superseded by any revocation — a newer
    * approval of the same candidate cannot revive a revoked one's revision).
    *
-   * Graph-semantic specs are rejected explicitly here: a non-empty graph
-   * means this runtime cannot honor the spec's execution semantics, and
-   * silently running the generic loop instead would be a lie, not a fallback.
+   * Loop-only callers reject graph semantics. Graph-capable callers opt in
+   * after retaining the same publication proof; their runtime must compile
+   * and execute the sealed graph rather than falling back to the agent loop.
    */
-  async resolveInstalledConfig(input: { tenantId: string; agentId: string }): Promise<{
+  async resolveInstalledConfig(input: {
+    tenantId: string;
+    agentId: string;
+    allowGraph?: boolean;
+  }): Promise<{
     installation: AgentInstallationRecord;
     release: AgentReleaseRecord;
     revision: AgentRevisionRecord;
@@ -452,7 +461,23 @@ export class AgentLifecycleService {
         'agent_approval_revoked',
         'the specific approval behind this revision is no longer live; a later approval of the same candidate does not revive it'
       );
-    if (candidate.canonicalSpec.graph.nodes.length > 0)
+    await verifyAdmissionProof(this.store, candidate, decision);
+    const artifact = await this.store.getCandidateArtifactRevision(tenantId, candidate.id);
+    if (
+      artifact?.sourceKind === 'native' ||
+      candidate.canonicalSpec.dependencyRequirements.some(
+        (dep) => dep.id === NATIVE_ARTIFACT_DEPENDENCY
+      )
+    ) {
+      if (!artifact)
+        throw new AgentPlatformError('native_artifact_invalid', 'native artifact is missing');
+      if (input.allowGraph && isGraphAgentSpec(candidate.canonicalSpec)) {
+        readNativeGraphPlan(candidate, artifact);
+      } else {
+        verifyNativeCandidate(candidate, artifact, true);
+      }
+    }
+    if (candidate.canonicalSpec.graph.nodes.length > 0 && !input.allowGraph)
       throw new AgentPlatformError(
         'agent_graph_unsupported',
         'this spec declares graph execution semantics the runtime does not implement yet; refusing instead of ignoring the graph'

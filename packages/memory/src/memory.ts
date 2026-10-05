@@ -1,14 +1,9 @@
-import { randomBytes } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { MemoryError, type MemoryStoreRecord } from './types.js';
 import type { MemoryStoreRepository } from './store.js';
 
-/** Legacy id.NewString shape: 12 alphanumeric characters. */
 export function newMemoryStoreId(): string {
-  return randomBytes(9)
-    .toString('base64url')
-    .replace(/[^A-Za-z0-9]/g, '')
-    .slice(0, 12)
-    .padEnd(12, '0');
+  return newEntityId();
 }
 
 /**

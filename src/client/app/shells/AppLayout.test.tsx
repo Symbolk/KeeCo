@@ -1,4 +1,5 @@
 import { App as AntdApp } from 'antd';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,8 +13,7 @@ const sharedMock = vi.hoisted(() => ({
   useSelfQuota: vi.fn(),
   useCreateAaasAgentRequest: vi.fn(),
   useCollaborationRuns: vi.fn(),
-  useAaasMineAgents: vi.fn(),
-  useAaasDiscoverAgents: vi.fn(),
+  useAaasAgents: vi.fn(),
   useSelfSkills: vi.fn(),
   useSelfPluginCatalog: vi.fn(),
   usePluginMarketOffers: vi.fn(),
@@ -30,8 +30,7 @@ vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
     useSelfQuota: sharedMock.useSelfQuota,
     useCreateAaasAgentRequest: sharedMock.useCreateAaasAgentRequest,
     useCollaborationRuns: sharedMock.useCollaborationRuns,
-    useAaasMineAgents: sharedMock.useAaasMineAgents,
-    useAaasDiscoverAgents: sharedMock.useAaasDiscoverAgents,
+    useAaasAgents: sharedMock.useAaasAgents,
     useSelfSkills: sharedMock.useSelfSkills,
     useSelfPluginCatalog: sharedMock.useSelfPluginCatalog,
     usePluginMarketOffers: sharedMock.usePluginMarketOffers,
@@ -52,6 +51,22 @@ vi.mock('@tlaic/shared/auth', async (importOriginal) => {
       requestLogin: vi.fn(),
       closeLogin: vi.fn()
     })
+  };
+});
+
+// AccountWorkContexts reads the AuthContext directly (not the shared barrel);
+// mirror the signed-in fixture so the account section renders in jsdom.
+vi.mock('../../shared/auth/useCurrentUser', () => {
+  const fixtureUser = {
+    id: 'u1',
+    name: '张小明',
+    email: 'zhangxiaoming@aaas.com',
+    roles: ['member'],
+    tenantId: 'tenant-a'
+  };
+  return {
+    useCurrentUser: () => fixtureUser,
+    useAuth: () => ({ user: fixtureUser })
   };
 });
 
@@ -126,8 +141,7 @@ describe('AppLayout', () => {
       isLoading: false,
       isError: false
     });
-    sharedMock.useAaasMineAgents.mockReturnValue({ data: [], isLoading: false });
-    sharedMock.useAaasDiscoverAgents.mockReturnValue({ data: [], isLoading: false });
+    sharedMock.useAaasAgents.mockReturnValue({ data: [], isLoading: false });
     sharedMock.useSelfSkills.mockReturnValue({ data: [], isLoading: false });
     sharedMock.useSelfPluginCatalog.mockReturnValue({ data: [], isLoading: false });
     sharedMock.usePluginMarketOffers.mockReturnValue({ data: { items: [] }, isLoading: false });
@@ -152,37 +166,62 @@ describe('AppLayout', () => {
   });
 
   function renderAt(path: string) {
+    // AccountWorkContexts issues a real react-query lookup; give the tree a
+    // throwaway client (its fetch fails in jsdom and renders the honest error
+    // row, which no assertion here depends on).
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     return render(
       <AntdApp>
-        <MemoryRouter initialEntries={[path]}>
-          <Routes>
-            <Route element={<AppLayout />}>
-              <Route path="/" element={<div>Deck child</div>} />
-              <Route path="/market" element={<div>智能体 child</div>} />
-              <Route path="/market/agents" element={<div>智能体 child</div>} />
-              <Route path="/market/skills" element={<div>智能体 child</div>} />
-              <Route path="/market/plugins" element={<div>智能体 child</div>} />
-              <Route path="/market/agent" element={<div>智能体编辑器</div>} />
-              <Route path="/market/workflow" element={<div>工作流编辑器</div>} />
-              <Route path="/market/skill" element={<div>技能详情</div>} />
-              <Route path="/market/plugin" element={<div>插件详情</div>} />
-              <Route path="/profile" element={<div>Profile child</div>} />
-              <Route path="/profile/token" element={<div>Profile token child</div>} />
-              <Route path="/notifications" element={<div>Notifications child</div>} />
-              <Route path="/settings" element={<SettingsPage />} />
-              <Route path="/workspace/*" element={<div>Workspace child</div>} />
-              <Route
-                path="/workspace/:installationId/*"
-                element={<div>Workspace surface child</div>}
-              />
-              <Route path="/agent" element={<div>Agent child</div>} />
-            </Route>
-          </Routes>
-          <LocationProbe />
-        </MemoryRouter>
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={[path]}>
+            <Routes>
+              <Route element={<AppLayout />}>
+                <Route path="/" element={<div>Deck child</div>} />
+                <Route path="/session" element={<div>Session child</div>} />
+                <Route path="/session/:id" element={<div>Session child</div>} />
+                <Route path="/market" element={<div>智能体 child</div>} />
+                <Route path="/market/agents" element={<div>智能体 child</div>} />
+                <Route path="/market/skills" element={<div>智能体 child</div>} />
+                <Route path="/market/plugins" element={<div>智能体 child</div>} />
+                <Route path="/market/agent" element={<div>智能体编辑器</div>} />
+                <Route path="/market/workflow" element={<div>工作流编辑器</div>} />
+                <Route path="/market/skill" element={<div>技能详情</div>} />
+                <Route path="/market/plugin" element={<div>插件详情</div>} />
+                <Route path="/profile" element={<div>Profile child</div>} />
+                <Route path="/profile/token" element={<div>Profile token child</div>} />
+                <Route path="/notifications" element={<div>Notifications child</div>} />
+                <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/workspace/*" element={<div>Workspace child</div>} />
+                <Route
+                  path="/workspace/:installationId/*"
+                  element={<div>Workspace surface child</div>}
+                />
+                <Route path="/agent" element={<div>Agent child</div>} />
+              </Route>
+            </Routes>
+            <LocationProbe />
+          </MemoryRouter>
+        </QueryClientProvider>
       </AntdApp>
     );
   }
+
+  it.each(['/session', '/session/session-one'])(
+    'uses a bounded workspace for %s so the composer stays inside the window',
+    (path) => {
+      const { container } = renderAt(path);
+      expect(screen.getByText('Session child').closest('.app-site-content-workspace')).toBeTruthy();
+      expect(container.querySelector('.app-site-content.w-full')).toBeNull();
+    }
+  );
+
+  it('gives the desktop its own application navigation without a second shell', () => {
+    const { container } = renderAt('/');
+    expect(screen.getByText('Deck child')).toBeTruthy();
+    expect(container.querySelector('.app-site-shell-os-desktop')).toBeTruthy();
+    expect(container.querySelector('.app-site-header')).toBeNull();
+    expect(screen.queryByRole('complementary', { name: '业务导航' })).toBeNull();
+  });
 
   it('renders an app page without a global create-agent action in the header', () => {
     renderAt('/market');
@@ -196,7 +235,7 @@ describe('AppLayout', () => {
   });
 
   it('keeps the Deck account row without rendering the independent-site navigation', async () => {
-    const { container } = renderAt('/');
+    const { container } = renderAt('/?prompt=');
 
     expect(screen.getByText('Deck child')).toBeTruthy();
     const header = container.querySelector('.app-site-header');
@@ -216,9 +255,9 @@ describe('AppLayout', () => {
 
     const sidebar = screen.getByRole('complementary', { name: '业务导航' });
     expect(within(sidebar).getByRole('navigation', { name: '主要功能入口' })).toBeTruthy();
-    expect(within(sidebar).getByRole('link', { name: '发起协作' })).toBeTruthy();
-    expect(within(sidebar).getByRole('menuitem', { name: /自动任务/ })).toBeTruthy();
-    expect(within(sidebar).getByRole('link', { name: '插件•技能' })).toBeTruthy();
+    expect(within(sidebar).getByRole('link', { name: '会话' })).toBeTruthy();
+    expect(within(sidebar).getByRole('menuitem', { name: /自动化任务/ })).toBeTruthy();
+    expect(within(sidebar).getByRole('link', { name: '应用商店' })).toBeTruthy();
     expect(within(sidebar).getByRole('link', { name: /能力转化/ })).toBeTruthy();
     expect(within(sidebar).getByRole('menuitem', { name: /知识库/ })).toBeTruthy();
     expect(within(sidebar).getByRole('link', { name: /记忆/ })).toBeTruthy();
@@ -244,34 +283,25 @@ describe('AppLayout', () => {
     expect(container.querySelector('.app-site-content-workspace')).toBeTruthy();
   });
 
-  it('starts a new collaboration from the recent-collaboration heading plus', async () => {
-    const startNewCollaboration = vi.fn();
-
+  it('starts a new session from the recent-session heading plus', async () => {
     function CollaborationRailChild() {
       const frame = useAppFrame();
       const registerCollaborationRail = frame?.registerCollaborationRail;
       const registerCollaborationRailHeadingActions =
         frame?.registerCollaborationRailHeadingActions;
-      const registerNewCollaboration = frame?.registerNewCollaboration;
       useEffect(() => {
-        if (!registerCollaborationRail || !registerNewCollaboration) return undefined;
+        if (!registerCollaborationRail) return undefined;
         registerCollaborationRail(<div>history items</div>);
         registerCollaborationRailHeadingActions?.(
           <button type="button" aria-label="协作分组">
             group
           </button>
         );
-        registerNewCollaboration(startNewCollaboration);
         return () => {
-          registerNewCollaboration(undefined);
           registerCollaborationRailHeadingActions?.(null);
           registerCollaborationRail(null);
         };
-      }, [
-        registerCollaborationRail,
-        registerCollaborationRailHeadingActions,
-        registerNewCollaboration
-      ]);
+      }, [registerCollaborationRail, registerCollaborationRailHeadingActions]);
       return <div>Deck child</div>;
     }
 
@@ -281,6 +311,7 @@ describe('AppLayout', () => {
           <Routes>
             <Route element={<AppLayout />}>
               <Route path="/" element={<CollaborationRailChild />} />
+              <Route path="/session" element={<div>session-entry-probe</div>} />
             </Route>
           </Routes>
         </MemoryRouter>
@@ -289,34 +320,29 @@ describe('AppLayout', () => {
 
     const sidebar = screen.getByRole('complementary', { name: '业务导航' });
     fireEvent.click(within(sidebar).getByRole('button', { name: '展开侧栏' }));
-    const heading = (await within(sidebar).findByRole('heading', { name: '最近协作' })).closest(
+    const heading = (await within(sidebar).findByRole('heading', { name: '最近会话' })).closest(
       '.app-app-sidebar-collaborations-heading'
     ) as HTMLElement;
     expect(heading).toBeTruthy();
     const headingActions = within(heading)
       .getAllByRole('button')
       .map((button) => button.getAttribute('aria-label'));
-    expect(headingActions).toEqual(['协作分组', '发起协作']);
-    fireEvent.click(within(sidebar).getByRole('button', { name: '发起协作' }));
-    expect(startNewCollaboration).toHaveBeenCalledTimes(1);
+    expect(headingActions).toEqual(['协作分组', '新会话']);
+    fireEvent.click(within(sidebar).getByRole('button', { name: '新会话' }));
+    expect(await screen.findByText('session-entry-probe')).toBeTruthy();
   });
 
-  it('starts a new collaboration from the sidebar entry while a collaboration route is open', async () => {
-    const startNewCollaboration = vi.fn();
-
+  it('starts a new session from the sidebar entry while a collaboration route is open', async () => {
     function CollaborationRailChild() {
       const frame = useAppFrame();
       const registerCollaborationRail = frame?.registerCollaborationRail;
-      const registerNewCollaboration = frame?.registerNewCollaboration;
       useEffect(() => {
-        if (!registerCollaborationRail || !registerNewCollaboration) return undefined;
+        if (!registerCollaborationRail) return undefined;
         registerCollaborationRail(<div>history items</div>);
-        registerNewCollaboration(startNewCollaboration);
         return () => {
-          registerNewCollaboration(undefined);
           registerCollaborationRail(null);
         };
-      }, [registerCollaborationRail, registerNewCollaboration]);
+      }, [registerCollaborationRail]);
       return <div>Deck child</div>;
     }
 
@@ -326,6 +352,7 @@ describe('AppLayout', () => {
           <Routes>
             <Route element={<AppLayout />}>
               <Route path="/" element={<CollaborationRailChild />} />
+              <Route path="/session" element={<div>session-entry-probe</div>} />
             </Route>
           </Routes>
         </MemoryRouter>
@@ -333,11 +360,11 @@ describe('AppLayout', () => {
     );
 
     const sidebar = screen.getByRole('complementary', { name: '业务导航' });
-    fireEvent.click(within(sidebar).getByRole('menuitem', { name: /发起协作/ }));
-    expect(startNewCollaboration).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(sidebar).getByRole('menuitem', { name: /会话/ }));
+    expect(await screen.findByText('session-entry-probe')).toBeTruthy();
   });
 
-  it('returns to a new collaboration from the sidebar logo while a collaboration route is open', async () => {
+  it('returns to the desktop from the sidebar logo without starting a new collaboration', async () => {
     const startNewCollaboration = vi.fn();
 
     function CollaborationRailChild() {
@@ -369,7 +396,8 @@ describe('AppLayout', () => {
     );
 
     fireEvent.click(container.querySelector('.app-app-sidebar-logo') as HTMLAnchorElement);
-    expect(startNewCollaboration).toHaveBeenCalledTimes(1);
+    expect(startNewCollaboration).not.toHaveBeenCalled();
+    expect(container.querySelector('.app-site-shell-os-desktop')).toBeTruthy();
   });
 
   it('opens personal center and documentation from the account card', async () => {
@@ -467,9 +495,9 @@ describe('AppLayout', () => {
     const primaryNav = within(sidebar).getByRole('navigation', { name: '主要功能入口' });
     expect(within(sidebar).queryByText('功能')).toBeNull();
     expect(within(sidebar).queryByText('建设中')).toBeNull();
-    expect(within(primaryNav).getByRole('link', { name: '发起协作' })).toBeTruthy();
-    expect(within(primaryNav).getByRole('menuitem', { name: /自动任务/ })).toBeTruthy();
-    expect(within(primaryNav).getByRole('link', { name: '插件•技能' })).toBeTruthy();
+    expect(within(primaryNav).getByRole('link', { name: '会话' })).toBeTruthy();
+    expect(within(primaryNav).getByRole('menuitem', { name: /自动化任务/ })).toBeTruthy();
+    expect(within(primaryNav).getByRole('link', { name: '应用商店' })).toBeTruthy();
     expect(within(primaryNav).getByRole('link', { name: /能力转化/ })).toBeTruthy();
     expect(within(primaryNav).getByRole('menuitem', { name: /知识库/ })).toBeTruthy();
     expect(within(primaryNav).getByRole('link', { name: /记忆/ })).toBeTruthy();
@@ -502,8 +530,7 @@ describe('AppLayout', () => {
   it.each([
     ['/market/agent', '智能体编辑器'],
     ['/market/workflow', '工作流编辑器'],
-    ['/market/skill', '技能详情'],
-    ['/market/plugin', '插件详情']
+    ['/market/skill', '技能详情']
   ])('hides the business sidebar on focused market surface %s', (path, label) => {
     const { container } = renderAt(path);
 
@@ -556,7 +583,7 @@ describe('AppLayout', () => {
       container.querySelector('.app-site-shell')?.className.includes('is-mobile-nav-open')
     ).toBe(true);
     expect(document.getElementById('app-mobile-nav-panel')).toBeNull();
-    expect(within(sidebar as HTMLElement).getByRole('link', { name: '插件•技能' })).toBeTruthy();
+    expect(within(sidebar as HTMLElement).getByRole('link', { name: '应用商店' })).toBeTruthy();
     expect(within(sidebar as HTMLElement).getByRole('link', { name: /记忆/ })).toBeTruthy();
     expect(within(sidebar as HTMLElement).getByRole('link', { name: /通知中心/ })).toBeTruthy();
     expect(
@@ -565,7 +592,7 @@ describe('AppLayout', () => {
     expect(screen.getByRole('button', { name: '关闭导航菜单' })).toBeTruthy();
     expect(container.querySelector('.app-header-mobile-trigger')).toBeNull();
 
-    fireEvent.click(within(sidebar as HTMLElement).getByRole('link', { name: '插件•技能' }));
+    fireEvent.click(within(sidebar as HTMLElement).getByRole('link', { name: '应用商店' }));
     await waitFor(() =>
       expect(
         screen.getByRole('button', { name: '打开导航菜单' }).getAttribute('aria-expanded')
@@ -575,7 +602,7 @@ describe('AppLayout', () => {
   });
 
   it('locks the pushed conversation pane and closes from the dismiss veil', () => {
-    const { container } = renderAt('/');
+    const { container } = renderAt('/?prompt=');
 
     fireEvent.click(screen.getByRole('button', { name: '打开导航菜单' }));
     expect(document.getElementById('app-app-sidebar')?.className.includes('is-mobile-open')).toBe(
@@ -597,7 +624,7 @@ describe('AppLayout', () => {
       mutate: persist,
       isPending: false
     });
-    renderAt('/');
+    renderAt('/?prompt=');
 
     const sidebar = screen.getByRole('complementary', { name: '业务导航' });
     const settingsLink = within(sidebar).getByRole('link', { name: '设置' });
@@ -612,7 +639,7 @@ describe('AppLayout', () => {
     );
     expect(screen.queryByRole('complementary', { name: '业务导航' })).toBeNull();
     expect(within(page).queryByRole('navigation', { name: '设置分类' })).toBeNull();
-    expect(within(nav).getByRole('button', { name: '外观' }).getAttribute('aria-current')).toBe(
+    expect(within(nav).getByRole('button', { name: '主页' }).getAttribute('aria-current')).toBe(
       'page'
     );
     fireEvent.click(within(nav).getByRole('button', { name: '协作' }));
@@ -654,7 +681,7 @@ describe('AppLayout', () => {
       speed: 'stable'
     });
     expect(persist).toHaveBeenCalledWith({
-      modelPreference: 'sophnet/qwen3.7-plus',
+      modelPreference: 'auto',
       permissionMode: 'always_ask',
       thinkingEffort: 'high',
       speedPreference: 'stable',
@@ -670,7 +697,7 @@ describe('AppLayout', () => {
     const nav = await waitFor(() => within(sidebar).getByRole('navigation', { name: '设置分类' }));
     expect(within(page).queryByRole('heading', { name: '协作' })).toBeNull();
     expect(within(page).queryByRole('navigation', { name: '设置分类' })).toBeNull();
-    const expectedSections = ['外观', '协作', '插件', '渠道绑定', '账号与安全', '关于'];
+    const expectedSections = ['主页', '外观', '协作', '渠道绑定', '账号与安全', '关于'];
     expect(
       within(nav)
         .getAllByRole('button')
@@ -679,18 +706,16 @@ describe('AppLayout', () => {
     for (const label of expectedSections) {
       expect(within(nav).getByRole('button', { name: label })).toBeTruthy();
     }
-    expect(within(nav).getByRole('button', { name: '外观' }).getAttribute('aria-current')).toBe(
+    expect(within(nav).getByRole('button', { name: '主页' }).getAttribute('aria-current')).toBe(
       'page'
     );
 
-    expect(within(page).getByText('界面语言')).toBeTruthy();
-    expect(within(page).getAllByRole('button', { name: /跟随系统|明亮|暗色/ }).length).toBe(3);
+    fireEvent.click(within(nav).getByRole('button', { name: '外观' }));
 
-    fireEvent.click(within(nav).getByRole('button', { name: '插件' }));
-    expect(within(page).getByRole('region', { name: '默认插件' })).toBeTruthy();
-    expect(within(page).getByRole('textbox', { name: '搜索插件市场' })).toBeTruthy();
-    expect(within(page).queryByRole('button', { name: '选择插件' })).toBeNull();
-    expect(within(page).queryByRole('dialog')).toBeNull();
+    expect(within(page).getByText('界面语言')).toBeTruthy();
+    expect(within(page).getAllByRole('button', { name: /跟随系统|明亮|暗色/ }).length).toBe(5);
+    expect(within(page).getByRole('region', { name: '应用风格' })).toBeTruthy();
+    expect(within(nav).queryByRole('button', { name: '插件' })).toBeNull();
 
     fireEvent.click(within(nav).getByRole('button', { name: '账号与安全' }));
     expect(within(page).getByText('张小明')).toBeTruthy();
@@ -796,17 +821,19 @@ describe('AppLayout', () => {
 
     const sidebar = screen.getByRole('complementary', { name: '业务导航' });
     expect(sidebar.className.includes('is-collapsed')).toBe(false);
-    expect(within(sidebar).getByText('KeeCo')).toBeTruthy();
-    const brandMark = sidebar.querySelector('.app-app-sidebar-mark');
-    expect(sidebar.querySelector('.app-app-sidebar-mark-well')).toBeTruthy();
-    expect(brandMark?.getAttribute('src') ?? '').toMatch(/keeco\.png/);
-    expect(brandMark?.getAttribute('src') ?? '').not.toMatch(/keeco-logo/);
+    expect(sidebar.querySelector('.app-app-sidebar-lockup-light')?.getAttribute('src')).toBe(
+      '/logo.svg'
+    );
+    expect(sidebar.querySelector('.app-app-sidebar-lockup-dark')?.getAttribute('src')).toBe(
+      '/logo-dark.svg'
+    );
+    expect(sidebar.querySelector('.app-app-sidebar-mark')).toBeNull();
     expect(within(sidebar).getByRole('button', { name: '搜索' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '折叠侧栏' }));
     expect(sidebar.className.includes('is-collapsed')).toBe(true);
     expect(window.localStorage.getItem('tlaic.app.sidebar-collapsed')).toBe('1');
-    expect(within(sidebar).queryByText('KeeCo')).toBeNull();
+    expect(sidebar.querySelector('.app-app-sidebar-lockup')).toBeNull();
     expect(sidebar.querySelector('.app-app-sidebar-mark')?.getAttribute('src') ?? '').toMatch(
       /keeco\.png/
     );
@@ -922,7 +949,7 @@ describe('AppLayout', () => {
       refreshUser: vi.fn()
     });
 
-    const { container } = renderAt('/');
+    const { container } = renderAt('/?prompt=');
 
     expect(screen.getByText('Deck child')).toBeTruthy();
     expect(container.querySelector('.app-site-shell-deck-home')).toBeTruthy();
@@ -971,7 +998,7 @@ describe('AppLayout', () => {
 
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
     const drawer = await screen.findByRole('dialog', { name: '平台菜单' });
-    fireEvent.click(within(drawer).getByRole('link', { name: '集市' }));
+    fireEvent.click(within(drawer).getByRole('link', { name: '应用商店' }));
 
     expect(await screen.findByText('智能体 child')).toBeTruthy();
     await waitFor(() => expect(container.querySelector('.app-sandbox-control-group')).toBeNull());
@@ -985,7 +1012,7 @@ describe('AppLayout', () => {
 
     const sidebar = await screen.findByRole('dialog', { name: '平台菜单' });
     const navigation = within(sidebar).getByRole('navigation', { name: '平台菜单' });
-    expect(within(navigation).getByRole('link', { name: '集市' })).toBeTruthy();
+    expect(within(navigation).getByRole('link', { name: '应用商店' })).toBeTruthy();
     expect(within(navigation).queryByRole('link', { name: '模型' })).toBeNull();
     expect(within(sidebar).queryByRole('link', { name: 'KeeCo' })).toBeNull();
     expect(within(sidebar).queryByPlaceholderText('搜索智能体、能力或场景...')).toBeNull();

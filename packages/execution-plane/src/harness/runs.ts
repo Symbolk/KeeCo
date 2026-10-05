@@ -1,0 +1,1777 @@
+/**
+ * The single agent loop bridge (handoff C10, B08; §27 R01/R04; §28 F02–F04).
+ *
+ * KeeCo Run/attempt/lease/authorization/receipt stay the durable authority;
+ * the DSH AgentLoop inside a generation is the one inner loop. This bridge
+ * claims a queued run ATOMICALLY with its session writer (pending → running
+ * + fence in one transaction — F02.1), keeps the claim-time fence IMMUTABLE
+ * in an in-process hold registry (never re-read from the database — F03.1),
+ * loses the hold the moment a lease renewal refuses (F03.2), mints ONE
+ * attempt id per dispatch and reuses it at both receipt writes (F03.3), and
+ * reconciles persisted-but-undelivered inputs at claim time (F02.4). The
+ * durable stream result is assembled by a block-indexed reducer whose
+ * terminal block-end value replaces — never re-appends — the streamed
+ * deltas, exactly one terminal receipt is ever recorded per dispatch, and
+ * replay branches on the recorded outcome so a failed or cancelled receipt
+ * never replays as success (F04). It creates and resumes agents through the
+ * REAL AgentRegistry public API and inserts durable dispatch through the
+ * public `llm/stream` waterfall (C10.5—8). No mock Agent objects, no second
+ * loop, no monkey-patched private state.
+ */
+
+import { createHash, randomUUID } from 'node:crypto';
+import { sessionModelMessageItemId } from '../session-messages.js';
+import type { Context } from '@keeco/cordis';
+import type { Agent, AgentHandle, AgentOptions, AgentRegistry } from '@keeco/harness/runtime/agent';
+import {
+  SessionId,
+  SessionSeq,
+  type SessionEvent,
+  type SessionPersistence,
+  type SessionStore
+} from '@keeco/harness/runtime/session';
+import type {
+  ApprovalOutcome,
+  ApprovalService,
+  ToolExecutionResult,
+  ToolRuntime,
+  ToolRunContext
+} from '@keeco/harness/runtime/tools';
+import type {
+  FinishReason,
+  GenerateOptions,
+  StreamChunk,
+  UserMessage
+} from '@keeco/harness/runtime/types';
+import { createUserMessage } from '@keeco/harness/runtime/types';
+import type { HarnessGeneration, RunToolApprovalPort } from '@keeco/harness';
+import type {
+  AcceptRunInputResult,
+  DispatchReceipt,
+  QueuedRunClaimRefusal,
+  ReceiptBlock,
+  RunLedgerPort,
+  SessionOwnershipRecord,
+  SessionRecoveryDisposition
+} from '@keeco/harness';
+import {
+  AcceptRunInputRefusalError,
+  isRunInputProcessed,
+  foldInputProcessing
+} from '@keeco/harness';
+
+/** Start input for one bridged agent run. */
+export interface AgentRunStartInput {
+  readonly executionBinding?: import('@keeco/agent-runtime').ExecutionBinding;
+  readonly sessionContext?: import('@keeco/agent-runtime').RunSessionContext;
+  readonly ownership: Omit<SessionOwnershipRecord, 'writerFence'>;
+  readonly agentOptions: AgentOptions;
+  readonly resume: boolean;
+  readonly parentAgent?: Agent;
+  /**
+   * Writer-lease lifetime for this hold (F03.2). Default 30s; tests tighten it
+   * to observe lease-loss convergence in bounded time. Renewal fires at
+   * leaseMs/3; a refused or failing renewal loses the hold immediately.
+   */
+  readonly leaseMs?: number;
+  /**
+   * B08 run-scoped skills pins: the run's sealed pin list plus the loader
+   * that returns the pinned entry documents (byte-verified by the caller —
+   * the bridge never re-resolves "latest"). Installed through the agent's
+   * unpublished setup so the pins exist before `session/created`,
+   * `agent/created`, and the first prompt assembly — and unwind with the
+   * agent's scope, never leaking to sibling sessions (C09.5, V54, R01.2).
+   */
+  readonly skills?: {
+    readonly pinned: readonly { readonly skillId: string; readonly revisionId: string }[];
+    readonly load: () => Promise<readonly string[]>;
+    readonly onApplied?: () => Promise<void>;
+  };
+}
+
+/** Lease-lost and late-write facts of one live hold, for diagnostics (F03). */
+export interface HoldState {
+  readonly lost: { readonly reason: string; readonly at: string } | null;
+  readonly lateWrites: readonly {
+    readonly callId: string;
+    readonly cause: string;
+    readonly at: string;
+  }[];
+}
+
+/** A live bridged agent: the real handle plus KeeCo ownership facts. */
+export interface BridgedAgentRun {
+  readonly agent: Agent;
+  readonly ownership: SessionOwnershipRecord;
+  /**
+   * F03 diagnostics: the hold's lease-lost state and the bounded record of
+   * durable writes the fence refused. The ownership facts above stay the
+   * claim-time truth regardless of hold state.
+   */
+  readonly holdState?: () => HoldState;
+  /** Stop the loop, drain it, unregister, release the writer (C10.13). */
+  dispose(): Promise<void>;
+  /** Resolves when the whole agent reaches quiescence. */
+  whenIdle(): Promise<void>;
+}
+
+/** What one deliver call did (F02.4/F03.2) — entries branch on it. */
+export type DeliverStatus =
+  /** The input reached the agent and is marked delivered. */
+  | 'delivered'
+  /** A previously delivered input — replay, nothing re-triggered (R01.3). */
+  | 'already-delivered'
+  /** The holder lost its writer lease; the new holder's claim reconciles it. */
+  | 'blocked-lost';
+
+/**
+ * US06 transient preview publication: one visible text delta from a held
+ * run's live model stream. Frames are droppable by contract — the publisher
+ * must never fail a dispatch, and the durable assistant item (written by the
+ * run ledger at settlement) is what corrects the tail. The port resolves the
+ * run's Product Session binding itself; unbound runs simply do not preview.
+ */
+export interface SessionPreviewPort {
+  publish(input: {
+    readonly runId: string;
+    readonly itemId: string;
+    readonly anchorItemId?: string;
+    readonly attemptId: string;
+    readonly streamEpoch: string;
+    readonly chunkIndex: number;
+    readonly contentKind?: 'text' | 'reasoning' | 'tool';
+    readonly toolName?: string;
+    readonly delta: string;
+  }): void;
+}
+
+/** Refusal detail for {@link QueuedRunClaimError} (F02.1). Programmatic. */
+export interface QueuedRunClaimErrorDetail {
+  readonly runId: string;
+  readonly runtimeSessionId: string;
+  readonly reason: QueuedRunClaimRefusal;
+  /** The publication this bridge tried to serve. */
+  readonly publicationId: string;
+  /** The live holder's fence, when a writer conflict refused the claim. */
+  readonly currentFence?: string;
+  /** The run's sealed publication, when it differs from the claim's. */
+  readonly sealedPublicationId?: string;
+}
+
+/**
+ * The bridge's atomic run claim refused (F02.1). Entries catch this typed
+ * error and branch on `detail.reason`: a sealed-publication mismatch means
+ * the run stays pending for a process that can serve its seal; a null-sealed
+ * legacy run means the legacy loop owns it.
+ */
+export class QueuedRunClaimError extends Error {
+  constructor(readonly detail: QueuedRunClaimErrorDetail) {
+    super(
+      detail.reason === 'writer-conflict'
+        ? `session ${detail.runtimeSessionId} is held by live fence ${detail.currentFence ?? '(unknown)'}`
+        : detail.reason === 'wrong-publication'
+          ? `run ${detail.runId} is sealed to publication ${detail.sealedPublicationId ?? '(unknown)'}; this bridge serves ${detail.publicationId}`
+          : detail.reason === 'terminal'
+            ? `queued run ${detail.runId} is already terminal — no loop may advance it`
+            : detail.reason === 'already-advancing'
+              ? `run ${detail.runId} is advancing without a session mapping; the legacy loop owns it`
+              : `queued run ${detail.runId} does not exist`
+    );
+    this.name = 'QueuedRunClaimError';
+  }
+}
+
+/**
+ * F01.3 — the active generation mounts the DSH loop without a durable
+ * session-persistence backend. Bridged runs cannot keep their session
+ * history across a process exit, so admission refuses instead of degrading:
+ * the operator mounts the production backend (PgSessionPersistence) or runs
+ * the explicit no-database dev mode, where no orchestrator is constructed
+ * and runs stay on the legacy path.
+ */
+export class MissingSessionPersistenceError extends Error {
+  constructor(
+    readonly generationId: string,
+    readonly publicationId: string,
+    reason: string
+  ) {
+    super(
+      `generation ${generationId} (publication ${publicationId}) has no session-persistence backend: ${reason}`
+    );
+    this.name = 'MissingSessionPersistenceError';
+  }
+}
+
+/**
+ * F03.1 — the in-process hold: the claim-time ownership with its IMMUTABLE
+ * writer fence. Dispatch rights derive from this registry, never from a
+ * database re-read (a stale process must not borrow the new holder's fence),
+ * and the moment a lease renewal refuses, the hold is lost and every new
+ * dispatch, input delivery, and durable write from this holder refuses.
+ */
+interface LiveHold {
+  readonly ownership: SessionOwnershipRecord;
+  readonly leaseMs: number;
+  lost: { readonly reason: 'renew-refused' | 'renew-error'; readonly at: Date } | null;
+  readonly abort: AbortController;
+  /** Late/fenced-out durable writes, oldest first, bounded (F03.2). */
+  readonly lateWrites: { readonly callId: string; readonly cause: string; readonly at: Date }[];
+}
+
+const MAX_LATE_WRITES = 50;
+
+/** Bounded `session-seq-stale` retries for one input acceptance (P06). */
+const MAX_ACCEPT_ATTEMPTS = 3;
+
+/**
+ * P11/V94 (审批继续) wiring for the bridge's `ask` decisions: the durable
+ * approvals port plus the per-ask deadline. When present, the bridge mounts a
+ * {@link BridgeApprovalService} as the generation's `approval` service, so
+ * ToolRuntime's `ask` gate persists one ledger row per ask and replays
+ * crash-window human decisions instead of degrading to denial. Absent wiring
+ * keeps the historical degrade-to-deny (the seam is optional by design).
+ */
+export interface BridgeApprovals {
+  readonly port: RunToolApprovalPort;
+  /**
+   * The durable approval upper bound for one ask (default 10 minutes): the
+   * row's expires_at, evaluated against the database clock — it survives
+   * holder restarts, unlike any in-process timer.
+   */
+  readonly timeoutMs?: number;
+}
+
+const DEFAULT_APPROVAL_TIMEOUT_MS = 10 * 60_000;
+
+/**
+ * Bridge for one generation. Constructed per active generation; the worker
+ * or API entry that owns the run holds the resulting agents.
+ */
+export class AgentRunBridge {
+  private readonly detachDispatch: () => void;
+  private readonly detachToolDispatch: () => void;
+  private readonly handles = new Set<AgentHandle>();
+  /** Live holds by DSH session id — the dispatch-right registry (F03.1). */
+  private readonly holds = new Map<string, LiveHold>();
+  /** P11/V94: unregisters the mounted approval service, when one was mounted. */
+  private readonly detachApproval: (() => void) | null;
+
+  constructor(
+    private readonly generation: HarnessGeneration,
+    private readonly ledger: RunLedgerPort,
+    approvals?: BridgeApprovals,
+    preview?: SessionPreviewPort
+  ) {
+    this.detachDispatch = attachDurableDispatch(
+      generation.internalContext(),
+      ledger,
+      this.holds,
+      preview
+    );
+    this.detachToolDispatch = attachDurableToolDispatch(
+      generation.internalContext(),
+      ledger,
+      this.holds
+    );
+    // P11/V94: the approval service is provided on the generation's root
+    // context — the same registry every agent's ToolRuntime resolves
+    // `ctx.get('approval')` against — and unregisters with the bridge, so no
+    // approval service outlives its generation.
+    this.detachApproval = approvals
+      ? generation
+          .internalContext()
+          .provide('approval', new BridgeApprovalService(this.holds, approvals))
+      : null;
+  }
+
+  /**
+   * Claim one queued run and create or resume its agent (C10.3, C10.10,
+   * R04.5; F02.1/F03). ONE transaction — {@link RunLedgerPort.claimQueuedRun}
+   * — validates the run's state and sealed publication, performs the legal
+   * `pending → running` transition (with the `run.started` event), demotes
+   * the dead holder's unsettled intents to `external-unknown`, and mints the
+   * per-hold writer fence: the run claim and the session claim commit
+   * together or not at all, which is what excludes the legacy loop durably.
+   * The fence is immutable from here on — dispatch, delivery and settlement
+   * all use the claim-time value; a refused lease renewal loses the hold.
+   * Create-vs-resume is decided from durable facts (C10.14): a mapping row
+   * that survived a crash or release means the persisted session log must be
+   * resumed, never re-created.
+   */
+  async start(input: AgentRunStartInput): Promise<BridgedAgentRun> {
+    const leaseMs = input.leaseMs ?? 30_000;
+    // The durable mapping as last persisted (C10.14): database mapping rows
+    // survive releaseWriter, so a prior row is the honest fact that this
+    // session was bridged before — its persisted log must be resumed, never
+    // re-created. Read BEFORE claiming: the claim folds this process's fence
+    // and publication into the row. One session maps to one run (R04.1
+    // identity authority); a foreign run never bridges onto it.
+    const prior = await this.ledger.resolveRunForSession(input.ownership.runtimeSessionId);
+    if (prior && prior.runId !== input.ownership.runId)
+      throw new Error(
+        `session ${input.ownership.runtimeSessionId} is durably mapped to run ${prior.runId}; refusing to bridge run ${input.ownership.runId} onto a foreign session`
+      );
+    if (prior && prior.publicationId !== input.ownership.publicationId)
+      throw new Error(
+        `session ${input.ownership.runtimeSessionId} was bridged under publication ${prior.publicationId}; run ${input.ownership.runId} pins ${input.ownership.publicationId} — refusing cross-publication resume`
+      );
+    // F02.1: the atomic claim. Every refusal is typed — entries branch on
+    // QueuedRunClaimError.detail.reason instead of parsing message text.
+    const claim = await this.ledger.claimQueuedRun(input.ownership, { leaseMs });
+    if (!claim.claimed)
+      throw new QueuedRunClaimError({
+        runId: input.ownership.runId,
+        runtimeSessionId: input.ownership.runtimeSessionId,
+        publicationId: input.ownership.publicationId,
+        reason: claim.reason,
+        ...(claim.currentFence !== undefined ? { currentFence: claim.currentFence } : {}),
+        ...(claim.sealedPublicationId !== undefined
+          ? { sealedPublicationId: claim.sealedPublicationId }
+          : {})
+      });
+    const ownership: SessionOwnershipRecord = {
+      ...input.ownership,
+      // F03.1: the immutable claim-time fence — this value, and only this
+      // value, authorizes every later durable write from this holder.
+      writerFence: claim.fence,
+      createdAt: input.ownership.createdAt
+    };
+    const hold: LiveHold = {
+      ownership,
+      leaseMs,
+      lost: null,
+      abort: new AbortController(),
+      lateWrites: []
+    };
+    this.holds.set(ownership.runtimeSessionId, hold);
+    // F07/P06: the lease renewal starts the moment the CLAIM commits — it
+    // covers the whole preparing phase (registry lookup, setup, create or
+    // resume, input reconcile) and never waits for setup or input delivery
+    // to finish first. A refused or failing renewal loses the hold
+    // IMMEDIATELY: the abort controller fires (cancelling cancellable work),
+    // new dispatch and delivery refuse, and the next durable write the fence
+    // would have refused never happens.
+    const renewTimer = setInterval(
+      () => {
+        void this.ledger
+          .renewWriter(
+            {
+              runId: ownership.runId,
+              runtimeSessionId: ownership.runtimeSessionId,
+              writerFence: ownership.writerFence
+            },
+            leaseMs
+          )
+          .then((renewed) => {
+            if (!renewed) this.markHoldLost(hold, 'renew-refused');
+          })
+          .catch(() => {
+            this.markHoldLost(hold, 'renew-error');
+          });
+      },
+      Math.floor(leaseMs / 3)
+    );
+    renewTimer.unref?.();
+    // P06 resource ledger: from the claim onward every acquisition (hold
+    // entry, renewal timer, agent handle) registers a concrete owner. A
+    // failure below releases in REVERSE order, every release error is
+    // retained alongside the cause, and the hold stays reachable until its
+    // cleanup has actually completed — nothing is dropped from a registry
+    // first and its cleanup error swallowed after.
+    let handle: AgentHandle | undefined;
+    try {
+      const registry = this.generation.internalContext().get('agents') as AgentRegistry | undefined;
+      if (!registry) throw new Error('generation has no live agent registry');
+      // R01.2: run-scoped composition (skills) installs through the
+      // unpublished setup — everything exists before either creation
+      // announcement; a failed load rolls the scope back without publishing.
+      const setup = async (agentCtx: Context): Promise<void> => {
+        if (input.sessionContext) {
+          if (!input.executionBinding) throw new Error('session_execution_binding_required');
+          const scopedTools = agentCtx.get('tools') as ToolRuntime | undefined;
+          if (!scopedTools) throw new Error('session_tools_scope_required');
+          const allowed = scopedTools
+            .schemas()
+            .filter((schema) => {
+              const pin = scopedTools.get(schema.name)?.executionPin;
+              return (
+                !!pin &&
+                input.executionBinding!.tools.some(
+                  (tool) =>
+                    tool.capability === pin.capability &&
+                    (pin.operation === undefined || tool.operations.includes(pin.operation))
+                )
+              );
+            })
+            .map((schema) => schema.name);
+          // This masks inherited/global tools. Trusted scope-local mechanics
+          // remain owned by their published agent recipe and its guards.
+          scopedTools.restrict({ allow: allowed });
+        }
+        if (input.sessionContext?.sections.length) {
+          const prompt = agentCtx.get('systemPrompt') as
+            import('@keeco/harness/runtime/context').SystemPrompt | undefined;
+          if (!prompt) throw new Error('Session context requires the native prompt registry');
+          const snapshot = input.sessionContext;
+          prompt.context({
+            name: `keeco-session:${snapshot.digest}`,
+            order: 400,
+            text: () => JSON.stringify(snapshot.sections)
+          });
+        }
+        if (!input.skills) return;
+        const loaded = await input.skills.load();
+        if (loaded.length === 0) return;
+        const systemPrompt = agentCtx.get('systemPrompt') as
+          | { section(section: { name: string; order: number; text: string }): () => void }
+          | undefined;
+        if (!systemPrompt) return;
+        systemPrompt.section({
+          name: `keeco-run-instructions:${input.ownership.runId}`,
+          order: 850,
+          text: loaded.join('\n\n')
+        });
+        await input.skills.onApplied?.();
+      };
+      // Create-vs-resume from durable facts (C10.14; F01.4): the mapping row
+      // alone proves the run was BRIDGED, not that a stored session log
+      // exists. The crash window between the mapping claim and the loop's
+      // first persisted event must retry CREATE — a mapping with no stored
+      // log is a claimed run whose session never materialized, and
+      // registry.create through the backend's idempotent-empty-row path
+      // converges instead of dead-locking on registry.resume. A stored log
+      // (stat resolves) MUST be resumed — never re-created over a retired
+      // history. input.resume still forces resume for ledger
+      // implementations whose facts do not survive (the no-database
+      // single-node setup keeps session state in-process).
+      const persistence = this.persistenceOfGeneration();
+      const storedSession =
+        persistence && prior !== null
+          ? await persistence.stat(SessionId(input.ownership.runtimeSessionId))
+          : undefined;
+      const resume = input.resume || (prior !== null && storedSession !== undefined);
+      handle = resume
+        ? await registry.resume({
+            resumeSessionId: SessionId(input.ownership.runtimeSessionId),
+            agentOptions: input.agentOptions,
+            ...(input.parentAgent !== undefined ? { parentAgent: input.parentAgent } : {}),
+            setup
+          })
+        : await registry.create({
+            sessionId: SessionId(input.ownership.runtimeSessionId),
+            agentOptions: input.agentOptions,
+            ...(input.parentAgent !== undefined ? { parentAgent: input.parentAgent } : {}),
+            setup
+          });
+      const ownedHandle = handle;
+      this.handles.add(ownedHandle);
+      // F02.3/F02.4 claim-time reconcile (P05 three-state, P06 loop path):
+      // every persisted input the driver has not processed is delivered NOW,
+      // oldest first, before the loop can reach any quiescence that
+      // settlement would project (an input the agent never consumed must
+      // never be stranded behind a terminal status). Unconfirmed rows walk
+      // the full acceptRunInput transaction now; accepted-but-unprocessed
+      // rows (S01's crash-after-commit window) already carry their durable
+      // user/message event — the resumed session log replays it, and this
+      // reconcile re-splices the inbox from the STORED event's own message
+      // (skipping one already queued by a surviving splice), so the same
+      // inputId can never queue twice.
+      const persisted = await this.ledger.loadRunInputs(ownership.runId);
+      const proof = foldInputProcessing(ownedHandle.agent.session.snapshotEvents());
+      for (const pending of persisted.filter((row) => !isRunInputProcessed(row))) {
+        if (proof.completed.has(pending.inputId)) {
+          await this.ledger.acknowledgeInputProcessed({
+            runId: ownership.runId,
+            runtimeSessionId: ownership.runtimeSessionId,
+            inputId: pending.inputId,
+            writerFence: ownership.writerFence
+          });
+        } else if (pending.recoveryRequired || proof.unresolved.has(pending.inputId)) {
+          throw new Error(
+            `input_reconciliation_required: run ${ownership.runId} input ${pending.inputId} has no proven completion; inspect durable calls before retry`
+          );
+        } else await this.handPersistedInputToLoop(hold, ownedHandle.agent, pending);
+      }
+      ownedHandle.agent.resumePending();
+      return {
+        agent: ownedHandle.agent,
+        ownership,
+        holdState: () => ({
+          lost: hold.lost ? { reason: hold.lost.reason, at: hold.lost.at.toISOString() } : null,
+          lateWrites: hold.lateWrites.map((write) => ({
+            callId: write.callId,
+            cause: write.cause,
+            at: write.at.toISOString()
+          }))
+        }),
+        dispose: async () => {
+          // Reverse acquisition order: the agent (its drain first, while the
+          // writer lease still covers the checkpoint write), then the renewal
+          // timer, then the registry entries, then the writer release. A
+          // failure retains the run's records — the handles/hold entries stay
+          // reachable for a retried dispose or diagnostics instead of being
+          // deleted before the error surfaces.
+          const failures: unknown[] = [];
+          let disposed = false;
+          try {
+            await this.drainSession(ownedHandle);
+          } catch (error) {
+            failures.push(error);
+          }
+          try {
+            await ownedHandle.dispose();
+            disposed = true;
+          } catch (error) {
+            failures.push(error);
+          }
+          if (disposed) {
+            clearInterval(renewTimer);
+            this.holds.delete(ownership.runtimeSessionId);
+            this.handles.delete(ownedHandle);
+          }
+          try {
+            await this.ledger.releaseWriter({
+              runId: ownership.runId,
+              runtimeSessionId: ownership.runtimeSessionId,
+              writerFence: ownership.writerFence
+            });
+          } catch (error) {
+            // The lease deadline still bounds a failed release (an expired
+            // lease is adoptable anyway), but the failure is RETAINED here —
+            // never silently dropped.
+            failures.push(error);
+          }
+          if (failures.length === 1) throw failures[0];
+          if (failures.length > 1)
+            throw new AggregateError(failures, `bridged run ${ownership.runId} disposal failed`);
+        },
+        whenIdle: async () => {
+          await ownedHandle.agent.whenIdle();
+          if (hold.lost) return; // Quiesce a dead holder without publishing processing receipts.
+          await (this.generation.internalContext().get('sessions') as SessionStore).flush(
+            ownedHandle.agent.session
+          );
+          const proof = foldInputProcessing(ownedHandle.agent.session.snapshotEvents());
+          for (const inputId of proof.completed.keys())
+            await this.ledger.acknowledgeInputProcessed({
+              runId: ownership.runId,
+              runtimeSessionId: ownership.runtimeSessionId,
+              inputId,
+              writerFence: ownership.writerFence
+            });
+        }
+      };
+    } catch (cause) {
+      const cleanupFailures: unknown[] = [];
+      if (handle !== undefined) {
+        try {
+          await handle.dispose();
+        } catch (error) {
+          cleanupFailures.push(error);
+        }
+      }
+      clearInterval(renewTimer);
+      // The hold stays registered until its cleanup has run; only then does
+      // the entry leave the map (a cleanup error keeps it observable above
+      // through the thrown report rather than vanishing first).
+      this.holds.delete(ownership.runtimeSessionId);
+      if (handle !== undefined) this.handles.delete(handle);
+      try {
+        await this.ledger.releaseWriter({
+          runId: ownership.runId,
+          runtimeSessionId: ownership.runtimeSessionId,
+          writerFence: ownership.writerFence
+        });
+      } catch (error) {
+        cleanupFailures.push(error);
+      }
+      if (cleanupFailures.length === 0) throw cause;
+      throw new AggregateError(
+        [cause, ...cleanupFailures],
+        `bridged run ${ownership.runId} failed to start and its cleanup also failed`,
+        { cause }
+      );
+    }
+  }
+
+  /** F03.2: lose a hold exactly once; fire its abort signal. */
+  private markHoldLost(hold: LiveHold, reason: 'renew-refused' | 'renew-error'): void {
+    if (hold.lost) return;
+    hold.lost = { reason, at: new Date() };
+    hold.abort.abort();
+  }
+
+  /** The generation's mounted session-persistence backend, when one exists. */
+  private persistenceOfGeneration(): SessionPersistence | undefined {
+    return this.generation.internalContext().get('sessionPersistence') as
+      SessionPersistence | undefined;
+  }
+
+  /**
+   * The P06 inputId-carrying handoff of one persisted run input to the local
+   * loop — the shared core of {@link deliver} and the claim-time reconcile.
+   *
+   * Order of authority (S01; ADOPTION-MAP P06): flush the session's
+   * write-behind buffer so the in-process log equals the stored log at the
+   * CAS; build the `user/message` event carrying the durable inputId at the
+   * stored tail; commit `acceptRunInput` — ONE transaction appends the event
+   * and the acceptance receipt (a fresh row appends; an accepted row REPLAYS
+   * the stored verdict, never duplicating); sync the persistence handle's
+   * stored cursor (`observeExternalAppend`) BEFORE adopting the event into
+   * the live Session (`adoptPersistedEvent` never re-publishes on
+   * `session/event` — like a seed event, the stored log is its proof); splice
+   * the inbox via `followup()` — the loop's step-commit SKIPS re-appending
+   * inputId-carrying messages, so exactly one durable user event exists per
+   * inputId (S01); confirm processing only after a completed turn is durable. A
+   * `session-seq-stale` CAS refusal retries a bounded number of times with
+   * the ledger's actual count. A live log that outgrew the stored log during
+   * the accept await fails the adoption contiguity assertion LOUDLY — that
+   * divergence degrades to the write-behind seal-and-recover contract (a
+   * suffix that never materialized never existed; the next claim replays the
+   * stored truth). The post-commit/pre-adoption crash window needs no
+   * compensation here by design: recovery re-runs this handoff from the
+   * durable side (replay verdict + stored event) at the next claim.
+   */
+  private async handPersistedInputToLoop(
+    hold: LiveHold,
+    agent: Agent,
+    input: {
+      readonly inputId: string;
+      readonly content: string;
+      readonly sessionEventSeq?: number;
+    }
+  ): Promise<void> {
+    if (hold.lost)
+      throw new Error(
+        `session ${hold.ownership.runtimeSessionId} lost its writer lease (${hold.lost.reason}); refusing to hand input ${input.inputId} to the loop`
+      );
+    const sessions = this.generation.internalContext().get('sessions') as SessionStore | undefined;
+    const session = sessions?.get(agent.id);
+    if (sessions === undefined || session === undefined)
+      throw new Error(
+        `bridged run ${hold.ownership.runId} has no live session for agent ${String(agent.id)}`
+      );
+    const persistence = this.persistenceOfGeneration();
+    if (persistence === undefined)
+      throw new MissingSessionPersistenceError(
+        this.generation.id,
+        this.generation.publicationId,
+        'the input handoff requires acceptRunInput against a durable session log'
+      );
+    const sessionId = SessionId(hold.ownership.runtimeSessionId);
+    // Close the write-behind gap first: the CAS below must land on a stored
+    // tail this process already agrees with (flush re-verifies the fence — a
+    // lost hold fails closed here instead of accepting onto a dead lease).
+    await sessions.flush(session);
+    const stat = await persistence.stat(sessionId);
+    if (stat === undefined)
+      throw new Error(
+        `session ${hold.ownership.runtimeSessionId} has no stored log to accept input ${input.inputId} into`
+      );
+    if (stat.eventCount === undefined)
+      throw new Error(
+        `session ${hold.ownership.runtimeSessionId} has no stored event count to accept input ${input.inputId} into`
+      );
+    let expected = stat.eventCount;
+    let accepted: AcceptRunInputResult | undefined;
+    for (let attempt = 0; attempt < MAX_ACCEPT_ATTEMPTS; attempt++) {
+      if (session.seq > expected) {
+        // The loop appended after the last flush (mid-turn steering): make
+        // those events durable first — the accept must land after them, and
+        // a durably-interrupted turn is exactly what resume's synthetic
+        // closers repair. A loop that outruns every retry fails the adoption
+        // below, loudly.
+        await sessions.flush(session);
+        const refreshed = await persistence.stat(sessionId);
+        if (refreshed === undefined)
+          throw new Error(
+            `session ${hold.ownership.runtimeSessionId} lost its stored log while accepting input ${input.inputId}`
+          );
+        if (refreshed.eventCount === undefined)
+          throw new Error(
+            `session ${hold.ownership.runtimeSessionId} lost its stored event count while accepting input ${input.inputId}`
+          );
+        expected = refreshed.eventCount;
+      }
+      const message = createUserMessage({
+        content: [{ type: 'text', text: input.content }],
+        source: { kind: 'user', inputId: input.inputId }
+      });
+      const event: SessionEvent<'user/message'> = {
+        type: 'user/message',
+        seq: SessionSeq(expected),
+        time: Date.now(),
+        data: message,
+        surfaceOp: 'append'
+      };
+      try {
+        accepted = await this.ledger.acceptRunInput({
+          runId: hold.ownership.runId,
+          runtimeSessionId: hold.ownership.runtimeSessionId,
+          inputId: input.inputId,
+          tenantId: hold.ownership.tenantId,
+          writerFence: hold.ownership.writerFence,
+          expectedSessionEventCount: expected,
+          event
+        });
+        break;
+      } catch (error) {
+        if (
+          error instanceof AcceptRunInputRefusalError &&
+          error.detail.reason === 'session-seq-stale' &&
+          error.detail.actualEventCount !== undefined &&
+          attempt + 1 < MAX_ACCEPT_ATTEMPTS
+        ) {
+          // Another fenced writer committed first; the ledger hands back the
+          // authoritative count to retry with — never a blind re-read.
+          expected = error.detail.actualEventCount;
+          continue;
+        }
+        throw error;
+      }
+    }
+    if (accepted === undefined)
+      throw new Error(
+        `accept input ${input.inputId} on run ${hold.ownership.runId} exhausted its ${String(MAX_ACCEPT_ATTEMPTS)} CAS attempts`
+      );
+    // Post-commit in-memory sync, in the order the contracts require: the
+    // persistence handle's stored cursor first (a later adopt failure must
+    // not leave the handle blind to what the database already holds), then
+    // the live log.
+    persistence.observeExternalAppend(sessionId, accepted.nextSessionEventCount);
+    let message: UserMessage;
+    if (session.seq <= accepted.sessionEventSeq) {
+      // Catch up: adopt every stored event the live log still lacks, ending
+      // with this input's. Concurrent handoffs can commit and adopt out of
+      // order, and a crash-after-commit leaves earlier accepted events
+      // unadopted — each is validated and applied exactly like a seed event,
+      // in stored order (the stored bytes are the one source of truth for
+      // every era: the ledger writes the accepted envelope verbatim).
+      const missing = await readStoredEvents(
+        persistence,
+        sessionId,
+        session.seq,
+        accepted.sessionEventSeq - session.seq + 1
+      );
+      if (
+        missing.length === 0 ||
+        Number(missing[missing.length - 1]!.seq) !== accepted.sessionEventSeq
+      )
+        throw new Error(
+          `stored session ${hold.ownership.runtimeSessionId} did not return the accepted event at seq ${String(accepted.sessionEventSeq)}`
+        );
+      for (const stored of missing) session.adoptPersistedEvent(stored);
+      const adopted = session.eventAt(SessionSeq(accepted.sessionEventSeq));
+      const adoptedData = adopted?.data as
+        { source?: { kind?: string; inputId?: string } } | undefined;
+      if (
+        adopted === undefined ||
+        adopted.type !== 'user/message' ||
+        adoptedData?.source?.kind !== 'user' ||
+        adoptedData.source.inputId !== input.inputId
+      )
+        throw new Error(
+          `live session ${hold.ownership.runtimeSessionId} holds a different event at seq ${String(accepted.sessionEventSeq)} than the accepted input ${input.inputId}`
+        );
+      message = adopted.data as UserMessage;
+    } else {
+      // Already present — the resume path seeded it, or an earlier handoff
+      // adopted it before dying. Verify the durable identity and never
+      // re-adopt (a second adoption would duplicate the surface node).
+      const present = session.eventAt(SessionSeq(accepted.sessionEventSeq));
+      const data = present?.data as { source?: { kind?: string; inputId?: string } } | undefined;
+      if (
+        present === undefined ||
+        present.type !== 'user/message' ||
+        data?.source?.kind !== 'user' ||
+        data.source.inputId !== input.inputId
+      )
+        throw new Error(
+          `live session ${hold.ownership.runtimeSessionId} holds a different event at seq ${String(accepted.sessionEventSeq)} than the accepted input ${input.inputId}`
+        );
+      message = present.data as UserMessage;
+    }
+    // Completed turns confirm processing. Claimed turns cannot be queued
+    // twice; persisted pending splices only need their driver woken again.
+    const processing = foldInputProcessing(session.snapshotEvents());
+    if (processing.completed.has(input.inputId)) {
+      await sessions.flush(session);
+      await this.ledger.acknowledgeInputProcessed({
+        runId: hold.ownership.runId,
+        runtimeSessionId: hold.ownership.runtimeSessionId,
+        inputId: input.inputId,
+        writerFence: hold.ownership.writerFence
+      });
+      return;
+    }
+    // Same-input replay during a live claimed turn must not queue another turn.
+    if (processing.unresolved.has(input.inputId)) return;
+    const alreadyQueued = [...agent.inbox.nextTurn, ...agent.inbox.nextStep].some(
+      (pending) => pending.source.kind === 'user' && pending.source.inputId === input.inputId
+    );
+    if (!alreadyQueued) agent.followup(message);
+    else agent.resumePending();
+    // Processing is confirmed only after whenIdle flushes a real turn ending.
+  }
+
+  /**
+   * Deliver one durable-identity input exactly once (R01.3; F02.4/F03.2;
+   * P05; P06 loop path): the input is persisted before delivery under its
+   * identity — a same-inputId replay with identical content returns the
+   * original record, a divergent one throws RunInputConflictError to the
+   * caller instead of silently delivering different text; replay of an
+   * already-processed input is a no-op and never re-triggers external calls;
+   * the acceptance and processing receipts are FENCED (both verify the
+   * claim-time fence and live lease). The full handoff — acceptRunInput
+   * transaction, live-log adoption, inbox splice, fenced receipt — is
+   * {@link handPersistedInputToLoop}. A holder that lost its writer lease
+   * delivers nothing — the persisted input waits for the new holder's
+   * claim-time reconcile.
+   */
+  async deliver(run: BridgedAgentRun, inputId: string, text: string): Promise<DeliverStatus> {
+    const hold = this.holds.get(run.ownership.runtimeSessionId);
+    if (!hold || hold.lost) return 'blocked-lost';
+    const recorded = await this.ledger.recordRunInput({
+      runId: run.ownership.runId,
+      inputId,
+      content: text
+    });
+    if (!recorded.created && recorded.processedAt !== undefined) return 'already-delivered';
+    if (recorded.recoveryRequired)
+      throw new Error(
+        `input_reconciliation_required: ${inputId} has legacy processing without durable turn proof`
+      );
+    await this.handPersistedInputToLoop(hold, run.agent, {
+      inputId,
+      content: recorded.content,
+      ...(recorded.sessionEventSeq !== undefined
+        ? { sessionEventSeq: recorded.sessionEventSeq }
+        : {})
+    });
+    return 'delivered';
+  }
+
+  /** Dispose every agent this bridge created, then detach dispatch. */
+  async dispose(): Promise<void> {
+    const failures: unknown[] = [];
+    const failed = new Set<AgentHandle>();
+    for (const handle of [...this.handles]) {
+      let clean = true;
+      try {
+        await this.drainSession(handle);
+      } catch (error) {
+        failures.push(error);
+        clean = false;
+      }
+      // Cleanup proceeds maximally: a failed drain never skips the handle's
+      // own teardown (the loop must still stop).
+      try {
+        await handle.dispose();
+      } catch (error) {
+        failures.push(error);
+        clean = false;
+      }
+      if (!clean) failed.add(handle);
+    }
+    // Retention discipline (P06): only a handle whose full cleanup succeeded
+    // leaves the registries — a failed one stays reachable (with its hold,
+    // whose lease deadline still bounds it) for a retried dispose or
+    // diagnostics, instead of being dropped first and its error swallowed
+    // after.
+    for (const handle of [...this.handles]) {
+      if (failed.has(handle)) continue;
+      this.handles.delete(handle);
+      this.holds.delete(String(handle.agent.id));
+    }
+    if (this.detachApproval) {
+      try {
+        this.detachApproval();
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    this.detachDispatch();
+    this.detachToolDispatch();
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) throw new AggregateError(failures, 'agent bridge disposal failed');
+  }
+
+  /**
+   * Teardown drain — the dsh-session durability checkpoint (the store's one
+   * flush entry point): the bridged session's buffered live events reach
+   * durable storage BEFORE the handle unwinds the live world, so the next
+   * claimant replays the full log instead of an empty prefix (C10.14).
+   * Without a persistence backend mounted the dispatch finds no listener and
+   * returns immediately; a backend that fails the checkpoint throws, and the
+   * callers collect that failure with the handle's own.
+   */
+  private async drainSession(handle: AgentHandle): Promise<void> {
+    const sessions = this.generation.internalContext().get('sessions') as SessionStore | undefined;
+    const session = sessions?.get(handle.agent.id);
+    if (session) await sessions!.flush(session);
+  }
+}
+
+/**
+ * P11/V94 — the {@link ApprovalService} behind the bridge's `ask` decisions.
+ * Run identity comes from the in-process hold registry (the same F03.1
+ * authority the durable dispatch uses — never a session-string derivation):
+ * only a live hold may record an ask, under its immutable claim-time fence,
+ * with a bounded durable deadline. The decision — whenever it arrives,
+ * including after this holder's crash — applies to the ask it names: the next
+ * holder's re-execution of the same (run, call) with the same arguments
+ * digest replays the decided row instead of re-asking. A lost hold or a
+ * digest-mismatched callId degrades to 'unavailable' (fail-closed deny) —
+ * the new holder, not this process, owns the ask from that moment.
+ */
+export class BridgeApprovalService implements ApprovalService {
+  constructor(
+    private readonly holds: ReadonlyMap<string, LiveHold>,
+    private readonly approvals: BridgeApprovals
+  ) {}
+
+  async request(input: {
+    readonly agent: Agent;
+    readonly toolName: string;
+    readonly callId: Parameters<ApprovalService['request']>[0]['callId'];
+    readonly reason?: string;
+    readonly displayReason?: { readonly en: string; readonly [locale: string]: string };
+    readonly arguments?: unknown;
+    readonly signal: AbortSignal;
+  }): Promise<ApprovalOutcome> {
+    // F03.1: the dispatch-right registry decides which asks this process may
+    // record — a session without a live hold here is not run-driven.
+    const hold = this.holds.get(String(input.agent.id));
+    if (!hold || hold.lost) return 'unavailable';
+    // One (run, call) names one ask forever: the digest is over the lossless
+    // arguments snapshot the tool registry already froze, so a re-execution
+    // of the same dispatch derives the same digest and resumes/replays the
+    // same row, while changed arguments refuse (stale-ask guard).
+    const argumentsJson = input.arguments === undefined ? null : JSON.stringify(input.arguments);
+    const argumentsDigest = createHash('sha256')
+      .update(argumentsJson ?? 'null')
+      .digest('hex');
+    const recorded = await this.approvals.port.recordPendingApproval({
+      runId: hold.ownership.runId,
+      runtimeSessionId: hold.ownership.runtimeSessionId,
+      callId: input.callId,
+      toolName: input.toolName,
+      argumentsDigest,
+      argumentsJson,
+      reason: input.reason ?? null,
+      writerFence: hold.ownership.writerFence,
+      expiresAt: new Date(Date.now() + (this.approvals.timeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS))
+    });
+    if (recorded.outcome === 'refused') {
+      // Digest mismatch: this callId names a DIFFERENT ask than the recorded
+      // row — deciding it here would approve the wrong call. Fail closed.
+      return 'unavailable';
+    }
+    if (recorded.outcome === 'replay') {
+      // The crash-window decision: a decided row applies verbatim to this
+      // re-execution — the human verdict survives the holder that asked.
+      const status = recorded.record.status;
+      if (status === 'approved') return 'allowed-once';
+      if (status === 'rejected') return 'rejected';
+      return 'cancelled';
+    }
+    // recorded | resumed: the pending ask stands — wait for the decision.
+    // Both the caller's turn signal and the hold's loss abort the wait: a
+    // lost hold hands the ask to the next holder's re-execution (its row is
+    // still decidable — that IS the continue semantic); a cancelled turn
+    // settles the ask as cancelled.
+    const waiter = new AbortController();
+    const abortFromCaller = (): void => waiter.abort();
+    const abortFromHold = (): void => waiter.abort();
+    input.signal.addEventListener('abort', abortFromCaller, { once: true });
+    hold.abort.signal.addEventListener('abort', abortFromHold, { once: true });
+    let decision: Awaited<ReturnType<RunToolApprovalPort['awaitApproval']>>;
+    try {
+      decision = await this.approvals.port.awaitApproval(
+        hold.ownership.runId,
+        input.callId,
+        waiter.signal
+      );
+    } finally {
+      input.signal.removeEventListener('abort', abortFromCaller);
+      hold.abort.signal.removeEventListener('abort', abortFromHold);
+    }
+    if (decision === 'approved') return 'allowed-once';
+    if (decision === 'rejected') return 'rejected';
+    // cancelled (turn/hold) and expired (the durable deadline) both deny
+    // without attributing a human rejection the user never made.
+    return 'cancelled';
+  }
+}
+
+/**
+ * Read stored session events back through a short-lived read handle (P06
+ * adoption): the stored bytes — not a local rebuild — are what the live log
+ * adopts after `acceptRunInput` commits (fresh or replayed), because an
+ * earlier attempt's message id and timestamp differ from any rebuild.
+ */
+async function readStoredEvents(
+  persistence: SessionPersistence,
+  sessionId: SessionId,
+  fromSeq: number,
+  count: number
+): Promise<readonly SessionEvent[]> {
+  const reader = await persistence.open(sessionId, 'read');
+  try {
+    const page = await reader.read(fromSeq, count);
+    if (page.events.length > 0 && Number(page.events[0]!.seq) !== fromSeq)
+      throw new Error(
+        `stored session ${String(sessionId)} returned events starting at seq ${String(page.events[0]!.seq)} instead of ${String(fromSeq)}`
+      );
+    return page.events;
+  } finally {
+    // A read handle owns no durable claim (the PG backend keeps it out of
+    // the write-handle registry entirely); a failed close must not mask the
+    // primary read failure.
+    await reader.close().catch(() => undefined);
+  }
+}
+
+/**
+ * Deterministic call identity for one model dispatch: a rebuild of the same
+ * request after a crash derives the same callId, so recovery consumes the
+ * recorded receipt instead of re-calling the provider (C10.6, V58). The
+ * identity binds the full message content — message COUNT alone must never
+ * carry idempotency (R04.1).
+ */
+export function dispatchCallId(options: GenerateOptions): string {
+  const header = createHash('sha256')
+    .update(
+      JSON.stringify({
+        provider: options.provider,
+        model: options.model,
+        sessionId: options.sessionId ?? null,
+        purpose: options.purpose ?? null,
+        messages: options.messages.map((message) => {
+          const content = (message as { content?: unknown }).content;
+          if (typeof content === 'string') return content;
+          if (Array.isArray(content)) return JSON.stringify(content);
+          return null;
+        }),
+        tools: (options.tools ?? []).map((tool) => tool.name)
+      })
+    )
+    .digest('hex');
+  return `dsh:${options.sessionId ?? 'sessionless'}:${header.slice(0, 24)}`;
+}
+
+/** Assembled final result of one model stream — the replayable payload. */
+interface StreamResult {
+  text: string;
+  reasoning: string;
+  toolCalls: { id: string; name: string; arguments: string }[];
+  usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
+  /** Upstream finish reason verbatim ({ kind, ... }); replayed as-is. */
+  finish?: FinishReason;
+}
+
+/**
+ * The durable dispatch insertion (C10.5—C10.7; R04.2—R04.4; F03.1/F03.3;
+ * F04). Registered once per generation on the public `llm/stream` waterfall.
+ * Run identity and dispatch rights come from the in-process HOLD registry —
+ * the claim-time ownership with its immutable fence; the session mapping row
+ * is never re-read here, so a stale process cannot borrow the new holder's
+ * fence. Before the resolved adapter's stream starts, the intent is written
+ * and the execution right taken atomically: a completed call replays its
+ * recorded receipt (never re-calls the provider, and the replay branches on
+ * the recorded OUTCOME — a failed or cancelled receipt restores its original
+ * semantics, never a default stop), an in-flight call refuses, and an
+ * external-unknown intent blocks blind retry. ONE attempt id is minted
+ * before the intent and reused by both receipt writes. Provisional deltas
+ * stream to the UI live, but the finish signal — what lets the loop advance —
+ * is yielded only AFTER the replayable receipt is durably recorded under the
+ * verified writer fence; the receipt is assembled by the block-indexed
+ * StreamAssembler (F04.1) and recorded exactly once no matter how many
+ * terminal chunks a violating adapter emits (F04.2).
+ */
+/** Every native tool uses the SAME claim-time writer fence as model dispatch.
+ * The around-dispatch boundary writes intent before the body and receipt
+ * before the loop consumes its result. It includes nested calls, Office and
+ * plugin tools without introducing an alternate execution authority. */
+function attachDurableToolDispatch(
+  ctx: Context,
+  ledger: RunLedgerPort,
+  holds: ReadonlyMap<string, LiveHold>
+): () => void {
+  return ctx.on('tools/execute', async (exec, next) => {
+    const sessionId = exec.agent?.id;
+    if (!sessionId) return next(); // Non-agent callers retain their own authority.
+    const hold = holds.get(sessionId);
+    if (!hold || hold.lost) throw new Error('native_tool_writer_required');
+    const tools = ctx.get('tools') as ToolRuntime;
+    const facts = tools.dispatchFacts(exec);
+    if (!facts) throw new Error('native_tool_pin_required');
+    const ownership = hold.ownership; // Never borrow a replacement writer's fence.
+    const callId = `tool:${exec.callId}`;
+    const attemptId = `tool:${ownership.runId}:${exec.callId}`;
+    const intent = {
+      arguments: exec.arguments as Record<string, unknown>,
+      ...(facts.executionPin ? { executionPin: facts.executionPin } : {}),
+      sideEffect: facts.sideEffect,
+      schemaDigest: `sha256:${createHash('sha256').update(JSON.stringify(facts.parameters)).digest('hex')}`
+    };
+    const sessions = ctx.get('sessions') as SessionStore | undefined;
+    const session = sessions?.get(SessionId(sessionId));
+    if (session && sessions) await sessions.flush(session);
+    const begin = await ledger.beginDispatch({
+      ownership,
+      callId,
+      attemptId,
+      providerOrTool: exec.name,
+      kind: 'tool',
+      intent
+    });
+    if (begin.state === 'completed') {
+      const result = begin.receipt.result as ToolExecutionResult | undefined;
+      if (!result || typeof result.isError !== 'boolean')
+        throw new Error('native_tool_receipt_invalid');
+      if (!result.isError && result.concludesTurn) (exec as ToolRunContext).concludeTurn();
+      return result;
+    }
+    if (begin.state !== 'new')
+      throw Object.assign(
+        new Error(begin.state === 'refused' ? begin.reason : `native_tool_${begin.state}`),
+        { code: begin.state === 'external-unknown' ? 'EXTERNAL_UNKNOWN' : 'DISPATCH_REFUSED' }
+      );
+    const record = {
+      runId: ownership.runId,
+      callId,
+      attemptId,
+      runtimeCallId: exec.callId,
+      providerOrTool: exec.name,
+      kind: 'tool' as const,
+      writerFence: ownership.writerFence,
+      intent
+    };
+    const previousSignal = exec.signal;
+    exec.signal = AbortSignal.any([previousSignal, hold.abort.signal]);
+    let receiptAttempted = false;
+    try {
+      const result = await next();
+      const unknown =
+        result.isError &&
+        (result.error.info?.code === 'EXTERNAL_UNKNOWN' ||
+          result.error.message.includes('external side effect state unknown') ||
+          (facts.sideEffect === 'external-unknown' &&
+            result.error.info?.code !== 'ABORTED_BEFORE_DISPATCH'));
+      const outcome: DispatchReceipt['outcome'] = !result.isError
+        ? 'succeeded'
+        : unknown
+          ? 'external-unknown'
+          : exec.signal.aborted
+            ? 'cancelled'
+            : 'failed';
+      receiptAttempted = true;
+      await ledger.recordReceipt(record, {
+        outcome,
+        result,
+        ...(result.isError ? { reason: result.error.message } : {})
+      });
+      return unknown && result.isError
+        ? {
+            ...result,
+            error: { ...result.error, info: { name: 'ExternalUnknown', code: 'EXTERNAL_UNKNOWN' } }
+          }
+        : result;
+    } catch (error) {
+      if (receiptAttempted) {
+        hold.lateWrites.push({ callId, cause: String(error), at: new Date() });
+        if (hold.lateWrites.length > MAX_LATE_WRITES) hold.lateWrites.shift();
+      } else {
+        // An around-wrapper can throw after invoking the body. Its effect is
+        // then unknown; a restart must never rerun it blindly.
+        const result: ToolExecutionResult = {
+          isError: true,
+          error: {
+            message: String(error),
+            info: { name: 'ExternalUnknown', code: 'EXTERNAL_UNKNOWN' }
+          },
+          content: [{ type: 'text', text: 'Tool outcome requires reconciliation.' }]
+        };
+        await ledger
+          .recordReceipt(record, { outcome: 'external-unknown', result, reason: String(error) })
+          .catch((writeError: unknown) => {
+            hold.lateWrites.push({ callId, cause: String(writeError), at: new Date() });
+            if (hold.lateWrites.length > MAX_LATE_WRITES) hold.lateWrites.shift();
+          });
+      }
+      throw error;
+    } finally {
+      exec.signal = previousSignal;
+    }
+  });
+}
+
+function attachDurableDispatch(
+  ctx: Context,
+  ledger: RunLedgerPort,
+  holds: ReadonlyMap<string, LiveHold>,
+  preview?: SessionPreviewPort
+): () => void {
+  return ctx.on(
+    'llm/stream',
+    async function* (
+      this: unknown,
+      options: GenerateOptions,
+      next: () => AsyncIterable<StreamChunk>
+    ): AsyncIterable<StreamChunk> {
+      // F03.1: trusted session→Run identity from the hold registry. Calls
+      // outside any held session are not run-driven; the governed adapter
+      // (R03) owns their authorization, and this hook passes them through
+      // without fabricating durable identity.
+      const hold = options.sessionId ? holds.get(options.sessionId) : undefined;
+      if (!hold) {
+        yield* next();
+        return;
+      }
+      // F03.2: a lost holder starts no new external work — the lease it
+      // would execute under already belongs to someone else.
+      if (hold.lost)
+        throw new Error(
+          `session ${options.sessionId} lost its writer lease (${hold.lost.reason}); refusing new dispatch`
+        );
+      const ownership = hold.ownership;
+      // Persist the previous completed turn and this dispatch's input claim
+      // before starting another external effect. A process killed between
+      // turns can therefore recover the queued suffix without rerunning it.
+      const sessions = ctx.get('sessions') as SessionStore | undefined;
+      const session = sessions?.get(SessionId(ownership.runtimeSessionId));
+      if (session && sessions) {
+        await sessions.flush(session);
+        for (const inputId of foldInputProcessing(session.snapshotEvents()).completed.keys())
+          await ledger.acknowledgeInputProcessed({
+            runId: ownership.runId,
+            runtimeSessionId: ownership.runtimeSessionId,
+            inputId,
+            writerFence: ownership.writerFence
+          });
+      }
+      const callId = dispatchCallId(options);
+      // F03.3: one attempt identity per dispatch, minted BEFORE the intent
+      // and reused by BOTH receipt writes — reminting at receipt time
+      // fabricated a second attempt id that matched no recorded intent.
+      const attemptId = randomUUID();
+      const begin = await ledger.beginDispatch({
+        ownership,
+        callId,
+        attemptId,
+        providerOrTool: options.provider,
+        kind: 'model'
+      });
+      if (begin.state === 'completed') {
+        // Replay the recorded receipt (R04.2; F04.3): completed means a
+        // terminal record EXISTS — never that it succeeded. The replay
+        // branches on the recorded outcome and restores the ORIGINAL
+        // semantics: success re-streams the exact assembled result (reasoning,
+        // text, tool calls, usage, finish verbatim); a failure restores its
+        // partial output and then the original error; a cancellation stays an
+        // abort. A default stop is never fabricated for a non-success receipt.
+        const receipt = begin.receipt;
+        const result = (receipt.result ?? {}) as Partial<StreamResult>;
+        for (const chunk of replayBlocks(receipt, result)) yield chunk;
+        if (receipt.usage) {
+          yield {
+            type: 'usage',
+            usage: {
+              inputTokens: receipt.usage.promptTokens,
+              outputTokens: receipt.usage.completionTokens,
+              totalTokens: receipt.usage.totalTokens
+            }
+          };
+        }
+        if (receipt.outcome === 'cancelled') {
+          yield {
+            type: 'finish',
+            reason: {
+              kind: 'aborted',
+              failure: { message: receipt.reason ?? 'replayed cancellation', code: 'CANCELLED' }
+            }
+          };
+          return;
+        }
+        if (receipt.outcome === 'failed' || receipt.outcome === 'external-unknown')
+          throw new Error(receipt.reason ?? 'replayed dispatch failure');
+        yield { type: 'finish', reason: result.finish ?? ({ kind: 'stop' } as FinishReason) };
+        return;
+      }
+      if (begin.state === 'in-flight')
+        throw new Error(
+          `dispatch ${callId} is in-flight under fence ${begin.holderFence}; refusing duplicate dispatch`
+        );
+      if (begin.state === 'external-unknown')
+        throw new Error(
+          `dispatch ${callId} crashed unsettled at ${begin.intentRecordedAt}; external effect unknown — retry blocked until reconciled`
+        );
+      if (begin.state === 'refused') throw new Error(`dispatch ${callId} refused: ${begin.reason}`);
+      const record = {
+        runId: ownership.runId,
+        callId,
+        attemptId,
+        providerOrTool: options.provider,
+        kind: 'model' as const,
+        // F03.1: the immutable claim-time fence — begin.fence only ever
+        // echoes it for a fresh intent, and a foreign fence never reaches
+        // this write.
+        writerFence: ownership.writerFence
+      };
+      // F04.1: the block-indexed reducer — deltas accumulate per block index,
+      // and the terminal block-end value (the adapter's authoritative
+      // assembled text, per the StreamingBlocks convention) REPLACES what the
+      // deltas accumulated instead of appending it a second time.
+      const assembler = new StreamAssembler();
+      const stream = await next();
+      let usage: StreamChunk | undefined;
+      // US06: preview frame ordinal within THIS dispatch (attempt = epoch).
+      let previewChunkIndex = 0;
+      // Tool arguments the model is still writing (a whole file can take
+      // minutes) preview under the call item they become. Deltas are batched
+      // per call so a long write is a steady, readable stream of frames.
+      const drafts = new Map<
+        number,
+        { id: string; name?: string; pending: string; chunkIndex: number; flushedAt: number }
+      >();
+      const flushDraft = (draft: NonNullable<ReturnType<typeof drafts.get>>): void => {
+        if (preview === undefined || draft.id === '') return;
+        const text = draft.pending;
+        draft.pending = '';
+        draft.flushedAt = Date.now();
+        for (let offset = 0; offset === 0 || offset < text.length; offset += 8192) {
+          try {
+            preview.publish({
+              runId: ownership.runId,
+              itemId: `native-call:${ownership.runId}:tool:${draft.id}`,
+              anchorItemId: `native-call:${ownership.runId}:${callId}`,
+              attemptId,
+              streamEpoch: attemptId,
+              chunkIndex: draft.chunkIndex++,
+              contentKind: 'tool',
+              ...(draft.name ? { toolName: draft.name } : {}),
+              delta: text.slice(offset, offset + 8192)
+            });
+          } catch {
+            // Preview is droppable by contract — keep the dispatch alive.
+          }
+        }
+      };
+      // F04.2: exactly one terminal record — duplicate finish chunks and late
+      // terminal events never re-bill or overwrite the settled result.
+      let finishArrived = false;
+      let receiptRecorded = false;
+      try {
+        for await (const chunk of stream) {
+          // P06: a lease lost MID-STREAM closes the old dispatch immediately —
+          // the holder that would settle this receipt no longer owns the run.
+          // The early for-await exit tears the adapter stream down, and the
+          // catch below settles burned usage through recordReceipt (which the
+          // dead fence routes into the hold's bounded late-write record).
+          const lost = hold.lost as LiveHold['lost'];
+          if (lost)
+            throw new Error(
+              `session ${options.sessionId} lost its writer lease (${lost.reason}) during dispatch ${callId}; closing the stream`
+            );
+          if (chunk.type === 'usage') {
+            // Billing closed at the recorded finish: a violating late usage
+            // chunk stays transparent to the receipt but still passes through.
+            if (!finishArrived) usage = chunk;
+            yield chunk;
+            continue;
+          }
+          if (chunk.type === 'finish') {
+            if (finishArrived) continue;
+            finishArrived = true;
+            for (const draft of drafts.values()) if (draft.pending) flushDraft(draft);
+            // The adapter contract turns provider failures into terminal
+            // error/aborted FINISH chunks (never a throw). The receipt must
+            // restore the original outcome semantics — failed/cancelled with
+            // the partial output and the provider's own failure message, never
+            // a fabricated success — and the consumer must see the failure
+            // again, not a clean terminal.
+            if (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted') {
+              const reason =
+                chunk.reason.failure.message !== ''
+                  ? chunk.reason.failure.message
+                  : `dispatch ${callId} failed (${chunk.reason.kind})`;
+              await ledger.recordReceipt(
+                record,
+                receiptOf(
+                  chunk.reason.kind === 'aborted' ? 'cancelled' : 'failed',
+                  assembler.result(),
+                  reason,
+                  usage !== undefined ? usageChunkToUsage(usage) : undefined,
+                  assembler.receiptBlocks()
+                )
+              );
+              receiptRecorded = true;
+              throw new Error(reason);
+            }
+            // R04.4: the receipt commits BEFORE the loop consumes the final
+            // result — finish is withheld until the durable write confirms.
+            const settled: StreamResult = { ...assembler.result() };
+            if (usage !== undefined) settled.usage = usageChunkToUsage(usage);
+            settled.finish = chunk.reason;
+            await ledger.recordReceipt(
+              record,
+              receiptOf('succeeded', settled, undefined, settled.usage, assembler.receiptBlocks())
+            );
+            receiptRecorded = true;
+            yield chunk;
+            continue;
+          }
+          if (
+            (chunk.type === 'text-delta' || chunk.type === 'reasoning-delta') &&
+            preview !== undefined
+          ) {
+            // A large provider delta is split, never silently truncated.
+            // The exact dispatch receipt later corrects this provisional text.
+            for (let offset = 0; offset < chunk.text.length; offset += 8192) {
+              try {
+                preview.publish({
+                  runId: ownership.runId,
+                  itemId: sessionModelMessageItemId(ownership.runId, callId),
+                  anchorItemId: `native-call:${ownership.runId}:${callId}`,
+                  attemptId,
+                  streamEpoch: attemptId,
+                  chunkIndex: previewChunkIndex++,
+                  contentKind: chunk.type === 'reasoning-delta' ? 'reasoning' : 'text',
+                  delta: chunk.text.slice(offset, offset + 8192)
+                });
+              } catch {
+                // Preview is droppable by contract — keep the dispatch alive.
+              }
+            }
+          }
+          if (chunk.type === 'tool-call-delta' && preview !== undefined) {
+            // First-seen id/name win, matching the assembled tool call.
+            let draft = drafts.get(chunk.index);
+            if (!draft) {
+              draft = { id: chunk.id, pending: '', chunkIndex: 0, flushedAt: 0 };
+              drafts.set(chunk.index, draft);
+            }
+            if (draft.id === '') draft.id = chunk.id;
+            if (!draft.name && chunk.name) draft.name = chunk.name;
+            draft.pending += chunk.argumentsDelta;
+            // The first frame announces the call; later ones carry its text.
+            if (
+              draft.chunkIndex === 0 ||
+              draft.pending.length >= 4096 ||
+              Date.now() - draft.flushedAt >= 120
+            )
+              flushDraft(draft);
+          }
+          assembler.push(chunk);
+          yield chunk;
+        }
+        // F04.2: a stream that ENDS without a terminal finish is an abnormal
+        // end with an explicit failed receipt — never a silently open intent.
+        if (!finishArrived) {
+          await ledger.recordReceipt(
+            record,
+            receiptOf(
+              'failed',
+              assembler.result(),
+              'stream ended without a finish chunk',
+              usage !== undefined ? usageChunkToUsage(usage) : undefined,
+              assembler.receiptBlocks()
+            )
+          );
+          receiptRecorded = true;
+          throw new Error(`dispatch ${callId} ended without a finish chunk`);
+        }
+      } catch (error) {
+        // B04/C08.10 settlement: a cancelled or interrupted stream settles
+        // with the usage it already burned when the error carries it
+        // (provider errors attach partial usage) — never dropped, never
+        // re-filled as a zero-cost success (C08.11). The partial result
+        // already accumulated stays replayable. F04.2: when a terminal
+        // receipt already stands, a later adapter error must not overwrite
+        // or re-bill it — the settled result is final.
+        if (!receiptRecorded) {
+          const burned = (
+            error as {
+              usage?: {
+                promptTokens: number;
+                completionTokens: number;
+                totalTokens: number;
+              } | null;
+            }
+          ).usage;
+          const outcome: DispatchReceipt['outcome'] =
+            options.signal?.aborted === true ? 'cancelled' : 'failed';
+          await ledger
+            .recordReceipt(
+              record,
+              receiptOf(
+                outcome,
+                assembler.result(),
+                String(error),
+                burned ?? undefined,
+                assembler.receiptBlocks()
+              )
+            )
+            .catch((writeError: unknown) => {
+              // F03.2: a fence-lost write is EXPECTED here — the new holder's
+              // recovery settles the run — but it is never silently dropped:
+              // it lands in the hold's bounded late-write record, visible
+              // through holdState() diagnostics.
+              hold.lateWrites.push({ callId, cause: String(writeError), at: new Date() });
+              if (hold.lateWrites.length > MAX_LATE_WRITES) hold.lateWrites.shift();
+            });
+        }
+        throw error;
+      }
+    }
+  );
+}
+
+/**
+ * F04.1 — the block-indexed stream reducer. Per-index block state keyed by
+ * the chunk protocol's own correlation index, in first-seen block order, so
+ * interleaved deltas from different blocks never cross-concatenate. The
+ * terminal `block-end` carries the block's FULL assembled final value (the
+ * StreamingBlocks convention in models.ts): it VALIDATES and REPLACES what
+ * the deltas accumulated for that index — delta `你`,`好` plus block-end
+ * `你好` stores `你好`, never `你好你好`. A block-end with no prior deltas
+ * (a non-streaming adapter) is the block's only source and lands as-is.
+ */
+class StreamAssembler {
+  private readonly blocks = new Map<
+    number,
+    {
+      kind: 'text' | 'reasoning' | 'tool-call';
+      text: string;
+      toolCall: { id: string; name: string; arguments: string };
+    }
+  >();
+  private readonly order: number[] = [];
+
+  push(chunk: StreamChunk): void {
+    switch (chunk.type) {
+      case 'block-start':
+        if (
+          chunk.blockType === 'text' ||
+          chunk.blockType === 'reasoning' ||
+          chunk.blockType === 'tool-call'
+        )
+          this.open(chunk.index, chunk.blockType);
+        return;
+      case 'text-delta': {
+        this.open(chunk.index, 'text').text += chunk.text;
+        return;
+      }
+      case 'reasoning-delta': {
+        this.open(chunk.index, 'reasoning').text += chunk.text;
+        return;
+      }
+      case 'tool-call-delta': {
+        const block = this.open(chunk.index, 'tool-call');
+        // First-seen id/name win: adapters repeat them per fragment at most.
+        if (block.toolCall.id === '') block.toolCall.id = chunk.id;
+        if (chunk.name !== undefined && block.toolCall.name === '')
+          block.toolCall.name = chunk.name;
+        block.toolCall.arguments += chunk.argumentsDelta;
+        return;
+      }
+      case 'block-end': {
+        if (chunk.block.type === 'text' || chunk.block.type === 'reasoning') {
+          this.open(chunk.index, chunk.block.type).text = chunk.block.text;
+        } else if (chunk.block.type === 'tool-call') {
+          const block = this.open(chunk.index, 'tool-call');
+          block.toolCall = {
+            id: chunk.block.id,
+            name: chunk.block.name,
+            arguments: chunk.block.arguments
+          };
+        }
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  private open(index: number, kind: 'text' | 'reasoning' | 'tool-call') {
+    let block = this.blocks.get(index);
+    if (!block) {
+      block = { kind, text: '', toolCall: { id: '', name: '', arguments: '' } };
+      this.blocks.set(index, block);
+      this.order.push(index);
+    }
+    return block;
+  }
+
+  /** The assembled aggregates in first-seen block order (never interleaved). */
+  result(): Pick<StreamResult, 'text' | 'reasoning' | 'toolCalls'> {
+    const assembled: StreamResult = { text: '', reasoning: '', toolCalls: [] };
+    for (const index of this.order) {
+      const block = this.blocks.get(index)!;
+      if (block.kind === 'text') assembled.text += block.text;
+      else if (block.kind === 'reasoning') assembled.reasoning += block.text;
+      else assembled.toolCalls.push({ ...block.toolCall });
+    }
+    return assembled;
+  }
+
+  /**
+   * The per-block view for the receipt (F04.4), in the same canonical order
+   * the aggregates use — reasoning blocks, then text blocks, then tool calls,
+   * each in first-seen order. Two text blocks that settled separately stay
+   * separate here, so replay re-emits exactly the blocks the live consumer
+   * saw instead of one concatenated aggregate.
+   */
+  receiptBlocks(): ReceiptBlock[] {
+    const recorded: ReceiptBlock[] = [];
+    const texts: ReceiptBlock[] = [];
+    const calls: ReceiptBlock[] = [];
+    for (const index of this.order) {
+      const block = this.blocks.get(index)!;
+      if (block.kind === 'reasoning') {
+        if (block.text !== '') recorded.push({ type: 'reasoning', text: block.text });
+      } else if (block.kind === 'text') {
+        if (block.text !== '') texts.push({ type: 'text', text: block.text });
+      } else if (block.toolCall.arguments !== '' || block.toolCall.name !== '') {
+        calls.push({ type: 'tool-call', ...block.toolCall });
+      }
+    }
+    return [...recorded, ...texts, ...calls];
+  }
+}
+
+/**
+ * F04.4 — lossless reconstruction of the assembled blocks for one replay.
+ * A receipt that carries its per-block view replays those blocks exactly
+ * (two text blocks replay as two); receipts recorded before that field (and
+ * tool receipts) fall back to synthesizing one block per aggregate.
+ */
+function replayBlocks(receipt: DispatchReceipt, result: Partial<StreamResult>): StreamChunk[] {
+  const chunks: StreamChunk[] = [];
+  if (receipt.blocks && receipt.blocks.length > 0) {
+    receipt.blocks.forEach((block, position) => {
+      chunks.push({
+        type: 'block-start',
+        index: position,
+        blockType: block.type
+      });
+      chunks.push(
+        block.type === 'tool-call'
+          ? {
+              type: 'block-end',
+              index: position,
+              block: {
+                type: 'tool-call',
+                id: block.id as never,
+                name: block.name,
+                arguments: block.arguments
+              }
+            }
+          : { type: 'block-end', index: position, block: { type: block.type, text: block.text } }
+      );
+    });
+    return chunks;
+  }
+  let index = 0;
+  const at = () => index++;
+  if (typeof result.reasoning === 'string' && result.reasoning !== '') {
+    const i = at();
+    chunks.push({ type: 'block-start', index: i, blockType: 'reasoning' });
+    chunks.push({
+      type: 'block-end',
+      index: i,
+      block: { type: 'reasoning', text: result.reasoning }
+    });
+  }
+  if (typeof result.text === 'string' && result.text !== '') {
+    const i = at();
+    chunks.push({ type: 'block-start', index: i, blockType: 'text' });
+    chunks.push({ type: 'block-end', index: i, block: { type: 'text', text: result.text } });
+  }
+  for (const call of result.toolCalls ?? []) {
+    const i = at();
+    chunks.push({ type: 'block-start', index: i, blockType: 'tool-call' });
+    chunks.push({
+      type: 'block-end',
+      index: i,
+      block: {
+        type: 'tool-call',
+        id: call.id as never,
+        name: call.name,
+        arguments: call.arguments
+      }
+    });
+  }
+  return chunks;
+}
+
+function usageChunkToUsage(chunk: StreamChunk): {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+} {
+  if (chunk.type !== 'usage') throw new Error('usage chunk expected');
+  return {
+    promptTokens: chunk.usage.inputTokens,
+    completionTokens: chunk.usage.outputTokens,
+    // Upstream totalTokens is optional (adapters omit it when inconsistent);
+    // the authoritative aggregate counters derive it.
+    totalTokens: chunk.usage.totalTokens ?? chunk.usage.inputTokens + chunk.usage.outputTokens
+  };
+}
+
+function receiptOf(
+  outcome: DispatchReceipt['outcome'],
+  assembled: Pick<StreamResult, 'text' | 'reasoning' | 'toolCalls'>,
+  reason?: string,
+  usage?: { promptTokens: number; completionTokens: number; totalTokens: number },
+  blocks?: readonly ReceiptBlock[]
+): DispatchReceipt {
+  return {
+    outcome,
+    ...(reason !== undefined ? { reason } : {}),
+    ...(assembled.text !== '' || assembled.reasoning !== '' || assembled.toolCalls.length > 0
+      ? { result: { ...assembled } }
+      : {}),
+    ...(blocks && blocks.length > 0 ? { blocks: [...blocks] } : {}),
+    ...(usage ? { usage } : {})
+  };
+}
+
+/**
+ * Recovery disposition for one session claim (C10.14) — the pure classifier
+ * over a durable mapping plus a writer-claim CAS verdict. Since F02.1 the
+ * production path consumes the richer {@link RunLedgerPort.claimQueuedRun}
+ * verdict inside AgentRunBridge.start (which folds this classification's
+ * writer-conflict and publication checks into the atomic run claim); this
+ * function remains the shared pure definition of those rules for ledger
+ * implementations and tests:
+ *
+ * - 'writer-conflict' — the CAS refused: a live fence holds the session and
+ *   its holder settles it; a stale writer must never advance the session.
+ * - 'create' — no durable mapping: the session was never bridged.
+ * - 'publication-missing' — the mapping pins a publication this claim does
+ *   not serve: cross-generation resume refuses and the run stays pending for
+ *   a process that can serve its seal — never a silent re-route onto newer
+ *   code.
+ * - 'resumable' — the persisted log replays through registry.resume; a
+ *   crashed run's next claimant resumes instead of failing forever on
+ *   registry.create's existing-id refusal.
+ *
+ * A mapping whose persisted log is gone still classifies 'resumable' by
+ * durable facts; upstream resume then rejects fail-closed rather than
+ * fabricating a fresh session over a retired history ('history-retired' is
+ * the retention-policy variant no producer feeds yet).
+ */
+export function planSessionRecovery(
+  record: SessionOwnershipRecord | null,
+  available: { has(publicationId: string): boolean },
+  claim: { readonly claimed: boolean; readonly fence: string; readonly currentFence?: string }
+): SessionRecoveryDisposition {
+  if (!claim.claimed)
+    return { kind: 'writer-conflict', record, currentFence: claim.currentFence ?? claim.fence };
+  if (record === null) return { kind: 'create', reason: 'no durable session mapping' };
+  if (!available.has(record.publicationId)) return { kind: 'publication-missing', record };
+  return { kind: 'resumable', record };
+}

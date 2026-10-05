@@ -25,7 +25,7 @@ import {
 } from './fixtures/mcp-installed/helpers.js';
 
 // Written here; executed only by root in its exclusive PostgreSQL window. The suite creates a
-// random private schema, applies the real 0012/0014 migrations plus the three candidate files,
+// random private schema, applies the real platform/artifact migrations plus the three candidate files,
 // and drops only that schema. Blob bytes use the explicit in-memory adapter, so restart
 // evidence here is about persisted metadata/approvals/bindings/intents, not blob durability.
 const file = resolve('.local/test-database.yaml');
@@ -39,6 +39,11 @@ const code = async (work: Promise<unknown>): Promise<string> => {
   }
 };
 
+// §20.4 trusted-input rebuild: the three retired candidate mirrors
+// (P25d-install/P25d-mcp/P25d-mcp-installed) were each promoted verbatim
+// (header comments only) into production migrations 0047/0048/0049 by root on
+// 2026-09-20 — the schema comes from the migration chain, never from the
+// deleted docs tree, so no mirror-presence skip gate remains.
 describePg(
   'installed MCP owner on PostgreSQL: candidate DDL, restart resume, durable fences',
   () => {
@@ -73,10 +78,11 @@ describePg(
       pool = createPool({ ...config.database, schema, maxConnections: 8 }, () => undefined);
       for (const path of [
         'migrations/0012_plugin_platform.sql',
+        'migrations/0122_plugin_transition_states.sql',
         'migrations/0014_artifacts.sql',
-        'docs/verification/P25d-install-schema.sql',
-        'docs/verification/P25d-mcp-schema.sql',
-        'docs/verification/P25d-mcp-installed-schema.sql'
+        'migrations/0047_plugin_standard_install.sql',
+        'migrations/0048_protocol_mcp_intents.sql',
+        'migrations/0049_mcp_installed.sql'
       ])
         await pool.query(await readFile(resolve(path), 'utf8'));
       peer = await loopbackPeer();
@@ -180,7 +186,7 @@ describePg(
         ).record.state
       ).toBe('succeeded');
       await a.owner.close();
-      expect(await a.installedStore.listSuspended()).toEqual([
+      expect(await a.installedStore.listRecoverable(new Date().toISOString())).toEqual([
         { tenantId: actor.tenantId, id: stored!['id'] }
       ]);
       expect(await peer.connections()).toBe(0);
@@ -195,7 +201,7 @@ describePg(
         { value: 'again' }
       );
       expect(outcome.record.state).toBe('succeeded');
-      expect(await b.installedStore.listSuspended()).toEqual([]);
+      expect(await b.installedStore.listRecoverable(new Date().toISOString())).toEqual([]);
       // A third process cannot adopt what B still owns; a new runtime observes the persisted send
       // facts without resending.
       const c = pgHarness();

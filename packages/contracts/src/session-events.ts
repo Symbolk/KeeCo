@@ -1,0 +1,158 @@
+import { z } from 'zod';
+import {
+  productSessionIdSchema,
+  sessionPolicyRevisionSchema,
+  sessionRunRefSchema
+} from './session.js';
+
+/**
+ * Durable session events, semantic items and transient preview frames
+ * (contract §9). Facts enter one causal chain input→run→step→call/attempt→
+ * receipt→artifact; preview deltas travel separately and are always
+ * correctable by committed snapshots.
+ */
+
+// ---- Event source and cause ---------------------------------------------------------
+
+export const sessionEventSourceSchema = z.strictObject({
+  kind: z.enum(['session', 'run', 'document', 'artifact']),
+  id: z.string().min(1).max(200),
+  /** Source-log event id, for cross-log dedup (projection offsets). */
+  eventId: z.string().min(1).max(200)
+});
+export type SessionEventSource = z.infer<typeof sessionEventSourceSchema>;
+
+export const sessionEventCauseSchema = z.strictObject({
+  inputId: z.string().min(1).optional(),
+  runId: sessionRunRefSchema.optional(),
+  callId: z.string().min(1).optional()
+});
+export type SessionEventCause = z.infer<typeof sessionEventCauseSchema>;
+
+export const sessionEventActorSchema = z.strictObject({
+  type: z.enum(['human', 'agent', 'service']),
+  id: z.string().min(1).max(128)
+});
+export type SessionEventActor = z.infer<typeof sessionEventActorSchema>;
+
+// ---- Durable event ---------------------------------------------------------------------
+
+/**
+ * Durable session event. `seq` is a decimal string (bigint on the wire,
+ * never a JS number) allocated transactionally under the session lock.
+ */
+export const sessionEventSchema = z.strictObject({
+  eventId: z.string().min(1).max(200),
+  sessionId: productSessionIdSchema,
+  seq: z.string().regex(/^\d+$/),
+  schemaVersion: z.number().int().positive(),
+  source: sessionEventSourceSchema,
+  actor: sessionEventActorSchema,
+  cause: sessionEventCauseSchema.optional(),
+  type: z.string().min(1).max(120),
+  /** Semantic item this event updates; absent for non-item facts. */
+  itemId: z.string().min(1).optional(),
+  itemRevision: z.number().int().nonnegative().optional(),
+  audience: z.enum(['members', 'editors', 'owner']).optional(),
+  payload: z.unknown()
+});
+export type SessionEvent = z.infer<typeof sessionEventSchema>;
+
+/**
+ * Transient preview frame: droppable, deduplicated by
+ * item/attempt/epoch/chunkIndex, corrected by the committed item.
+ */
+export const sessionPreviewFrameSchema = z.strictObject({
+  sessionId: productSessionIdSchema,
+  runId: sessionRunRefSchema,
+  itemId: z.string().min(1),
+  /** Existing dispatch trace beside which this provisional reply renders. */
+  anchorItemId: z.string().min(1).optional(),
+  attemptId: z.string().min(1),
+  /** Stream identity: frames from an old epoch never append after a final item. */
+  streamEpoch: z.string().min(1),
+  chunkIndex: z.number().int().nonnegative(),
+  /** `tool`: raw JSON arguments of a tool call the model is still writing. */
+  contentKind: z.enum(['text', 'reasoning', 'tool']).optional(),
+  /** Tool name for `tool` frames, as requested by the model. */
+  toolName: z.string().min(1).max(200).optional(),
+  delta: z.string().max(8192)
+});
+export type SessionPreviewFrame = z.infer<typeof sessionPreviewFrameSchema>;
+
+// ---- Items (semantic projection rows) ------------------------------------------------
+
+/**
+ * Item kinds the timeline renders. Items aggregate events: multiple events
+ * update the same item in place; heartbeats and token deltas never create
+ * items (UX §5).
+ */
+export const sessionItemKindSchema = z.enum([
+  'user_message',
+  'agent_message',
+  'call',
+  'question',
+  'artifact_version',
+  'plan',
+  'surface',
+  'notice',
+  'resource_notice',
+  'delivery'
+]);
+export type SessionItemKind = z.infer<typeof sessionItemKindSchema>;
+
+export const sessionItemViewSchema = z.strictObject({
+  itemId: z.string().min(1),
+  sessionId: productSessionIdSchema,
+  kind: sessionItemKindSchema,
+  parentItemId: z.string().min(1).nullable(),
+  revision: z.number().int().nonnegative(),
+  /** Cursor of the last event folded into this item. */
+  throughCursor: z.string().min(1),
+  audience: z.enum(['members', 'editors', 'owner']),
+  payload: z.unknown()
+});
+export type SessionItemView = z.infer<typeof sessionItemViewSchema>;
+
+// ---- Cursors -------------------------------------------------------------------------
+
+/**
+ * Opaque, audience- and policy-bound cursor. Clients never interpret seq
+ * gaps: ACL filtering makes raw seq non-contiguous by design (E02). The
+ * `previousCursor` chain lets the server verify continuity; an invalid chain
+ * yields `resync_required`, not silent gap-filling.
+ */
+export const sessionCursorSchema = z.string().min(1).max(512);
+export type SessionCursor = z.infer<typeof sessionCursorSchema>;
+
+export const sessionEventsPageSchema = z.strictObject({
+  events: z.array(sessionEventSchema),
+  cursor: sessionCursorSchema,
+  previousCursor: sessionCursorSchema.optional(),
+  /** True when the server cannot continue from the given cursor. */
+  resyncRequired: z.boolean(),
+  policyRevision: sessionPolicyRevisionSchema
+});
+export type SessionEventsPage = z.infer<typeof sessionEventsPageSchema>;
+
+// ---- SSE envelope ----------------------------------------------------------------------
+
+/**
+ * Wire envelope for GET /api/v1/sessions/:id/events. Durable events, resync
+ * notices and transient preview frames are explicitly separated so a dropped
+ * preview is never confused with a lost fact.
+ */
+export const sessionStreamEnvelopeSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('events'), page: sessionEventsPageSchema }),
+  z.strictObject({
+    kind: z.literal('preview'),
+    frame: sessionPreviewFrameSchema
+  }),
+  z.strictObject({
+    kind: z.literal('resync_required'),
+    reason: z.enum(['policy_changed', 'cursor_expired', 'retention_window', 'unknown_schema']),
+    policyRevision: sessionPolicyRevisionSchema
+  }),
+  z.strictObject({ kind: z.literal('heartbeat'), at: z.iso.datetime() })
+]);
+export type SessionStreamEnvelope = z.infer<typeof sessionStreamEnvelopeSchema>;

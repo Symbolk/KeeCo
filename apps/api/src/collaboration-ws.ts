@@ -1,32 +1,52 @@
-import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import '@fastify/websocket';
 import type { WebSocket } from 'ws';
 import type { MonitorService } from '@keeco/monitor';
-import type {
-  CollaborationEventRow,
-  CollaborationService,
-  OuterRunRecord,
-  OuterStatus
-} from '@keeco/collaboration';
-import { roleAllowed, type CollaborationAction } from '@keeco/collaboration';
+import { newEntityId } from '@keeco/ids';
+import type { CollaborationCompat } from './collaboration-compat.js';
+import {
+  legacyRoleAllowed,
+  type LegacyCollaborationAction,
+  type LegacyCollaborationEvent,
+  type LegacyCollaborationHandle
+} from './collaboration-compat.js';
+// The pure legacy run-view projection moved to its own module so the compat
+// translation can share it without importing the WS module. Re-exported here
+// for existing consumers (collaboration-legacy.ts, suites).
+
+export { toLegacyRunView } from './collaboration-legacy-view.js';
+export type { LegacyOutputDelta } from './collaboration-legacy-view.js';
 
 /**
- * Compatibility layer for the legacy frontend's two collaboration WebSockets.
- * Protocol inventory: docs/migration/collaboration-ws-protocol.md; the frame
- * validation rules implemented here were read out of the legacy client
- * transports (src/client/shared/api/collaborationChannel.ts and
- * collaborationRuntime.ts), which silently drop anything malformed — so every
- * frame we emit must satisfy them exactly.
+ * Compatibility layer for the legacy frontend's two collaboration WebSockets
+ * — US11 slice (b), the session-backed TRANSLATOR. Protocol inventory:
+ * docs/migration/collaboration-ws-protocol.md; the frame validation rules
+ * implemented here were read out of the legacy client transports
+ * (src/client/shared/api/collaborationChannel.ts and collaborationRuntime.ts),
+ * which silently drop anything malformed — so every frame we emit must satisfy
+ * them exactly.
+ *
+ * Every collaborationId on the wire is an OPAQUE handle resolved through the
+ * compat layer (`CollaborationCompat.resolve`): historical rows read through
+ * their legacy tables (read-only — outer-run writes refuse honestly with the
+ * retirement notice), translated handles project the unified Session and its
+ * run ledger. The retired outer aggregate contributes no authority here: no
+ * implicit-collaboration writer (the first turn mints a session under the
+ * deterministic legacy dedup alias), no outer run ladder (run.start and
+ * message.send become unified admission inputs; commands converge on the
+ * session control surface), no entry-plan/plugin/office/waiting-input
+ * negotiation (those branches refuse with retired codes). The legacy event
+ * TYPE vocabulary passes through untranslated — translated handles emit
+ * session event types, and legacy renderers show generic activity for
+ * unknown types (residual fidelity note, KEECO-RUNTIME-STATUS.md).
  *
  * Authentication (S2): when identity is active, the app's upgrade arbiter
  * requires a valid session cookie and a same-origin Origin header before any
  * frame reaches this router, and hands the verified principal plus the raw
  * session token down on the raw request — runtime commands then act as the
- * session user (message.send answers carry its user id as author). Without a
- * database the endpoints share the foundation's trusted-local scope and use
- * the legacy placeholder author. Tenant binding is by construction — the
- * single-tenant profile resolves every session to the configured tenant.
+ * session user. Without a database these endpoints are not registered (the
+ * unified session surface is pool-gated); the trusted-local placeholder
+ * author applies only when identity is inactive but the pool exists.
  *
  * Connection-lifetime revocation (P01/P06): a session that was valid at
  * upgrade can be revoked at any moment (logout, password change, TTL expiry,
@@ -35,8 +55,8 @@ import { roleAllowed, type CollaborationAction } from '@keeco/collaboration';
  * budget, worst case 10s to close an idle revoked socket) and every runtime
  * command is gated by a check that started after the command arrived; a
  * revoked session is closed 1008 and an unhealthy or hung check closes 1011
- * (fail closed). Without the hook — the trusted-local profile — connections
- * keep the legacy ungated semantics and no timers exist.
+ * (fail closed). Without the hook connections keep the legacy ungated
+ * semantics and no timers exist.
  */
 
 const CHANNEL_PATH = '/api/self/v1/collaboration-channel';
@@ -71,17 +91,15 @@ export const SESSION_REVALIDATION_TIMEOUT_MS = 5_000;
  * outlive their connection are dropped without executing.
  */
 const MAX_PENDING_COMMANDS = 32;
-
-/** Legacy commands we recognize but deliberately do not implement. */
-const UNSUPPORTED_COMMANDS = new Set([
-  'input.append',
-  'input.provide',
-  'approval.decide',
-  'plan.draft',
-  'plan.get',
-  'plan.confirm',
-  'context.compact'
-]);
+/**
+ * run.start keeps the legacy run-snapshot contract where a ledger run is
+ * already claimable: after the admission input lands, the translator polls
+ * the session's runs for at most this long before falling back to the honest
+ * input receipt (the pump creates the run asynchronously; live pages take the
+ * message.send receipt path immediately and never wait).
+ */
+const RUN_ACK_WAIT_ROUNDS = 15;
+const RUN_ACK_WAIT_STEP_MS = 100;
 
 const RUN_COMMANDS: Record<
   string,
@@ -102,7 +120,7 @@ export interface SessionRevalidation {
    * user active). Throws on infrastructure failure — every throw fails the
    * connection closed (1011), never degrades to "assume valid".
    */
-  validate: (token: string) => Promise<boolean>;
+  validate: (token: string, contextId?: string) => Promise<boolean>;
   /** Background re-check cadence; defaults to SESSION_REVALIDATION_INTERVAL_MS. */
   intervalMs?: number;
   /** Single-check budget; a hang beyond it closes the socket (1011). */
@@ -110,20 +128,25 @@ export interface SessionRevalidation {
 }
 
 export interface CollaborationWebSocketOptions {
-  service: CollaborationService;
+  /** The session-backed translation layer — the ONE authority on handles. */
+  compat: CollaborationCompat;
   monitor: MonitorService;
   /**
-   * Non-blocking execution kick (R09): run submissions and commands kick the
-   * app's single-flight pump instead of dispatching inline, so a slow model
-   * never stalls this connection's serialized command pipeline.
+   * Non-blocking execution kick (R09): admitted inputs kick the app's
+   * single-flight pump instead of dispatching inline, so a slow model never
+   * stalls this connection's serialized command pipeline.
    */
   kickExecution: () => void;
+  /** Deployment tenant for trusted-local (identity-inactive) connections. */
+  tenantId: string;
+  /** Deployment workspace fact paired with the authenticated tenant. */
+  workspaceId?: string;
   /** Concurrent websocket connections across both endpoints; excess closed. */
   maxConnections?: number;
   /**
-   * Present only when identity is active (wired by app.ts). Absent — the
-   * trusted-local profile — means no session watches, no pre-command checks,
-   * exactly the legacy ungated behavior.
+   * Present only when identity is active (wired by app.ts). Absent means no
+   * session watches, no pre-command checks, exactly the legacy ungated
+   * behavior.
    */
   sessionRevalidation?: SessionRevalidation;
 }
@@ -162,84 +185,7 @@ function offeredProtocols(header: unknown): string {
 const nowIso = () => new Date().toISOString();
 
 // ---------------------------------------------------------------------------
-// Legacy CollaborationRunView projection
-// ---------------------------------------------------------------------------
-
-const PRESENTATION_BY_STATUS: Record<
-  OuterStatus,
-  { lifecycle: 'active' | 'waiting' | 'terminal'; stage: number; label: string; activity: string }
-> = {
-  received: { lifecycle: 'active', stage: 0, label: '已接收', activity: 'admitting' },
-  planning: { lifecycle: 'active', stage: 0, label: '正在规划', activity: 'planning' },
-  queued: { lifecycle: 'active', stage: 1, label: '已排队', activity: 'scheduling' },
-  running: { lifecycle: 'active', stage: 1, label: '正在执行', activity: 'executing' },
-  waiting_input: { lifecycle: 'waiting', stage: 2, label: '等待输入', activity: 'waiting' },
-  paused: { lifecycle: 'waiting', stage: 2, label: '已暂停', activity: 'paused' },
-  interrupted: { lifecycle: 'waiting', stage: 2, label: '已中断', activity: 'interrupted' },
-  cancelling: { lifecycle: 'waiting', stage: 2, label: '正在取消', activity: 'cancelling' },
-  succeeded: { lifecycle: 'terminal', stage: 3, label: '已完成', activity: 'settled' },
-  partial: { lifecycle: 'terminal', stage: 3, label: '部分完成', activity: 'settled' },
-  failed: { lifecycle: 'terminal', stage: 3, label: '失败', activity: 'settled' },
-  cancelled: { lifecycle: 'terminal', stage: 3, label: '已取消', activity: 'settled' }
-};
-
-/** Which legacy presentation actions each status admits. */
-function allowedActions(status: OuterStatus): string[] {
-  switch (status) {
-    case 'received':
-    case 'planning':
-    case 'queued':
-    case 'running':
-      return ['pause', 'cancel'];
-    case 'waiting_input':
-    case 'cancelling':
-      return ['cancel'];
-    case 'paused':
-      return ['continue', 'cancel'];
-    case 'interrupted':
-      return ['resume', 'cancel'];
-    case 'failed':
-      return ['retry'];
-    default:
-      return [];
-  }
-}
-
-/**
- * Projects an outer run into the run-view shape the legacy client's
- * runFromValue() accepts: status, presentation, goal, steps, usage and
- * timestamps are all mandatory there, anything else passes through. Shared by
- * the WS envelopes and the /api/self/v1 REST read models.
- */
-export function toLegacyRunView(run: OuterRunRecord): Record<string, unknown> {
-  const presentation = PRESENTATION_BY_STATUS[run.status];
-  return {
-    collaborationId: run.collaborationId,
-    runId: run.id,
-    status: run.status,
-    collaborationMode: 'adaptive',
-    presentation: {
-      lifecycle: presentation.lifecycle,
-      stage: presentation.stage,
-      label: presentation.label,
-      detail: run.failure ? run.failure.message : '',
-      activity: presentation.activity,
-      tone: 'neutral',
-      allowedActions: allowedActions(run.status)
-    },
-    goal: { id: run.id },
-    steps: [],
-    usage: { modelCalls: 0, toolCalls: 0, attempts: run.attemptCount },
-    ...(run.branches ? { agents: run.branches.map((branch) => branch.agentId) } : {}),
-    ...(run.failure ? { failure: run.failure } : {}),
-    ...(run.waiting ? { waitingInput: run.waiting } : {}),
-    createdAt: run.createdAt.toISOString(),
-    updatedAt: run.updatedAt.toISOString()
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Connection plumbing shared by both endpoints
+// Connection plumbing (unchanged from the pre-translation layer)
 // ---------------------------------------------------------------------------
 
 /** One live socket with heartbeat, bounded sends and ordered async emission. */
@@ -530,7 +476,7 @@ class SubscriptionSet {
     try {
       unsubscribe();
     } catch {
-      /* store unsubscribe is best-effort */
+      /* tail detach is best-effort */
     }
   }
 
@@ -541,35 +487,29 @@ class SubscriptionSet {
 }
 
 /**
- * Tails one collaboration's event log from `afterSequence`.
- *
- * Order of operations mirrors the SSE endpoint: subscribe at the current head
- * (so the PostgreSQL poller never re-delivers the backlog), replay rows after
- * the requester's cursor, buffer live rows that land mid-replay and flush them
- * (deduplicated by seq) once the replay drains. Without this the PG store's
- * first poll would resend the entire log on top of the replay.
- *
- * Cancellation is part of the contract: `unsubscribe` may be called at any
- * point, including while the head query or a replay page is still awaited.
- * A cancelled tail never attaches a subscription that outlives the call —
- * a cancellation that lands before `subscribeEvents` skips attaching, and
- * one that lands during the await releases the just-attached subscription
- * immediately — so a closed connection can never leak a store-level tail.
+ * Tails one resolved handle's event log from `afterSequence` through the
+ * compat translation — the poll-based twin of the retired store tail. The
+ * cursor and the emitted `seq`s are WIRE-space (compat renumbers translated
+ * session events +1 and widens a fresh 0 cursor); the cursor the client sends
+ * back is already on that ruler. The
+ * backlog drains first, in order; the live tail attaches at the drained
+ * cursor so its own first poll can never overtake the replay. Cancellation
+ * is part of the contract: `unsubscribe` may be called at any point,
+ * including while a replay page is still awaited, and a cancelled tail never
+ * leaves a timer behind — a closed connection cannot leak a poll.
  */
 function tailEvents(
-  service: CollaborationService,
-  collaborationId: string,
+  compat: CollaborationCompat,
+  resolved: LegacyCollaborationHandle,
   afterSequence: number,
-  emit: (row: CollaborationEventRow) => void
+  emit: (event: LegacyCollaborationEvent, replay: boolean) => void
 ): { unsubscribe: () => void; started: Promise<boolean> } {
   let cursor = afterSequence;
-  let live = false;
   let cancelled = false;
   let detach: (() => void) | null = null;
-  const buffered: CollaborationEventRow[] = [];
-  const deliver = (event: CollaborationEventRow): void => {
+  const deliver = (event: LegacyCollaborationEvent, replay: boolean): void => {
     if (!cancelled && event.seq > cursor) {
-      emit(event);
+      emit(event, replay);
       cursor = event.seq;
     }
   };
@@ -577,36 +517,27 @@ function tailEvents(
     cancelled = true;
     const release = detach;
     detach = null;
-    buffered.length = 0;
     release?.();
   };
   const started = (async () => {
-    const head = (await service.listEvents(collaborationId, 0, 1)).head;
+    for (;;) {
+      if (cancelled) return false;
+      const page = await compat.events(resolved, { after: cursor, limit: REPLAY_PAGE });
+      if (cancelled) return false;
+      for (const event of page.events) deliver(event, true);
+      if (page.events.length < REPLAY_PAGE) break;
+    }
     if (cancelled) return false;
-    detach = service.subscribeEvents(collaborationId, head, (events) => {
-      if (cancelled) return;
-      if (!live) buffered.push(...events);
-      else for (const event of events) deliver(event);
+    detach = compat.subscribe(resolved, cursor, (events) => {
+      for (const event of events) deliver(event, false);
     });
     if (cancelled) {
-      // Cancelled while the head query was in flight: release the tail this
-      // call just created instead of leaking it past the dead connection.
+      // Cancelled while the last replay page was in flight: release the tail
+      // this call just created instead of leaking it past the dead socket.
       detach();
       detach = null;
       return false;
     }
-    for (;;) {
-      if (cancelled) return false;
-      const page = await service.listEvents(collaborationId, cursor, REPLAY_PAGE);
-      if (cancelled) return false;
-      for (const event of page.events) deliver(event);
-      if (page.events.length < REPLAY_PAGE) break;
-    }
-    if (cancelled) return false;
-    buffered.sort((a, b) => a.seq - b.seq);
-    for (const event of buffered) deliver(event);
-    buffered.length = 0;
-    live = true;
     return true;
   })().catch(() => false);
   return { unsubscribe, started };
@@ -616,7 +547,63 @@ export function registerCollaborationWebSockets(
   app: FastifyInstance,
   options: CollaborationWebSocketOptions
 ): void {
-  const { service, monitor, kickExecution, sessionRevalidation } = options;
+  const { compat, monitor, kickExecution, tenantId, workspaceId = 'default' } = options;
+  /**
+   * Resolve a wire handle under THIS connection's tenant — the principal's
+   * tenant when identity verified, the deployment tenant for the
+   * trusted-local profile. Null is the honest unknown handle.
+   */
+  const resolveHandle = async (
+    principalTenantId: string | null,
+    handle: string
+  ): Promise<LegacyCollaborationHandle | null> => {
+    const tenant = principalTenantId ?? tenantId;
+    if (!tenant) return null;
+    return compat.resolve(tenant, handle);
+  };
+  const canRead = async (
+    request: import('node:http').IncomingMessage,
+    collaborationId: string,
+    resolved?: LegacyCollaborationHandle
+  ): Promise<boolean> => {
+    const principal = request.sessionPrincipal;
+    if (!principal) return options.sessionRevalidation === undefined;
+    const found = resolved ?? (await resolveHandle(principal.user.tenantId, collaborationId));
+    if (!found) return false;
+    const workspace =
+      found.disposition === 'translated' ? found.session.workspaceId : found.historical.workspaceId;
+    if (workspace !== workspaceId) return false;
+    const membership = await compat.membershipOf(found, 'human', principal.user.id);
+    return membership?.status === 'active';
+  };
+  /**
+   * US08 policy narrowing on top of the boolean gate: a membership that is
+   * still active but CHANGED (role downgrade, policy revision bump) must
+   * force the client to re-sync instead of silently keeping the old view.
+   * Null = no principal (trusted local) or not a member; callers treat a
+   * stamp CHANGE as "membership changed" and close, matching E02's
+   * no-silent-re-scoping rule. Readonly rosters are frozen by retirement,
+   * so their stamps never change.
+   */
+  const membershipStamp = async (
+    request: import('node:http').IncomingMessage,
+    collaborationId: string,
+    resolved?: LegacyCollaborationHandle
+  ): Promise<string | null> => {
+    const principal = request.sessionPrincipal;
+    if (!principal) return null;
+    const found = resolved ?? (await resolveHandle(principal.user.tenantId, collaborationId));
+    if (!found) return null;
+    const membership = await compat.membershipOf(found, 'human', principal.user.id);
+    if (!membership) return null;
+    return [
+      membership.status,
+      membership.role,
+      membership.membershipId,
+      membership.policyRevision,
+      membership.updatedAt
+    ].join(':');
+  };
   const maxConnections = options.maxConnections ?? 64;
   const live = new Set<SocketChannel>();
 
@@ -643,9 +630,10 @@ export function registerCollaborationWebSockets(
    */
   const startSessionWatch = (
     channel: SocketChannel,
-    token: string | undefined
+    token: string | undefined,
+    contextId?: string
   ): SessionWatch | null => {
-    if (!sessionRevalidation) return null;
+    if (!options.sessionRevalidation) return null;
     if (!token) {
       channel.close(1011, 'session token missing');
       try {
@@ -663,7 +651,10 @@ export function registerCollaborationWebSockets(
     }
     const watch = new SessionWatch(
       token,
-      sessionRevalidation,
+      {
+        ...options.sessionRevalidation,
+        validate: (value) => options.sessionRevalidation!.validate(value, contextId)
+      },
       (code, reason) => channel.close(code, reason),
       (name, message) =>
         monitor.record({
@@ -680,7 +671,7 @@ export function registerCollaborationWebSockets(
     watch.start();
     return watch;
   };
-  const identityActive = sessionRevalidation !== undefined;
+  const identityActive = options.sessionRevalidation !== undefined;
 
   app.addHook('preClose', async () => {
     for (const channel of live) channel.close(1001, 'server shutdown');
@@ -691,6 +682,12 @@ export function registerCollaborationWebSockets(
     if (!/^\d{1,10}$/.test(raw)) return null;
     return Number(raw);
   };
+
+  // Event cursors are WIRE-space (the frozen legacy line numbers from 1;
+  // compat.events renumbers translated session events +1 onto it and widens a
+  // fresh cursor of 0 to "from the beginning"), so the client's afterSequence
+  // passes straight through to the translation — whichever disposition minted
+  // the frames, the cursor the client sends back is on the same ruler.
 
   // --- Collaboration Channel: server-push-only event frames ---------------
 
@@ -707,10 +704,21 @@ export function registerCollaborationWebSockets(
     }
     // Read-only push still stops for revoked sessions: the background watch
     // closes idle sockets within the revalidation window.
-    if (identityActive && startSessionWatch(channel, request.raw.sessionToken) === null) return;
+    if (
+      identityActive &&
+      startSessionWatch(
+        channel,
+        request.raw.sessionToken,
+        request.raw.sessionPrincipal?.user.id
+      ) === null
+    )
+      return;
     void (async () => {
-      const record = await service.getCollaboration(collaborationId);
-      if (!record) {
+      const resolved = await resolveHandle(
+        request.raw.sessionPrincipal?.user.tenantId ?? null,
+        collaborationId
+      );
+      if (!resolved || !(await canRead(request.raw, collaborationId, resolved))) {
         channel.close(1008, 'collaboration not found');
         return;
       }
@@ -719,23 +727,37 @@ export function registerCollaborationWebSockets(
       // mid-setup seals the set, so the continuation below cannot leave a
       // late tail subscribed after the connection is already gone.
       channel.onClose(() => subscriptions.clear());
-      const tail = tailEvents(service, collaborationId, afterSequence, (event) => {
-        // The legacy client drops any frame whose actor is absent.
-        channel.send(
-          JSON.stringify({
-            eventId: `${event.collaborationId}:${event.seq}`,
-            collaborationId: event.collaborationId,
-            sequence: event.seq,
-            type: event.type,
-            actor: { type: 'service', id: 'keeco' },
-            payload: event.payload,
-            occurredAt: event.occurredAt.toISOString()
-          })
-        );
+      // US08: the admission-time membership stamp; a later frame seeing a
+      // different stamp closes with 'membership changed' so the client
+      // re-syncs under the new policy instead of trusting the old view.
+      const admittedStamp = await membershipStamp(request.raw, collaborationId, resolved);
+      const tail = tailEvents(compat, resolved, afterSequence, (event) => {
+        channel.serialize(async () => {
+          if (!(await canRead(request.raw, collaborationId))) {
+            channel.close(1008, 'membership revoked');
+            return;
+          }
+          if ((await membershipStamp(request.raw, collaborationId)) !== admittedStamp) {
+            channel.close(1008, 'membership changed');
+            return;
+          }
+          // The legacy client drops any frame whose actor is absent.
+          channel.send(
+            JSON.stringify({
+              eventId: `${event.collaborationId}:${event.seq}`,
+              collaborationId: event.collaborationId,
+              sequence: event.seq,
+              type: event.type,
+              actor: event.actor,
+              payload: event.payload,
+              occurredAt: event.occurredAt.toISOString()
+            })
+          );
+        });
       });
       if (!subscriptions.add(collaborationId, tail.unsubscribe)) {
-        // The socket died while getCollaboration was in flight; unwind the
-        // tail this handler created instead of leaking it.
+        // The socket died while the handle was resolving; unwind the tail
+        // this handler created instead of leaking it.
         tail.unsubscribe();
         return;
       }
@@ -755,13 +777,18 @@ export function registerCollaborationWebSockets(
       return;
     }
     // Verified at upgrade by the arbiter when identity is active; the trusted
-    // local profile (no database) falls back to the legacy placeholder author.
+    // local profile falls back to the legacy placeholder author.
     const principal = request.raw.sessionPrincipal;
     const actorId = principal?.user.id ?? 'legacy-web';
+    const connectionTenantId = principal?.user.tenantId ?? null;
     // Connection-lifetime revocation: null on trusted-local connections, which
     // keep the legacy ungated semantics with no timers and no checks. With
     // identity active, null means the connection was rejected (closed 1011).
-    const sessionWatch = startSessionWatch(channel, request.raw.sessionToken);
+    const sessionWatch = startSessionWatch(
+      channel,
+      request.raw.sessionToken,
+      request.raw.sessionPrincipal?.user.id
+    );
     if (identityActive && sessionWatch === null) return;
 
     /**
@@ -774,23 +801,37 @@ export function registerCollaborationWebSockets(
       return fresh && channel.isOpen;
     };
     /**
-     * Role gate (S2), same matrix as the REST collaboration routes. With a
-     * verified session the command actor must be a member whose role admits
-     * the action; trusted-local connections (no identity) stay ungated.
+     * Role gate (S2), same matrix as the compat REST routes. With a
+     * verified session the command actor must be an active member whose
+     * role admits the action; trusted-local connections (no identity) stay
+     * ungated.
      */
     const gateAction = async (
-      collaborationId: string,
-      action: CollaborationAction
+      resolved: LegacyCollaborationHandle,
+      action: LegacyCollaborationAction
     ): Promise<string | null> => {
       if (!principal) return null;
-      const member = await service.membership(collaborationId, 'human', actorId);
-      if (!member) return 'not a participant of this collaboration';
-      if (!roleAllowed(member.role, action)) return `role ${member.role} may not perform ${action}`;
+      const workspace =
+        resolved.disposition === 'translated'
+          ? resolved.session.workspaceId
+          : resolved.historical.workspaceId;
+      if (workspace !== workspaceId) return 'not a participant of this collaboration';
+      const member = await compat.membershipOf(resolved, 'human', actorId);
+      if (!member || member.status !== 'active') return 'not a participant of this collaboration';
+      if (!legacyRoleAllowed(member.role, action))
+        return `role ${member.role} may not perform ${action}`;
       return null;
     };
 
     const subscriptions = new SubscriptionSet(MAX_SUBSCRIPTIONS);
-    const seenCommands = new Set<string>();
+    const seenCommands = new Map<
+      string,
+      {
+        signature: string;
+        state: 'pending' | 'accepted' | 'rejected';
+        accepted: RuntimeEnvelope | null;
+      }
+    >();
     const seenOrder: string[] = [];
     let lastSequence = 0;
 
@@ -802,19 +843,27 @@ export function registerCollaborationWebSockets(
      * subscription ack can never overtake the backlog it acknowledges —
      * the legacy client advances its cursor per event, not per ack.
      */
-    const ack = (command: RuntimeEnvelope, payload: unknown): void => {
+    const ack = (command: RuntimeEnvelope, payload: unknown, runId?: string): void => {
+      const response: RuntimeEnvelope = {
+        version: 1,
+        kind: 'ack',
+        type: 'command.accepted',
+        id: newEntityId(),
+        scope: command.scope,
+        ...(command.collaborationId ? { collaborationId: command.collaborationId } : {}),
+        ...(runId ? { runId } : {}),
+        correlationId: command.id,
+        sentAt: nowIso(),
+        payload
+      };
+      const seen = seenCommands.get(command.id);
+      if (seen) {
+        seen.state = 'accepted';
+        if (command.type === 'run.start' || command.type === 'message.send')
+          seen.accepted = response;
+      }
       channel.serialize(async () => {
-        sendEnvelope({
-          version: 1,
-          kind: 'ack',
-          type: 'command.accepted',
-          id: `ack_${randomUUID()}`,
-          scope: command.scope,
-          ...(command.collaborationId ? { collaborationId: command.collaborationId } : {}),
-          correlationId: command.id,
-          sentAt: nowIso(),
-          payload
-        });
+        sendEnvelope(response);
       });
     };
 
@@ -822,14 +871,19 @@ export function registerCollaborationWebSockets(
       command: RuntimeEnvelope | null,
       code: string,
       message: string,
-      retryable = false
+      retryable = false,
+      recordOutcome = true
     ): void => {
+      if (command && recordOutcome) {
+        const seen = seenCommands.get(command.id);
+        if (seen) seen.state = 'rejected';
+      }
       channel.serialize(async () => {
         sendEnvelope({
           version: 1,
           kind: 'error',
           type: 'command.rejected',
-          id: `err_${randomUUID()}`,
+          id: newEntityId(),
           scope: command?.scope ?? 'connection',
           ...(command?.collaborationId ? { collaborationId: command.collaborationId } : {}),
           ...(command ? { correlationId: command.id } : {}),
@@ -839,14 +893,22 @@ export function registerCollaborationWebSockets(
       });
     };
 
-    /** Emits one durable event as a legacy envelope, run view embedded. */
-    const forwardEvent = async (event: CollaborationEventRow): Promise<void> => {
+    /** Emits one translated event as a legacy envelope, run view embedded. */
+    const forwardEvent = async (
+      resolved: LegacyCollaborationHandle,
+      event: LegacyCollaborationEvent,
+      replayRunViews?: Map<string, Promise<Record<string, unknown> | null>>
+    ): Promise<void> => {
       const payload: Record<string, unknown> = { ...event.payload };
       const runId = text(payload['runId']);
       if (runId) {
-        const run = await service.getOuterRun(runId);
-        if (run && run.collaborationId === event.collaborationId)
-          payload['run'] = toLegacyRunView(run);
+        let projected = replayRunViews?.get(runId);
+        if (!projected) {
+          projected = compat.runView(resolved, runId);
+          replayRunViews?.set(runId, projected);
+        }
+        const runView = await projected;
+        if (runView) payload['run'] = runView;
       }
       const sent = sendEnvelope({
         version: 1,
@@ -871,7 +933,7 @@ export function registerCollaborationWebSockets(
           version: 1,
           kind: 'event',
           type: 'replay.completed',
-          id: `rpc_${randomUUID()}`,
+          id: newEntityId(),
           scope: 'connection',
           sentAt: nowIso(),
           payload: { lastSequence }
@@ -884,30 +946,44 @@ export function registerCollaborationWebSockets(
       collaborationId: string,
       afterSequence: number
     ): Promise<'ok' | 'missing' | 'limit'> => {
-      const record = await service.getCollaboration(collaborationId);
-      if (!record) return 'missing';
-      const emit = (row: CollaborationEventRow): void => channel.serialize(() => forwardEvent(row));
+      const resolved = await resolveHandle(connectionTenantId, collaborationId);
+      if (!resolved || !(await canRead(request.raw, collaborationId, resolved))) return 'missing';
+      // A historical replay projects the current durable run view, not an
+      // event-time snapshot. Reuse that view for repeated events of one run;
+      // live events bypass the cache so subsequent state transitions stay fresh.
+      const replayRunViews = new Map<string, Promise<Record<string, unknown> | null>>();
+      const emit = (event: LegacyCollaborationEvent, replay: boolean): void =>
+        channel.serialize(async () => {
+          if (!(await canRead(request.raw, collaborationId))) {
+            subscriptions.remove(collaborationId);
+            return;
+          }
+          await forwardEvent(resolved, event, replay ? replayRunViews : undefined);
+        });
       if (!subscriptions.has(collaborationId)) {
-        const tail = tailEvents(service, collaborationId, afterSequence, emit);
+        const tail = tailEvents(compat, resolved, afterSequence, emit);
         if (!subscriptions.add(collaborationId, tail.unsubscribe)) {
           tail.unsubscribe();
           return 'limit';
         }
-        return (await tail.started) ? 'ok' : 'missing';
+        const started = await tail.started;
+        channel.serialize(async () => replayRunViews.clear());
+        return started ? 'ok' : 'missing';
       }
       // Already tailing: this requester only needs its own backlog replay;
       // the client drops rows at or below its own cursor.
       let cursor = afterSequence;
       for (;;) {
-        const page = await service.listEvents(collaborationId, cursor, REPLAY_PAGE);
+        const page = await compat.events(resolved, { after: cursor, limit: REPLAY_PAGE });
         for (const event of page.events) {
           if (event.seq > cursor) {
-            emit(event);
+            emit(event, true);
             cursor = event.seq;
           }
         }
         if (page.events.length < REPLAY_PAGE) break;
       }
+      channel.serialize(async () => replayRunViews.clear());
       return 'ok';
     };
 
@@ -919,6 +995,57 @@ export function registerCollaborationWebSockets(
      * dispatch/convergence pass, so overlapping kicks never stack (R09).
      */
     const kick = (): void => kickExecution();
+
+    /**
+     * The unified admission receipt in the legacy input-receipt shape the
+     * unchanged client accepts for message.send (`collaborationInputReceipt`:
+     * accepted/collaborationId/inputId/messageId/requestedMode∈{steer,queue,
+     * auto}/delivery∈{next_step,next_turn}/status∈{pending,applied,promoted}/
+     * sourceRunId all mandatory). The retired outer-run ladder contributed
+     * the source run fact; at admission time the input is its own source of
+     * record (residual fidelity note).
+     */
+    const admissionReceipt = (
+      collaborationId: string,
+      inputId: string,
+      created: boolean,
+      requestedMode: 'queue' | 'auto',
+      clientMessageId?: string
+    ): Record<string, unknown> => ({
+      accepted: true,
+      created,
+      collaborationId,
+      inputId,
+      messageId: inputId,
+      ...(clientMessageId ? { clientMessageId } : {}),
+      requestedMode,
+      delivery: 'next_turn',
+      status: 'applied',
+      sourceRunId: inputId,
+      createdAt: nowIso()
+    });
+
+    /**
+     * run.start keeps the legacy run-snapshot ack where the ledger already
+     * holds the run the admission input created (the pump claims it within
+     * the bounded window); otherwise the caller falls back to the receipt.
+     * The session's latest run is the honest candidate — the input was just
+     * admitted, and runs list in created_at order.
+     */
+    const awaitAdmittedRun = async (
+      resolved: LegacyCollaborationHandle
+    ): Promise<{ id: string; view: Record<string, unknown> } | null> => {
+      for (let round = 0; round < RUN_ACK_WAIT_ROUNDS; round += 1) {
+        const records = await compat.runRecords(resolved);
+        const latest = records.at(-1);
+        if (latest) {
+          const view = await compat.runView(resolved, latest.id);
+          if (view) return { id: latest.id, view };
+        }
+        await new Promise((resolve) => setTimeout(resolve, RUN_ACK_WAIT_STEP_MS));
+      }
+      return null;
+    };
 
     async function handleCommand(raw: string): Promise<void> {
       let parsed: unknown;
@@ -937,7 +1064,7 @@ export function registerCollaborationWebSockets(
         return;
       }
       const scope = text(envelope['scope']) === 'collaboration' ? 'collaboration' : 'connection';
-      const collaborationId = text(envelope['collaborationId']).trim();
+      let collaborationId = text(envelope['collaborationId']).trim();
       const command: RuntimeEnvelope = {
         version: 1,
         kind: 'command',
@@ -948,15 +1075,39 @@ export function registerCollaborationWebSockets(
         sentAt: nowIso(),
         payload: envelope['payload']
       };
-      if (seenCommands.has(id)) {
-        rejectCommand(command, 'command_id_conflict', 'command id reused within this connection');
-        return;
-      }
-      seenCommands.add(id);
-      seenOrder.push(id);
-      if (seenOrder.length > SEEN_COMMANDS_LIMIT) {
-        const evicted = seenOrder.shift();
-        if (evicted) seenCommands.delete(evicted);
+      // The unchanged client reuses requestKey as the transport ID when it
+      // retries an uncertain admission. Replay accepted run receipts, and
+      // permit an identical rejected request to be retried; never let a
+      // changed payload borrow the old command ID.
+      const signature = JSON.stringify([type, scope, collaborationId, envelope['payload']]);
+      const seen = seenCommands.get(id);
+      if (seen) {
+        if ((type !== 'run.start' && type !== 'message.send') || seen.signature !== signature) {
+          rejectCommand(
+            command,
+            'command_id_conflict',
+            'command id reused within this connection',
+            false,
+            false
+          );
+          return;
+        }
+        if (seen.state === 'accepted' && seen.accepted) {
+          const accepted = seen.accepted;
+          channel?.serialize(async () => {
+            sendEnvelope({ ...accepted, id: newEntityId(), sentAt: nowIso() });
+          });
+          return;
+        }
+        if (seen.state === 'pending') return;
+        seen.state = 'pending';
+      } else {
+        seenCommands.set(id, { signature, state: 'pending', accepted: null });
+        seenOrder.push(id);
+        if (seenOrder.length > SEEN_COMMANDS_LIMIT) {
+          const evicted = seenOrder.shift();
+          if (evicted) seenCommands.delete(evicted);
+        }
       }
 
       // Pre-command session gate (P01): a revoked, expired or disabled
@@ -978,7 +1129,7 @@ export function registerCollaborationWebSockets(
           version: 1,
           kind: 'event',
           type: 'replay.started',
-          id: `rps_${randomUUID()}`,
+          id: newEntityId(),
           scope: 'connection',
           sentAt: nowIso(),
           payload: { count: subs.length }
@@ -1020,15 +1171,6 @@ export function registerCollaborationWebSockets(
       }
 
       if (type === 'run.start' || type === 'message.send') {
-        if (!collaborationId) {
-          rejectCommand(command, 'command_invalid', 'collaboration scope required');
-          return;
-        }
-        const deniedSubmit = await gateAction(collaborationId, 'run.submit');
-        if (deniedSubmit) {
-          rejectCommand(command, 'forbidden', deniedSubmit);
-          return;
-        }
         const input = asRecord(payload['input']);
         const prompt = text(input['text']).trim();
         if (!prompt || Array.from(prompt).length > PROMPT_MAX_CHARS) {
@@ -1039,81 +1181,113 @@ export function registerCollaborationWebSockets(
           );
           return;
         }
-        // message.send during a waiting_input run answers it instead of
-        // opening a second task — that is the only steering our model defines.
-        if (type === 'message.send') {
-          const active = await service.listOuterRuns(collaborationId, 32);
-          const waiting = active.find((run) => run.status === 'waiting_input');
-          if (waiting) {
-            const answered = await service.submitInput(waiting.id, {
-              authorId: actorId,
-              answer: prompt
-            });
-            if (answered.outcome === 'accepted') {
-              kick();
-              const inputId = `in_${answered.run.id}:a${answered.run.attemptCount}`;
-              ack(command, {
-                accepted: true,
-                created: true,
-                collaborationId,
-                inputId,
-                messageId: inputId,
-                requestedMode: 'queue',
-                delivery: 'next_turn',
-                status: 'applied',
-                sourceRunId: answered.run.id
-              });
-              return;
-            }
-          }
-        }
-        const agentIdsRaw = payload['agentIds'];
-        const agentIds = Array.isArray(agentIdsRaw)
-          ? agentIdsRaw.map((value) => text(value).trim()).filter(Boolean)
-          : undefined;
-        const requestKey = text(payload['requestKey']).trim() || id;
-        // E01: WS run.start derives the outer principal from the
-        // upgrade-arbitrated session on the socket — a claimed identity in
-        // the command payload is never consulted.
-        const submitted = await service.submitRun({
-          collaborationId,
-          requestKey,
-          prompt,
-          ...(agentIds ? { agents: agentIds } : {}),
-          ...(principal
-            ? {
-                principal: {
-                  subjectKind: 'user' as const,
-                  subjectId: principal.user.id,
-                  source: 'ws-session'
-                }
-              }
-            : {})
-        });
-        if (submitted.outcome === 'conflict') {
+        // Retired outer-face negotiation refuses honestly when PRESENT —
+        // silently dropping a Document grant or plugin selection would ack a
+        // submission that does not do what the client selected.
+        if (input['grants'] !== undefined || payload['grants'] !== undefined) {
           rejectCommand(
             command,
-            'request_conflict',
-            'request key already used with a different prompt'
+            'office_grant_retired',
+            'Document grants retired with the collaboration aggregate; the unified execution surface binds documents'
           );
           return;
         }
-        if (submitted.outcome === 'rejected-agents') {
+        if (payload['plugins'] !== undefined || payload['capabilityMode'] !== undefined) {
           rejectCommand(
             command,
-            'command_invalid',
-            'agentIds must list 2–8 unique agent ids when present'
+            'plugin_selection_retired',
+            'plugin selection retired with the collaboration aggregate; capabilities bind through the unified execution surface'
           );
+          return;
+        }
+        if (payload['planRef'] !== undefined) {
+          rejectCommand(
+            command,
+            'plan_surface_retired',
+            'entry plans retired with the collaboration aggregate'
+          );
+          return;
+        }
+        // Agent selections and model/permission/context/runtime preferences
+        // retire with the outer face: schema-accepted then dropped (the v1
+        // REST face's recorded precedent — residual fidelity note).
+        const requestKey = text(payload['requestKey']).trim() || id;
+        if (!collaborationId) {
+          // The unchanged frontend opens a new workspace with message.send;
+          // run.start and message.send share the same session-bound,
+          // idempotent first-turn admission. The deterministic legacy dedup
+          // alias makes a retried first turn converge on ONE session.
+          const identity = principal
+            ? `${principal.user.tenantId}:${principal.user.id}`
+            : `trusted-local:${actorId}`;
+          const characters = Array.from(prompt);
+          const title = characters.length > 42 ? `${characters.slice(0, 42).join('')}…` : prompt;
+          const minted = await compat.mintImplicit({
+            tenantId: principal?.user.tenantId ?? tenantId,
+            workspaceId,
+            ownerId: actorId,
+            identityKey: identity,
+            requestKey,
+            title
+          });
+          collaborationId = minted.handle;
+          command.collaborationId = collaborationId;
+        }
+        const resolved = await resolveHandle(connectionTenantId, collaborationId);
+        if (!resolved) {
+          rejectCommand(command, 'collaboration_not_found', 'no such collaboration');
+          return;
+        }
+        const deniedSubmit = await gateAction(resolved, 'run.submit');
+        if (deniedSubmit) {
+          rejectCommand(command, 'forbidden', deniedSubmit);
+          return;
+        }
+        // Unified admission represents the submitting user: an authenticated
+        // principal (already membership-gated by gateAction above) by their
+        // own id, the trusted-local placeholder by the session OWNER — the
+        // S03 membership gate admits roster principals only, and 'legacy-web'
+        // is never on one. Readonly handles retire inside submitRun before
+        // any admission, so their actor stays the untranslated id.
+        const submitted = await compat.submitRun(resolved, {
+          requestKey,
+          prompt,
+          actorId:
+            principal || resolved.disposition !== 'translated' ? actorId : resolved.session.ownerId
+        });
+        if (submitted.outcome === 'retired') {
+          rejectCommand(
+            command,
+            'collaboration_retired',
+            'the historical collaboration is read-only; the outer run ladder retired'
+          );
+          return;
+        }
+        if (submitted.outcome === 'refused') {
+          rejectCommand(command, submitted.code, 'admission refused');
           return;
         }
         kick();
-        // The run snapshot in the ack primes the legacy client immediately;
-        // durable events carry further transitions.
-        ack(command, {
-          collaborationId,
-          runId: submitted.run.id,
-          run: toLegacyRunView(submitted.run)
-        });
+        // The legacy run.start ack primes the client's run snapshot; when the
+        // ledger run is claimable within the bounded window, project it,
+        // otherwise the honest admission receipt (live pages take the
+        // message.send path, which accepts the receipt directly).
+        if (type === 'run.start') {
+          const admitted = await awaitAdmittedRun(resolved);
+          if (admitted) {
+            ack(command, { collaborationId, runId: admitted.id, run: admitted.view }, admitted.id);
+            return;
+          }
+        }
+        ack(
+          command,
+          admissionReceipt(
+            collaborationId,
+            submitted.inputId,
+            submitted.outcome === 'submitted',
+            'queue'
+          )
+        );
         return;
       }
 
@@ -1124,42 +1298,228 @@ export function registerCollaborationWebSockets(
           rejectCommand(command, 'command_invalid', 'collaboration and run scope required');
           return;
         }
-        const deniedCommand = await gateAction(collaborationId, 'run.command');
+        const resolved = await resolveHandle(connectionTenantId, collaborationId);
+        if (!resolved) {
+          rejectCommand(command, 'collaboration_not_found', 'no such collaboration');
+          return;
+        }
+        const deniedCommand = await gateAction(resolved, 'run.command');
         if (deniedCommand) {
           rejectCommand(command, 'forbidden', deniedCommand);
           return;
         }
-        const existing = await service.getOuterRun(runId);
-        if (!existing || existing.collaborationId !== collaborationId) {
+        const existing = await compat.runRecord(resolved, runId);
+        if (!existing) {
           rejectCommand(command, 'run_not_found', 'no such run in this collaboration');
           return;
         }
-        const outcome = await service.command(runId, runCommand);
+        // cancel/interrupt/pause converge on the unified STOP semantics;
+        // resume/continue map 1:1; retry refuses (a fresh advance is the
+        // unified equivalent).
+        const outcome = await compat.command(resolved, { runId, command: runCommand, actorId });
+        if (outcome.outcome === 'retired') {
+          rejectCommand(
+            command,
+            'collaboration_retired',
+            'the historical collaboration is read-only; the outer run ladder retired'
+          );
+          return;
+        }
         if (outcome.outcome !== 'accepted') {
-          rejectCommand(command, outcome.reason, `run command ${runCommand} rejected`);
+          rejectCommand(command, outcome.code, `run command ${runCommand} rejected`);
           return;
         }
         kick();
-        const view = toLegacyRunView(outcome.run);
-        ack(command, {
-          collaborationId,
-          runId,
-          state: outcome.run.status,
-          presentation: view['presentation'],
-          run: view,
-          updatedAt: outcome.run.updatedAt.toISOString()
-        });
-        return;
-      }
-
-      if (UNSUPPORTED_COMMANDS.has(type)) {
-        rejectCommand(
+        const [after, view] = await Promise.all([
+          compat.runRecord(resolved, runId),
+          compat.runView(resolved, runId)
+        ]);
+        ack(
           command,
-          'command_unsupported',
-          'command recognized but not implemented by KeeCo yet'
+          {
+            collaborationId,
+            runId,
+            state: after?.status ?? existing.status,
+            presentation: view?.['presentation'],
+            run: view,
+            updatedAt: after?.updatedAt.toISOString() ?? nowIso()
+          },
+          runId
         );
         return;
       }
+
+      if (type === 'input.provide' || type === 'approval.decide') {
+        if (!collaborationId || !text(envelope['runId']).trim()) {
+          rejectCommand(command, 'command_invalid', 'collaboration and run scope required');
+          return;
+        }
+        const resolved = await resolveHandle(connectionTenantId, collaborationId);
+        if (!resolved) {
+          rejectCommand(command, 'collaboration_not_found', 'no such collaboration');
+          return;
+        }
+        const deniedInput = await gateAction(resolved, 'run.input');
+        if (deniedInput) {
+          rejectCommand(command, 'forbidden', deniedInput);
+          return;
+        }
+        // Retired: waiting-input/approval negotiation lived on the outer run
+        // ladder. Translated handles surface waits through the unified
+        // session interaction surface (their run views never project
+        // waiting); readonly rows are frozen — there is no run this command
+        // could answer.
+        rejectCommand(
+          command,
+          'interaction_surface_retired',
+          'waiting-input answers live on the unified session surface; the outer interaction ladder retired'
+        );
+        return;
+      }
+
+      if (type === 'input.append') {
+        if (!collaborationId) {
+          rejectCommand(command, 'command_invalid', 'collaboration scope required');
+          return;
+        }
+        const resolved = await resolveHandle(connectionTenantId, collaborationId);
+        if (!resolved) {
+          rejectCommand(command, 'collaboration_not_found', 'no such collaboration');
+          return;
+        }
+        const deniedAppend = await gateAction(resolved, 'run.input');
+        if (deniedAppend) {
+          rejectCommand(command, 'forbidden', deniedAppend);
+          return;
+        }
+        const mode = text(payload['mode']);
+        const source = text(payload['source']) || 'composer';
+        const clientMessageId = text(payload['clientMessageId']);
+        const appendInput = asRecord(payload['input']);
+        const appendText = text(appendInput['text']).trim();
+        if (
+          !['steer', 'queue', 'auto'].includes(mode) ||
+          !['composer', 'form', 'meeting_transcript', 'meeting_end'].includes(source) ||
+          !appendText ||
+          Array.from(appendText).length > PROMPT_MAX_CHARS ||
+          clientMessageId.length > 256
+        ) {
+          rejectCommand(command, 'collaboration_input_invalid', 'invalid input.append payload');
+          return;
+        }
+        if (appendInput['grants'] !== undefined || payload['grants'] !== undefined) {
+          rejectCommand(
+            command,
+            'office_grant_retired',
+            'Document grants retired with the collaboration aggregate; the unified execution surface binds documents'
+          );
+          return;
+        }
+        if (payload['plugins'] !== undefined || payload['capabilityMode'] !== undefined) {
+          rejectCommand(
+            command,
+            'plugin_selection_retired',
+            'plugin selection retired with the collaboration aggregate; capabilities bind through the unified execution surface'
+          );
+          return;
+        }
+        if (mode === 'steer') {
+          // Steering is defined exactly for a durably waiting outer run; the
+          // waiting ladder retired and the unified admission surface owns
+          // steering decisions now.
+          rejectCommand(
+            command,
+            'steer_retired',
+            'mid-flight steering is owned by the unified admission surface; the outer waiting ladder retired'
+          );
+          return;
+        }
+        // queue/auto with the waiting ladder retired promotes the input
+        // through admission — the same honest path as message.send.
+        const deniedSubmit = await gateAction(resolved, 'run.submit');
+        if (deniedSubmit) {
+          rejectCommand(command, 'forbidden', deniedSubmit);
+          return;
+        }
+        const requestKey = clientMessageId || id;
+        const submitted = await compat.submitRun(resolved, {
+          requestKey,
+          prompt: appendText,
+          // Same representation rule as run.start: authenticated principals by
+          // id, trusted-local by the session owner (S03 roster gate); readonly
+          // handles retire inside submitRun before any admission.
+          actorId:
+            principal || resolved.disposition !== 'translated' ? actorId : resolved.session.ownerId,
+          // Mode-faithful semantics: auto keeps the mainline-advance meaning
+          // (idle → scheduled, busy → queued); an explicit queue append stays
+          // queued for the scheduler, never an eager run intent.
+          kind: mode === 'auto' ? 'advance' : 'queue'
+        });
+        if (submitted.outcome === 'retired') {
+          rejectCommand(
+            command,
+            'collaboration_retired',
+            'the historical collaboration is read-only; the outer run ladder retired'
+          );
+          return;
+        }
+        if (submitted.outcome === 'refused') {
+          rejectCommand(command, submitted.code, 'admission refused');
+          return;
+        }
+        kick();
+        ack(
+          command,
+          admissionReceipt(
+            collaborationId,
+            submitted.inputId,
+            submitted.outcome === 'submitted',
+            mode === 'auto' ? 'auto' : 'queue',
+            clientMessageId || undefined
+          )
+        );
+        return;
+      }
+
+      if (type === 'plan.draft' || type === 'plan.get' || type === 'plan.confirm') {
+        if (!collaborationId) {
+          rejectCommand(command, 'command_invalid', 'collaboration scope required');
+          return;
+        }
+        // Entry plans retired with the outer aggregate: capability binding is
+        // sealed by the unified execution surface, not negotiated per run.
+        rejectCommand(
+          command,
+          'plan_surface_retired',
+          'entry plans retired with the collaboration aggregate; capabilities bind through the unified execution surface'
+        );
+        return;
+      }
+
+      if (type === 'context.compact') {
+        if (!collaborationId) {
+          rejectCommand(command, 'command_invalid', 'collaboration scope required');
+          return;
+        }
+        const resolved = await resolveHandle(connectionTenantId, collaborationId);
+        if (!resolved) {
+          rejectCommand(command, 'collaboration_not_found', 'no such collaboration');
+          return;
+        }
+        const deniedCompact = await gateAction(resolved, 'run.command');
+        if (deniedCompact) {
+          rejectCommand(command, 'forbidden', deniedCompact);
+          return;
+        }
+        // Context compaction is owned by the unified session memory surface.
+        rejectCommand(
+          command,
+          'context_compact_retired',
+          'context compaction is owned by the unified session memory surface'
+        );
+        return;
+      }
+
       rejectCommand(command, 'command_unknown', `unknown command type ${type}`);
     }
 
@@ -1199,11 +1559,11 @@ export function registerCollaborationWebSockets(
       version: 1,
       kind: 'event',
       type: 'connection.ready',
-      id: `ready_${randomUUID()}`,
+      id: newEntityId(),
       scope: 'connection',
       sentAt: nowIso(),
       payload: {
-        connectionId: `conn_${randomUUID()}`,
+        connectionId: newEntityId(),
         protocol: RUNTIME_PROTOCOL,
         heartbeatSeconds: 20
       }

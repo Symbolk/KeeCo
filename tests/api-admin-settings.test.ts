@@ -1,0 +1,440 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import Fastify, { type FastifyInstance } from 'fastify';
+import type { Pool } from 'pg';
+import { loadConfig } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
+import { IdentityService, LoginThrottle, PgIdentityStore } from '@keeco/identity';
+import { SecretsBox } from '@keeco/secrets';
+import { registerAdminRoutes } from '../apps/api/src/admin-surfaces.js';
+import { registerLoginHostRoutes } from '../apps/api/src/login-hosts.js';
+import { registerEnterpriseAuthRoutes } from '../apps/api/src/enterprise-auth.js';
+
+/**
+ * Admin + settings surfaces against real PostgreSQL: the user lifecycle
+ * (create → suspend → restore → reset → soft-delete, proven through the
+ * list), team CRUD with membership, the quota/billing/audit/login-events/
+ * protocol-specs surfaces, login-host CRUD with sealed SMTP password and
+ * per-host OAuth configuration, and tenant SSO settings with sealed client
+ * secrets. Live-stack verification of the same contract lives in
+ * scripts/acceptance/p19-live-batch10-admin-settings.mjs.
+ */
+
+const cleanup: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  for (const close of cleanup.splice(0).reverse()) await close();
+});
+
+const databaseConfig = resolve('.local/test-database.yaml');
+const describePg = existsSync(databaseConfig) ? describe : describe.skip;
+
+async function makeApp(pool: Pool): Promise<FastifyInstance> {
+  const app = Fastify({ logger: false });
+  const identity = new IdentityService({
+    store: new PgIdentityStore(pool),
+    tenantId: 'local',
+    sessionTtlMs: 60_000,
+    rememberMeTtlMs: 120_000,
+    throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 1000 })
+  });
+  const box = new SecretsBox({ allowDevFallback: true });
+  const options = {
+    pool,
+    secrets: box,
+    identity,
+    authorize: async () => true,
+    resolveActor: () => ({ tenantId: 'local', userId: 'usr-admin-settings-test' })
+  };
+  registerAdminRoutes(app, options);
+  registerLoginHostRoutes(app, options);
+  registerEnterpriseAuthRoutes(app, options);
+  cleanup.push(() => app.close());
+  await app.ready();
+  return app;
+}
+
+describePg('admin + settings surfaces (PostgreSQL)', () => {
+  it('serves the user lifecycle and utility surfaces', async () => {
+    const fileConfig = await loadConfig(databaseConfig);
+    if (!fileConfig.database) throw new Error('Integration database is not configured');
+    const pool: Pool = createPool(fileConfig.database, () => {});
+    cleanup.push(() => pool.end());
+    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+    const app = await makeApp(pool);
+    const runId = randomBytes(4).toString('hex');
+    const email = `it-admin-${runId}@keeco.local`;
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/users',
+      payload: { email, displayName: 'IT Admin', password: 'it-password-123' }
+    });
+    expect(created.statusCode).toBe(201);
+    const userId = created.json().id as string;
+    expect(created.json()).toMatchObject({ email, status: 'active' });
+
+    const statusThrough = async (action: string, expected: string): Promise<void> => {
+      const changed = await app.inject({
+        method: 'POST',
+        url: `/api/v1/users/${action}?id=${userId}`
+      });
+      expect(changed.statusCode).toBe(200);
+      expect(changed.json().status).toBe(expected);
+      const listed = await app.inject({ url: '/api/v1/users' });
+      expect(listed.statusCode).toBe(200);
+      const row = (listed.json().data as { id: string; status: string }[]).find(
+        (u) => u.id === userId
+      );
+      expect(row?.status).toBe(expected);
+    };
+    await statusThrough('suspend', 'suspended');
+    await statusThrough('restore', 'active');
+
+    const reset = await app.inject({
+      method: 'POST',
+      url: '/api/v1/users/reset-password',
+      payload: { id: userId, password: 'it-rotated-123' }
+    });
+    expect(reset.statusCode).toBe(200);
+    expect(reset.json().status).toBe('password_reset');
+
+    const duplicate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/users',
+      payload: { email, displayName: 'dup', password: 'it-password-123' }
+    });
+    expect(duplicate.statusCode).toBe(400);
+
+    await statusThrough('delete', 'deleted');
+
+    const imported = await app.inject({ method: 'POST', url: '/api/v1/users/import', payload: {} });
+    expect(imported.statusCode).toBe(200);
+    expect(imported.json()).toMatchObject({ imported: 0, skipped: 0, issues: [] });
+
+    for (const url of ['/api/v1/users/delivery', '/api/v1/users/external-identities']) {
+      const read = await app.inject({ url });
+      expect(read.statusCode).toBe(200);
+      expect(Array.isArray(read.json().data)).toBe(true);
+    }
+    const cleared = await app.inject({
+      method: 'POST',
+      url: '/api/v1/users/clear-login-failures',
+      payload: {}
+    });
+    expect(cleared.json()).toMatchObject({ status: 'cleared' });
+    const impact = await app.inject({ url: '/api/v1/users/deactivation-impact' });
+    expect(impact.statusCode).toBe(200);
+    expect(impact.json()).toMatchObject({
+      teams: 0,
+      workflows: 0,
+      collaborations: 0,
+      documents: 0
+    });
+    const extDelete = await app.inject({
+      method: 'POST',
+      url: '/api/v1/users/external-identities/delete',
+      payload: { id: `ext_absent_${runId}` }
+    });
+    expect(extDelete.json()).toMatchObject({ status: 'deleted' });
+  });
+
+  it('serves team CRUD with membership and the quota/billing/audit surfaces', async () => {
+    const fileConfig = await loadConfig(databaseConfig);
+    if (!fileConfig.database) throw new Error('Integration database is not configured');
+    const pool: Pool = createPool(fileConfig.database, () => {});
+    cleanup.push(() => pool.end());
+    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+    const app = await makeApp(pool);
+    const runId = randomBytes(4).toString('hex');
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/teams',
+      payload: { name: `it-team-${runId}`, description: 'it' }
+    });
+    expect(created.statusCode).toBe(201);
+    const teamId = created.json().id as string;
+    expect(created.json().name).toBe(`it-team-${runId}`);
+
+    expect(
+      (await app.inject({ method: 'POST', url: '/api/v1/teams', payload: { name: '' } })).statusCode
+    ).toBe(400);
+
+    const listed = await app.inject({ url: '/api/v1/teams' });
+    expect((listed.json().data as { id: string }[]).some((t) => t.id === teamId)).toBe(true);
+
+    const updated = await app.inject({
+      method: 'POST',
+      url: '/api/v1/teams/update',
+      payload: { id: teamId, name: `it-team-${runId}-renamed` }
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json().name).toBe(`it-team-${runId}-renamed`);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/v1/teams/update',
+          payload: { id: 'team_absent_it', name: 'x' }
+        })
+      ).statusCode
+    ).toBe(404);
+
+    const member = await app.inject({
+      method: 'POST',
+      url: '/api/v1/teams/members',
+      payload: { teamId, userId: 'usr-admin-settings-test', role: 'member' }
+    });
+    expect(member.statusCode).toBe(201);
+    const removed = await app.inject({
+      method: 'POST',
+      url: '/api/v1/teams/members/delete',
+      payload: { teamId, userId: 'usr-admin-settings-test' }
+    });
+    expect(removed.json()).toMatchObject({ status: 'removed', teamId });
+
+    expect(
+      (
+        await app.inject({ method: 'POST', url: '/api/v1/teams/delete', payload: { id: teamId } })
+      ).json()
+    ).toMatchObject({ status: 'deleted' });
+    expect(
+      (await app.inject({ method: 'POST', url: '/api/v1/teams/delete', payload: { id: teamId } }))
+        .statusCode
+    ).toBe(404);
+
+    for (const url of [
+      '/api/v1/quota',
+      '/api/v1/quota/risks',
+      '/api/v1/billing/exchange-rates',
+      '/api/v1/billing/calibrations',
+      '/api/v1/billing/provider-bills',
+      '/api/v1/audit',
+      '/api/center/v1/audit',
+      '/api/v1/login-events',
+      '/api/v1/protocol-specs'
+    ]) {
+      const read = await app.inject({ url });
+      expect(read.statusCode, url).toBe(200);
+      expect(Array.isArray(read.json().data), url).toBe(true);
+    }
+    for (const url of [
+      '/api/v1/quota/update',
+      '/api/v1/quota/actions',
+      '/api/v1/quota/usage/reset',
+      '/api/v1/billing/provider-bills'
+    ]) {
+      const accepted = await app.inject({ method: 'POST', url, payload: {} });
+      expect(accepted.statusCode, url).toBe(501);
+      expect(accepted.json().error.code, url).toBe('business_operation_not_implemented');
+    }
+    const synced = await app.inject({
+      method: 'POST',
+      url: '/api/v1/billing/exchange-rates/sync',
+      payload: {}
+    });
+    expect(synced.statusCode).toBe(501);
+    expect(synced.json().error.code).toBe('business_operation_not_implemented');
+    const policy = await app.inject({
+      method: 'POST',
+      url: '/api/v1/quota/policies/upsert',
+      payload: { subject: `it-${runId}`, limit: 7 }
+    });
+    expect(policy.json()).toMatchObject({ status: 'accepted' });
+  });
+
+  it('serves login-host CRUD with sealed secrets and per-host OAuth', async () => {
+    const fileConfig = await loadConfig(databaseConfig);
+    if (!fileConfig.database) throw new Error('Integration database is not configured');
+    const pool: Pool = createPool(fileConfig.database, () => {});
+    cleanup.push(() => pool.end());
+    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+    const app = await makeApp(pool);
+    const runId = randomBytes(4).toString('hex');
+    const hostname = `it-host-${runId}.keeco.test`;
+    const smtpPassword = 'it-smtp-secret-value';
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/center/v1/settings/login-hosts',
+      payload: {
+        hostname,
+        displayName: 'IT Host',
+        emailOtpEnabled: true,
+        smtpHost: 'smtp.keeco.test',
+        smtpPassword
+      }
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toMatchObject({
+      hostname,
+      displayName: 'IT Host',
+      emailOtpEnabled: true,
+      hasSmtpPassword: true
+    });
+    const hostId = created.json().id as string;
+    const preview = created.json().smtpPasswordPreview as string;
+    expect(typeof preview).toBe('string');
+    expect(preview.includes(smtpPassword)).toBe(false);
+
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/center/v1/settings/login-hosts',
+          payload: { hostname, displayName: 'dup' }
+        })
+      ).statusCode
+    ).toBe(409);
+
+    const listed = await app.inject({ url: '/api/center/v1/settings/login-hosts' });
+    expect((listed.json().items as { id: string }[]).some((h) => h.id === hostId)).toBe(true);
+
+    const detail = await app.inject({
+      url: `/api/center/v1/settings/login-hosts/detail?hostId=${hostId}`
+    });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json()).toMatchObject({ hostname, hasSmtpPassword: true });
+    expect(
+      (await app.inject({ url: '/api/center/v1/settings/login-hosts/detail' })).statusCode
+    ).toBe(400);
+    expect(
+      (
+        await app.inject({
+          url: '/api/center/v1/settings/login-hosts/detail?hostId=host_absent_it'
+        })
+      ).statusCode
+    ).toBe(404);
+
+    const updated = await app.inject({
+      method: 'POST',
+      url: `/api/center/v1/settings/login-hosts/update?hostId=${hostId}`,
+      payload: { displayName: 'IT Renamed', passwordEnabled: false }
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json()).toMatchObject({
+      displayName: 'IT Renamed',
+      passwordEnabled: false,
+      hostname
+    });
+
+    const oauthBefore = await app.inject({
+      url: `/api/center/v1/settings/login-hosts/oauth/detail?hostId=${hostId}&provider=feishu`
+    });
+    expect(oauthBefore.statusCode).toBe(200);
+    expect(oauthBefore.json()).toMatchObject({
+      provider: 'feishu',
+      enabled: false,
+      hasClientSecret: false
+    });
+    expect(
+      (await app.inject({ url: '/api/center/v1/settings/login-hosts/oauth/detail' })).statusCode
+    ).toBe(400);
+
+    const oauthSecret = 'it-oauth-client-secret';
+    const oauthUpdated = await app.inject({
+      method: 'POST',
+      url: `/api/center/v1/settings/login-hosts/oauth/update?hostId=${hostId}&provider=feishu`,
+      payload: { enabled: true, clientId: `cli_${runId}`, clientSecret: oauthSecret }
+    });
+    expect(oauthUpdated.statusCode).toBe(200);
+    expect(oauthUpdated.json()).toMatchObject({
+      enabled: true,
+      clientId: `cli_${runId}`,
+      hasClientSecret: true
+    });
+    expect((oauthUpdated.json().clientSecretPreview as string).includes(oauthSecret)).toBe(false);
+    const oauthReadBack = await app.inject({
+      url: `/api/center/v1/settings/login-hosts/oauth/detail?hostId=${hostId}&provider=feishu`
+    });
+    expect(oauthReadBack.json()).toMatchObject({ clientId: `cli_${runId}` });
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/center/v1/settings/login-hosts/oauth/update?hostId=host_absent_it&provider=feishu',
+          payload: { enabled: true }
+        })
+      ).statusCode
+    ).toBe(404);
+  });
+
+  it('serves tenant SSO settings with sealed secrets and the platform Feishu surface', async () => {
+    const fileConfig = await loadConfig(databaseConfig);
+    if (!fileConfig.database) throw new Error('Integration database is not configured');
+    const pool: Pool = createPool(fileConfig.database, () => {});
+    cleanup.push(() => pool.end());
+    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+    const app = await makeApp(pool);
+    const runId = randomBytes(4).toString('hex');
+
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/v1/settings/enterprise-auth/update?provider=notaprovider',
+          payload: { enabled: true }
+        })
+      ).statusCode
+    ).toBe(400);
+
+    const oidcSecret = 'it-oidc-super-secret';
+    const updated = await app.inject({
+      method: 'POST',
+      url: '/api/v1/settings/enterprise-auth/update?provider=oidc',
+      payload: { enabled: true, clientId: `oidc_${runId}`, clientSecret: oidcSecret }
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json()).toMatchObject({
+      provider: 'oidc',
+      enabled: true,
+      clientId: `oidc_${runId}`,
+      hasClientSecret: true
+    });
+    expect((updated.json().clientSecretPreview as string).includes(oidcSecret)).toBe(false);
+
+    const listed = await app.inject({ url: '/api/v1/settings/enterprise-auth' });
+    expect(
+      (listed.json().data as { provider: string; enabled: boolean }[]).some(
+        (s) => s.provider === 'oidc' && s.enabled
+      )
+    ).toBe(true);
+
+    const disabled = await app.inject({
+      method: 'POST',
+      url: '/api/v1/settings/enterprise-auth/disable?provider=oidc',
+      payload: {}
+    });
+    expect(disabled.statusCode).toBe(200);
+    expect(disabled.json().enabled).toBe(false);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/v1/settings/enterprise-auth/disable?provider=saml',
+          payload: {}
+        })
+      ).statusCode
+    ).toBe(404);
+
+    const feishuRead = await app.inject({ url: '/api/center/v1/settings/enterprise-auth/feishu' });
+    expect(feishuRead.statusCode).toBe(200);
+    expect(feishuRead.json()).toMatchObject({ hostId: 'local', provider: 'feishu' });
+
+    const feishuSecret = 'it-platform-feishu-secret';
+    const feishuUpdated = await app.inject({
+      method: 'POST',
+      url: '/api/center/v1/settings/enterprise-auth/feishu/update',
+      payload: { enabled: true, clientId: `feishu_${runId}`, clientSecret: feishuSecret }
+    });
+    expect(feishuUpdated.statusCode).toBe(200);
+    expect(feishuUpdated.json()).toMatchObject({
+      enabled: true,
+      clientId: `feishu_${runId}`,
+      hasClientSecret: true
+    });
+    expect((feishuUpdated.json().clientSecretPreview as string).includes(feishuSecret)).toBe(false);
+  });
+});

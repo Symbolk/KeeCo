@@ -17,10 +17,11 @@ function getRule(selector: string) {
 }
 
 describe('AgentMessageContent wrapping', () => {
-  it('wraps message prose, code and tables instead of adding a horizontal scrollbar', () => {
+  it('wraps prose and code while letting wide tables scroll locally', () => {
     const contentRule = getRule('.agent-message-content');
     const codePreRule = getRule('.agent-message-code pre');
     const codeRule = getRule('.agent-message-code code');
+    const tableRegionRule = getRule('.agent-message-table');
     const tableRule = getRule('.agent-message-table table');
     const cellRule = getRule('.agent-message-table :where(th, td)');
 
@@ -30,9 +31,11 @@ describe('AgentMessageContent wrapping', () => {
     expect(codePreRule).toMatch(/overflow-wrap\s*:\s*anywhere/);
     expect(codePreRule).not.toMatch(/overflow-x\s*:\s*auto/);
     expect(codeRule).toMatch(/display\s*:\s*block/);
-    expect(tableRule).toMatch(/table-layout\s*:\s*fixed/);
+    expect(tableRegionRule).toMatch(/overflow-x\s*:\s*auto/);
+    expect(tableRule).toMatch(/table-layout\s*:\s*auto/);
+    expect(tableRule).toMatch(/width\s*:\s*max-content/);
     expect(cellRule).toMatch(/overflow-wrap\s*:\s*anywhere/);
-    expect(cellRule).toMatch(/min-width\s*:\s*0/);
+    expect(cellRule).toMatch(/min-width\s*:\s*120px/);
     expect(styles).not.toMatch(/左右滑动查看完整表格/);
   });
 });

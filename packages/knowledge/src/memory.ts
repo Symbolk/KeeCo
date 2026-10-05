@@ -5,7 +5,7 @@
  * to readers, item_count kept in lockstep, terminal-state progress updates
  * rejected, lazy engine binding only onto an unbound base.
  */
-import { randomBytes } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { KnowledgeError, type KnowledgeBase, type KnowledgeDocument } from './types.js';
 import type {
   CreateKnowledgeBaseCommand,
@@ -18,13 +18,8 @@ import type {
   UpdateKnowledgeDocumentProgressCommand
 } from './ports.js';
 
-/** Legacy shared id.NewString shape: 12 alphanumeric characters. */
 export function newKnowledgeId(): string {
-  return randomBytes(9)
-    .toString('base64url')
-    .replace(/[^A-Za-z0-9]/g, '')
-    .slice(0, 12)
-    .padEnd(12, '0');
+  return newEntityId();
 }
 
 const TERMINAL_OR_DELETED = new Set(['deleted', 'indexed', 'failed']);

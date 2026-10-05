@@ -1,0 +1,121 @@
+import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowRight, ChevronRight, FileText, type LucideIcon } from 'lucide-react';
+import { useAuthChallenge } from '@tlaic/shared/auth';
+export function QueryMessage({
+  signedIn,
+  loading,
+  error,
+  empty,
+  emptyDescription = '从一次协作开始，积累你的工作空间。',
+  children,
+  count,
+  retry
+}: {
+  signedIn: boolean;
+  loading: boolean;
+  error: unknown;
+  empty: string;
+  emptyDescription?: string;
+  children: ReactNode;
+  count: number;
+  retry: () => unknown;
+}) {
+  const { requestLogin } = useAuthChallenge();
+  if (!signedIn)
+    return (
+      <div className="os-empty">
+        <span>登录后，工作在这里接续</span>
+        <button onClick={() => requestLogin('manual')}>
+          登录 KeeCo <ArrowRight size={14} />
+        </button>
+      </div>
+    );
+  if (loading)
+    return (
+      <div className="os-loading" role="status">
+        正在加载…
+        <i />
+        <i />
+        <i />
+      </div>
+    );
+  if (error)
+    return (
+      <div className="os-empty" role="status">
+        <span>暂时无法加载</span>
+        <button onClick={() => void retry()}>重新加载</button>
+      </div>
+    );
+  if (!count)
+    return (
+      <div className="os-empty">
+        <span>{empty}</span>
+        <small>{emptyDescription}</small>
+      </div>
+    );
+  return children;
+}
+
+export function WidgetSections<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  className
+}: {
+  label: string;
+  value: T;
+  options: { value: T; label: string; icon?: LucideIcon }[];
+  onChange: (value: T) => void;
+  className: string;
+}) {
+  return (
+    <nav aria-label={label} className={className}>
+      {options.map(({ value: key, label: name, icon: Icon }) => (
+        <button type="button" key={key} aria-pressed={value === key} onClick={() => onChange(key)}>
+          {Icon && <Icon size={14} aria-hidden="true" />}
+          {name}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+export function WidgetResourceList({
+  signedIn,
+  query,
+  items,
+  empty
+}: {
+  signedIn: boolean;
+  query: { isLoading: boolean; error: unknown; refetch: () => unknown };
+  items: { id: string; title: string; description?: string; to: string }[];
+  empty: string;
+}) {
+  return (
+    <QueryMessage
+      signedIn={signedIn}
+      loading={query.isLoading}
+      error={query.error}
+      count={items.length}
+      retry={query.refetch}
+      empty={empty}
+    >
+      <ul className="os-row-list">
+        {items.map((item) => (
+          <li key={item.id}>
+            <Link to={item.to}>
+              <FileText size={16} aria-hidden="true" />
+              <span>
+                <strong>{item.title}</strong>
+                {item.description && <small>{item.description}</small>}
+              </span>
+              <ChevronRight size={14} aria-hidden="true" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </QueryMessage>
+  );
+}

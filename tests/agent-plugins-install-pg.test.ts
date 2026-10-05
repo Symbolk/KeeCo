@@ -26,10 +26,15 @@ pgSuite('standard plugin PostgreSQL persistence and atomicity', () => {
       created = true;
       await pool.query('CREATE TABLE p25d_ownership (marker text PRIMARY KEY)');
       await pool.query('INSERT INTO p25d_ownership VALUES ($1)', [marker]);
+      // §20.4 trusted-input rebuild: the retired candidate mirror
+      // P25d-install-schema.sql was promoted verbatim (header comments only)
+      // into production migration 0047 by root on 2026-09-20 — the schema is
+      // sourced from the migration chain, never from the deleted docs tree.
       for (const path of [
         'migrations/0012_plugin_platform.sql',
+        'migrations/0122_plugin_transition_states.sql',
         'migrations/0014_artifacts.sql',
-        'docs/verification/P25d-install-schema.sql'
+        'migrations/0047_plugin_standard_install.sql'
       ])
         await pool.query(await readFile(resolve(path), 'utf8'));
       const actor = { tenantId: 'pg-tenant', subjectId: 'reviewer', subjectKind: 'user' as const };

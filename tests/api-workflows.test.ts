@@ -75,7 +75,7 @@ describePg('workflow authoring wiring (PostgreSQL)', () => {
     try {
       await migrate(setup, resolve('migrations'), fileConfig.database.schema);
       await setup.query(
-        `TRUNCATE agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions, plugin_resolutions, plugin_provider_revisions, plugin_definitions,
+        `TRUNCATE workflow_plugin_resolutions, agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions, plugin_resolutions, plugin_provider_revisions, plugin_definitions,
        agent_candidate_artifacts, agent_construction_artifacts,
        agent_artifact_revisions, agent_candidate_sources,
        agent_construction_step_evidence, agent_construction_resolution_items,
@@ -488,6 +488,92 @@ describePg('workflow authoring wiring (PostgreSQL)', () => {
       }
     });
     expect([401, 403]).toContain(anonymous.statusCode);
+  });
+
+  it('admits a workflow debug execution as a real tracked row with runtime authority debug', async () => {
+    const { server, cookie } = await appWithWorkflows();
+    const session = await cookie();
+    const workflowId = await createWorkflow(server, session);
+
+    const snapshotted = await server.inject({
+      method: 'POST',
+      url: `/api/v1/workflows/debug-snapshots?workflowId=${workflowId}`,
+      headers: { cookie: session }
+    });
+    expect(snapshotted.statusCode).toBe(201);
+    const snapshot = snapshotted.json() as { id: string };
+
+    const compiled = await server.inject({
+      method: 'POST',
+      url: `/api/v1/workflows/debug-snapshots/runtime-revisions?workflowId=${workflowId}&workflowAuthoringSnapshotId=${snapshot.id}`,
+      headers: { cookie: session },
+      payload: {}
+    });
+    expect(compiled.statusCode).toBe(201);
+    const revision = compiled.json() as {
+      id: string;
+      revisionDigest: string;
+      workflowPlanDigest: string;
+      triggers: Array<{ triggerId: string; kind: string }>;
+    };
+
+    const admitted = await server.inject({
+      method: 'POST',
+      url: `/api/v1/workflows/debug-runtime-revisions/executions?workflowId=${workflowId}&workflowDebugRuntimeRevisionId=${revision.id}`,
+      headers: { cookie: session },
+      payload: { payload: { message: 'hello' } }
+    });
+    expect(admitted.statusCode).toBe(201);
+    const body = admitted.json() as {
+      executionId: string;
+      workflowDebugRuntimeRevisionId: string;
+      runtimeRevisionDigest: string;
+      created: boolean;
+    };
+    expect(body.executionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
+    expect(body.workflowDebugRuntimeRevisionId).toBe(revision.id);
+    expect(body.runtimeRevisionDigest).toBe(revision.revisionDigest);
+    expect(body.created).toBe(true);
+
+    const fileConfig = await loadConfig(databaseConfig);
+    if (!fileConfig.database) throw new Error('Integration database is not configured');
+    const check = createPool(fileConfig.database, () => {});
+    try {
+      const row = (
+        await check.query(
+          `SELECT runtime_authority, runtime_revision_id, runtime_revision_digest,
+                  workflow_plan_digest, trigger_id, status
+             FROM workflow_executions WHERE id = $1`,
+          [body.executionId]
+        )
+      ).rows[0] as
+        | {
+            runtime_authority: string;
+            runtime_revision_id: string;
+            runtime_revision_digest: string;
+            workflow_plan_digest: string;
+            trigger_id: string;
+            status: string;
+          }
+        | undefined;
+      expect(row).toBeDefined();
+      expect(row!.runtime_authority).toBe('debug');
+      expect(row!.runtime_revision_id).toBe(revision.id);
+      expect(row!.runtime_revision_digest).toBe(revision.revisionDigest);
+      expect(row!.workflow_plan_digest).toBe(revision.workflowPlanDigest);
+      expect(row!.trigger_id).toBe(revision.triggers[0]!.triggerId);
+      expect(row!.status).toBe('pending');
+    } finally {
+      await check.end();
+    }
+
+    const missingPayload = await server.inject({
+      method: 'POST',
+      url: `/api/v1/workflows/debug-runtime-revisions/executions?workflowId=${workflowId}&workflowDebugRuntimeRevisionId=${revision.id}`,
+      headers: { cookie: session },
+      payload: {}
+    });
+    expect(missingPayload.statusCode).toBe(400);
   });
 
   it('serves the platform authorization-mode pair with an operator-only update', async () => {

@@ -194,8 +194,8 @@ export class PgSkillStore implements SkillStore {
       `INSERT INTO skill_drafts (tenant_id, skill_id, owner_user_id, source_ref, source_digest,
          content, content_digest, updated_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-       ON CONFLICT (tenant_id, skill_id) DO UPDATE
-         SET owner_user_id=EXCLUDED.owner_user_id, source_ref=EXCLUDED.source_ref,
+       ON CONFLICT (tenant_id, skill_id, owner_user_id) DO UPDATE
+         SET source_ref=EXCLUDED.source_ref,
              source_digest=EXCLUDED.source_digest, content=EXCLUDED.content,
              content_digest=EXCLUDED.content_digest, updated_at=EXCLUDED.updated_at`,
       [
@@ -211,10 +211,14 @@ export class PgSkillStore implements SkillStore {
     );
   }
 
-  async getDraft(tenantId: string, skillId: string): Promise<SkillDraftRecord | null> {
+  async getDraft(
+    tenantId: string,
+    skillId: string,
+    ownerUserId: string
+  ): Promise<SkillDraftRecord | null> {
     const result = await this.pool.query<DraftRow>(
-      'SELECT * FROM skill_drafts WHERE tenant_id=$1 AND skill_id=$2',
-      [tenantId, skillId]
+      'SELECT * FROM skill_drafts WHERE tenant_id=$1 AND skill_id=$2 AND owner_user_id=$3',
+      [tenantId, skillId, ownerUserId]
     );
     const row = result.rows[0];
     return row
@@ -231,10 +235,10 @@ export class PgSkillStore implements SkillStore {
       : null;
   }
 
-  async deleteDraft(tenantId: string, skillId: string): Promise<boolean> {
+  async deleteDraft(tenantId: string, skillId: string, ownerUserId: string): Promise<boolean> {
     const result = await this.pool.query(
-      'DELETE FROM skill_drafts WHERE tenant_id=$1 AND skill_id=$2',
-      [tenantId, skillId]
+      'DELETE FROM skill_drafts WHERE tenant_id=$1 AND skill_id=$2 AND owner_user_id=$3',
+      [tenantId, skillId, ownerUserId]
     );
     return result.rowCount === 1;
   }
@@ -257,6 +261,7 @@ export class PgSkillStore implements SkillStore {
       revisionNumber: number
     ) => Omit<SkillRevisionRecord, 'revisionNumber' | 'tenantId' | 'skillId'>;
     skipIfLatestDigest?: string;
+    expectedLatestRevisionId?: string | null;
   }): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }> {
     const client = await this.pool.connect();
     try {
@@ -265,6 +270,11 @@ export class PgSkillStore implements SkillStore {
       if (skill.status !== 'active') {
         throw new SkillError('skill_archived', 'archived skills accept no new revisions');
       }
+      if (
+        input.expectedLatestRevisionId !== undefined &&
+        skill.latestRevisionId !== input.expectedLatestRevisionId
+      )
+        throw new SkillError('skill_conflict', 'Skill latest revision changed');
       if (
         input.skipIfLatestDigest !== undefined &&
         skill.latestRevisionDigest === input.skipIfLatestDigest &&

@@ -37,6 +37,12 @@
 //   legacy-backend-dep    no old Go backend / old RPC client dependencies
 //                         (@tlaic/* outside the client's @tlaic/shared alias,
 //                         tlaic-*, grpc, connectrpc, cordis-runtime)
+//   kernel-identity       no @deepseek-ai/* module references in apps/ or
+//                         packages/ source and no @deepseek-ai/* deps in any
+//                         workspace manifest — the vendored local kernel
+//                         (@keeco/cordis and friends) replaced the DSH
+//                         application runtime (P10). Provenance comments stay
+//                         legal; this is an AST/manifest check.
 //   manifest-closure      workspace package.json dependency graphs respect the
 //                         above (contracts → zod only; core never reaches apps;
 //                         client may depend on contracts + vendored plugin
@@ -78,7 +84,20 @@ const args = process.argv.slice(2);
  * other domains. Each entry must match exactly one live violation string.
  * Add entries only with an owner and a concrete reason.
  */
-export const KNOWN_VIOLATIONS = [];
+export const KNOWN_VIOLATIONS = [
+  {
+    // Upstream Cordis loader semantics: the parent process hands its shared
+    // context to a linked loader through CORDIS_SHARED. That is an
+    // inter-process Cordis protocol channel, not KeeCo service configuration
+    // — KeeCo services read validated YAML only; the vendored loader is
+    // preserved verbatim under the P01–P05 adoption rules.
+    match:
+      'packages/cordis-plugin-loader/src/index.ts:0: yaml-config: services read YAML configuration, not environment variables',
+    owner: 'runtime-kernel',
+    reason:
+      'vendored upstream loader reads process.env.CORDIS_SHARED (Cordis inter-process context protocol), not service config'
+  }
+];
 
 const CLOUD_OR_SHELL_SDK =
   /^(?:aws-sdk|@aws-sdk\/|@azure\/|@google-cloud\/|ali-oss|electron|@electron\/)/;
@@ -113,7 +132,47 @@ export async function runBoundaryCheck(rootDir) {
     const rel = relPath(rootDir, file);
     if (file.endsWith('.go') || /^(?:go\.mod|go\.sum|go\.work)$/.test(file.split('/').pop() ?? ''))
       push(rel, 0, 'go-stack', 'Go is outside the stack');
+    if (/^src\/client\//.test(rel) && /(?:^|\/)assistant\.css$/.test(rel))
+      push(
+        rel,
+        0,
+        'session-identity',
+        'The retired Assistant stylesheet cannot be restored; Session owns its presentation.'
+      );
+    if (
+      /^src\/client\//.test(rel) &&
+      rel.endsWith('.css') &&
+      /\.assistant[-_]/.test(await readFile(file, 'utf8'))
+    )
+      push(
+        rel,
+        0,
+        'session-identity',
+        'Retired Assistant presentation selectors cannot be restored.'
+      );
     if (!isSourceFileName(file)) continue;
+    if (/^(?:apps|packages|src\/client)\//.test(rel) && !CLIENT_TEST_NOISE.test(rel)) {
+      const source = await readFile(file, 'utf8');
+      const retiredModule =
+        /(?:^|\/)assistant(?:-sessions?|-session-contracts)?\.(?:tsx?|css)$/.test(rel) ||
+        rel.includes('/app/assistant/');
+      const retiredDeclaration =
+        /\b(?:class|function|const|interface|type)\s+(?:Assistant(?:Session|Activity|Submission|Goal|Artifact|Interaction|QueuedInput|Mode|Page|Reducer|Draft|Input|Controller|View|Event|Composer|Workspace)|assistant(?:Api|Session|Activity|Submission|Goal|Artifact|Interaction|QueuedInput|Mode|Page|Reducer|Draft|Input|Controller|View|Event|Composer|Workspace)|useAssistant)\w*/.test(
+          source
+        );
+      const retiredRoute = /\b(?:path|to|href)\s*[:=]\s*['"]\/assistant(?:['"/])/.test(source);
+      const retiredWriter = /\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+assistant_\w+/i.test(
+        source
+      );
+      const retiredMode = /\b(?:mode|key)\s*:\s*['"]assistant['"]/.test(source);
+      if (retiredModule || retiredDeclaration || retiredRoute || retiredWriter || retiredMode)
+        push(
+          rel,
+          0,
+          'session-identity',
+          'Assistant product modules, declarations, routes and business writers are retired; use Session. Model protocol roles and immutable history are not product identities.'
+        );
+    }
     if (/^(?:apps|packages)\//.test(rel)) {
       const source = await readFile(file, 'utf8');
       if (/process\.env\b|import\.meta\.env\b/.test(source))
@@ -132,7 +191,8 @@ export async function runBoundaryCheck(rootDir) {
   const edgesByFile = new Map(); // abs file → [{ ref, resolved }]
   const relOf = new Map(); // abs file → repo-relative
   for (const file of graphFiles) {
-    relOf.set(file, relPath(rootDir, file));
+    const rel = relPath(rootDir, file);
+    relOf.set(file, rel);
     const sf = parseSource(file, await readFile(file, 'utf8'));
     const edges = [];
     for (const ref of extractModuleReferences(sf)) {
@@ -140,6 +200,22 @@ export async function runBoundaryCheck(rootDir) {
         ? resolveSpecifier(ref.specifier, file, rootDir, workspaceByPackage, aliasConfigs)
         : null;
       edges.push({ ref, resolved });
+      // P10 kernel identity: the DSH application runtime packages are gone
+      // from the production import graph. Provenance comments and attribution
+      // stay legal (this is an AST check — it only sees real module forms);
+      // any import/export/dynamic-load form of @deepseek-ai/* under apps/ or
+      // packages/ is a regression, whatever its resolution outcome — the
+      // vendored kernel packages themselves carry none either.
+      if (
+        (rel.startsWith('apps/') || rel.startsWith('packages/')) &&
+        ref.specifier?.startsWith('@deepseek-ai/')
+      )
+        push(
+          rel,
+          ref.line,
+          'kernel-identity',
+          `DSH application runtime module reference "${ref.specifier}" — the local kernel identity (@keeco/cordis & @keeco/harness/runtime/*) replaced these (P10)`
+        );
     }
     edgesByFile.set(file, edges);
   }
@@ -192,6 +268,13 @@ export async function runBoundaryCheck(rootDir) {
 
     for (const { ref, resolved } of edgesByFile.get(file) ?? []) {
       const spec = ref.specifier;
+
+      if (
+        spec &&
+        (/(?:^|\/)assistant(?:-sessions?)?(?:\.[cm]?[jt]sx?|\.css)?$/.test(spec) ||
+          /(?:^|\/)app\/assistant\//.test(spec))
+      )
+        push(rel, ref.line, 'session-identity', `retired Assistant product import "${spec}"`);
 
       if (spec && (LEGACY_BACKEND.test(spec) || spec === REMOVED_RUNTIME_PACKAGE)) {
         const clientTree = inClientBrowserTree(rel);
@@ -262,7 +345,7 @@ export async function runBoundaryCheck(rootDir) {
         }
         const forbiddenExternal =
           resolved?.type === 'builtin' ||
-          resolved?.name === 'cordis' ||
+          resolved?.name === '@deepseek-ai/cordis' ||
           resolved?.name === 'pg' ||
           (resolved?.type === 'workspace' && resolved.name !== '@keeco/contracts') ||
           (resolved?.type === 'external' && resolved.name !== 'zod');
@@ -320,7 +403,7 @@ export async function runBoundaryCheck(rootDir) {
           !CLIENT_ALLOWED_EXTERNAL.has(resolved.name);
         if (
           resolved?.type === 'builtin' ||
-          resolved?.name === 'cordis' ||
+          resolved?.name === '@deepseek-ai/cordis' ||
           resolved?.name === 'pg' ||
           resolved?.name === 'typescript' ||
           backendWorkspace ||
@@ -367,6 +450,20 @@ export async function runBoundaryCheck(rootDir) {
           `core package reaches forbidden dependency ${dep}`
         );
   }
+  // P10 kernel identity, manifest side: no workspace may declare an
+  // @deepseek-ai/* dependency anymore — production imports already refuse
+  // them (kernel-identity above), so a declared dep could only pull the
+  // retired packages into the install graph.
+  for (const [name, meta] of workspaceByPackage) {
+    for (const dep of meta.deps)
+      if (dep.startsWith('@deepseek-ai/'))
+        push(
+          `${meta.directory}/package.json`,
+          0,
+          'kernel-identity',
+          `${name} still depends on the retired DSH package ${dep} — replace with the local kernel identity (P10)`
+        );
+  }
   const client = workspaceByPackage.get('@keeco/client');
   if (client)
     for (const dep of client.deps) {
@@ -386,9 +483,14 @@ export async function runBoundaryCheck(rootDir) {
   // ---- known-violation baseline matching ---------------------------------------
   const rendered = violations.map((v) => renderViolation(v));
   const matchedKnown = new Set();
+  const presentFiles = new Set(allFiles.map((file) => relPath(rootDir, file)));
   for (const known of KNOWN_VIOLATIONS) {
     const matches = rendered.filter((line) => line === known.match);
-    if (matches.length === 0)
+    // The baseline documents THIS repository's state. A checked tree that
+    // does not even contain the entry's file (an isolated fixture root)
+    // cannot reproduce it, so staleness is only decidable where the file
+    // exists — fixture runs never inherit the repo baseline.
+    if (matches.length === 0 && presentFiles.has(known.match.split(':')[0]))
       violations.push({
         file: '<baseline>',
         line: 0,

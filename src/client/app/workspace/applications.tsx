@@ -1,0 +1,177 @@
+import { applicationCatalog } from '../../shared/applications/catalog';
+import { ApplicationGlyph as SharedApplicationGlyph } from '../../shared/ui/ApplicationGlyph';
+import type { LucideIcon } from 'lucide-react';
+import type { Location } from 'react-router-dom';
+import { resolveManagementRoute } from '../../shared/menu/resolve';
+import { menuApplications } from '../../shared/menu/registry';
+import type { ApplicationScope, MenuIconDescriptor } from '../../shared/menu/types';
+import './ApplicationIcon.css';
+
+export interface DesktopApplication {
+  id: string;
+  name: string;
+  description: string;
+  href: string;
+  icon?: LucideIcon;
+  /** 现有工作应用的九宫格符号下标；管理端大菜单改用 glyph。 */
+  artwork?: number;
+  /** 统一权限菜单注册表图标（管理端大菜单）。 */
+  glyph?: MenuIconDescriptor;
+  scope?: ApplicationScope;
+  /** 全部小菜单都是“待接通”入口时标记。 */
+  pending?: boolean;
+}
+export const desktopApplications: DesktopApplication[] = (
+  [
+    'files',
+    'knowledge',
+    'memory',
+    'agents',
+    'matters',
+    'market',
+    'session',
+    'automation',
+    'conversion',
+    'notifications',
+    'settings',
+    'applications'
+  ] as const
+).map((id) => ({ id, ...applicationCatalog[id] }));
+
+/**
+ * 统一权限菜单注册表（2026-09-30 设计方案 §8.1）投影成桌面应用：
+ * 平台管理 / 控制台 / 个人中心的大菜单与工作应用并列出现在“更多”面板、
+ * 搜索和窗口归属里；href 是大菜单入口（不含租户 tid，由打开方补全）。
+ */
+export const managementDesktopApplications: DesktopApplication[] = menuApplications.map(
+  (application) => {
+    const firstPage = application.pages[0];
+    const href =
+      application.scope === 'tenant'
+        ? '/tenant'
+        : application.scope === 'platform'
+          ? firstPage?.path
+            ? `/center/${firstPage.path}`
+            : '/center'
+          : (firstPage?.path ?? '/profile');
+    return {
+      id: application.id,
+      name: application.name,
+      description: application.description,
+      href,
+      glyph: application.icon,
+      scope: application.scope,
+      pending: application.pages.every((page) => page.pending === true)
+    };
+  }
+);
+
+export function isManagementApplication(application: DesktopApplication | undefined): boolean {
+  return (
+    application?.scope === 'tenant' ||
+    application?.scope === 'platform' ||
+    application?.scope === 'personal'
+  );
+}
+
+export function applicationForLocation(
+  location: Pick<Location, 'pathname' | 'search'>
+): DesktopApplication {
+  const { pathname, search } = location;
+  const params = new URLSearchParams(search);
+  const managed = resolveManagementRoute(pathname);
+  if (managed) {
+    const application = managementDesktopApplications.find(
+      (item) => item.id === managed.applicationId
+    );
+    if (application) return application;
+  }
+  // 详情路由之外的管理端路径（如 /profile/security 重定向目标）按范围归属。
+  const fallbackScopeId =
+    pathname === '/tenant' || pathname.startsWith('/tenant/')
+      ? 'tenant.overview'
+      : pathname === '/center' ||
+          pathname.startsWith('/center/') ||
+          pathname.startsWith('/platform')
+        ? 'platform.overview'
+        : pathname === '/profile' || pathname.startsWith('/profile/')
+          ? 'personal.center'
+          : null;
+  if (fallbackScopeId) {
+    const application = managementDesktopApplications.find((item) => item.id === fallbackScopeId);
+    if (application) return application;
+  }
+  let id = 'session';
+  if (pathname === '/applications') id = 'applications';
+  else if (pathname === '/settings') id = 'settings';
+  else if (pathname === '/notifications') id = 'notifications';
+  else if (pathname.startsWith('/files')) id = 'files';
+  else if (pathname.startsWith('/knowledge')) id = 'knowledge';
+  else if (pathname.startsWith('/memory')) id = 'memory';
+  else if (pathname.startsWith('/matter')) id = 'matters';
+  else if (pathname.startsWith('/automations') || params.get('purpose') === 'automation')
+    id = 'automation';
+  else if (pathname.startsWith('/asset-conversion') || params.get('purpose') === 'conversion')
+    id = 'conversion';
+  else if (pathname.startsWith('/market/agent') || pathname.startsWith('/aaas')) id = 'agents';
+  else if (
+    pathname.startsWith('/market') ||
+    pathname.startsWith('/plugins') ||
+    pathname.startsWith('/skills') ||
+    pathname === '/maas'
+  )
+    id = 'market';
+  return desktopApplications.find((item) => item.id === id)!;
+}
+// Numeric identifiers remain only for legacy widget callers; all symbols come from the catalog.
+const applicationSymbols = [
+  'files',
+  'knowledge',
+  'memory',
+  'agents',
+  'automation',
+  'market',
+  'settings',
+  'session',
+  'conversion'
+] as const;
+
+export function ApplicationIcon({
+  index,
+  className = '',
+  icon
+}: {
+  index: number;
+  className?: string;
+  icon?: LucideIcon;
+  /** @deprecated Application icons use the current surface color. */
+  tone?: string;
+}) {
+  const Icon = icon ?? applicationCatalog[applicationSymbols[index] ?? 'applications'].icon;
+  return (
+    <span
+      aria-hidden="true"
+      className={`desktop-application-artwork desktop-application-symbol ${className}`}
+    >
+      <SharedApplicationGlyph icon={Icon} />
+    </span>
+  );
+}
+
+export function ApplicationGlyph({
+  application,
+  className = ''
+}: {
+  application: DesktopApplication;
+  className?: string;
+}) {
+  const Icon = application.glyph?.glyph ?? application.icon ?? applicationCatalog.applications.icon;
+  return (
+    <span
+      aria-hidden="true"
+      className={`desktop-application-artwork desktop-application-symbol ${className}`}
+    >
+      <SharedApplicationGlyph icon={Icon} />
+    </span>
+  );
+}

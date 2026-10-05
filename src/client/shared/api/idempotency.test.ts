@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createClientIdempotencyKey, createClientRandomId } from './idempotency';
+import { createClientIdempotencyKey, createClientCorrelationToken } from './idempotency';
 
 describe('createClientIdempotencyKey', () => {
   it('creates request keys without relying on crypto.randomUUID', () => {
@@ -15,14 +15,14 @@ describe('createClientIdempotencyKey', () => {
   });
 });
 
-describe('createClientRandomId', () => {
-  it('creates unique ids without calling crypto.randomUUID', () => {
+describe('createClientCorrelationToken', () => {
+  it('creates opaque correlation tokens, never UUIDs or domain resource IDs', () => {
     const randomUUID = globalThis.crypto?.randomUUID;
     const spy =
       typeof randomUUID === 'function' ? vi.spyOn(globalThis.crypto, 'randomUUID') : undefined;
-    const first = createClientRandomId();
-    const second = createClientRandomId();
-    expect(first).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    const first = createClientCorrelationToken();
+    const second = createClientCorrelationToken();
+    expect(first).toMatch(/^client:[0-9a-f]{32}$/);
     expect(second).not.toBe(first);
     expect(spy?.mock.calls ?? []).toHaveLength(0);
     spy?.mockRestore();

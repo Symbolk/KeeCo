@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { Context } from 'cordis';
+import { Context } from '@keeco/cordis';
 import {
   AgentRunService,
   InMemoryRunStore,

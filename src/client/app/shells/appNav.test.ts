@@ -34,20 +34,20 @@ describe('appNav', () => {
     expect(isAppRootNavActive(market!, '/memory')).toBe(false);
   });
 
-  it('treats the workbench home as the new-collaboration entry', () => {
-    const home = appNavItems.find((item) => item.key === 'new-collaboration');
-    expect(isAppRootNavActive(home!, '/')).toBe(true);
-    expect(isAppRootNavActive(home!, '/agent')).toBe(true);
-    expect(isAppRootNavActive(home!, '/aaas')).toBe(false);
-    expect(isAppRootNavActive(home!, '/', '?cid=collaboration-1')).toBe(false);
-    expect(isAppRootNavActive(home!, '/agent', '?id=grant-primary&cid=collaboration-1')).toBe(
+  it('has one neutral Session entry and does not expose retired product modes', () => {
+    const entry = appNavItems.find((item) => item.key === 'session');
+    expect(entry?.label).toBe('会话');
+    expect(entry?.to).toBe('/session');
+    expect(appNavItems.some((item) => ['assistant', 'new-collaboration'].includes(item.key))).toBe(
       false
     );
-    expect(appNavSelectedKey('/')).toBe('new-collaboration');
-    expect(appNavSelectedKey('/', '?cid=collaboration-1')).toBeUndefined();
+    expect(appNavSelectedKey('/session')).toBe('session');
+    expect(appNavSelectedKey('/session/server-issued-id')).toBe('session');
+    expect(appNavSelectedKey('/assistant')).toBeUndefined();
+    expect(appNavSelectedKey('/')).toBe('desktop');
+    expect(appNavSelectedKey('/', '?cid=historical-1')).toBeUndefined();
     expect(appNavSelectedKey('/', '?purpose=conversion')).toBe('conversion');
     expect(appNavSelectedKey('/', '?purpose=automation')).toBe('automation');
-    expect(appNavSelectedKey('/market/skills')).toBe('market');
   });
 
   it('treats only the settings route as the swappable settings sidebar', () => {

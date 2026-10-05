@@ -113,9 +113,7 @@ describe('CollaborationExecutionFeedback', () => {
     value.steps[1]!.failure = value.steps[0]!.failure;
     rerender(<CollaborationExecutionFeedback run={value} />);
     expect(screen.queryByLabelText('执行进展')).toBeNull();
-    expect(screen.getByLabelText('执行遇到问题').textContent).toContain(
-      '所选插件暂时无法用于执行。'
-    );
+    expect(screen.getByLabelText('执行遇到问题').textContent).toBe('所选插件暂时无法用于执行。');
     expect(value.steps[0]!.status).toBe('failed');
   });
 
@@ -228,12 +226,12 @@ describe('CollaborationExecutionFeedback', () => {
       occurredAt: value.updatedAt
     };
     render(<CollaborationExecutionFeedback run={value} history />);
-    expect(screen.getByText('本轮未能完成')).toBeTruthy();
+    expect(screen.queryByText('本轮未能完成')).toBeNull();
     expect(screen.getByText('暂时无法完成规划')).toBeTruthy();
   });
 
   it.each([false, true])(
-    'shows the recorded failure time without replacing the reply time (history=%s)',
+    'shows only the recorded error text without a timestamp (history=%s)',
     (history) => {
       const value = run();
       value.steps = [];
@@ -248,11 +246,13 @@ describe('CollaborationExecutionFeedback', () => {
       };
       const { rerender } = render(<CollaborationExecutionFeedback run={value} history={history} />);
       const notice = screen.getByLabelText('执行遇到问题');
-      expect(notice.querySelector('time')?.dateTime).toBe(value.failure.occurredAt);
+      expect(notice.textContent).toBe(value.failure.message);
+      expect(notice.querySelector('time')).toBeNull();
       expect(notice.textContent).not.toContain('schedule_recovery_exhausted');
       value.updatedAt = '2026-09-10T15:04:30Z';
       rerender(<CollaborationExecutionFeedback run={value} history={history} />);
-      expect(notice.querySelector('time')?.dateTime).toBe(value.failure.occurredAt);
+      expect(notice.textContent).toBe(value.failure.message);
+      expect(notice.querySelector('time')).toBeNull();
     }
   );
 

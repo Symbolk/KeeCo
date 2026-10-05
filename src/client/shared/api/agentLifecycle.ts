@@ -453,6 +453,8 @@ export type PluginProviderSelection =
     };
 
 export interface AgentPluginView {
+  cordisIdentity?: string;
+  selectable?: boolean;
   installationHandle: string;
   packageKey: string;
   packageVersion: string;
@@ -462,11 +464,11 @@ export interface AgentPluginView {
   projectionDigest: string;
   policyReceiptDigest: string;
   componentKey: string;
-  componentKind: 'mcp_server' | 'http_toolset';
+  componentKind: 'builtin' | 'mcp_server' | 'http_toolset';
   definitionRevisionDigest: string;
   interfaceSchemaDigest: string;
   operations: string[];
-  protocol: 'mcp' | 'http';
+  protocol: 'builtin' | 'mcp' | 'http';
 }
 
 export interface PluginResolution {
@@ -948,6 +950,11 @@ export const agentLifecycleApi = {
   createRelease: (agentId: string, body: CreateAgentReleaseRequest) =>
     apiCommand<AgentRelease>('/api/v1/agents/releases', body, {
       query: { agentId: agentId }
+    }),
+  installRelease: (agentId: string, releaseId: string) =>
+    apiCommand<{ id: string; agentId: string; releaseId: string }>('/api/v1/agent-installations', {
+      agentId,
+      releaseId
     }),
   revokeRelease: (
     agentId: string,

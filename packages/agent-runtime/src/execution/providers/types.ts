@@ -1,5 +1,12 @@
 import type { ModelResponse } from '../../domain/driver.js';
 import type { ModelClient, ModelGenerateRequest } from '../model.js';
+import type { ModelParameterProfile, ModelParameterSelections } from './parameters.js';
+
+export interface ProviderParameterOptions {
+  protocol: string;
+  profile: ModelParameterProfile;
+  selections: ModelParameterSelections;
+}
 
 /** Language protocols the agent ModelClient loop can speak. */
 export const LANGUAGE_PROTOCOLS = [
@@ -47,6 +54,8 @@ export interface ProviderTurn extends ModelResponse {
 }
 
 export interface ProviderModelOptions {
+  generationParameters?: import('@keeco/contracts/graph-definition').ModelParameters;
+  parameters?: ProviderParameterOptions;
   baseUrl: string;
   model: string;
   apiKey: string;
@@ -70,6 +79,8 @@ export interface ResolvedModelBinding extends ProviderModelOptions {
 }
 
 export interface ResolvedProviderOptions {
+  generationParameters?: import('@keeco/contracts/graph-definition').ModelParameters;
+  parameters?: ProviderParameterOptions;
   baseUrl: string;
   model: string;
   apiKey: string;
@@ -84,6 +95,8 @@ export const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 
 export function resolveProviderOptions(options: ProviderModelOptions): ResolvedProviderOptions {
   return {
+    ...(options.generationParameters ? { generationParameters: options.generationParameters } : {}),
+    ...(options.parameters ? { parameters: options.parameters } : {}),
     baseUrl: options.baseUrl,
     model: options.model,
     apiKey: options.apiKey,

@@ -1,3 +1,5 @@
+import { WindowToolbar } from '../workspace/WindowToolbar';
+import { useDesktopWindow } from '../workspace/DesktopWindowContext';
 import { PageContainer, type PageContainerProps } from '@ant-design/pro-components';
 import type { ReactNode } from 'react';
 import './ProPageContainer.css';
@@ -32,28 +34,39 @@ export function ProPageContainer({
   title,
   breadcrumb,
   breadcrumbRender,
+  extra,
   ...rest
 }: ProPageContainerProps) {
-  const shellOwnsHeader = surface === 'admin';
+  const embedded = useDesktopWindow()?.embedded;
+  const shellOwnsHeader = surface === 'admin' || embedded;
 
   return (
-    <PageContainer
-      ghost={ghost}
-      className={[
-        'pro-page-container',
-        `${surface}-page-container`,
-        surface === 'admin' && 'admin-ui-page',
-        scrollable && 'app-page-container-scrollable',
-        className
-      ]
-        .filter(Boolean)
-        .join(' ')}
-      {...rest}
-      title={shellOwnsHeader ? false : title}
-      breadcrumb={shellOwnsHeader ? undefined : breadcrumb}
-      breadcrumbRender={shellOwnsHeader ? false : breadcrumbRender}
-    >
-      {children}
-    </PageContainer>
+    <>
+      {embedded && (extra || (surface !== 'admin' && title)) ? (
+        <WindowToolbar className="pro-window-toolbar">
+          {surface !== 'admin' && title && <strong>{title}</strong>}
+          <div className="window-toolbar-actions">{extra}</div>
+        </WindowToolbar>
+      ) : null}
+      <PageContainer
+        ghost={ghost}
+        className={[
+          'pro-page-container',
+          `${surface}-page-container`,
+          surface === 'admin' && 'admin-ui-page',
+          scrollable && 'app-page-container-scrollable',
+          className
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        {...rest}
+        extra={embedded ? undefined : extra}
+        title={shellOwnsHeader ? false : title}
+        breadcrumb={shellOwnsHeader ? undefined : breadcrumb}
+        breadcrumbRender={shellOwnsHeader ? false : breadcrumbRender}
+      >
+        {children}
+      </PageContainer>
+    </>
   );
 }

@@ -26,7 +26,7 @@ export default function MemoryPluginPanel({
   pluginId?: string;
   onPluginIdChange: (id: string) => void;
 }) {
-  const plugins = health?.plugins ?? [];
+  const plugins = health?.connections ?? health?.plugins ?? [];
   const selected =
     plugins.find((plugin) => plugin.id === pluginId) ??
     plugins.find((plugin) => plugin.status === 'online') ??
@@ -42,6 +42,16 @@ export default function MemoryPluginPanel({
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      {(health?.cordisPlugins ?? []).length ? (
+        <Card title="Cordis 记忆插件" size="small">
+          {(health?.cordisPlugins ?? []).map((plugin) => (
+            <Space key={plugin.id} style={{ display: 'flex' }}>
+              <Typography.Text>{plugin.name}</Typography.Text>
+              <Tag>{plugin.availability === 'ready' ? '已装载' : '未装载'}</Tag>
+            </Space>
+          ))}
+        </Card>
+      ) : null}
       <Alert type={alert.type} showIcon message={alert.message} description={alert.description} />
       {plugins.length > 0 && (
         <Select
@@ -66,9 +76,9 @@ export default function MemoryPluginPanel({
               </Space>
             ),
             children: !selected ? (
-              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚未配置记忆插件" />
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚未配置记忆连接" />
             ) : !online ? (
-              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="所选插件当前不可用" />
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="所选连接当前不可用" />
             ) : sessions.isLoading ? (
               <Spin />
             ) : sessions.data?.sessions.length ? (
@@ -80,7 +90,7 @@ export default function MemoryPluginPanel({
                 ))}
               </Space>
             ) : (
-              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无插件 Session" />
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无连接 Session" />
             )
           }
         ]}
@@ -135,33 +145,32 @@ function pluginAlert(health?: MemoryPluginHealth): {
   message: string;
   description: string;
 } {
-  const plugins = health?.plugins ?? [];
+  const plugins = health?.connections ?? health?.plugins ?? [];
   if (!plugins.length || health?.status === 'none') {
     return {
       type: 'info',
-      message: '暂无记忆插件',
-      description:
-        '导入、时间轴和图谱仍可使用。配置 MEMORY_PLUGINS 或 MEMORY_PROVIDER 后才会出现可推送的插件。'
+      message: '暂无记忆连接',
+      description: '导入、时间轴和图谱仍可使用。配置记忆服务连接后才能推送和召回。'
     };
   }
   const online = plugins.filter((plugin) => plugin.status === 'online').length;
   if (online === plugins.length) {
     return {
       type: 'success',
-      message: `${online} 个记忆插件在线`,
-      description: '可选择其中一个插件查看 Session、试召回或推送记忆。'
+      message: `${online} 个记忆连接在线`,
+      description: '可选择其中一个连接查看 Session、试召回或推送记忆。'
     };
   }
   if (online > 0) {
     return {
       type: 'warning',
-      message: `${online} / ${plugins.length} 个记忆插件在线`,
-      description: '仅在线插件可用于推送和召回，离线插件不会阻止本地浏览。'
+      message: `${online} / ${plugins.length} 个记忆连接在线`,
+      description: '仅在线连接可用于推送和召回，离线连接不会阻止本地浏览。'
     };
   }
   return {
     type: 'warning',
-    message: '已配置的记忆插件当前不可用',
+    message: '已配置的记忆连接当前不可用',
     description: plugins
       .map((plugin) => plugin.error || `${plugin.name || plugin.id} 离线`)
       .join('；')

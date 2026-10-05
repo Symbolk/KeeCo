@@ -4,7 +4,14 @@ import { join } from 'node:path';
 import pg from 'pg';
 import type { DatabaseConfig } from '@keeco/config';
 
-export function createPool(config: DatabaseConfig, onError: () => void): pg.Pool {
+export {
+  acquireRuntimeAdmission,
+  assertTrialEntrypoint,
+  assertTrialSchema,
+  RuntimeAdmissionError
+} from './runtime-admission.js';
+
+export function createPool(config: DatabaseConfig, onError: (error?: Error) => void): pg.Pool {
   const pool = new pg.Pool({
     connectionString: config.connectionString,
     max: config.maxConnections,
@@ -18,6 +25,15 @@ export function createPool(config: DatabaseConfig, onError: () => void): pg.Pool
     // never resolves into a co-tenant's tables in a shared database.
     options: `-c search_path=${config.schema}`
   });
+  // pg-pool owns the error listener only while a client is idle. It removes
+  // that listener while the client is checked out, so a socket failure during
+  // a manual transaction rejects the query AND emits an otherwise-unhandled
+  // Client `error` event. Keep one listener for the physical client's entire
+  // lifetime; the transaction still receives the rejection and releases the
+  // now-unqueryable client, while the process remains alive to recover.
+  pool.on('connect', (client) => {
+    client.on('error', onError);
+  });
   pool.on('error', onError);
   return pool;
 }
@@ -27,11 +43,24 @@ export async function databaseStatus(
   schema: string = 'keeco'
 ): Promise<'ready' | 'unavailable' | 'migration-required'> {
   try {
-    const result = await pool.query<{ available: boolean }>(
-      'SELECT to_regclass($1) IS NOT NULL AS available',
-      [`${schema}.keeco_metadata`]
+    const objects = await pool.query<{ metadata: boolean; ledger: boolean; firstTurn: boolean }>(
+      'SELECT to_regclass($1) IS NOT NULL AS metadata, to_regclass($2) IS NOT NULL AS ledger, to_regclass($3) IS NOT NULL AS "firstTurn"',
+      [
+        `${schema}.keeco_metadata`,
+        `${schema}.keeco_schema_migrations`,
+        `${schema}.collaboration_initial_requests`
+      ]
     );
-    return result.rows[0]?.available ? 'ready' : 'migration-required';
+    if (!objects.rows[0]?.metadata || !objects.rows[0].ledger || !objects.rows[0].firstTurn)
+      return 'migration-required';
+    // The current collaboration first-turn path writes this table. A schema
+    // stopped at 0109 used to report ready despite rejecting every new turn.
+    // Later UUID v7 data rewrites are deliberately not required for readiness.
+    const required = await pool.query<{ applied: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM ${quoteSchema(schema)}.keeco_schema_migrations WHERE name = $1) AS applied`,
+      ['0111_collaboration_initial_request_ids.sql']
+    );
+    return required.rows[0]?.applied ? 'ready' : 'migration-required';
   } catch {
     return 'unavailable';
   }
@@ -51,7 +80,13 @@ function quoteSchema(schema: string): string {
 export async function migrate(
   pool: pg.Pool,
   directory: string,
-  schema: string = 'keeco'
+  schema: string = 'keeco',
+  options: {
+    allowUuidV7DataRewrite?: boolean;
+    /** P09/0154: physical runtime-identity renames rewrite control rows and break old binaries' SQL — require the explicit cutover flag. */
+    allowRuntimeIdentityRename?: boolean;
+    throughVersion?: string;
+  } = {}
 ): Promise<string[]> {
   const names = (await readdir(directory))
     .filter((name) => /^\d{4}_[a-z0-9_]+\.sql$/.test(name))
@@ -65,6 +100,17 @@ export async function migrate(
       return { name, sql, checksum: createHash('sha256').update(sql).digest('hex') };
     })
   );
+  const throughVersion = options.throughVersion;
+  if (
+    throughVersion !== undefined &&
+    (!/^\d{4}$/.test(throughVersion) ||
+      !migrations.some(({ name }) => name.startsWith(`${throughVersion}_`)))
+  )
+    throw new Error('Migration throughVersion must name an existing four-digit version');
+  const selected =
+    throughVersion === undefined
+      ? migrations
+      : migrations.filter(({ name }) => name.slice(0, 4) <= throughVersion);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -93,8 +139,38 @@ export async function migrate(
     }
     const existing = new Set(applied.rows.map((row) => row.name));
     const lastApplied = applied.rows.at(-1)?.name;
+    if (throughVersion !== undefined && lastApplied && lastApplied.slice(0, 4) > throughVersion)
+      throw new Error('Migration head is newer than the requested throughVersion');
+    // The UUID v7 numeric-PK migrations rewrite existing rows. Never let an
+    // ordinary migration invocation do that on an established schema before
+    // the all-domain cutover has a verified backup and stopped writers.
+    if (
+      existing.size > 0 &&
+      !options.allowUuidV7DataRewrite &&
+      selected.some(
+        ({ name }) => (name.startsWith('0113_') || name.startsWith('0114_')) && !existing.has(name)
+      )
+    ) {
+      throw new Error(
+        'UUID v7 data rewrite requires an explicit, verified all-domain cutover; ordinary db migrate is blocked'
+      );
+    }
+    // P09/0154 renames the runtime identity columns and rewrites bridged
+    // control rows: every still-running old binary fails closed on the missing
+    // old names, so the same cutover rule applies — stopped writers, verified
+    // backup, explicit flag. Fresh schemas (existing.size === 0) apply freely,
+    // which is what every test harness and new deployment does.
+    if (
+      existing.size > 0 &&
+      !options.allowRuntimeIdentityRename &&
+      selected.some(({ name }) => name.startsWith('0154_') && !existing.has(name))
+    ) {
+      throw new Error(
+        'Runtime identity rename (0154) requires an explicit cutover with stopped writers and a verified backup; ordinary db migrate is blocked (db migrate --through 0153 applies the safe prefix)'
+      );
+    }
     const executed: string[] = [];
-    for (const migration of migrations) {
+    for (const migration of selected) {
       if (existing.has(migration.name)) continue;
       if (lastApplied && migration.name < lastApplied)
         throw new Error('Cannot insert a historical migration');

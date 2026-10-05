@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { CollaborationRuntimeStatus } from '@tlaic/shared/api';
-import type { PluginCombinationView, EntryContextOption } from '@tlaic/shared/api';
+import type { EntryContextOption } from '@tlaic/shared/api';
 import { useAuth, useAuthChallenge } from '@tlaic/shared/auth';
 import { useCollaborationRuntimeStatus, useSelfExecutionModels } from '@tlaic/shared/hooks';
 import {
@@ -14,7 +14,6 @@ import {
 } from '@tlaic/shared/ui';
 import type { ComposerParticipant } from '../pages/agentComposerContext';
 import { useCollaborationDefaults } from '../pages/collaborationDefaults';
-import { PluginCombinationModal } from '../pages/PluginCombinationModal';
 import { EntryModeControl, type EntryMode } from './EntryModeControl';
 import { EntryContextControl } from './EntryContextControl';
 
@@ -52,11 +51,6 @@ export function AgentConversationEntry({
   const [defaults, updateDefaults] = useCollaborationDefaults();
   const [value, setValue] = useState('');
   const [selectedParticipants, setSelectedParticipants] = useState<ComposerParticipant[]>([]);
-  const [pluginCombination, setPluginCombination] = useState<PluginCombinationView>({
-    collaborationPluginIds: defaults.pluginIds,
-    agentOverrides: []
-  });
-  const [pluginModalOpen, setPluginModalOpen] = useState(false);
   const [entryMode, setEntryMode] = useState<EntryMode>('smart');
   const [entryContext, setEntryContext] = useState<EntryContextOption[]>([]);
   const [knowledgeIds, setKnowledgeIds] = useState<string[]>([]);
@@ -103,10 +97,13 @@ export function AgentConversationEntry({
       { pathname: '/agent', search: `?${params.toString()}` },
       {
         state: {
-          pluginCombination,
           files,
           participants: selectedParticipants,
           entryContext: entryMode === 'explicit' ? entryContext : [],
+          pluginCombination: {
+            collaborationPluginIds: defaults.pluginIds,
+            agentOverrides: []
+          },
           sendOnArrival: true
         }
       }
@@ -157,14 +154,6 @@ export function AgentConversationEntry({
               }
             : undefined
         }
-        pluginControl={{
-          count: new Set([
-            ...pluginCombination.collaborationPluginIds,
-            ...pluginCombination.agentOverrides.flatMap((item) => item.addPluginIds)
-          ]).size,
-          onOpen: () => setPluginModalOpen(true),
-          detail: '组装这次协作及各智能体要使用的插件'
-        }}
         agents={agents}
         agentsLoading={agentsLoading}
         selectedParticipants={selectedParticipants}
@@ -193,17 +182,6 @@ export function AgentConversationEntry({
         speed={defaults.speed}
         onSpeedChange={(speed) => updateDefaults({ speed })}
       />
-      {pluginModalOpen ? (
-        <PluginCombinationModal
-          open
-          combination={pluginCombination}
-          agents={selectedParticipants.map((agent) => ({ id: agent.id, name: agent.name }))}
-          onChange={(combination) => {
-            setPluginCombination(combination);
-          }}
-          onClose={() => setPluginModalOpen(false)}
-        />
-      ) : null}
     </>
   );
 }

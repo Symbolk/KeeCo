@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
@@ -69,15 +70,17 @@ describePg('model catalog wiring with database + secrets (PostgreSQL)', () => {
   }> {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-      await setup.query(
-        'TRUNCATE model_providers, models, model_routes, model_grants, provider_protocol_checks, model_preferences, agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox'
-      );
-    } finally {
-      await setup.end();
-    }
+    const schema = `model_wiring_${randomBytes(8).toString('hex')}`;
+    const database = { ...fileConfig.database, schema };
+    const setup = createPool(database, () => {});
+    cleanup.push(async () => {
+      try {
+        await setup.query(`DROP SCHEMA "${schema}" CASCADE`);
+      } finally {
+        await setup.end();
+      }
+    });
+    await migrate(setup, resolve('migrations'), schema);
     const identityStore = new InMemoryIdentityStore();
     const identity = new IdentityService({
       store: identityStore,
@@ -100,10 +103,10 @@ describePg('model catalog wiring with database + secrets (PostgreSQL)', () => {
     // Round 23: mirror the injected subjects into the PG directory the
     // authorization plane inside buildApp reads (the admin-bit collection
     // reads model.manage from these facts).
-    await mirrorDirectorySubjects(fileConfig.database, identityStore, 'local');
+    await mirrorDirectorySubjects(database, identityStore, 'local');
     const config = configSchema.parse({
       logging: { level: 'silent' },
-      database: fileConfig.database,
+      database,
       secrets: { masterKey: TEST_MASTER_KEY }
     });
     const built = await buildApp(config, { identity });
@@ -268,8 +271,9 @@ describePg('model catalog wiring with database + secrets (PostgreSQL)', () => {
   it('keeps catalog routes unregistered when secrets are not configured', async () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
+    const participationStore = new InMemoryIdentityStore();
     const identity = new IdentityService({
-      store: new InMemoryIdentityStore(),
+      store: participationStore,
       tenantId: 'local',
       sessionTtlMs: 8 * 3_600_000,
       rememberMeTtlMs: 30 * 86_400_000,
@@ -280,6 +284,7 @@ describePg('model catalog wiring with database + secrets (PostgreSQL)', () => {
       displayName: 'Member',
       password: 'member-password-1'
     });
+    await mirrorDirectorySubjects(fileConfig.database, participationStore, 'local');
     const built = await buildApp(
       configSchema.parse({ logging: { level: 'silent' }, database: fileConfig.database }),
       { identity }

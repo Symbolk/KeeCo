@@ -762,65 +762,12 @@ em.is-ai {
   background: color-mix(in srgb, var(--app-warning) 14%, transparent);
 }
 
-.collaboration-member-item-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.collaboration-member-drawer .collaboration-catalog-list .catalog-item {
+  padding: 14px;
 }
 
-.collaboration-member-item-list li {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  padding: 10px;
-  background: var(--app-surface-soft);
-  border-radius: 10px;
-}
-
-.collaboration-member-item-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 28px;
-  height: 28px;
+.collaboration-member-drawer .collaboration-catalog-list .catalog-item__icon {
   color: var(--app-primary);
-  background: var(--app-primary-soft);
-  border-radius: 8px;
-}
-
-.collaboration-member-item-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.collaboration-member-item-copy strong {
-  overflow: hidden;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--app-heading);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.collaboration-member-item-copy small {
-  overflow: hidden;
-  font-size: 12px;
-  color: var(--app-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.collaboration-member-item-meta {
-  flex: none;
-  font-size: 12px;
-  color: var(--app-muted);
 }
 
 .collaboration-member-item-open {

@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ComponentProps } from 'react';
 import { App } from 'antd';
 import { KeyValueEditor } from './KeyValueEditor';
@@ -21,8 +21,13 @@ beforeAll(() => {
   });
 });
 
-afterEach(() => {
-  cleanup();
+afterEach(async () => {
+  await act(async () => {
+    cleanup();
+    // Ant Design's delayed modal state update can run after React unmounts.
+    // Keep jsdom alive until that callback has settled.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  });
 });
 
 function Harness({

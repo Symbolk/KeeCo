@@ -1,0 +1,879 @@
+import type { SessionDocumentReference } from '@keeco/contracts';
+import { verifySessionDocumentReferences } from './session-document-context.js';
+import {
+  isBindingIntact,
+  SessionRunAdmissionError,
+  type AgentRunService,
+  type ExecutionBinding,
+  type ExecutionPrincipal,
+  type RunStore
+} from '@keeco/agent-runtime';
+import {
+  SessionContextService,
+  SessionItemProjection,
+  readingPositionOf,
+  type SessionActorRef,
+  type SessionExecutionPort,
+  type SessionStore,
+  type SessionProjectionStore,
+  type SessionAdmissionStore
+} from '@keeco/session';
+import { createHash } from 'node:crypto';
+import type { SteerDeliveryPort } from './session-advance.js';
+import { readSessionArtifactContext } from './session-resource-context.js';
+import type { DocumentStore, DocumentAttachments } from '@keeco/document';
+import {
+  FIRST_PARTY_ORCHESTRATION_MODES,
+  modeRevision,
+  runtimeModeSelectionId
+} from '@keeco/agent-platform';
+
+interface KnowledgeReferenceContext {
+  sources: {
+    baseId: string;
+    hits: { text: string; sourceRef: string; score: number; engineDocumentId: string }[];
+  }[];
+}
+export interface SessionKnowledgePort {
+  authorize(tenantId: string, userId: string, baseId: string): Promise<void>;
+  retrieve(
+    tenantId: string,
+    userId: string,
+    baseId: string,
+    query: string
+  ): Promise<KnowledgeReferenceContext['sources'][number]['hits']>;
+}
+
+/** API and worker adapt the same knowledge owner; no Session-side index. */
+export function createSessionKnowledgePort(service: {
+  get(
+    actor: { tenantId: string; userId: string; permissions: readonly string[] },
+    id: string
+  ): Promise<{ enabled: boolean; status: string }>;
+  retrieve(
+    actor: { tenantId: string; userId: string; permissions: readonly string[] },
+    id: string,
+    query: { query: string; topK: number; filter: Record<string, unknown> }
+  ): Promise<KnowledgeReferenceContext['sources'][number]['hits']>;
+}): SessionKnowledgePort {
+  const actor = (tenantId: string, userId: string) => ({ tenantId, userId, permissions: [] });
+  return {
+    authorize: async (tenantId, userId, id) => {
+      const base = await service.get(actor(tenantId, userId), id);
+      if (!base.enabled || base.status === 'disabled') throw new Error('knowledge_disabled');
+    },
+    retrieve: (tenantId, userId, id, query) =>
+      service.retrieve(actor(tenantId, userId), id, { query, topK: 5, filter: {} })
+  };
+}
+
+/**
+ * Adapt SessionService's execution port onto the existing AgentRunService
+ * ledger. This adds NO second engine: submit goes through the same
+ * AgentRunService.submit all entrypoints use; cancel is the
+ * ledger's own cancel. Steer attempts durable adoption immediately; the
+ * SessionScheduler retries when the owning runtime is not ready yet.
+ *
+ * US11: moved from apps/api/src/sessions.ts so the API composition root and
+ * the execution worker compose the SAME adapter — a session child run seals
+ * its binding identically whichever process converges it. Both callers pass
+ * their own mounted native-tool inventory; everything else is the shared
+ * ledger.
+ */
+/**
+ * A first-party lane's on-behalf-of fact, bound into the submitting actor's
+ * authority ceiling: the lane (channel conversation, legacy collaboration
+ * translator) is the EVENT-LOG attribution, while the human it names is the
+ * EXECUTION principal with lane provenance. `source` follows binding.ts's
+ * PrincipalSource vocabulary — 'channel' is the messaging-channel user
+ * channel, 'automation' the machine-mediated submission of a signed-in user.
+ */
+export interface LaneOnBehalfOf {
+  readonly userId: string;
+  readonly source: 'channel' | 'automation';
+}
+
+export function createAgentRunSessionExecutionPort(options: {
+  runs: AgentRunService;
+  graphRuns?: () => AgentRunService | null;
+  runStore: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
+  workspaceId: string;
+  nativeTools: readonly string[];
+  steer?: SteerDeliveryPort;
+  messages?: Pick<
+    import('./session-messages.js').PgSessionModelMessages,
+    'reconcile' | 'getMessage' | 'getCall'
+  >;
+  knowledge?: SessionKnowledgePort;
+  resolveAgent?: (
+    tenantId: string,
+    agentId: string
+  ) => Promise<import('@keeco/agent-runtime').AgentSubmissionReference>;
+  session?: {
+    store: SessionStore & SessionProjectionStore;
+    admission: SessionAdmissionStore;
+    documents?: Pick<DocumentStore, 'readDocument'> | null;
+    attachments?: DocumentAttachments | null;
+    resources?: import('@keeco/session').SessionResources;
+    extractAttachmentText?: (
+      actor: import('@keeco/document').DocumentActor,
+      id: string
+    ) => Promise<import('@keeco/office').AttachmentTextExtraction>;
+  };
+}): SessionExecutionPort {
+  const { runs, workspaceId, nativeTools } = options;
+  const principalOf = (actor: SessionActorRef): ExecutionPrincipal => {
+    const ceiling = (actor.authorityCeiling ?? {}) as {
+      tenantId?: string;
+      onBehalfOf?: LaneOnBehalfOf;
+    };
+    if (actor.type === 'agent') {
+      // A delegation child: the delegating principal acting through the
+      // delegation lane — user identity, automation provenance. Never
+      // relabeled as an http-session.
+      return {
+        tenantId: ceiling.tenantId ?? '',
+        workspaceId,
+        subject: { kind: 'user', id: actor.id },
+        source: 'automation',
+        delegatedBy: null
+      };
+    }
+    if (actor.type === 'service') {
+      // A first-party lane acting for a resolved human: the human is the
+      // execution principal (the automation lane's owner-user precedent), so
+      // the account/model authorities judge the PERSON, not a lane-shaped
+      // service account that was never registered. A service actor naming no
+      // human keeps the registered-service-account semantics below.
+      if (ceiling.onBehalfOf) {
+        return {
+          tenantId: ceiling.tenantId ?? '',
+          workspaceId,
+          subject: { kind: 'user', id: ceiling.onBehalfOf.userId },
+          source: ceiling.onBehalfOf.source,
+          delegatedBy: null
+        };
+      }
+      // The lane itself is the subject (goal-continuation, delegation
+      // answers): kind 'service', automation provenance.
+      return {
+        tenantId: ceiling.tenantId ?? '',
+        workspaceId,
+        subject: { kind: 'service', id: actor.id },
+        source: 'automation',
+        delegatedBy: null
+      };
+    }
+    return {
+      tenantId: ceiling.tenantId ?? '',
+      workspaceId,
+      subject: { kind: 'user', id: actor.id },
+      source: 'http-session',
+      delegatedBy: null
+    };
+  };
+  return {
+    async preflight(input) {
+      // Non-human actors (goal wakes, delegation answers/children, channel
+      // conversations) submit through internal lanes with deterministic
+      // tokens. They are admitted WITHOUT plugin authority: the binding
+      // derives from the workspace defaults (native tools) or inherits a
+      // previously sealed binding when steering a live run — never wider.
+      // A non-human actor REQUESTING plugin authority stays refused: plugin
+      // selection is a human consent surface; no lane expands it on its own.
+      if (input.actor.type !== 'human' && input.plugins.length > 0)
+        return { ok: false, reason: 'service_execution_grant_required' };
+      // Skill selection is a human consent surface too: a lane (goal wake,
+      // delegation answer, channel) never widens its own skill pins.
+      if (input.actor.type !== 'human' && input.skills?.length)
+        return { ok: false, reason: 'service_execution_grant_required' };
+      const principal = principalOf(input.actor);
+      let documentReferences: SessionDocumentReference[] = [];
+      if (input.documentReferences?.length) {
+        if (
+          input.actor.type !== 'human' ||
+          principal.subject.kind !== 'user' ||
+          !options.session?.documents
+        )
+          return { ok: false, reason: 'document_selection_unavailable' };
+        if (input.agents?.length || input.agentId || input.plugins.length)
+          return { ok: false, reason: 'document_selection_requires_direct_session' };
+        try {
+          documentReferences = await verifySessionDocumentReferences(
+            options.session.documents,
+            { tenantId: principal.tenantId, userId: principal.subject.id },
+            input.documentReferences
+          );
+        } catch (error) {
+          return {
+            ok: false,
+            reason: error instanceof Error ? error.message : 'document_selection_unavailable'
+          };
+        }
+        if (!nativeTools.includes('session.office'))
+          return { ok: false, reason: 'document_editing_unavailable' };
+      }
+      const resourceReferences: { resourceId: string; versionRef: string; digest: string }[] = [];
+      if (input.resourceReferences?.length) {
+        if (!input.sessionId || !options.session?.resources || input.actor.type !== 'human')
+          return { ok: false, reason: 'resource_reference_unavailable' };
+        for (const reference of input.resourceReferences) {
+          const version = await options.session.resources.describe(
+            { tenantId: principal.tenantId },
+            input.actor,
+            input.sessionId,
+            reference.resourceId,
+            reference.versionRef
+          );
+          if (!version) return { ok: false, reason: 'resource_reference_not_authorized' };
+          resourceReferences.push({ ...reference, digest: version.digest });
+        }
+      }
+      if (input.runtimeMode) {
+        const mode = FIRST_PARTY_ORCHESTRATION_MODES.find((entry) => entry.key === 'adaptive')!;
+        if (
+          principal.subject.kind !== 'user' ||
+          input.runtimeMode.id !==
+            runtimeModeSelectionId(principal.tenantId, principal.subject.id, mode) ||
+          input.runtimeMode.revision !== modeRevision(mode)
+        )
+          return { ok: false, reason: 'runtime_mode_unavailable_or_changed' };
+      }
+      let referenceContext: KnowledgeReferenceContext | undefined;
+      if (input.knowledgeBaseIds?.length) {
+        if (!options.knowledge || principal.subject.kind !== 'user' || input.actor.type !== 'human')
+          return { ok: false, reason: 'knowledge_selection_unavailable' };
+        referenceContext = { sources: [] };
+        try {
+          let remaining = 60_000;
+          for (const baseId of [...new Set(input.knowledgeBaseIds)]) {
+            const hits = await options.knowledge.retrieve(
+              principal.tenantId,
+              principal.subject.id,
+              baseId,
+              input.prompt
+            );
+            const bounded: KnowledgeReferenceContext['sources'][number]['hits'] = [];
+            for (const hit of hits.slice(0, 5)) {
+              if (remaining <= 0) break;
+              const text = hit.text.slice(0, Math.min(8_000, remaining));
+              remaining -= text.length;
+              bounded.push({
+                text,
+                sourceRef: hit.sourceRef.slice(0, 500),
+                score: hit.score,
+                engineDocumentId: hit.engineDocumentId.slice(0, 500)
+              });
+            }
+            referenceContext.sources.push({ baseId, hits: bounded });
+          }
+        } catch (error) {
+          return {
+            ok: false,
+            reason: (error as { code?: string }).code ?? 'knowledge_retrieval_failed'
+          };
+        }
+      }
+      const targetId = input.continuationRunId ?? input.parentRunId ?? input.targetRunId;
+      const target = targetId ? await options.runStore.getRun(targetId) : null;
+      const inherited = target?.binding;
+      if (targetId && (!target || target.tenantId !== principal.tenantId || !inherited))
+        return { ok: false, reason: 'target_not_authorized' };
+      if (input.kind === 'steer' && input.targetRunId && inherited?.graph) {
+        const supported = await options.graphRuns?.()?.supportsGraphSteerInput(input.targetRunId);
+        if (supported === false) return { ok: false, reason: 'steer_not_supported' };
+        if (supported !== true) return { ok: false, reason: 'graph_execution_unavailable' };
+      }
+      if (input.continuationRunId) {
+        if (
+          input.actor.type !== 'service' ||
+          !input.sessionId ||
+          target?.input.sessionContext?.sessionId !== input.sessionId ||
+          target.input.principal?.subject.kind !== principal.subject.kind ||
+          target.input.principal.subject.id !== principal.subject.id ||
+          !(await options.runStore.revalidateSessionRun?.(target.id))?.ok
+        )
+          return { ok: false, reason: 'continuation_not_authorized' };
+      }
+      if (
+        input.parentRunId &&
+        (!target ||
+          !input.sessionId ||
+          target?.input.sessionContext?.sessionId !== input.sessionId ||
+          target.input.principal?.subject.id !== principal.subject.id ||
+          !(await options.runStore.revalidateSessionRun?.(target.id))?.ok)
+      )
+        return { ok: false, reason: 'delegation_parent_not_authorized' };
+      if (inherited) {
+        if (input.modelId && input.modelId !== inherited.model?.identifier)
+          return { ok: false, reason: 'steer_cannot_change_model' };
+        for (const selected of input.plugins) {
+          const pinned = inherited.tools.find(
+            (t) => t.plugin?.installationId === selected.installationId
+          );
+          if (
+            !pinned ||
+            pinned.plugin?.installationControlVersion !== selected.controlVersion ||
+            selected.operations.some((op) => !pinned.operations.includes(op))
+          )
+            return { ok: false, reason: 'steer_cannot_expand_plugin_authority' };
+        }
+        for (const selected of input.skills ?? []) {
+          const pinned = inherited.skills.find((skill) => skill.skillId === selected.skillId);
+          if (!pinned || pinned.revisionId !== selected.revisionId)
+            return { ok: false, reason: 'steer_cannot_expand_skill_authority' };
+        }
+      }
+      let agent: import('@keeco/agent-runtime').AgentSubmissionReference | undefined =
+        inherited?.agent
+          ? {
+              agentId: inherited.agent.agentId,
+              installationId: inherited.agent.installationId,
+              expected: inherited.agent
+            }
+          : undefined;
+      // G1 delegation lane: a fan-out child may bind exactly the agent the
+      // user RECORDED in the delegating actor's durable ceiling — that is the
+      // only way a non-human actor (dispatch/recovery rebuild the child as
+      // {type:'agent'}) ever resolves an agent. No lane picks agents itself.
+      const recordedSelection = (
+        input.actor.authorityCeiling as { agentSelection?: { agentId: string }[] } | null
+      )?.agentSelection;
+      const delegationLaneAgent =
+        input.parentRunId !== undefined &&
+        input.agentId !== undefined &&
+        recordedSelection?.some((entry) => entry.agentId === input.agentId) === true;
+      let freshAgent = false;
+      if (input.agentId) {
+        if (!options.resolveAgent || (input.actor.type !== 'human' && !delegationLaneAgent))
+          return { ok: false, reason: 'agent_selection_unavailable' };
+        // Steer may only re-assert the target run's OWN agent (never change
+        // it); the delegation lane is a NEW run with its own binding, so the
+        // parent's agent is irrelevant there.
+        if (
+          input.targetRunId !== undefined &&
+          inherited &&
+          input.agentId !== inherited.agent?.agentId
+        )
+          return { ok: false, reason: 'steer_cannot_change_agent' };
+        // Fresh binding whenever there is no run to inherit from, or an
+        // explicit agent choice on the delegation lane (a recorded selection
+        // or a human's direct consent) — the child seals its OWN binding.
+        if (!inherited || input.parentRunId !== undefined) {
+          try {
+            agent = await options.resolveAgent(principal.tenantId, input.agentId);
+            freshAgent = true;
+          } catch (error) {
+            return {
+              ok: false,
+              reason: (error as { code?: string }).code ?? 'agent_selection_unavailable'
+            };
+          }
+        }
+      }
+      // G1: validate a multi-agent selection up front — every entry must
+      // resolve for real or the refusal is honest and the draft stays usable
+      // (S02). The mainline run itself stays GENERIC: each entry binds its
+      // own delegation child later, so nothing here widens this binding.
+      if (input.agents?.length) {
+        if (input.actor.type !== 'human' || !options.resolveAgent)
+          return { ok: false, reason: 'agent_selection_unavailable' };
+        for (const entry of input.agents) {
+          try {
+            await options.resolveAgent(principal.tenantId, entry.agentId);
+          } catch (error) {
+            return {
+              ok: false,
+              reason: (error as { code?: string }).code ?? 'agent_selection_unavailable'
+            };
+          }
+        }
+      }
+      if (agent && input.plugins.length)
+        return { ok: false, reason: 'agent_publication_controls_plugin_selection' };
+      if (agent && input.skills?.length)
+        return { ok: false, reason: 'agent_publication_controls_skill_selection' };
+      const result = await runs.prepareSessionExecution(
+        {
+          ...input.executionOptions,
+          idempotencyKey: input.idempotencyKey,
+          prompt: input.prompt,
+          ...(inherited && !freshAgent
+            ? { tools: inherited.tools.map((t) => t.capability) }
+            : agent
+              ? {}
+              : { tools: documentReferences.length ? ['session.office'] : [...nativeTools] }),
+          ...(input.modelId ? { modelPreference: input.modelId } : {})
+        },
+        {
+          principal,
+          plugins: input.plugins,
+          ...(input.skills?.length ? { skills: input.skills } : {}),
+          ...(agent ? { agent } : {}),
+          ...(inherited && !freshAgent ? { existingBinding: inherited } : {})
+        }
+      );
+      if (result.outcome === 'refused') return { ok: false, reason: result.reason };
+      return {
+        ok: true,
+        executionBinding: result.binding,
+        ...(documentReferences.length ? { documentReferences } : {}),
+        ...(resourceReferences.length ? { resourceReferences } : {}),
+        ...(referenceContext ? { referenceContext } : {}),
+        ...(input.runtimeMode ? { runtimeMode: input.runtimeMode } : {}),
+        ...((input.parentRunId || input.continuationRunId) && target?.input.sessionContext
+          ? { historyFromInputSeq: target.input.sessionContext.sourceInputSeq }
+          : {})
+      };
+    },
+    async submitRun(input) {
+      const saved = (
+        input.actor.authorityCeiling as { executionBinding?: ExecutionBinding } | undefined
+      )?.executionBinding;
+      try {
+        if (!saved || !isBindingIntact(saved))
+          return { outcome: 'refused', reason: 'missing_execution_binding' };
+      } catch {
+        return { outcome: 'refused', reason: 'invalid_execution_binding' };
+      }
+      if (input.kind === 'steer') {
+        if (input.targetRunId && options.steer) {
+          const outcome = await options.steer.deliver({
+            tenantId: principalOf(input.actor).tenantId,
+            runId: input.targetRunId,
+            inputId: input.inputId,
+            text: input.prompt
+          });
+          if (outcome === 'delivered') return { outcome: 'duplicate', runId: input.targetRunId };
+          if (outcome === 'steer_not_supported') return { outcome: 'refused', reason: outcome };
+        }
+        return {
+          outcome: 'deferred',
+          reason: 'steer_run_input_adoption_pending'
+        };
+      }
+      let snapshot: import('@keeco/agent-runtime').RunSessionContext | undefined;
+      if (options.session) {
+        const principal = principalOf(input.actor);
+        const scope = { tenantId: principal.tenantId };
+        const session = await options.session.store.getSession(scope, input.sessionId);
+        const accepted = await options.session.admission.getInput(
+          scope,
+          input.sessionId,
+          input.inputId
+        );
+        if (!session || (!accepted && input.runRole !== 'child'))
+          return { outcome: 'refused', reason: 'session_input_unavailable' };
+        const memberships = await options.session.store.listMemberships(scope, session.id);
+        const currentPosition = readingPositionOf(
+          session,
+          memberships,
+          principal.subject.kind === 'user' ? 'human' : 'service',
+          principal.subject.id
+        );
+        // Internal lanes must carry a current Session grant too; a model binding
+        // alone is not permission to read all conversation history.
+        if (!currentPosition)
+          return { outcome: 'refused', reason: 'session_context_not_authorized' };
+        const ceiling = (
+          input.actor.authorityCeiling as { historyFromInputSeq?: number } | undefined
+        )?.historyFromInputSeq;
+        const position = {
+          ...currentPosition,
+          historyFromInputSeq: Math.max(currentPosition.historyFromInputSeq, ceiling ?? 0)
+        };
+        await options.messages?.reconcile(scope, session.id);
+        await new SessionItemProjection({ store: options.session.store }).advance(
+          scope,
+          session.id
+        );
+        const context = new SessionContextService({
+          ...options.session,
+          runs: {
+            getRun: async (tenantId, runId) => {
+              const run = await options.runStore.getRun(runId);
+              return run?.tenantId === tenantId ? { runId, output: run.output } : null;
+            },
+            ...(options.messages
+              ? {
+                  getMessage: (
+                    tenantId: string,
+                    sessionId: string,
+                    runId: string,
+                    callId: string
+                  ) => options.messages!.getMessage(tenantId, sessionId, runId, callId),
+                  getCall: (tenantId: string, sessionId: string, runId: string, callId: string) =>
+                    options.messages!.getCall(tenantId, sessionId, runId, callId)
+                }
+              : {})
+          }
+        });
+        // A members-visible answer cannot consume owner-only reference data.
+        const built =
+          input.runRole === 'child'
+            ? { sections: [] }
+            : await context.buildSnapshot(scope, session.id, {
+                position: { ...position, audience: 'members' },
+                beforeInputSeq: accepted!.inputSeq
+              });
+        const sections = [...built.sections];
+        if (
+          options.session.resources &&
+          principal.subject.kind === 'user' &&
+          input.runRole !== 'child'
+        ) {
+          const artifacts = await readSessionArtifactContext({
+            resources: options.session.resources,
+            scope,
+            actor: { type: 'human', id: principal.subject.id },
+            sessionId: session.id,
+            position,
+            beforeInputSeq: accepted!.inputSeq
+          });
+          if (artifacts)
+            sections.push({
+              role: 'notice',
+              text: artifacts,
+              inputId: null,
+              sourceItemId: null,
+              runId: null,
+              adoptedByRequest: null,
+              seq: 0
+            });
+        }
+        const documentReferences = (
+          input.actor.authorityCeiling as
+            { documentReferences?: SessionDocumentReference[] } | undefined
+        )?.documentReferences;
+        if (documentReferences?.length && input.runRole !== 'child') {
+          if (!options.session.documents || principal.subject.kind !== 'user')
+            return { outcome: 'refused', reason: 'document_selection_unavailable' };
+          try {
+            await verifySessionDocumentReferences(
+              options.session.documents,
+              { tenantId: principal.tenantId, userId: principal.subject.id },
+              documentReferences
+            );
+          } catch (error) {
+            return {
+              outcome: 'refused',
+              reason: error instanceof Error ? error.message : 'document_selection_unavailable'
+            };
+          }
+          sections.push({
+            role: 'input',
+            text:
+              '用户选中了以下文档范围。先用 session.office inspect 读取原文，只能修改选中范围；使用 propose 生成待人工确认的修改，不能直接保存或自我确认。普通回复使用文件名和内容位置，不输出内部编号。\n' +
+              JSON.stringify({ documentReferences }),
+            inputId: accepted!.id,
+            sourceItemId: null,
+            runId: null,
+            adoptedByRequest: null,
+            seq: 0
+          });
+        }
+        const resourceReferences = (
+          input.actor.authorityCeiling as
+            | { resourceReferences?: { resourceId: string; versionRef: string; digest: string }[] }
+            | undefined
+        )?.resourceReferences;
+        if (resourceReferences?.length && input.runRole !== 'child') {
+          if (!options.session.resources || principal.subject.kind !== 'user')
+            return { outcome: 'refused', reason: 'resource_reference_unavailable' };
+          for (const reference of resourceReferences) {
+            const version = await options.session.resources.describe(
+              scope,
+              { type: 'human', id: principal.subject.id },
+              session.id,
+              reference.resourceId,
+              reference.versionRef
+            );
+            if (!version || version.digest !== reference.digest)
+              return { outcome: 'refused', reason: 'resource_reference_authorization_changed' };
+          }
+          // The model reads bytes through the governed resource tool. A pinned
+          // reference is context, not invented extraction or a mutable latest alias.
+          sections.push({
+            role: 'input',
+            text: JSON.stringify({ resourceReferences }),
+            inputId: accepted!.id,
+            sourceItemId: null,
+            runId: null,
+            adoptedByRequest: null,
+            seq: 0
+          });
+        }
+        const references = (
+          input.actor.authorityCeiling as
+            { referenceContext?: KnowledgeReferenceContext } | undefined
+        )?.referenceContext;
+        if (references && input.runRole !== 'child') {
+          if (!options.knowledge || principal.subject.kind !== 'user')
+            return { outcome: 'refused', reason: 'knowledge_authority_unavailable' };
+          try {
+            for (const source of references.sources)
+              await options.knowledge.authorize(
+                principal.tenantId,
+                principal.subject.id,
+                source.baseId
+              );
+          } catch {
+            return { outcome: 'refused', reason: 'knowledge_authorization_changed' };
+          }
+          sections.push({
+            role: 'input',
+            text: JSON.stringify({ knowledge: references.sources }),
+            inputId: accepted!.id,
+            sourceItemId: null,
+            runId: null,
+            adoptedByRequest: null,
+            seq: 0
+          });
+        }
+        if (
+          input.runRole === 'child' &&
+          input.contextInputs &&
+          Object.keys(input.contextInputs).length
+        ) {
+          const text = JSON.stringify(input.contextInputs);
+          if (text.length > 60_000)
+            return { outcome: 'refused', reason: 'delegation_context_too_large' };
+          sections.push({
+            role: 'input',
+            text,
+            inputId: null,
+            sourceItemId: null,
+            runId: input.parentRunId ?? null,
+            adoptedByRequest: null,
+            seq: 0
+          });
+        }
+        const attachmentWindow = Math.floor(
+          60_000 / Math.max(1, accepted?.attachmentVersionIds.length ?? 1)
+        );
+        for (const attachmentId of accepted?.attachmentVersionIds ?? []) {
+          if (!options.session.attachments || principal.subject.kind !== 'user')
+            return { outcome: 'refused', reason: 'attachment_reader_unavailable' };
+          let attachment;
+          try {
+            attachment = await options.session.attachments.read(
+              { tenantId: scope.tenantId, userId: principal.subject.id },
+              attachmentId
+            );
+          } catch {
+            return { outcome: 'refused', reason: 'attachment_unavailable' };
+          }
+          const mime = attachment.mediaType.split(';')[0]!.trim().toLowerCase();
+          let extracted: {
+            text: string;
+            truncated: boolean;
+            parseDigest: string;
+            contentDigest: string;
+          };
+          if (mime.startsWith('text/') || mime === 'application/json') {
+            const text = attachment.content.toString('utf8');
+            const digest = `sha256:${createHash('sha256').update(attachment.content).digest('hex')}`;
+            extracted = { text, truncated: false, parseDigest: digest, contentDigest: digest };
+          } else {
+            if (!options.session.extractAttachmentText)
+              return { outcome: 'refused', reason: 'attachment_parser_unavailable' };
+            try {
+              extracted = await options.session.extractAttachmentText(
+                { tenantId: scope.tenantId, userId: principal.subject.id },
+                attachmentId
+              );
+            } catch {
+              return { outcome: 'refused', reason: 'attachment_parse_failed' };
+            }
+          }
+          if (options.session.resources && accepted) {
+            const linked = await options.session.resources.link(
+              scope,
+              { type: 'human', id: principal.subject.id },
+              session.id,
+              {
+                linkId: `attachment:${accepted.id}:${attachmentId}`,
+                relation: 'message_reference',
+                resourceId: `artifact:${attachment.artifactId ?? attachmentId}`,
+                versionRef: extracted.contentDigest,
+                sourceRef: `input:${accepted.id}`,
+                sourceInputSeq: accepted.inputSeq,
+                audience: 'members'
+              }
+            );
+            if (linked.outcome === 'refused')
+              return { outcome: 'refused', reason: 'attachment_relation_refused' };
+          }
+          sections.push({
+            role: 'input',
+            text: JSON.stringify({
+              attachmentId,
+              name: attachment.name,
+              content: extracted.text.slice(0, attachmentWindow),
+              contentDigest: extracted.contentDigest,
+              parseDigest: extracted.parseDigest,
+              truncated: extracted.truncated || extracted.text.length > attachmentWindow
+            }),
+            inputId: accepted!.id,
+            sourceItemId: null,
+            runId: null,
+            adoptedByRequest: null,
+            seq: 0
+          });
+        }
+        snapshot = {
+          sessionId: session.id,
+          policyRevision: session.policyRevision,
+          sourceInputSeq: position.historyFromInputSeq || 1,
+          digest: createHash('sha256').update(JSON.stringify(sections)).digest('hex'),
+          sections
+        };
+      }
+      let result: Awaited<ReturnType<AgentRunService['submit']>>;
+      try {
+        const executor = saved.graph ? options.graphRuns?.() : runs;
+        if (!executor) return { outcome: 'refused', reason: 'graph_execution_unavailable' };
+        result = await executor.submit(
+          {
+            idempotencyKey: input.idempotencyKey,
+            prompt: input.prompt,
+            tools: saved.tools.map((t) => t.capability),
+            ...((
+              input.actor.authorityCeiling as
+                { executionOptions?: import('@keeco/session').SessionExecutionOptions } | undefined
+            )?.executionOptions ?? { approvalMode: 'on_demand' as const })
+          },
+          {
+            principal: principalOf(input.actor),
+            existingBinding: saved,
+            ...(saved.agent
+              ? {
+                  agent: {
+                    agentId: saved.agent.agentId,
+                    installationId: saved.agent.installationId,
+                    expected: saved.agent
+                  }
+                }
+              : {}),
+            ...(snapshot ? { sessionContext: snapshot } : {}),
+            sessionAdmission: {
+              sessionId: input.sessionId,
+              inputId: input.inputId,
+              stopEpoch: input.stopEpoch ?? 0,
+              ...(snapshot ? { policyRevision: snapshot.policyRevision } : {}),
+              role: input.runRole ?? 'root',
+              ...(input.parentRunId ? { parentRunId: input.parentRunId } : {})
+            }
+          }
+        );
+      } catch (error) {
+        if (error instanceof SessionRunAdmissionError) {
+          return error.reason === 'session_input_unavailable'
+            ? { outcome: 'refused', reason: error.reason }
+            : { outcome: 'deferred', reason: error.reason };
+        }
+        throw error;
+      }
+      if (result.outcome === 'refused') return { outcome: 'refused', reason: result.reason };
+      if (result.outcome === 'conflict')
+        return { outcome: 'refused', reason: 'run_idempotency_conflict' };
+      const captured = result.run.input.sessionContext;
+      if (captured && options.session) {
+        const references = (
+          input.actor.authorityCeiling as
+            { referenceContext?: KnowledgeReferenceContext } | undefined
+        )?.referenceContext;
+        if (references && input.runRole !== 'child')
+          for (const source of references.sources) {
+            const eventId = `knowledge:${input.inputId}:${source.baseId}:retrieved`;
+            await options.session.store.appendEvents(
+              { tenantId: result.run.tenantId },
+              input.sessionId,
+              [
+                {
+                  eventId,
+                  type: 'knowledge.retrieved',
+                  source: { kind: 'session', id: input.sessionId, eventId },
+                  actor: { type: input.actor.type, id: input.actor.id },
+                  cause: { inputId: input.inputId, runId: result.run.id },
+                  itemId: eventId,
+                  payload: {
+                    sourceInputSeq: captured.sourceInputSeq,
+                    tool: 'knowledge.retrieve',
+                    status: 'succeeded',
+                    detail: JSON.stringify(source),
+                    baseId: source.baseId,
+                    hitCount: source.hits.length
+                  },
+                  occurredAt: result.run.createdAt
+                }
+              ]
+            );
+          }
+        await options.session.store.appendEvents(
+          { tenantId: result.run.tenantId },
+          input.sessionId,
+          [
+            {
+              eventId: `context:${result.run.id}:snapshot`,
+              type: 'context.snapshot',
+              source: {
+                kind: 'run',
+                id: result.run.id,
+                eventId: `context:${result.run.id}:snapshot`
+              },
+              actor: { type: 'service', id: 'context-builder' },
+              cause: { runId: result.run.id },
+              payload: {
+                runId: result.run.id,
+                digest: captured.digest,
+                sourceInputSeq: captured.sourceInputSeq,
+                policyRevision: captured.policyRevision,
+                sectionCount: captured.sections.length
+              },
+              occurredAt: result.run.createdAt
+            }
+          ]
+        );
+      }
+
+      return {
+        outcome: result.outcome === 'created' ? 'created' : 'duplicate',
+        runId: result.run.id,
+        sessionBound: true
+      };
+    },
+    async cancelRun(tenantId, runId) {
+      const run = await options.runStore.getRun(runId);
+      if (!run || run.tenantId !== tenantId) return false;
+      const executor = run.binding?.graph ? options.graphRuns?.() : runs;
+      if (!executor) return false;
+      const result = await executor.cancel(runId);
+      return result.outcome !== 'rejected';
+    },
+    async revalidateRun(tenantId, runId) {
+      const run = await options.runStore.getRun(runId);
+      if (!run || run.tenantId !== tenantId) return { ok: false, reason: 'run_missing' };
+      return options.runStore.revalidateSessionRun
+        ? options.runStore.revalidateSessionRun(runId)
+        : { ok: false, reason: 'session_authorization_unavailable' };
+    },
+    async runStatus(tenantId, runId) {
+      const run = await options.runStore.getRun(runId);
+      return run?.tenantId === tenantId
+        ? {
+            status: run.status,
+            output: run.output,
+            failure: run.failure,
+            ...(run.input.sessionContext
+              ? {
+                  sessionId: run.input.sessionContext.sessionId,
+                  sourceInputSeq: run.input.sessionContext.sourceInputSeq
+                }
+              : {}),
+            ...(run.input.principal ? { principalId: run.input.principal.subject.id } : {})
+          }
+        : null;
+    }
+  };
+}

@@ -1,3 +1,6 @@
+import type { CordisNativeManagement } from './cordis-native-management.js';
+import { MarketError } from './plugin-market-shared.js';
+import { HarnessOperationError } from '@keeco/harness';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   PluginPlatformError,
@@ -22,7 +25,20 @@ export interface PluginPlatformActor {
 
 export interface PluginPlatformRouteOptions {
   service: PluginPlatformService;
+  nativeManagement?: CordisNativeManagement | null;
   resolveActor: (request: FastifyRequest) => PluginPlatformActor | Promise<PluginPlatformActor>;
+  /**
+   * B02/B09: explicit content acquisition — installs the package's bytes
+   * into the harness PackageStore (safe extraction, digest-addressed
+   * immutable directory). Import stays metadata-only by design; enable
+   * refuses missing content fail-closed, and THIS endpoint is the step that
+   * makes it loadable.
+   */
+  installContent?: (
+    actor: PluginPlatformActor,
+    packageId: string,
+    files: readonly { path: string; bytes: Uint8Array }[]
+  ) => Promise<{ contentDigest: string }>;
 }
 
 interface QueryParams {
@@ -63,6 +79,7 @@ const ERROR_STATUS: Record<string, number> = {
   plugin_dependency_cycle: 422,
   plugin_dependency_missing: 422,
   plugin_dependency_conflict: 422,
+  plugin_peer_conflict: 422,
   plugin_untrusted_activation: 403,
   plugin_activation_failed: 502,
   plugin_release_failed: 500,
@@ -99,12 +116,70 @@ export function registerPluginPlatformRoutes(
     try {
       return await fn();
     } catch (error) {
+      if (error instanceof MarketError)
+        return fail(reply, request, error.status, error.code, error.message);
+      if (error instanceof HarnessOperationError)
+        return fail(
+          reply,
+          request,
+          error.fact.code === 'control-version-conflict' ? 409 : 422,
+          error.fact.code,
+          error.fact.phase
+        );
       if (sendPluginError(error, request, reply)) return reply;
       throw error;
     }
   };
 
   // ---- /api/v1/plugin-packages (import = metadata only) ----
+
+  // ---- /api/v1/plugin-packages/:id/content (B02/B09: explicit acquisition) ----
+
+  app.post(
+    '/api/v1/plugin-packages/:id/content',
+    { bodyLimit: 64 * 1024 * 1024 },
+    async (request, reply) => {
+      const who = await resolveActor(request);
+      if (!requireAdmin(who, request, reply)) return reply;
+      if (!options.installContent)
+        return fail(
+          reply,
+          request,
+          503,
+          'plugin_content_store_unavailable',
+          'Content acquisition is not assembled in this deployment'
+        );
+      const id = (request.params as { id?: string }).id ?? '';
+      const body = request.body as { files?: { path?: unknown; contentBase64?: unknown }[] } | null;
+      if (!Array.isArray(body?.files) || body.files.length === 0)
+        return fail(
+          reply,
+          request,
+          400,
+          'plugin_invalid_request',
+          'Content acquisition requires a non-empty files list'
+        );
+      const files: { path: string; bytes: Uint8Array }[] = [];
+      for (const file of body.files) {
+        if (typeof file?.path !== 'string' || typeof file.contentBase64 !== 'string')
+          return fail(
+            reply,
+            request,
+            400,
+            'plugin_invalid_request',
+            'Each file needs a path and base64 content'
+          );
+        const bytes = Buffer.from(file.contentBase64, 'base64');
+        if (bytes.toString('base64') !== file.contentBase64)
+          return fail(reply, request, 400, 'plugin_invalid_request', 'Non-canonical base64');
+        files.push({ path: file.path, bytes: Uint8Array.from(bytes) });
+      }
+      return handle(request, reply, async () => {
+        const installed = await options.installContent!(who, id, files);
+        return { packageId: id, ...installed };
+      });
+    }
+  );
 
   app.get('/api/v1/plugin-packages', async (request, reply) => {
     const who = await resolveActor(request);
@@ -154,6 +229,17 @@ export function registerPluginPlatformRoutes(
     return envelope(rows, request.query as QueryParams);
   });
 
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/plugin-installations/:id/owners',
+    async (request, reply) => {
+      const who = await resolveActor(request);
+      if (!requireAdmin(who, request, reply)) return reply;
+      return handle(request, reply, async () => ({
+        data: await service.ownerStatus(who.tenantId, request.params.id)
+      }));
+    }
+  );
+
   app.post('/api/v1/plugin-installations', async (request, reply) => {
     const who = await resolveActor(request);
     if (!requireAdmin(who, request, reply)) return reply;
@@ -199,6 +285,39 @@ export function registerPluginPlatformRoutes(
       }
       return handle(request, reply, async () => {
         const { id, expectedControlVersion, reason } = parsed.data;
+        if (options.nativeManagement) {
+          const store = options.nativeManagement.options.lifecycle.store;
+          const installation = await store.findInstallation(who.tenantId, id);
+          const pkg = installation
+            ? await store.findPackage(who.tenantId, installation.packageId)
+            : null;
+          if (Array.isArray(pkg?.manifest['entries'])) {
+            const key = request.headers['idempotency-key'];
+            if (typeof key !== 'string' || !key.trim() || key.length > 256)
+              return fail(
+                reply,
+                request,
+                400,
+                'plugin_invalid_request',
+                'Idempotency-Key is required for Cordis lifecycle operations'
+              );
+            if (action === 'uninstall')
+              return {
+                data: await options.nativeManagement.uninstall(who, id, expectedControlVersion)
+              };
+            const view = await options.nativeManagement.change(
+              who,
+              id,
+              action,
+              expectedControlVersion,
+              key
+            );
+            return {
+              data: await store.findInstallation(who.tenantId, id),
+              applyOutcome: view.applyOutcome
+            };
+          }
+        }
         const record =
           action === 'enable'
             ? await service.enable(who.tenantId, id, expectedControlVersion)

@@ -13,13 +13,34 @@ export interface RateWindowResult {
   readonly resetAtMs: number;
 }
 
+/** Read-only view of one window (P12/B04 tpm pre-call gate). */
+export interface RateWindowStatus extends RateWindowResult {
+  /** Units already consumed in the current window. */
+  readonly consumed: number;
+}
+
 /**
  * Fixed-window consume port. Structurally identical to P08's
  * `RateLimiter.consume`; implementations must be atomic under concurrency
  * (the Redis backend is, via its Lua script).
+ *
+ * `amount` (P12/B04): a consume may spend more than one unit — token
+ * accounting charges a whole call's `totalTokens` into the provider's TPM
+ * window in one atomic step. Omitted means 1 (request counting).
+ *
+ * `status` is the optional read-only peek: whether the NEXT unit would be
+ * admitted without spending one. Token windows need it pre-call (refuse
+ * before the provider call when the window is already over); request
+ * windows do not (consume is itself the check).
  */
 export interface RateWindow {
-  consume(bucket: string, limit: number, windowMs: number): Promise<RateWindowResult>;
+  consume(
+    bucket: string,
+    limit: number,
+    windowMs: number,
+    amount?: number
+  ): Promise<RateWindowResult>;
+  status?(bucket: string, limit: number, windowMs: number): Promise<RateWindowStatus>;
 }
 
 /** Tenant-scoped window factory — the exact shape P08's createRateLimiter returns. */
@@ -38,12 +59,20 @@ export class InMemoryRateWindow implements RateWindow {
 
   constructor(private readonly now: () => number = () => Date.now()) {}
 
-  async consume(bucket: string, limit: number, windowMs: number): Promise<RateWindowResult> {
+  async consume(
+    bucket: string,
+    limit: number,
+    windowMs: number,
+    amount = 1
+  ): Promise<RateWindowResult> {
     if (!Number.isInteger(limit) || limit < 1) {
       throw new Error('quota limit must be a positive integer');
     }
     if (!Number.isInteger(windowMs) || windowMs < 1) {
       throw new Error('quota window must be a positive ms');
+    }
+    if (!Number.isSafeInteger(amount) || amount < 1) {
+      throw new Error('quota consume amount must be a safe positive integer');
     }
     const now = this.now();
     let entry = this.buckets.get(bucket);
@@ -51,11 +80,28 @@ export class InMemoryRateWindow implements RateWindow {
       entry = { count: 0, resetAtMs: now + windowMs };
       this.buckets.set(bucket, entry);
     }
-    entry.count += 1;
+    entry.count += amount;
     return {
       allowed: entry.count <= limit,
       remaining: Math.max(0, limit - entry.count),
       resetAtMs: entry.resetAtMs
+    };
+  }
+
+  async status(bucket: string, limit: number, windowMs: number): Promise<RateWindowStatus> {
+    if (!Number.isInteger(limit) || limit < 1) {
+      throw new Error('quota limit must be a positive integer');
+    }
+    const now = this.now();
+    const entry = this.buckets.get(bucket);
+    if (!entry || entry.resetAtMs <= now) {
+      return { allowed: true, remaining: limit, resetAtMs: now + windowMs, consumed: 0 };
+    }
+    return {
+      allowed: entry.count < limit,
+      remaining: Math.max(0, limit - entry.count),
+      resetAtMs: entry.resetAtMs,
+      consumed: entry.count
     };
   }
 }
@@ -81,6 +127,8 @@ export interface QuotaRequest {
   readonly subject: string;
   readonly limit: number;
   readonly windowMs: number;
+  /** Units this consume spends (P12/B04 token accounting); default 1. */
+  readonly amount?: number;
 }
 
 export interface QuotaDecision extends RateWindowResult {
@@ -122,7 +170,12 @@ export class QuotaGuard {
   async checkRequest(request: QuotaRequest): Promise<QuotaDecision> {
     const result = await this.windows
       .forTenant(request.tenantId)
-      .consume(QuotaGuard.bucketFor(request.subject), request.limit, request.windowMs);
+      .consume(
+        QuotaGuard.bucketFor(request.subject),
+        request.limit,
+        request.windowMs,
+        request.amount ?? 1
+      );
     return {
       ...result,
       retryAfterMs: result.allowed ? 0 : Math.max(0, result.resetAtMs - this.now())
@@ -137,4 +190,26 @@ export class QuotaGuard {
     }
     return decision;
   }
+
+  /**
+   * Read-only peek (P12/B04): whether the next unit would be admitted,
+   * WITHOUT spending one — the token-window pre-call gate. Returns null when
+   * the backend cannot report status; callers then decide policy (diagnose,
+   * never silently treat as admitted-or-refused).
+   */
+  async peekRequest(request: QuotaRequest): Promise<QuotaDecision | null> {
+    const window = this.windows.forTenant(request.tenantId);
+    if (typeof window.status !== 'function') return null;
+    const result = await window.status(
+      QuotaGuard.bucketFor(request.subject),
+      request.limit,
+      request.windowMs
+    );
+    return {
+      ...result,
+      retryAfterMs: result.allowed ? 0 : Math.max(0, result.resetAtMs - this.now())
+    };
+  }
 }
+
+export { createPgRateWindows } from './pg.js';

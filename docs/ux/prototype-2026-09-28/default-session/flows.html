@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>KeeCo · 默认会话设计与研发交接</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f7f7fb;
+        color: #252436;
+        font:
+          14px/1.7 -apple-system,
+          BlinkMacSystemFont,
+          'PingFang SC',
+          'Microsoft YaHei',
+          sans-serif;
+      }
+      a {
+        color: #7045e8;
+        text-decoration: none;
+      }
+      button,
+      a {
+        touch-action: manipulation;
+      }
+      header {
+        background: white;
+        border-bottom: 1px solid #e3e3ed;
+        padding: 20px 5vw;
+        display: flex;
+        align-items: center;
+        gap: 24px;
+        position: sticky;
+        top: 0;
+        z-index: 3;
+      }
+      header img {
+        width: 112px;
+        height: 30px;
+        object-fit: contain;
+      }
+      header span {
+        flex: 1;
+        font-size: 12px;
+        color: #727789;
+      }
+      header a {
+        font-size: 12px;
+      }
+      .primary {
+        background: #7045e8;
+        color: white;
+        padding: 9px 17px;
+        border-radius: 8px;
+      }
+      .page {
+        max-width: 1440px;
+        padding: 48px 5vw 80px;
+        margin: 0 auto;
+      }
+      .kicker {
+        font-size: 11px;
+        letter-spacing: 2px;
+        color: #7045e8;
+        margin-bottom: 13px;
+      }
+      h1 {
+        font-size: 36px;
+        line-height: 1.4;
+        letter-spacing: -1px;
+        margin: 0 0 18px;
+        font-weight: 650;
+      }
+      h2 {
+        font-size: 23px;
+        margin: 0 0 12px;
+        font-weight: 620;
+      }
+      h3 {
+        font-size: 15px;
+        margin: 0;
+      }
+      p {
+        margin: 0;
+        color: #626879;
+      }
+      .intro {
+        display: flex;
+        justify-content: space-between;
+        gap: 50px;
+        margin-bottom: 42px;
+      }
+      .intro-text {
+        max-width: 750px;
+      }
+      .intro p {
+        font-size: 14px;
+        max-width: 620px;
+      }
+      .version {
+        border-left: 2px solid #d5c7f3;
+        padding: 4px 0 4px 18px;
+        font-size: 11px;
+        min-width: 150px;
+        color: #7b8090;
+        align-self: flex-end;
+      }
+      .version b {
+        display: block;
+        font-size: 12px;
+        color: #363344;
+        font-weight: 550;
+        margin-bottom: 5px;
+      }
+      .principles {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 14px;
+        margin: 24px 0 48px;
+      }
+      .principle {
+        padding: 20px 22px;
+        background: white;
+        border: 1px solid #e4e3ec;
+        border-radius: 12px;
+      }
+      .principle small {
+        color: #8e76c2;
+        font-size: 10px;
+      }
+      .principle h3 {
+        margin: 8px 0;
+      }
+      .principle p {
+        font-size: 12px;
+        line-height: 1.8;
+      }
+      .section {
+        margin-top: 45px;
+      }
+      .section-description {
+        font-size: 12px;
+        margin-bottom: 20px;
+      }
+      .flow {
+        border: 1px solid #ded8eb;
+        border-radius: 16px;
+        background: #fff;
+        padding: 27px;
+        overflow: auto;
+      }
+      .flow-grid {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(150px, 1fr));
+        gap: 25px;
+        min-width: 850px;
+      }
+      .node {
+        border: 1px solid #e2dced;
+        border-radius: 10px;
+        padding: 15px;
+        position: relative;
+        background: #fcfbfe;
+        min-height: 130px;
+        color: #252436;
+      }
+      .node::after {
+        content: '→';
+        position: absolute;
+        right: -20px;
+        top: 45%;
+        color: #9c8bbd;
+        font-size: 16px;
+      }
+      .node:last-child::after {
+        display: none;
+      }
+      .node .index {
+        font-size: 10px;
+        color: #8c72ba;
+        display: block;
+        margin-bottom: 9px;
+      }
+      .node b {
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .node p {
+        font-size: 11px;
+        margin-top: 8px;
+      }
+      .node.purple {
+        background: #f3eefe;
+        border-color: #cab8f1;
+      }
+      .branch-row {
+        margin-top: 22px;
+        padding-top: 20px;
+        border-top: 1px dashed #e4dfed;
+        display: flex;
+        gap: 12px;
+        min-width: 850px;
+      }
+      .branch {
+        flex: 1;
+        background: #f7f7fa;
+        border: 1px solid #e6e5ee;
+        border-radius: 9px;
+        padding: 13px;
+        color: #615c72;
+        font-size: 11px;
+      }
+      .branch b {
+        display: block;
+        font-size: 12px;
+        color: #484157;
+        margin-bottom: 5px;
+      }
+      .branch a {
+        display: inline-block;
+        margin-right: 8px;
+      }
+      .flow-note {
+        font-size: 11px;
+        color: #8a8497;
+        margin-top: 15px;
+      }
+      .gallery {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 24px;
+        margin-top: 20px;
+      }
+      .screen-card {
+        border: 1px solid #e0deea;
+        border-radius: 14px;
+        background: white;
+        overflow: hidden;
+        box-shadow: 0 4px 12px #25203904;
+      }
+      .screen-card > a {
+        display: block;
+        background: #eeedf4;
+        border-bottom: 1px solid #e3e0eb;
+      }
+      .screen-card img {
+        width: 100%;
+        display: block;
+        aspect-ratio: 1440/900;
+        object-fit: cover;
+      }
+      .card-body {
+        padding: 18px 20px;
+      }
+      .card-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .card-head span {
+        font-size: 10px;
+        background: #f0eaf9;
+        color: #745c9f;
+        padding: 2px 6px;
+        border-radius: 4px;
+      }
+      .card-head a {
+        font-size: 11px;
+        margin-left: auto;
+      }
+      .card-body p {
+        font-size: 12px;
+        margin-top: 10px;
+        min-height: 42px;
+      }
+      .handoff {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 12px;
+        margin-top: 22px;
+      }
+      .doc-card {
+        display: block;
+        padding: 20px;
+        background: #fff;
+        border: 1px solid #e1dfeb;
+        border-radius: 12px;
+        color: #272436;
+      }
+      .doc-card small {
+        font-size: 10px;
+        color: #9a82c7;
+      }
+      .doc-card b {
+        display: block;
+        font-size: 13px;
+        margin: 8px 0;
+      }
+      .doc-card p {
+        font-size: 11px;
+      }
+      .implementation-note {
+        background: #f0ebf8;
+        border: 1px solid #e1d8ef;
+        border-radius: 12px;
+        padding: 20px;
+        margin-top: 24px;
+        font-size: 12px;
+        color: #6c5c85;
+      }
+      .mobile-previews {
+        display: flex;
+        gap: 24px;
+        flex-wrap: wrap;
+        margin-top: 20px;
+      }
+      .mobile-previews a {
+        width: 220px;
+        display: block;
+      }
+      .mobile-previews img {
+        width: 100%;
+        display: block;
+        border: 1px solid #dedbe6;
+        border-radius: 14px;
+      }
+      .mobile-previews span {
+        display: block;
+        font-size: 12px;
+        color: #656176;
+        margin-top: 9px;
+      }
+      footer {
+        margin-top: 45px;
+        font-size: 11px;
+        color: #858a98;
+        border-top: 1px solid #dfdfe8;
+        padding-top: 20px;
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, monospace;
+        font-size: 11px;
+        background: #eceaf3;
+        padding: 2px 4px;
+        border-radius: 3px;
+      }
+      @media (max-width: 850px) {
+        header {
+          padding: 14px 20px;
+          gap: 14px;
+        }
+        header span {
+          display: none;
+        }
+        header .primary {
+          margin-left: auto;
+        }
+        .page {
+          padding: 30px 20px;
+        }
+        h1 {
+          font-size: 29px;
+        }
+        .intro {
+          display: block;
+        }
+        .version {
+          margin-top: 20px;
+        }
+        .principles {
+          grid-template-columns: 1fr;
+        }
+        .gallery {
+          grid-template-columns: 1fr;
+        }
+        .handoff {
+          grid-template-columns: 1fr 1fr;
+        }
+        .flow {
+          padding: 20px;
+        }
+        .mobile-previews a {
+          width: 45%;
+        }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .screen-card,
+        .doc-card {
+          transition:
+            transform 0.15s,
+            box-shadow 0.15s;
+        }
+        .screen-card:hover,
+        .doc-card:hover {
+          transform: translateY(-2px);
+          box-shadow: 0 8px 24px #25203909;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <img src="assets/logo.svg" alt="KeeCo" /><span>默认会话 / 体验设计与研发交接 / V1.0</span
+      ><a href="README.md">交接目录</a><a class="primary" href="index.html">体验可点击原型 →</a>
+    </header>
+    <main class="page">
+      <div class="implementation-note" style="margin: 0 0 28px">
+        <strong>V1 历史提案 · 不再作为整体研发基线</strong
+        ><br />2026-09-29：基于现有协作体验按需呈现成员和事项，不新增独立 Assistant 模式。<a
+          href="00-direction-correction.md"
+          >阅读当前方向修正 →</a
+        >
+      </div>
+      <div class="intro">
+        <div class="intro-text">
+          <div class="kicker">KEECO / DEFAULT CONVERSATION</div>
+          <h1>从一句需求开始，<br />在同一处看到进展与结果。</h1>
+          <p>
+            助手成为默认入口。普通问题直接回答；复杂工作持续处理。用户只需要知道现在进行到哪、何时需要自己参与，以及最终拿到了什么。
+          </p>
+        </div>
+        <div class="version">
+          <b>开发交接版 · 2026.09.28</b>14 个主要状态 / 桌面与移动端<br />完整交互约定 / 40
+          项验收场景
+        </div>
+      </div>
+      <section class="section" id="flows">
+        <h2>主流程与分支</h2>
+        <p class="section-description">
+          下面的节点可以直接打开对应设计状态。原型顶栏“模拟下一事件”用于演示服务端响应，不是产品操作。
+        </p>
+        <div class="flow">
+          <div class="flow-grid">
+            <a class="node" href="index.html?screen=empty"
+              ><span class="index">S01–S02</span><b>表达需求</b>
+              <p>输入文字、附资料<br />只呈现一个输入框</p></a
+            ><a class="node" href="index.html?screen=submitting"
+              ><span class="index">S03</span><b>一次提交</b>
+              <p>立即显示确认中<br />同一请求不重复执行</p></a
+            ><a class="node purple" href="index.html?screen=goal"
+              ><span class="index">S04–S05</span><b>回答或持续处理</b>
+              <p>当前动作可见<br />工具和代码按需使用</p></a
+            ><a class="node" href="index.html?screen=done"
+              ><span class="index">S11</span><b>交付结果</b>
+              <p>结论 + 完成情况<br />有文件时给出可用产物</p></a
+            ><a class="node" href="index.html?screen=artifact"
+              ><span class="index">S12–S13</span><b>查看与继续</b>
+              <p>预览、下载、修改<br />历史会话只读恢复</p></a
+            >
+          </div>
+          <div class="branch-row">
+            <div class="branch">
+              <b>需要用户参与 → 处理原请求</b><a href="index.html?screen=question">S06 补充信息</a
+              ><a href="index.html?screen=approval">S07 操作授权</a>
+              <div>信息回答与授权响应是不同动作。</div>
+            </div>
+            <div class="branch">
+              <b>用户停止 → 等待确认 → 已停止</b
+              ><a href="index.html?screen=stopped">S08 主动继续</a>
+              <div>先关闭后续推进，再结束当前执行。</div>
+            </div>
+            <div class="branch">
+              <b>异常 → 保留进度 → 有依据地恢复</b><a href="index.html?screen=failed">S09 未完成</a
+              ><a href="index.html?screen=reconnecting">S10 重连</a
+              ><a href="index.html?screen=unavailable">S14 未开始</a>
+            </div>
+          </div>
+          <div class="flow-note">
+            刷新、切页与断线只重新同步状态。它们不是发送动作，不应启动新一轮处理。
+          </div>
+        </div>
+      </section>
+      <footer>
+        逐步时序、状态机与异常规则：<a href="02-interactions.md">交互协议</a> ·
+        <a href="review.html">返回完整设计图册</a>
+      </footer>
+    </main>
+  </body>
+</html>

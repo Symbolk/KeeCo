@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CollaborationRunView, CollaborationRunOutputDeltaView } from '@tlaic/shared/api';
 import { collaborationMessageTimeline } from './collaborationMessageTimeline';
+import { buildCollaborationProcessStream } from './collaborationInvocationGroups';
 
 const at = (second: number) => `2026-09-13T00:00:${String(second).padStart(2, '0')}Z`;
 const delta = (text: string, sequence: number): CollaborationRunOutputDeltaView => ({
@@ -41,7 +42,7 @@ function run(): CollaborationRunView {
 }
 const text = (value: CollaborationRunView) =>
   collaborationMessageTimeline(value).map((item) =>
-    item.kind === 'assistant'
+    item.kind === 'agent'
       ? item.deltas.map((delta) => delta.text).join('')
       : item.kind === 'user'
         ? item.input.content
@@ -104,6 +105,88 @@ describe('parallel inline message timeline', () => {
     expect(after).toHaveLength(1);
     expect(after[0]!.id).toBe(before[0]!.id);
     expect(text(value)).toEqual(['已找到']);
+  });
+
+  it('keeps reasoning, the tool call and prose in one chronological model turn', () => {
+    const value = run();
+    value.steps = [value.steps[0]!];
+    value.steps[0]!.outputDeltas = [
+      { ...delta('先检查文档', 1), kind: 'reasoning' },
+      { ...delta('现在开始写入', 3), kind: 'answer' }
+    ];
+    value.steps[0]!.agentLoop = {
+      status: 'running',
+      turns: [
+        {
+          number: 1,
+          steps: [
+            {
+              activityId: 'office-call',
+              kind: 'tool',
+              status: 'succeeded',
+              operation: 'create',
+              startedAt: at(2),
+              completedAt: at(2)
+            }
+          ]
+        }
+      ]
+    };
+    const messages = collaborationMessageTimeline(value);
+    expect(messages).toHaveLength(1);
+    const message = messages[0];
+    expect(message).toMatchObject({ kind: 'agent', stepId: 'a' });
+    if (message?.kind !== 'agent') throw new Error('Expected agent message');
+    expect(buildCollaborationProcessStream(message.deltas, message.invocations)).toMatchObject([
+      { kind: 'reasoning', text: '先检查文档' },
+      { kind: 'call', item: { id: 'office-call' } },
+      { kind: 'message', text: '现在开始写入' }
+    ]);
+  });
+
+  it('does not repeat a streamed step when the settled answer is the same text', () => {
+    const value = run();
+    value.status = 'succeeded';
+    value.steps = [{ ...value.steps[0]!, status: 'succeeded' }];
+    value.steps[0]!.outputDeltas = [{ ...delta('已经整理好', 1), kind: 'answer' }];
+    value.result = { answer: '已经整理好' };
+    const messages = collaborationMessageTimeline(value).filter((item) => item.kind === 'agent');
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({ stepId: 'a' });
+    expect(text(value)).toEqual(['已经整理好']);
+  });
+
+  it('publishes a multi-turn tool result only once when the host accepts its final turn', () => {
+    const value = run();
+    value.status = 'succeeded';
+    value.steps = [{ ...value.steps[0]!, status: 'succeeded' }];
+    value.steps[0]!.outputDeltas = [
+      { ...delta('先检查能力。', 1), kind: 'answer' },
+      { ...delta('DOCX 可用。', 3), kind: 'answer', turn: 2 }
+    ];
+    value.steps[0]!.agentLoop = {
+      status: 'succeeded',
+      turns: [
+        {
+          number: 1,
+          steps: [
+            {
+              activityId: 'office-capabilities',
+              kind: 'tool',
+              status: 'succeeded',
+              operation: 'capabilities',
+              startedAt: at(2)
+            }
+          ]
+        }
+      ]
+    };
+    value.result = { answer: 'DOCX 可用。' };
+    const messages = collaborationMessageTimeline(value).filter((item) => item.kind === 'agent');
+    expect(messages).toHaveLength(2);
+    expect(messages.every((item) => item.stepId === 'a')).toBe(true);
+    expect(messages.filter((item) => item.result)).toHaveLength(1);
+    expect(text(value)).toEqual(['先检查能力。', 'DOCX 可用。']);
   });
 
   it('does not publish host routing JSON or empty provider markers', () => {

@@ -27,6 +27,12 @@ export interface ProviderRecord {
   readonly credentialRef: string;
   readonly rpmLimit: number | null;
   readonly tpmLimit: number | null;
+  /**
+   * P12/B04: daily spend ceiling in micro-units of the pricing currency;
+   * null = no cap. Enforced by the governed dispatch path against the
+   * metered cost (never a client claim), receipt-idempotently.
+   */
+  readonly spendLimitMicros: number | null;
   readonly status: ProviderStatus;
   /** null = platform/tenant provider; set = user-private (MaaS) provider. */
   readonly ownerUserId: string | null;
@@ -112,12 +118,14 @@ export interface ModelPreferenceRecord {
   readonly updatedAt: Date;
 }
 
-/** Who is acting: tenant admin scope manages platform rows, self scope owns rows. */
+/** Authenticated subject and the explicit target of this catalog operation. */
 export interface CatalogActor {
   readonly tenantId: string;
   readonly userId: string | null;
-  /** Tenant-admin capabilities (api.manage/model.manage); false for self/MaaS. */
+  /** Capability to manage shared catalog rows; never determines ownership. */
   readonly admin: boolean;
+  /** Operation target, not a user category. Omission defaults to own resources. */
+  readonly managementScope?: 'own' | 'platform';
 }
 
 export type CatalogErrorCode =
@@ -129,6 +137,7 @@ export type CatalogErrorCode =
   | 'modelhub_protocol_unsupported'
   | 'modelhub_unavailable'
   | 'model_not_authorized'
+  | 'model_revision_drift'
   | 'model_route_unavailable';
 
 export class CatalogError extends Error {

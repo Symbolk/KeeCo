@@ -1,7 +1,7 @@
 import { PassThrough } from 'node:stream';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { Context } from 'cordis';
+import { Context } from '@keeco/cordis';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_MCP_LIMITS,

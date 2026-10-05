@@ -1,13 +1,18 @@
 import {
   DuplicateEmailError,
+  NotPersonalSpaceError,
+  PersonalSpaceProvisionError,
   normalizeEmail,
+  type CreatePersonalAccountInput,
   type CreateSessionInput,
   type CreateUserInput,
   type IdentityStore,
+  type PurgePersonalSpaceInput,
   type SessionRecord,
   type UserRecord,
   type UserStatus
 } from './store.js';
+import type { TenantKind } from './role-directory.js';
 
 /**
  * Round 23 (provisioning ↔ directory sync) options: with
@@ -36,6 +41,8 @@ export class InMemoryIdentityStore implements IdentityStore {
   private readonly roleBindings = new Map<string, string[]>();
   /** Tenants a provisioning path registered ('' is structurally excluded). */
   private readonly tenantAnchors = new Set<string>();
+  /** Personal-space tenant ids registered through createPersonalAccount. */
+  private readonly personalTenants = new Set<string>();
   private readonly provisionTenantAnchors: boolean;
 
   constructor(options: InMemoryIdentityStoreOptions = {}) {
@@ -45,6 +52,18 @@ export class InMemoryIdentityStore implements IdentityStore {
   /** Whether a provisioning create registered this tenant. Never ''. */
   hasTenantAnchor(tenantId: string): boolean {
     return tenantId !== '' && this.tenantAnchors.has(tenantId);
+  }
+
+  /**
+   * Kind of a registered tenant (D7): personal spaces are recorded by
+   * createPersonalAccount; provisioning anchors are 'organization' (the PG
+   * anchor upsert never writes kind, so the 0073 default applies). Null when
+   * no anchor exists — the memory twin of a missing identity_tenants row.
+   */
+  tenantKind(tenantId: string): TenantKind | null {
+    if (this.personalTenants.has(tenantId)) return 'personal';
+    if (this.tenantAnchors.has(tenantId)) return 'organization';
+    return null;
   }
 
   async createUser(input: CreateUserInput): Promise<UserRecord> {
@@ -78,6 +97,57 @@ export class InMemoryIdentityStore implements IdentityStore {
         return { ...user, roles: [...user.roles] };
     }
     return null;
+  }
+
+  /**
+   * In-memory twin of the PG atomic registration: the single synchronous
+   * step is the transaction — duplicate check, personal anchor, user row and
+   * the tenant_admin binding either all land or none do.
+   */
+  async createPersonalAccount(input: CreatePersonalAccountInput): Promise<UserRecord> {
+    if (input.participation || input.accountAuthentication)
+      throw new PersonalSpaceProvisionError('personal_provision_unavailable');
+    const email = normalizeEmail(input.email);
+    for (const user of this.users.values()) {
+      if (this.personalTenants.has(user.tenantId) && user.email === email)
+        throw new DuplicateEmailError();
+    }
+    const now = new Date().toISOString();
+    const user: UserRecord = {
+      id: input.userId,
+      tenantId: input.tenantId,
+      email,
+      displayName: input.displayName,
+      status: 'active',
+      roles: ['tenant_admin'],
+      passwordHash: input.passwordHash,
+      passwordChangeRequired: false,
+      createdAt: now,
+      updatedAt: now
+    };
+    this.users.set(user.id, user);
+    this.roleBindings.set(user.id, ['tenant_admin']);
+    this.tenantAnchors.add(input.tenantId);
+    this.personalTenants.add(input.tenantId);
+    return { ...user, roles: [...user.roles] };
+  }
+
+  async findPersonalUserByEmail(email: string): Promise<UserRecord | null> {
+    const normalized = normalizeEmail(email);
+    const matches = [...this.users.values()]
+      .filter((user) => this.personalTenants.has(user.tenantId) && user.email === normalized)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const first = matches[0];
+    return first ? { ...first, roles: [...first.roles] } : null;
+  }
+
+  async isLoginSubjectActive(id: string): Promise<boolean> {
+    return this.isAccountSubjectActive(id);
+  }
+
+  async isAccountSubjectActive(id: string): Promise<boolean> {
+    // This single-identity test store has one independent account per user.
+    return this.users.has(id);
   }
 
   async getUser(id: string): Promise<UserRecord | null> {
@@ -141,6 +211,27 @@ export class InMemoryIdentityStore implements IdentityStore {
         this.sessions.set(session.id, { ...session, revokedAt });
       }
     }
+  }
+
+  /**
+   * In-memory twin of the PG purge: the single synchronous step is the
+   * transaction. Organization anchors fail closed (NotPersonalSpaceError)
+   * before anything is removed; the tombstone audit entry has no memory-side
+   * representation (the audit log is a PG-only surface).
+   */
+  async purgePersonalSpace(input: PurgePersonalSpaceInput): Promise<void> {
+    if (!this.personalTenants.has(input.tenantId)) throw new NotPersonalSpaceError(input.tenantId);
+    const user = this.users.get(input.userId);
+    if (!user || user.tenantId !== input.tenantId) {
+      throw new Error('User not found in the personal space');
+    }
+    for (const session of [...this.sessions.values()]) {
+      if (session.userId === input.userId) this.sessions.delete(session.id);
+    }
+    this.roleBindings.delete(input.userId);
+    this.users.delete(input.userId);
+    this.personalTenants.delete(input.tenantId);
+    this.tenantAnchors.delete(input.tenantId);
   }
 
   // ---- Role bindings (P01b additive surface; not part of IdentityStore) ----

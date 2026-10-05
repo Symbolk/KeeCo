@@ -205,23 +205,25 @@
 .agent-message-table {
   width: 100%;
   max-width: 100%;
-  overflow: visible;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
   border-top: 1px solid var(--agent-message-line);
   border-bottom: 1px solid var(--agent-message-line);
 }
 
 .agent-message-table table {
-  width: 100%;
-  max-width: 100%;
+  width: max-content;
+  min-width: 100%;
   margin: 0;
   border-spacing: 0;
   border-collapse: collapse;
-  table-layout: fixed;
+  table-layout: auto;
   font-size: 0.94em;
 }
 
 .agent-message-table :where(th, td) {
-  min-width: 0;
+  min-width: 120px;
+  max-width: 360px;
   padding: 10px 12px;
   text-align: left;
   vertical-align: top;

@@ -1,3 +1,4 @@
+import { newEntityId } from '@keeco/ids';
 import type {
   GrantRecord,
   ModelPreferenceRecord,
@@ -87,6 +88,7 @@ export class InMemoryModelCatalogStore implements ModelCatalogStore {
       ...(patch.credentialRef !== undefined ? { credentialRef: patch.credentialRef } : {}),
       ...(patch.rpmLimit !== undefined ? { rpmLimit: patch.rpmLimit } : {}),
       ...(patch.tpmLimit !== undefined ? { tpmLimit: patch.tpmLimit } : {}),
+      ...(patch.spendLimitMicros !== undefined ? { spendLimitMicros: patch.spendLimitMicros } : {}),
       ...(patch.status !== undefined ? { status: patch.status } : {}),
       updatedAt: new Date()
     };
@@ -253,13 +255,18 @@ export class InMemoryModelCatalogStore implements ModelCatalogStore {
       ...input,
       complianceTags: [...input.complianceTags],
       protocolCapabilities: clone(input.protocolCapabilities),
-      id: `route_${Math.random().toString(36).slice(2, 12)}`,
+      id: newEntityId(),
       routeKind: 'catalog_default',
       createdAt: now,
       updatedAt: now
     };
     this.routes.set(record.id, record);
     return clone(record);
+  }
+
+  async getRoute(tenantId: string, id: string): Promise<RouteRecord | null> {
+    const row = this.routes.get(id);
+    return row?.tenantId === tenantId ? clone(row) : null;
   }
 
   async listRoutes(tenantId: string, modelCatalogId: string): Promise<RouteRecord[]> {
@@ -284,7 +291,7 @@ export class InMemoryModelCatalogStore implements ModelCatalogStore {
       ...input,
       complianceTags: [...input.complianceTags],
       protocolCapabilities: clone(input.protocolCapabilities),
-      id: `route_${Math.random().toString(36).slice(2, 12)}`,
+      id: newEntityId(),
       routeKind: 'manual',
       createdAt: now,
       updatedAt: now
@@ -358,7 +365,7 @@ export class InMemoryModelCatalogStore implements ModelCatalogStore {
   ): Promise<ProtocolCheckRecord> {
     const record: ProtocolCheckRecord = {
       ...input,
-      id: `check_${Math.random().toString(36).slice(2, 12)}`,
+      id: newEntityId(),
       createdAt: new Date()
     };
     this.checks.push(record);

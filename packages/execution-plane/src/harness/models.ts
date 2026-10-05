@@ -1,0 +1,572 @@
+/**
+ * DSH LLM adapter over KeeCo's governed model pipeline (handoff C08/B04;
+ * §27 R03).
+ *
+ * Native plugins calling `ctx.llm.stream(...)` dispatch through this adapter,
+ * which forwards to the SAME governed ModelClient the KeeCo run loop uses:
+ * authorization, model resolution, provider quota, usage metering and
+ * tracing happen once, inside the governed client — never re-selected at
+ * the adapter layer (C08.3, C08.4). Credentials resolve per call through the
+ * governed pipeline; nothing tenant-specific is written to global config,
+ * logs, snapshots, or publication archives (C08.7).
+ *
+ * R03:
+ * - identity comes from the trusted session→Run resolver (`resolveInvocation`),
+ *   never from model arguments — a call the resolver cannot bind is REFUSED,
+ *   so the governed client never falls back to a default model or a fallback
+ *   principal (R03.1/R03.2);
+ * - the DSH provider/model pair is a routing request that must agree with the
+ *   sealed binding — drift refuses instead of silently re-routing (R03.2);
+ * - deltas stream to the consumer the moment `onDelta` fires — an async
+ *   wait/wake queue, not a post-settlement drain — with explicit error,
+ *   cancel, upstream-abort, and consumer-early-return branches, and usage
+ *   and finish settling exactly once (R03.4);
+ * - streamed and final content merge under stable block ids: the final
+ *   assembly never replays text a delta already carried (R03.4);
+ * - message mapping is lossless per the upstream types: assistant tool calls
+ *   become transcript `toolCalls`, tool results carry `toolCallId`, reasoning
+ *   and text map to their blocks; anything the governed pipeline cannot
+ *   carry is refused with the block type named — never silently emptied
+ *   (R03.5).
+ */
+
+import {
+  LlmAdapter,
+  type PreparedAdapterCall,
+  type ResolvedRetryPolicy
+} from '@keeco/harness/runtime/models';
+import {
+  ToolCallId,
+  type FinishReason,
+  type GenerateOptions,
+  type LlmProviderInfo,
+  type StreamChunk,
+  type TokenUsage,
+  type LlmModelInfo,
+  type LlmResolvedModelInfo,
+  type ContentBlock
+} from '@keeco/harness/runtime/types';
+import type {
+  DriverTranscriptEntry,
+  DriverTranscriptToolCall,
+  InvocationContext,
+  ModelClient,
+  ModelGenerateRequest,
+  ModelResponse,
+  ModelStreamDelta
+} from '@keeco/agent-runtime';
+import { dispatchCallId } from './runs.js';
+
+/** Builds the governed client one adapter generation binds to (C08.5). */
+export type GovernedClientFactory = (providerRoute: string) => ModelClient;
+
+/** Display metadata for one governed provider route. */
+export interface GovernedRouteInfo {
+  readonly name: string;
+}
+
+/**
+ * R03.1: what the adapter hands the trusted resolver. `callId` is the R04
+ * durable dispatch identity (content hash of the exact request), so metering
+ * and the ledger's correlation row name the same call.
+ */
+export interface GovernedInvocationInput {
+  readonly sessionId: string | null;
+  readonly callId: string;
+  readonly provider: string;
+  readonly model: string;
+}
+
+/**
+ * Trusted session→invocation resolution (R03.1). Returns null when the call
+ * has no sealed run binding — the adapter then refuses the dispatch. Identity
+ * is never taken from the model arguments.
+ */
+export type GovernedInvocationResolver = (
+  input: GovernedInvocationInput
+) => Promise<InvocationContext | null>;
+
+/**
+ * Content the governed pipeline cannot carry (R03.5): the block type and role
+ * are named in the refusal — never silently converted to empty text.
+ */
+export class UnsupportedContentError extends Error {
+  constructor(
+    readonly blockType: string,
+    readonly role: string
+  ) {
+    super(
+      `governed model pipeline cannot carry '${blockType}' blocks in ${role} messages; refusing the dispatch rather than dropping content`
+    );
+    this.name = 'UnsupportedContentError';
+  }
+}
+
+/**
+ * One adapter instance per governed provider route. Registration goes through
+ * the generation's `ctx.llm.registerAdapter([route], adapter)`, whose handle
+ * owns the route's lifecycle (C08.1, C08.12): route withdrawal stops new
+ * requests but never silently swaps an in-flight one.
+ */
+export class GovernedLlmAdapter extends LlmAdapter {
+  constructor(
+    private readonly routes: Readonly<Record<string, GovernedRouteInfo>>,
+    private readonly clientFactory: GovernedClientFactory,
+    private readonly resolveInvocation?: GovernedInvocationResolver
+  ) {
+    super();
+  }
+
+  override providerInfo(provider: string): LlmProviderInfo {
+    const info = this.routes[provider];
+    if (!info) throw new Error(`route ${provider} is not governed by this adapter`);
+    return { id: provider, name: info.name };
+  }
+
+  override providerRetryPolicy(_provider: string): ResolvedRetryPolicy | undefined {
+    // Retry policy stays with the governed client; the DSH-level retry
+    // listener is not duplicated here (single resolution point, C08.4).
+    return undefined;
+  }
+
+  override async listModels(provider: string): Promise<readonly LlmModelInfo[]> {
+    // Model discovery is an authorized capability surface (B04): the catalog
+    // bridge registers advertised models; the adapter itself advertises none
+    // so no auto-discovered provider leaks to tenants.
+    void provider;
+    return [];
+  }
+
+  override async resolveModel(
+    provider: string,
+    model: string,
+    _signal?: AbortSignal
+  ): Promise<LlmResolvedModelInfo> {
+    const info = this.routes[provider];
+    if (!info) throw new Error(`route ${provider} is not governed by this adapter`);
+    return {
+      provider,
+      id: model,
+      name: model
+    } as LlmResolvedModelInfo;
+  }
+
+  override async prepareCall(
+    provider: string,
+    model: string,
+    signal?: AbortSignal
+  ): Promise<PreparedAdapterCall> {
+    // Bind the governed client generation now; dispatch later reuses exactly
+    // this resolution so settings changes cannot mix generations (C08.12).
+    const client = this.clientFactory(provider);
+    const resolved = await this.resolveModel(provider, model, signal);
+    return {
+      model: resolved,
+      stream: (options) => this.dispatch(client, options)
+    };
+  }
+
+  override stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    const client = this.clientFactory(options.provider);
+    return this.dispatch(client, options);
+  }
+
+  private async *dispatch(
+    client: ModelClient,
+    options: GenerateOptions
+  ): AsyncIterable<StreamChunk> {
+    // R03.1/R03.2: a registered resolver is the ONLY source of identity. A
+    // call it cannot bind — unmapped session, sessionless request, run
+    // without a sealed binding — refuses here, before any external effect:
+    // no default model, no fallback principal, no ambient privilege. (Routes
+    // deliberately serving ad-hoc surfaces register without a resolver and
+    // carry an explicit controlled principal policy at the entry instead.)
+    let invocation: InvocationContext | null = null;
+    if (this.resolveInvocation) {
+      invocation = await this.resolveInvocation({
+        sessionId: options.sessionId ?? null,
+        callId: dispatchCallId(options),
+        provider: options.provider,
+        model: options.model
+      });
+      if (!invocation)
+        throw new Error(
+          `governed dispatch refused: session ${options.sessionId ?? '(sessionless)'} has no sealed run binding on route ${options.provider}; model identity is never taken from request arguments (R03.2)`
+        );
+      if (invocation.modelIdentifier !== null && invocation.modelIdentifier !== options.model)
+        throw new Error(
+          `governed dispatch refused: route ${options.provider}/${options.model} disagrees with the sealed binding model ${invocation.modelIdentifier}; the DSH model id is a routing request, never a re-selection (R03.2)`
+        );
+    }
+    const mapped = mapRequest(options);
+    const request: ModelGenerateRequest = {
+      transcript: mapped.transcript,
+      tools: mapped.tools,
+      ...(mapped.instructions.length ? { instructions: mapped.instructions } : {}),
+      stream: true,
+      ...(invocation ? { invocation } : {})
+      // DSH-side generation knobs (temperature/maxTokens/stop/reasoningEffort)
+      // are deliberately NOT forwarded: parameters are sealed with the
+      // binding and verified by the governed client (R03.2) — an unsealed
+      // knob must never override them.
+    };
+
+    // R03.4: the consumer aborts upstream work when IT stops consuming
+    // (early return/break), and the upstream signal aborts the governed
+    // call; both release the queue's parked waiter. The governed request
+    // carries the FUSED signal, so whichever side fires first reaches the
+    // provider call (with the caller's abort reason preserved).
+    const consumerAbort = new AbortController();
+    const fusedSignal = options.signal
+      ? AbortSignal.any([options.signal, consumerAbort.signal])
+      : consumerAbort.signal;
+    request.signal = fusedSignal;
+
+    const queue = new AsyncStreamQueue();
+    const blocks = new StreamingBlocks();
+    request.onDelta = (delta) => {
+      for (const chunk of blocks.onDelta(delta)) queue.push(chunk);
+    };
+    void client
+      .generate(request)
+      .then((response) => {
+        // R03.4: settle under the same stable block ids the deltas used —
+        // streamed content is never replayed, missing tails are completed,
+        // and usage/finish are emitted exactly once.
+        for (const chunk of blocks.settle(response)) queue.push(chunk);
+        queue.finish();
+      })
+      .catch((error: unknown) => queue.fail(error));
+
+    try {
+      yield* queue.drain();
+    } finally {
+      // Consumer gone (break, throw, or runtime teardown): stop parking the
+      // waiter and abort the governed call so provider work is released.
+      queue.close();
+      consumerAbort.abort();
+    }
+  }
+}
+
+/**
+ * Real-time delta queue (R03.4). The producer pushes chunks the instant they
+ * arrive; the consumer drains them concurrently. Wait/wake, producer failure,
+ * producer finish, and consumer close each have an explicit branch: buffered
+ * chunks are always drained before an error surfaces (partial output is not
+ * lost), and a closed consumer wakes a parked drain immediately.
+ */
+class AsyncStreamQueue {
+  private readonly chunks: StreamChunk[] = [];
+  private error: unknown;
+  private hasError = false;
+  private settled = false;
+  private closed = false;
+  private wake: (() => void) | undefined;
+
+  push(chunk: StreamChunk): void {
+    if (this.closed || this.settled) return;
+    this.chunks.push(chunk);
+    this.notify();
+  }
+
+  /** Producer success: no more chunks will arrive. */
+  finish(): void {
+    this.settled = true;
+    this.notify();
+  }
+
+  /** Producer failure: buffered chunks drain first, then the error throws. */
+  fail(error: unknown): void {
+    if (this.settled) return;
+    this.hasError = true;
+    this.error = error;
+    this.settled = true;
+    this.notify();
+  }
+
+  /** Consumer-side close: a parked drain returns promptly (early return). */
+  close(): void {
+    this.closed = true;
+    this.notify();
+  }
+
+  private notify(): void {
+    const wake = this.wake;
+    this.wake = undefined;
+    wake?.();
+  }
+
+  async *drain(): AsyncIterable<StreamChunk> {
+    for (;;) {
+      while (this.chunks.length > 0) yield this.chunks.shift()!;
+      if (this.closed) return;
+      if (this.hasError) throw this.error;
+      if (this.settled) return;
+      await new Promise<void>((resolve) => {
+        this.wake = resolve;
+      });
+    }
+  }
+}
+
+/**
+ * Stable block identity across deltas and settlement (R03.4): one block index
+ * per logical block, opened at its first delta and closed exactly once at
+ * settlement. Final content already streamed is completed (tail delta) or
+ * closed verbatim — the same bytes are never emitted twice.
+ */
+class StreamingBlocks {
+  private nextIndex = 0;
+  private text: { index: number; streamed: string } | null = null;
+  private reasoning: { index: number; streamed: string } | null = null;
+  private readonly toolCalls = new Map<
+    number,
+    { index: number; id?: string; name?: string; arguments: string }
+  >();
+
+  /** Chunks for one live delta — block-start on first sight of a block. */
+  onDelta(delta: ModelStreamDelta): StreamChunk[] {
+    const chunks: StreamChunk[] = [];
+    if (delta.text !== undefined) {
+      if (!this.text) {
+        this.text = { index: this.nextIndex++, streamed: '' };
+        chunks.push({ type: 'block-start', index: this.text.index, blockType: 'text' });
+      }
+      this.text.streamed += delta.text;
+      chunks.push({ type: 'text-delta', index: this.text.index, text: delta.text });
+    }
+    if (delta.reasoning !== undefined) {
+      if (!this.reasoning) {
+        this.reasoning = { index: this.nextIndex++, streamed: '' };
+        chunks.push({ type: 'block-start', index: this.reasoning.index, blockType: 'reasoning' });
+      }
+      this.reasoning.streamed += delta.reasoning;
+      chunks.push({ type: 'reasoning-delta', index: this.reasoning.index, text: delta.reasoning });
+    }
+    if (delta.toolCall !== undefined) {
+      const fragment = delta.toolCall;
+      let entry = this.toolCalls.get(fragment.index);
+      if (!entry) {
+        entry = { index: this.nextIndex++, arguments: '' };
+        this.toolCalls.set(fragment.index, entry);
+        chunks.push({ type: 'block-start', index: entry.index, blockType: 'tool-call' });
+      }
+      if (fragment.id !== undefined) entry.id = fragment.id;
+      if (fragment.name !== undefined) entry.name = fragment.name;
+      if (fragment.arguments !== undefined) entry.arguments += fragment.arguments;
+      chunks.push({
+        type: 'tool-call-delta',
+        index: entry.index,
+        id: (entry.id ?? `call-${entry.index}`) as ToolCallId,
+        ...(entry.name !== undefined ? { name: entry.name } : {}),
+        argumentsDelta: fragment.arguments ?? ''
+      });
+    }
+    return chunks;
+  }
+
+  /**
+   * Terminal assembly: close every opened block with the settled content and
+   * emit blocks the provider never streamed. Streamed bytes are never
+   * re-emitted: an open text/reasoning block is completed with only its
+   * missing tail (or closed verbatim when the provider assembled the same
+   * bytes), and tool calls already streamed close under their ids.
+   */
+  settle(response: ModelResponse): StreamChunk[] {
+    const chunks: StreamChunk[] = [];
+    chunks.push(...this.closeTextual(this.text, response.content ?? null, 'text'));
+    chunks.push(...this.closeTextual(this.reasoning, response.reasoning ?? null, 'reasoning'));
+    const streamedIds = new Set<string>();
+    for (const [ordinal, entry] of [...this.toolCalls].sort((a, b) => a[0] - b[0])) {
+      const final = response.toolCalls[ordinal];
+      const id = entry.id ?? final?.id ?? `call-${entry.index}`;
+      streamedIds.add(id);
+      chunks.push({
+        type: 'block-end',
+        index: entry.index,
+        block: {
+          type: 'tool-call',
+          id: id as ToolCallId,
+          name: entry.name ?? final?.name ?? '',
+          // The settled response is the provider's OWN authoritative assembly
+          // of the same call: its arguments close the block, exactly as the
+          // settled text closes a streamed text block. The accumulated
+          // fragments are the fallback when the final omits them.
+          arguments: final?.arguments || entry.arguments || ''
+        }
+      });
+    }
+    for (const call of response.toolCalls) {
+      if (streamedIds.has(call.id)) continue;
+      const index = this.nextIndex++;
+      chunks.push({ type: 'block-start', index, blockType: 'tool-call' });
+      chunks.push({
+        type: 'block-end',
+        index,
+        block: {
+          type: 'tool-call',
+          id: call.id as ToolCallId,
+          name: call.name,
+          arguments: call.arguments
+        }
+      });
+    }
+    if (response.usage) {
+      const usage: TokenUsage = {
+        inputTokens: response.usage.promptTokens,
+        outputTokens: response.usage.completionTokens,
+        totalTokens: response.usage.totalTokens
+      };
+      chunks.push({ type: 'usage', usage });
+    }
+    chunks.push({
+      type: 'finish',
+      reason: (response.toolCalls.length > 0
+        ? { kind: 'tool-calls' }
+        : { kind: 'stop' }) as FinishReason
+    });
+    return chunks;
+  }
+
+  /**
+   * Close one streamed text/reasoning block without replaying streamed
+   * bytes; content the deltas never carried lands as its own fresh block.
+   */
+  private closeTextual(
+    block: { index: number; streamed: string } | null,
+    final: string | null,
+    blockType: 'text' | 'reasoning'
+  ): StreamChunk[] {
+    const chunks: StreamChunk[] = [];
+    if (block) {
+      if (final !== null && final.startsWith(block.streamed)) {
+        const tail = final.slice(block.streamed.length);
+        if (tail !== '')
+          chunks.push(
+            blockType === 'text'
+              ? { type: 'text-delta', index: block.index, text: tail }
+              : { type: 'reasoning-delta', index: block.index, text: tail }
+          );
+        chunks.push({
+          type: 'block-end',
+          index: block.index,
+          block: { type: blockType, text: final }
+        });
+        return chunks;
+      }
+      // Divergence: close what streamed under its own id, then carry the
+      // final content as its own block — both survive, neither replays.
+      chunks.push({
+        type: 'block-end',
+        index: block.index,
+        block: { type: blockType, text: block.streamed }
+      });
+    }
+    if (final !== null && final !== '') {
+      const index = this.nextIndex++;
+      chunks.push({ type: 'block-start', index, blockType });
+      chunks.push({ type: 'block-end', index, block: { type: blockType, text: final } });
+    }
+    return chunks;
+  }
+}
+
+/** Lossless DSH request → governed request mapping (R03.5). */
+function mapRequest(options: GenerateOptions): {
+  transcript: DriverTranscriptEntry[];
+  tools: ModelGenerateRequest['tools'];
+  instructions: string[];
+} {
+  const instructions: string[] = [];
+  if (options.system !== undefined) instructions.push(options.system);
+  const transcript: DriverTranscriptEntry[] = [];
+  for (const message of options.messages) {
+    const role = (message as { role?: unknown }).role;
+    const blocks = contentBlocks(message);
+    switch (role) {
+      case 'system':
+      case 'developer': {
+        // System-prompt and developer text join the trusted instructions;
+        // developer tool-change blocks are projection artifacts the runtime
+        // should have consumed — reaching the adapter raw is a refusal.
+        for (const block of blocks) {
+          if (block.type === 'text') instructions.push(block.text);
+          else if (block.type === 'tool-addition' || block.type === 'tool-removal')
+            throw new UnsupportedContentError(block.type, 'developer');
+          else throw new UnsupportedContentError(block.type, role);
+        }
+        break;
+      }
+      case 'user': {
+        transcript.push({ role: 'user', content: joinText(blocks, 'user') });
+        break;
+      }
+      case 'assistant': {
+        const text: string[] = [];
+        const toolCalls: DriverTranscriptToolCall[] = [];
+        for (const block of blocks) {
+          if (block.type === 'text') text.push(block.text);
+          else if (block.type === 'tool-call')
+            toolCalls.push({
+              id: block.id,
+              name: block.name,
+              arguments: block.arguments
+            });
+          else if (block.type === 'reasoning') {
+            // Assistant reasoning in history matches the provider contract
+            // (providers drop prior-turn reasoning); the durable session
+            // keeps it for presentation, the transcript deliberately does
+            // not carry it.
+            continue;
+          } else throw new UnsupportedContentError(block.type, 'assistant');
+        }
+        transcript.push({
+          role: 'assistant',
+          content: text.join(''),
+          ...(toolCalls.length ? { toolCalls } : {})
+        });
+        break;
+      }
+      case 'tool': {
+        const callId =
+          (message as { toolCallId?: unknown }).toolCallId ??
+          (message as { source?: { callId?: unknown } }).source?.callId;
+        transcript.push({
+          role: 'tool',
+          content: joinText(blocks, 'tool'),
+          ...(typeof callId === 'string' ? { toolCallId: callId } : {})
+        });
+        break;
+      }
+      default:
+        throw new UnsupportedContentError(String(role), '(unknown role)');
+    }
+  }
+  return {
+    transcript,
+    tools: (options.tools ?? []).map((tool) => ({
+      id: tool.name,
+      description: tool.description,
+      inputSchema: tool.parameters
+    })),
+    instructions
+  };
+}
+
+function contentBlocks(message: unknown): readonly ContentBlock[] {
+  const content = (message as { content?: unknown }).content;
+  if (Array.isArray(content)) return content as ContentBlock[];
+  return [];
+}
+
+/** Join the text of carried blocks; uncarriable blocks refuse (R03.5). */
+function joinText(blocks: readonly ContentBlock[], role: string): string {
+  const text: string[] = [];
+  for (const block of blocks) {
+    if (block.type === 'text') text.push(block.text);
+    else if (block.type === 'reasoning' && role === 'tool') continue;
+    else throw new UnsupportedContentError(block.type, role);
+  }
+  return text.join('');
+}

@@ -1,13 +1,17 @@
-import { Dropdown, Empty, Input, Select, Skeleton } from 'antd';
+import { Dropdown, Empty, Select, Skeleton } from 'antd';
 import type { AaasAgentView, CollaboratorView, MatterView, UserDTO } from '@tlaic/shared/api';
-import { NameAvatar } from '@tlaic/shared/ui';
+import {
+  CatalogBrowseControls,
+  CatalogItem,
+  CatalogViewControls,
+  NameAvatar
+} from '@tlaic/shared/ui';
 import {
   Bot,
   Handshake,
   MoreHorizontal,
   Plus,
   Puzzle,
-  Search,
   Trash2,
   UserCheck,
   UserRound,
@@ -29,6 +33,7 @@ import {
   type CollaborationMemberRoleView
 } from './collaborationMemberModel';
 import './collaborationMemberWorkspace.css';
+import './collaborationCatalogList.css';
 
 const MEMBER_FILTER_TABS: Array<{ value: CollaborationMemberFilter; label: string }> = [
   { value: 'all', label: '全部' },
@@ -81,6 +86,8 @@ export function CollaborationMemberWorkspace({
   const [filter, setFilter] = useState<CollaborationMemberFilter>('all');
   const [role, setRole] = useState<CollaborationMemberRoleView | 'all'>('all');
   const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<'default' | 'name'>('default');
+  const [layout, setLayout] = useState<'list' | 'grid'>('list');
   const [detailKey, setDetailKey] = useState<string>();
 
   const usersById = useMemo(() => new Map(users.map((user) => [user.id, user])), [users]);
@@ -100,8 +107,11 @@ export function CollaborationMemberWorkspace({
     [agentsById, canManage, currentUserId, currentUserName, members, usersById]
   );
   const filtered = useMemo(
-    () => filterCollaborationMembers(displays, { filter, query, role }),
-    [displays, filter, query, role]
+    () =>
+      filterCollaborationMembers(displays, { filter, query, role }).sort((left, right) =>
+        sort === 'name' ? left.name.localeCompare(right.name, 'zh-CN') : 0
+      ),
+    [displays, filter, query, role, sort]
   );
   const detailMember = displays.find((member) => member.key === detailKey);
   const detailOpen = Boolean(detailKey);
@@ -160,51 +170,49 @@ export function CollaborationMemberWorkspace({
           </div>
         </div>
 
-        <div className="collaboration-member-toolbar">
-          <div className="collaboration-member-tabs" role="tablist" aria-label="成员类型筛选">
-            {MEMBER_FILTER_TABS.map((tab) => {
-              const count =
-                tab.value === 'all'
-                  ? stats.total
-                  : tab.value === 'human'
-                    ? stats.humanCount
-                    : tab.value === 'agent'
-                      ? stats.agentCount
-                      : stats.onDemandCount;
-              const active = filter === tab.value;
-              return (
-                <button
-                  key={tab.value}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  className={active ? 'is-active' : undefined}
-                  onClick={() => setFilter(tab.value)}
-                >
-                  {tab.label}（{count}）
-                </button>
-              );
-            })}
-          </div>
-          <div className="collaboration-member-toolbar-controls">
-            <Input
-              className="collaboration-member-search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              allowClear
-              placeholder="搜索成员..."
-              prefix={<Search size={14} aria-hidden />}
-              aria-label="搜索成员"
-            />
-            <Select
-              className="collaboration-member-role-select"
-              value={role}
-              onChange={setRole}
-              options={MEMBER_ROLE_OPTIONS}
-              aria-label="按角色筛选"
-            />
-          </div>
-        </div>
+        <CatalogBrowseControls
+          searchLabel="搜索成员"
+          searchPlaceholder="搜索成员名称、简介或擅长领域"
+          searchValue={query}
+          onSearchChange={setQuery}
+          filterLabel="成员类型筛选"
+          options={MEMBER_FILTER_TABS.map((tab) => ({
+            ...tab,
+            label: `${tab.label}（${
+              tab.value === 'all'
+                ? stats.total
+                : tab.value === 'human'
+                  ? stats.humanCount
+                  : tab.value === 'agent'
+                    ? stats.agentCount
+                    : stats.onDemandCount
+            }）`
+          }))}
+          value={filter}
+          onFilterChange={setFilter}
+          searchActions={
+            <>
+              <CatalogViewControls
+                label="成员"
+                sort={sort}
+                sortOptions={[
+                  { value: 'default', label: '默认排序' },
+                  { value: 'name', label: '名称排序' }
+                ]}
+                onSortChange={setSort}
+                layout={layout}
+                onLayoutChange={setLayout}
+              />
+              <Select
+                className="collaboration-member-role-select"
+                value={role}
+                onChange={setRole}
+                options={MEMBER_ROLE_OPTIONS}
+                aria-label="按角色筛选"
+              />
+            </>
+          }
+        />
 
         {loadingFirstPage ? (
           <div className="collaboration-member-loading" aria-label="成员加载中">
@@ -258,115 +266,70 @@ export function CollaborationMemberWorkspace({
                 <small>人类与智能体共同参与本协作</small>
               </div>
             </header>
-            <div className="collaboration-member-table-scroll">
-              <table className="collaboration-member-table" aria-label="协作成员列表">
-                <thead>
-                  <tr>
-                    <th scope="col">成员</th>
-                    <th scope="col">角色</th>
-                    <th scope="col">参与状态</th>
-                    <th scope="col">擅长领域 / 简介</th>
-                    <th scope="col">加入时间</th>
-                    <th scope="col" aria-label="操作" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.map((member) => (
-                    <tr
-                      key={member.key}
-                      tabIndex={0}
-                      aria-label={`查看成员 ${member.name}`}
-                      data-removable={member.removable ? 'true' : 'false'}
-                      onClick={() => setDetailKey(member.key)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter' || event.key === ' ') {
-                          event.preventDefault();
-                          setDetailKey(member.key);
-                        }
-                      }}
-                    >
-                      <td>
-                        <div className="collaboration-member-identity">
-                          <MemberAvatar member={member} />
-                          <div className="collaboration-member-identity-copy">
-                            <strong>
-                              <span title={member.name}>{member.name}</span>
-                              {member.type === 'agent' ? <em className="is-ai">AI</em> : null}
-                            </strong>
-                            {member.secondary ? <small>{member.secondary}</small> : null}
-                          </div>
-                        </div>
-                      </td>
-                      <td>
-                        <span className={`collaboration-member-role is-${member.roleView}`}>
-                          {member.roleLabel}
-                        </span>
-                      </td>
-                      <td>
-                        <span
-                          className={`collaboration-member-presence is-${member.presence}`}
-                          aria-label={member.presenceLabel}
+            <div
+              className="collaboration-catalog-list"
+              data-layout={layout}
+              aria-label="协作成员列表"
+            >
+              {filtered.map((member) => (
+                <div key={member.key} data-removable={member.removable ? 'true' : 'false'}>
+                  <CatalogItem
+                    ariaLabel={`查看成员 ${member.name}`}
+                    item={{
+                      title: member.name,
+                      description: member.bio || member.secondary || '暂无简介',
+                      icon: <MemberAvatar member={member} />,
+                      source: member.roleLabel,
+                      status: member.presenceLabel,
+                      tags: [member.type === 'agent' ? '智能体' : '人类', ...member.expertise],
+                      meta: member.joinedAtLabel ? `加入于 ${member.joinedAtLabel}` : undefined
+                    }}
+                    onOpen={() => setDetailKey(member.key)}
+                    actions={
+                      <Dropdown
+                        trigger={['click']}
+                        menu={{
+                          items: [
+                            {
+                              key: 'detail',
+                              icon: <Eye size={14} aria-hidden />,
+                              label: '查看详情'
+                            },
+                            ...(member.removable
+                              ? [
+                                  {
+                                    key: 'remove',
+                                    icon: <Trash2 size={14} aria-hidden />,
+                                    label: '移除成员',
+                                    danger: true
+                                  }
+                                ]
+                              : [])
+                          ],
+                          onClick: ({ key, domEvent }) => {
+                            domEvent.stopPropagation();
+                            if (key === 'detail') setDetailKey(member.key);
+                            if (key === 'remove') onRemoveMember(member);
+                          }
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="collaboration-member-more"
+                          aria-label={`${member.name} 的更多操作`}
+                          onClick={(event) => event.stopPropagation()}
                         >
-                          {member.presenceLabel}
-                        </span>
-                      </td>
-                      <td>
-                        <div className="collaboration-member-expertise">
-                          {member.expertise.length > 0 ? (
-                            <strong>{member.expertise.join('、')}</strong>
-                          ) : !member.bio ? (
-                            <span>—</span>
-                          ) : null}
-                          {member.bio ? <small>{member.bio}</small> : null}
-                        </div>
-                      </td>
-                      <td className="collaboration-member-joined">{member.joinedAtLabel || '—'}</td>
-                      <td className="collaboration-member-actions">
-                        <Dropdown
-                          trigger={['click']}
-                          menu={{
-                            items: [
-                              {
-                                key: 'detail',
-                                icon: <Eye size={14} aria-hidden />,
-                                label: '查看详情'
-                              },
-                              ...(member.removable
-                                ? [
-                                    {
-                                      key: 'remove',
-                                      icon: <Trash2 size={14} aria-hidden />,
-                                      label: '移除成员',
-                                      danger: true
-                                    }
-                                  ]
-                                : [])
-                            ],
-                            onClick: ({ key, domEvent }) => {
-                              domEvent.stopPropagation();
-                              if (key === 'detail') setDetailKey(member.key);
-                              if (key === 'remove') onRemoveMember(member);
-                            }
-                          }}
-                        >
-                          <button
-                            type="button"
-                            className="collaboration-member-more"
-                            aria-label={`${member.name} 的更多操作`}
-                            onClick={(event) => event.stopPropagation()}
-                          >
-                            {removingMemberKey === member.key ? (
-                              '…'
-                            ) : (
-                              <MoreHorizontal size={16} aria-hidden />
-                            )}
-                          </button>
-                        </Dropdown>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                          {removingMemberKey === member.key ? (
+                            '…'
+                          ) : (
+                            <MoreHorizontal size={16} aria-hidden />
+                          )}
+                        </button>
+                      </Dropdown>
+                    }
+                  />
+                </div>
+              ))}
             </div>
           </section>
         )}

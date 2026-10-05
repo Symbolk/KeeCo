@@ -1,10 +1,8 @@
-import { Avatar, Button, Card, Flex, Tag, Typography } from 'antd';
-import { ArrowUpRight, BookOpen, Plug, type LucideIcon } from 'lucide-react';
+import { Button } from 'antd';
+import { BookOpen, Plug, type LucideIcon } from 'lucide-react';
 import { formatFullDateTime } from '@tlaic/shared/domain';
 import type { TenantSkillView } from '@tlaic/shared/api';
-import './MarketProductCard.css';
-
-const { Paragraph, Text } = Typography;
+import { CatalogItem } from '@tlaic/shared/ui';
 
 const KIND_ICON: Record<'skill' | 'plugin', LucideIcon> = {
   skill: BookOpen,
@@ -54,107 +52,33 @@ export function MarketProductCard({
     if (market === 'url') return '开源·URL';
     return market ? `开源·${market}` : '开源';
   })();
-  const operations = (product.operations ?? []).slice(0, 3);
-  const extraOperations = (product.operations?.length ?? 0) - operations.length;
   const versionLabel =
     product.latestRevisionNumber > 0
       ? `v${product.latestRevisionNumber} · ${formatFullDateTime(product.updatedAt)}`
       : '尚未发布版本';
 
   return (
-    <Card
-      className={`market-product-card market-plugin-card${selected ? ' is-selected' : ''}${className ? ` ${className}` : ''}`}
-      variant="outlined"
-      styles={{ body: { padding: 0 } }}
-      onClick={onOpen}
-    >
-      <div className="market-plugin-card-inner">
-        <Flex className="market-plugin-head" gap={12} align="center">
-          <Avatar
-            className={`market-plugin-avatar market-plugin-avatar-${kind} market-product-avatar market-product-avatar-${kind}`}
-            shape="square"
-            size={48}
-            icon={<Icon size={22} strokeWidth={1.75} />}
-          />
-          <div className="market-plugin-copy">
-            <Flex className="market-plugin-title-row" gap={8} align="center">
-              <Text className="market-plugin-name" strong ellipsis={{ tooltip: product.name }}>
-                {product.name}
-              </Text>
-              <Tag
-                className={`market-plugin-status market-plugin-status-${status.tone}`}
-                variant="filled"
-              >
-                {status.label}
-              </Tag>
-              {openSkillSource ? (
-                <Tag color="cyan" variant="filled">
-                  开源·{openSkillSource}
-                </Tag>
-              ) : null}
-            </Flex>
-            {product.key ? (
-              <Text
-                className="market-plugin-key"
-                type="secondary"
-                ellipsis={{ tooltip: product.key }}
-              >
-                {product.key}
-              </Text>
-            ) : null}
-          </div>
-        </Flex>
-
-        <div className="market-plugin-body">
-          <Paragraph
-            className="market-plugin-description"
-            type="secondary"
-            ellipsis={{ rows: 3, tooltip: product.description || '暂无描述' }}
-          >
-            {product.description || '暂无描述'}
-          </Paragraph>
-        </div>
-
-        <div className="market-plugin-tags" aria-label={`${product.name}的标签`}>
-          {operations.map((operation) => (
-            <Tag key={operation} className="market-plugin-tag" variant="filled">
-              <span className="market-plugin-tag-label">{operation}</span>
-            </Tag>
-          ))}
-          {extraOperations > 0 ? (
-            <Tag className="market-plugin-tag market-plugin-tag-more" variant="filled">
-              +{extraOperations}
-            </Tag>
-          ) : null}
-        </div>
-
-        <Flex
-          className="market-plugin-footer market-product-footer"
-          justify="space-between"
-          gap={12}
-          align="center"
-        >
-          <Text className="market-plugin-meta" type="secondary">
-            {versionLabel}
-          </Text>
-        </Flex>
-        {actionLabel ? (
-          <div className="market-plugin-actions market-product-actions">
-            <Button
-              className="market-plugin-open-button"
-              type="primary"
-              size="small"
-              icon={<ArrowUpRight size={14} />}
-              onClick={(event) => {
-                event.stopPropagation();
-                onOpen?.();
-              }}
-            >
-              {actionLabel}
-            </Button>
-          </div>
-        ) : null}
-      </div>
-    </Card>
+    <CatalogItem
+      className={`market-product-card${selected ? ' is-selected' : ''}${className ? ` ${className}` : ''}`}
+      actionsClassName="market-product-actions"
+      footerClassName="market-product-footer"
+      item={{
+        title: product.name,
+        description: product.description,
+        icon: <Icon size={22} strokeWidth={1.75} />,
+        source: openSkillSource ?? (kind === 'skill' ? '技能' : '插件'),
+        tags: product.operations ?? [],
+        status: status.label,
+        meta: versionLabel
+      }}
+      onOpen={onOpen}
+      actions={
+        actionLabel && onOpen ? (
+          <Button size="small" onClick={onOpen}>
+            {actionLabel}
+          </Button>
+        ) : undefined
+      }
+    />
   );
 }

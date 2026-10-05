@@ -12,7 +12,7 @@ import {
   Search,
   Sparkles
 } from 'lucide-react';
-import { useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import type { CollaborationRunActivityView, CollaborationRunView } from '@tlaic/shared/api';
 import { useOfficePreview } from '@tlaic/shared/agent';
 import {
@@ -148,6 +148,17 @@ export function CallRow({
 }) {
   const live = running && item.status === 'running';
   const action = invocationAction(item, known);
+  const documentRevision = nativeOfficeDocumentRevision(item);
+  const updatedDocumentId = documentRevision?.documentId;
+  const updatedVersion = documentRevision?.version;
+  useEffect(() => {
+    if (!updatedDocumentId || !updatedVersion) return;
+    window.dispatchEvent(
+      new CustomEvent('office-document-updated', {
+        detail: { documentId: updatedDocumentId, version: updatedVersion }
+      })
+    );
+  }, [item.id, updatedDocumentId, updatedVersion]);
   return (
     <Wrapper
       className={`collaboration-process-line is-${item.status === 'running' && !live ? 'waiting' : item.status}`}
@@ -177,6 +188,27 @@ export function CallRow({
       ) : null}
     </Wrapper>
   );
+}
+
+function nativeOfficeDocumentRevision(
+  item: CollaborationRunInvocationItem
+): { documentId: string; version: number } | undefined {
+  if (item.status !== 'succeeded' || item.kind !== 'tool') return undefined;
+  const scope = item.activity.details?.find((detail) => detail.label === 'Cordis 插件作用域');
+  if (
+    !scope?.items.some((row) =>
+      row.some((field) => field.label === '插件' && field.text === 'keeco-office')
+    )
+  )
+    return undefined;
+  const receipt = item.activity.details?.find((detail) => detail.label === 'Document 回执');
+  const fields = receipt?.items.flat() ?? [];
+  const documentId = fields.find((field) => field.label === '文档 ID')?.text;
+  const versionText = fields.find((field) => field.label === '版本')?.text;
+  const version = Number(versionText);
+  if (!documentId || !versionText || !Number.isSafeInteger(version) || version < 1)
+    return undefined;
+  return { documentId, version };
 }
 
 /**
@@ -379,10 +411,11 @@ export function ActionLine({
             <span className="collaboration-call-file is-static">{action.artifact}</span>
           ) : null}
         </span>
-        {preview || action.outcome ? (
+        {preview ||
+        (action.outcome && action.outcome !== '未成功' && action.outcome !== '已取消') ? (
           <span className="collaboration-event-summary">
             {preview ? <span className="collaboration-call-preview">{preview}</span> : null}
-            {action.outcome ? (
+            {action.outcome && action.outcome !== '未成功' && action.outcome !== '已取消' ? (
               <span className="collaboration-call-outcome">{action.outcome}</span>
             ) : null}
           </span>
@@ -427,7 +460,10 @@ export function ActionLine({
                   <li key={row}>
                     <dl>
                       {fields.map((field, column) => (
-                        <div key={column}>
+                        <div
+                          key={column}
+                          className={field.text.length > 32 ? 'is-long' : undefined}
+                        >
                           <dt>{field.label}</dt>
                           <dd>
                             {field.url ? (

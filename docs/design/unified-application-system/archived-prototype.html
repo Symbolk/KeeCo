@@ -1,0 +1,4375 @@
+<!doctype html>
+<html lang="zh-CN" data-style="web">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>KeeCo · 一体化应用体验原型</title>
+    <style>
+      :root {
+        --primary: #7655ec;
+        --soft: #eee9fc;
+        --surface: #fff;
+        --canvas: #eef1f7;
+        --text: #242c42;
+        --muted: #687389;
+        --line: #dfe4ee;
+        --radius: 12px;
+        --control: 8px;
+        --title: 44px;
+        color-scheme: light;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif;
+        font-size: 14px;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--canvas);
+        color: var(--text);
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+      }
+      button,
+      select {
+        cursor: pointer;
+      }
+      button {
+        color: inherit;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--control);
+        padding: 8px 12px;
+      }
+      button:hover {
+        border-color: var(--primary);
+        background: var(--soft);
+      }
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible {
+        outline: 3px solid var(--primary);
+        outline-offset: 2px;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      button svg {
+        width: 16px;
+        height: 16px;
+        vertical-align: middle;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      small,
+      .muted {
+        color: var(--muted);
+      }
+      .primary {
+        background: var(--primary);
+        border-color: var(--primary);
+        color: white;
+      }
+      .primary:hover {
+        background: #6444d6;
+        color: white;
+      }
+      .top {
+        height: 62px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 22px;
+        background: var(--surface);
+        border-bottom: 1px solid var(--line);
+        gap: 16px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .mark {
+        display: grid;
+        place-items: center;
+        width: 30px;
+        height: 30px;
+        border-radius: 10px;
+        background: var(--primary);
+        color: #fff;
+        font-weight: 800;
+      }
+      .brand strong {
+        font-size: 17px;
+      }
+      .review {
+        font-size: 11px;
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        padding: 4px 8px;
+        color: var(--muted);
+      }
+      .toptools {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .toptools select {
+        background: var(--surface);
+        color: inherit;
+        border: 1px solid var(--line);
+        padding: 7px;
+        border-radius: var(--control);
+      }
+      .device {
+        height: calc(100dvh - 62px);
+        position: relative;
+        min-height: 460px;
+        transition: width 0.2s;
+        margin: auto;
+        background:
+          radial-gradient(ellipse at 25% 12%, #e4ddf8 0, transparent 50%),
+          radial-gradient(ellipse at 90% 92%, #dceae9 0, transparent 50%), var(--canvas);
+        overflow: hidden;
+      }
+      .device.phone {
+        width: min(390px, 100%);
+        border-inline: 1px solid var(--line);
+      }
+      .dock {
+        position: absolute;
+        top: 22px;
+        bottom: 22px;
+        left: 14px;
+        width: 66px;
+        background: color-mix(in srgb, var(--surface) 88%, transparent);
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        display: flex;
+        align-items: center;
+        flex-direction: column;
+        gap: 12px;
+        padding: 14px 5px;
+        z-index: 800;
+      }
+      .dock button {
+        border: 0;
+        background: transparent;
+        padding: 9px 4px;
+        width: 54px;
+        display: grid;
+        gap: 5px;
+        justify-items: center;
+        font-size: 10px;
+      }
+      .dock button:hover {
+        background: var(--soft);
+      }
+      .dock svg {
+        width: 20px;
+        height: 20px;
+      }
+      .dock hr {
+        width: 30px;
+        border: 0;
+        border-top: 1px solid var(--line);
+      }
+      .dock .spacer {
+        flex: 1;
+      }
+      .workarea {
+        position: absolute;
+        inset: 18px 18px 18px 98px;
+        isolation: isolate;
+      }
+      .desktop {
+        height: 100%;
+        overflow: auto;
+        padding: 22px;
+      }
+      .eyebrow {
+        color: var(--muted);
+        font-size: 11px;
+        letter-spacing: 2px;
+        margin-bottom: 10px;
+      }
+      .desktop h1 {
+        font-size: 30px;
+        font-weight: 600;
+        letter-spacing: -1px;
+      }
+      .desktop > .muted {
+        margin-top: 10px;
+      }
+      .groups {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin: 25px 0 34px;
+      }
+      .group {
+        background: color-mix(in srgb, var(--surface) 80%, transparent);
+        border: 1px solid var(--line);
+        padding: 12px 18px;
+        border-radius: var(--radius);
+        text-align: left;
+        min-width: 140px;
+      }
+      .group span {
+        display: block;
+        color: var(--muted);
+        font-size: 11px;
+        margin-top: 5px;
+      }
+      .sectionlabel {
+        font-size: 12px;
+        display: flex;
+        justify-content: space-between;
+        gap: 15px;
+        margin-bottom: 14px;
+        color: var(--muted);
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(285px, 100%), 320px));
+        gap: 16px;
+      }
+      .mini {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 18px;
+        box-shadow: 0 5px 20px #263a6510;
+        min-height: 206px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .minihead {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+      .glyph {
+        width: 34px;
+        height: 34px;
+        display: grid;
+        place-items: center;
+        background: var(--soft);
+        color: var(--primary);
+        border-radius: 10px;
+        font-weight: 700;
+        flex-shrink: 0;
+      }
+      .mini h3 {
+        font-size: 14px;
+      }
+      .mini p {
+        font-size: 12px;
+        color: var(--muted);
+        line-height: 1.8;
+      }
+      .minifoot {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-top: auto;
+      }
+      .minifoot button {
+        font-size: 12px;
+      }
+      .minifoot small {
+        font-size: 10px;
+      }
+      .win {
+        position: absolute;
+        display: flex;
+        flex-direction: column;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        box-shadow: 0 14px 46px #23345426;
+        overflow: visible;
+        min-width: 0;
+        min-height: 0;
+      }
+      .win.active {
+        box-shadow: 0 22px 65px #23345433;
+        outline: 1px solid color-mix(in srgb, var(--primary) 38%, transparent);
+      }
+      .win[hidden] {
+        display: none;
+      }
+      .bar {
+        height: var(--title);
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        padding: 0 10px 0 14px;
+        gap: 9px;
+        border-bottom: 1px solid var(--line);
+        background: color-mix(in srgb, var(--surface) 93%, var(--primary));
+        border-radius: var(--radius) var(--radius) 0 0;
+        touch-action: none;
+        user-select: none;
+        cursor: grab;
+      }
+      .bar .glyph {
+        width: 23px;
+        height: 23px;
+        font-size: 11px;
+        border-radius: 7px;
+      }
+      .wtitle {
+        font-size: 12px;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      .context {
+        font-size: 10px;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .controls {
+        display: flex;
+        gap: 3px;
+        margin-left: auto;
+      }
+      .controls button {
+        border: 0;
+        background: transparent;
+        padding: 6px;
+        display: grid;
+        place-items: center;
+        min-width: 28px;
+        min-height: 28px;
+      }
+      .controls button:hover {
+        background: var(--soft);
+      }
+      .controls button:last-child:hover {
+        background: #e2525c;
+        color: #fff;
+      }
+      .wbody {
+        display: flex;
+        flex: 1;
+        min-height: 0;
+        overflow: hidden;
+        border-radius: 0 0 var(--radius) var(--radius);
+        container-type: inline-size;
+      }
+      .side {
+        width: 180px;
+        flex-shrink: 0;
+        border-right: 1px solid var(--line);
+        background: color-mix(in srgb, var(--surface) 94%, var(--canvas));
+        padding: 16px 10px;
+        overflow: auto;
+      }
+      .side label {
+        display: block;
+        font-size: 10px;
+        color: var(--muted);
+        padding: 0 9px 12px;
+      }
+      .side button {
+        border: 0;
+        background: transparent;
+        width: 100%;
+        text-align: left;
+        display: block;
+        font-size: 12px;
+        margin-bottom: 5px;
+        padding: 10px;
+      }
+      .side button.selected {
+        background: var(--soft);
+        color: var(--primary);
+        font-weight: 600;
+      }
+      .side button small {
+        display: block;
+        font-size: 9px;
+      }
+      .page {
+        flex: 1;
+        min-width: 0;
+        overflow: auto;
+        padding: 24px;
+      }
+      .page h2 {
+        font-size: 22px;
+        letter-spacing: -0.5px;
+      }
+      .page .lead {
+        font-size: 12px;
+        color: var(--muted);
+        margin-top: 7px;
+        line-height: 1.7;
+      }
+      .pagetop {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+      }
+      .demo {
+        font-size: 10px;
+        border-radius: 15px;
+        color: var(--muted);
+        background: var(--canvas);
+        padding: 4px 8px;
+        white-space: nowrap;
+      }
+      .toolbar {
+        display: flex;
+        gap: 7px;
+        align-items: center;
+        margin: 20px 0 14px;
+      }
+      .toolbar input {
+        width: 100%;
+        min-width: 0;
+        padding: 9px 11px;
+        border: 1px solid var(--line);
+        border-radius: var(--control);
+        background: var(--surface);
+        color: inherit;
+      }
+      .toolbar button {
+        white-space: nowrap;
+        font-size: 12px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 55px;
+        border-bottom: 1px solid var(--line);
+        font-size: 12px;
+      }
+      .filterrow[hidden] {
+        display: none;
+      }
+      .row strong {
+        font-weight: 500;
+      }
+      .row small {
+        margin-left: auto;
+        white-space: nowrap;
+      }
+      .pill {
+        font-size: 10px;
+        padding: 4px 7px;
+        border-radius: 20px;
+        background: var(--soft);
+        color: var(--primary);
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+        margin-top: 20px;
+      }
+      .tile {
+        background: var(--canvas);
+        padding: 16px;
+        border-radius: var(--radius);
+        min-height: 90px;
+      }
+      .tile span {
+        font-size: 11px;
+        color: var(--muted);
+        display: block;
+      }
+      .tile b {
+        display: block;
+        font-size: 24px;
+        font-weight: 500;
+        margin-top: 12px;
+      }
+      .chart {
+        height: 150px;
+        display: flex;
+        gap: 10px;
+        align-items: flex-end;
+        padding: 20px 15px 0;
+        border-bottom: 1px solid var(--line);
+        margin: 15px 0 8px;
+      }
+      .chart i {
+        flex: 1;
+        background: var(--primary);
+        opacity: 0.72;
+        border-radius: 5px 5px 0 0;
+      }
+      .chart i:nth-child(2n) {
+        opacity: 0.3;
+      }
+      .settingsrow {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 15px;
+        padding: 17px 0;
+        border-bottom: 1px solid var(--line);
+        font-size: 12px;
+      }
+      .settingsrow small {
+        display: block;
+        margin-top: 5px;
+        line-height: 1.6;
+      }
+      .settingsrow select {
+        max-width: 160px;
+        background: var(--canvas);
+        color: inherit;
+        border: 1px solid var(--line);
+        padding: 8px;
+        border-radius: var(--control);
+      }
+      .empty {
+        padding: 35px 12px;
+        line-height: 1.8;
+        text-align: center;
+      }
+      .empty h3 {
+        margin: 12px 0 5px;
+      }
+      .empty p {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .canvas {
+        min-height: 200px;
+        margin-top: 18px;
+        background: radial-gradient(var(--line) 1px, transparent 1px);
+        background-size: 14px 14px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        overflow: auto;
+      }
+      .node {
+        min-width: 90px;
+        padding: 20px 12px;
+        background: var(--surface);
+        border: 1px solid var(--primary);
+        border-radius: var(--control);
+        font-size: 12px;
+      }
+      .message {
+        max-width: 90%;
+        background: var(--canvas);
+        padding: 17px;
+        margin: 22px 0;
+        border-radius: var(--radius);
+        font-size: 13px;
+        line-height: 1.8;
+      }
+      .composer {
+        margin-top: 28px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 14px;
+      }
+      .composer input {
+        border: 0;
+        background: none;
+        width: 100%;
+        padding: 5px;
+        color: inherit;
+      }
+      .pagefoot {
+        font-size: 10px;
+        color: var(--muted);
+        margin-top: 20px;
+      }
+      .layoutmenu {
+        position: absolute;
+        right: 10px;
+        top: 42px;
+        z-index: 2;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 6px;
+        box-shadow: 0 10px 26px #0002;
+        min-width: 130px;
+      }
+      .layoutmenu button {
+        display: block;
+        width: 100%;
+        border: 0;
+        text-align: left;
+        font-size: 12px;
+      }
+      .layoutmenu[hidden] {
+        display: none;
+      }
+      .resize {
+        position: absolute;
+        touch-action: none;
+        z-index: 3;
+      }
+      .resize[data-edge='n'],
+      .resize[data-edge='s'] {
+        height: 8px;
+        left: 16px;
+        right: 16px;
+        cursor: ns-resize;
+      }
+      .resize[data-edge='n'] {
+        top: -4px;
+      }
+      .resize[data-edge='s'] {
+        bottom: -4px;
+      }
+      .resize[data-edge='e'],
+      .resize[data-edge='w'] {
+        width: 8px;
+        top: 16px;
+        bottom: 16px;
+        cursor: ew-resize;
+      }
+      .resize[data-edge='e'] {
+        right: -4px;
+      }
+      .resize[data-edge='w'] {
+        left: -4px;
+      }
+      .resize[data-edge='nw'],
+      .resize[data-edge='ne'],
+      .resize[data-edge='sw'],
+      .resize[data-edge='se'] {
+        width: 16px;
+        height: 16px;
+      }
+      .resize[data-edge='nw'] {
+        top: -5px;
+        left: -5px;
+        cursor: nwse-resize;
+      }
+      .resize[data-edge='ne'] {
+        top: -5px;
+        right: -5px;
+        cursor: nesw-resize;
+      }
+      .resize[data-edge='sw'] {
+        bottom: -5px;
+        left: -5px;
+        cursor: nesw-resize;
+      }
+      .resize[data-edge='se'] {
+        bottom: -5px;
+        right: -5px;
+        cursor: nwse-resize;
+      }
+      .pager {
+        display: none;
+        width: 100%;
+        padding: 9px;
+        border: 1px solid var(--line);
+        border-radius: var(--control);
+        margin-bottom: 16px;
+        background: var(--surface);
+        color: inherit;
+      }
+      .overlay {
+        position: absolute;
+        inset: 14px;
+        z-index: 900;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        box-shadow: 0 20px 80px #0003;
+        padding: 24px;
+        overflow: auto;
+      }
+      .overlay[hidden] {
+        display: none;
+      }
+      .overlayhead {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+      }
+      .overlay h2 {
+        font-size: 22px;
+      }
+      .overlay input {
+        width: 100%;
+        padding: 13px;
+        margin: 20px 0;
+        border: 1px solid var(--line);
+        border-radius: var(--control);
+        background: var(--canvas);
+        color: inherit;
+      }
+      .applist {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+        gap: 10px;
+      }
+      .applist button {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        text-align: left;
+        padding: 14px;
+      }
+      .applist strong {
+        font-size: 12px;
+        display: block;
+      }
+      .applist small {
+        font-size: 10px;
+        display: block;
+        margin-top: 5px;
+      }
+      .groupheading {
+        font-size: 12px;
+        color: var(--muted);
+        margin: 22px 0 12px;
+      }
+      .overviewgrid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+        gap: 14px;
+        margin-top: 24px;
+      }
+      .overviewitem {
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 18px;
+        background: var(--canvas);
+      }
+      .overviewitem p {
+        font-size: 12px;
+        color: var(--muted);
+        margin: 10px 0 16px;
+      }
+      .overviewitem button {
+        margin-right: 8px;
+        font-size: 12px;
+      }
+      .toast {
+        position: absolute;
+        bottom: 15px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: var(--text);
+        color: var(--surface);
+        border-radius: 20px;
+        padding: 10px 18px;
+        font-size: 12px;
+        z-index: 1200;
+        pointer-events: none;
+        max-width: 90%;
+        text-align: center;
+      }
+      .toast:empty {
+        display: none;
+      }
+      .phone .workarea {
+        inset: 10px 10px 82px;
+      }
+      .phone .dock {
+        top: auto;
+        bottom: 10px;
+        left: 10px;
+        right: 10px;
+        width: auto;
+        height: 62px;
+        flex-direction: row;
+        justify-content: space-around;
+        gap: 2px;
+        padding: 2px;
+      }
+      .phone .dock hr,
+      .phone .dock .spacer,
+      .phone .dock .optional {
+        display: none;
+      }
+      .phone .desktop {
+        padding: 15px;
+      }
+      .phone .desktop h1 {
+        font-size: 25px;
+      }
+      .phone .groups {
+        gap: 8px;
+        margin: 20px 0;
+      }
+      .phone .group {
+        min-width: calc(50% - 4px);
+        flex: 1;
+        padding: 12px;
+      }
+      .phone .context {
+        display: none;
+      }
+      .phone .resize {
+        display: none;
+      }
+      .phone .controls button {
+        min-width: 36px;
+        min-height: 40px;
+      }
+      .phone .bar {
+        height: 48px;
+        padding-inline: 8px;
+      }
+      .phone .desktop > .muted {
+        font-size: 12px;
+      }
+      .phone .applist {
+        grid-template-columns: 1fr;
+      }
+      .phone .overlay {
+        inset: 0;
+        padding: 18px;
+      }
+      .phone .bar .controls [data-cmd='max'],
+      .phone .layoutmenu [data-cmd='snap-left'],
+      .phone .layoutmenu [data-cmd='snap-right'] {
+        display: none;
+      }
+      .phone .cards {
+        grid-template-columns: 1fr;
+      }
+      .phone .mini {
+        min-height: 180px;
+      }
+      @container (max-width:680px) {
+        .side {
+          display: none;
+        }
+        .pager {
+          display: block;
+        }
+        .page {
+          padding: 18px;
+        }
+        .grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .context {
+          display: none;
+        }
+        .page h2 {
+          font-size: 20px;
+        }
+        .tile {
+          padding: 12px;
+        }
+        .node {
+          min-width: 70px;
+          padding: 16px 8px;
+        }
+        .canvas {
+          flex-wrap: wrap;
+          padding: 12px;
+        }
+      }
+      @container (max-width:400px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+        .pagetop {
+          align-items: flex-start;
+        }
+        .demo {
+          font-size: 9px;
+        }
+        .toolbar {
+          flex-wrap: wrap;
+        }
+        .page {
+          padding: 15px;
+        }
+        .row {
+          gap: 7px;
+        }
+        .settingsrow {
+          align-items: flex-start;
+          flex-direction: column;
+        }
+        .chart {
+          height: 115px;
+        }
+      }
+      html[data-style='windows'] {
+        --radius: 8px;
+        --control: 4px;
+      }
+      html[data-style='macos'] {
+        --radius: 14px;
+        --control: 7px;
+      }
+      html[data-style='android'] {
+        --radius: 24px;
+        --control: 20px;
+      }
+      html[data-style='ios'] {
+        --radius: 22px;
+        --control: 12px;
+      }
+      html[data-style='macos'] .bar .controls {
+        order: -1;
+        margin-left: 0;
+        margin-right: 5px;
+      }
+      html[data-style='macos'] .bar .controls button:not(:first-child) {
+        border-radius: 50%;
+        min-width: 15px;
+        width: 15px;
+        height: 15px;
+        min-height: 15px;
+        padding: 0;
+        background: #eebd4b;
+        color: #795f22;
+      }
+      html[data-style='macos'] .bar .controls button[data-cmd='max'] {
+        background: #59bd74;
+        color: #246a33;
+      }
+      html[data-style='macos'] .bar .controls button[data-cmd='close'] {
+        background: #f06a63;
+        color: #833832;
+      }
+      html[data-style='macos'] .bar .controls button:not(:first-child) svg {
+        width: 10px;
+        height: 10px;
+      }
+      html.dark {
+        --surface: #202533;
+        --canvas: #171c28;
+        --text: #eef0fa;
+        --muted: #a7b1c8;
+        --line: #384156;
+        --soft: #383058;
+        --primary: #b39cff;
+        color-scheme: dark;
+      }
+      html.dark .device {
+        background: radial-gradient(ellipse at 20% 10%, #322e4a 0, transparent 65%), var(--canvas);
+      }
+      html.dark .win.active {
+        box-shadow: 0 24px 60px #0008;
+      }
+      .help {
+        font-size: 11px;
+        line-height: 1.9;
+        color: var(--muted);
+        margin-top: 28px;
+        max-width: 480px;
+      }
+      .phone .help {
+        font-size: 10px;
+      }
+      @media (max-width: 740px) {
+        .top {
+          height: auto;
+          min-height: 94px;
+          padding: 12px;
+          flex-wrap: wrap;
+        }
+        .brand strong {
+          font-size: 14px;
+        }
+        .toptools {
+          width: 100%;
+          justify-content: space-between;
+        }
+        .toptools select {
+          max-width: 112px;
+        }
+        .device {
+          height: calc(100dvh - 106px);
+        }
+        .review {
+          display: none;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          transition: none !important;
+          animation: none !important;
+        }
+      }
+    </style>
+    <style id="source-reference-css">
+      /* Current-system alignment. Geometry changes belong to the window host only. */
+      :root {
+        --primary: #7c3aed;
+        --soft: #f0e9fd;
+        --canvas: #f4f6fa;
+        --surface: #fff;
+        --text: #1b2235;
+        --muted: #657087;
+        --line: #e4e8ef;
+      }
+      .top {
+        height: 66px;
+        background: #f4f6fa;
+        border: 0;
+      }
+      .mark {
+        display: none;
+      }
+      #keeco-logo {
+        width: 128px;
+        height: auto;
+      }
+      .brand > strong {
+        display: none;
+      }
+      .brand > .muted {
+        font-size: 12px;
+      }
+      .review {
+        background: #fff;
+      }
+      .device {
+        height: calc(100dvh - 66px);
+        background: var(--canvas);
+      }
+      .dock {
+        left: 12px;
+        top: 95px;
+        bottom: auto;
+        width: 148px;
+        max-height: calc(100% - 115px);
+        overflow: auto;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        padding: 12px 8px;
+        gap: 8px;
+        border: 0;
+        background: var(--surface);
+        box-shadow: 0 12px 28px #18244818;
+        border-radius: 22px;
+      }
+      .dock button {
+        width: 60px;
+        justify-self: center;
+      }
+      .dock hr,
+      .dock .spacer {
+        display: none;
+      }
+      .dock button svg {
+        width: 22px;
+        height: 22px;
+      }
+      .dock .desktop-application-symbol {
+        width: 36px;
+        height: 36px;
+      }
+      .dock #home,
+      .dock #launcher,
+      .dock #overview,
+      .dock #split {
+        min-height: 48px;
+      }
+      .workarea {
+        inset: 10px 22px 18px 176px;
+      }
+      .desktop {
+        padding: 4px 0;
+      }
+      .desktop > .eyebrow,
+      .desktop > h1,
+      .desktop > .muted {
+        display: none;
+      }
+      .groups {
+        margin: 0 0 14px;
+        gap: 7px;
+      }
+      .group {
+        font-size: 12px;
+        min-width: 0;
+        padding: 8px 12px;
+        background: transparent;
+      }
+      .group span {
+        display: none;
+      }
+      .sectionlabel {
+        font-size: 11px;
+        padding: 0 2px;
+      }
+      .cards {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 14px;
+      }
+      .mini {
+        padding: 0;
+        min-height: 216px;
+        gap: 0;
+        overflow: hidden;
+        border-radius: var(--radius);
+        box-shadow: 0 4px 18px #264c8610;
+      }
+      .minihead {
+        padding: 12px;
+        border-bottom: 1px solid var(--line);
+        min-height: 48px;
+      }
+      .minihead h3 {
+        font-size: 12px;
+      }
+      .minihead .desktop-application-symbol {
+        width: 24px;
+        height: 24px;
+      }
+      .minihead small {
+        font-size: 9px;
+      }
+      .mini > p {
+        padding: 14px;
+        font-size: 11px;
+      }
+      .minifoot {
+        padding: 10px 12px;
+        border-top: 1px solid var(--line);
+      }
+      .mini .primary {
+        background: transparent;
+        color: var(--primary);
+        border: 0;
+        padding: 4px;
+      }
+      .mini .minifoot small {
+        font-size: 9px;
+      }
+      .help {
+        max-width: none;
+        margin: 18px 0;
+        font-size: 10px;
+      }
+      .bar {
+        height: 46px;
+        background: #eef1f8;
+      }
+      .bar > .desktop-application-symbol {
+        width: 24px;
+        height: 24px;
+        border-radius: 7px;
+      }
+      .win {
+        border-color: #fff;
+        box-shadow: 0 18px 50px #23395b30;
+      }
+      .wbody {
+        background: #f8f9fd;
+      }
+      .side {
+        width: 210px;
+        padding: 22px 12px;
+        background: #fff;
+      }
+      .side label {
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.8;
+        color: var(--text);
+      }
+      .side button {
+        padding: 11px;
+        font-size: 13px;
+      }
+      .page {
+        background: #f8f9fd;
+        padding: 26px 30px;
+      }
+      .page h2 {
+        font-size: 26px;
+        font-weight: 650;
+      }
+      .page .lead {
+        margin-top: 8px;
+        margin-bottom: 18px;
+      }
+      .page[data-application='files'] {
+        padding: 0 20px;
+        background: #fff;
+      }
+      .file-command {
+        min-height: 52px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        border-bottom: 1px solid var(--line);
+        gap: 8px;
+      }
+      .file-command strong {
+        font-size: 13px;
+      }
+      .file-command button {
+        border: 0;
+        padding: 5px 8px;
+      }
+      .file-content {
+        display: flex;
+        min-height: 250px;
+        gap: 14px;
+      }
+      .file-items {
+        flex: 1;
+        min-width: 0;
+        align-content: start;
+      }
+      .file-items.grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .file-entry {
+        border: 0;
+        min-height: 112px;
+        padding: 12px 6px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        background: transparent;
+      }
+      .file-entry strong {
+        font-weight: 500;
+        overflow-wrap: anywhere;
+      }
+      .file-entry small {
+        font-size: 10px;
+      }
+      .file-art {
+        color: #eac455;
+      }
+      .file-art svg {
+        width: 48px;
+        height: 48px;
+        fill: #f9dd7c;
+        stroke: #d6b13c;
+      }
+      .file-items.list .file-entry {
+        min-height: 54px;
+        flex-direction: row;
+        text-align: left;
+        border-bottom: 1px solid var(--line);
+        border-radius: 0;
+        width: 100%;
+      }
+      .file-items.list .file-art svg {
+        width: 24px;
+        height: 24px;
+      }
+      .file-items.list small {
+        margin-left: auto;
+      }
+      .file-inspector {
+        width: 190px;
+        border-left: 1px solid var(--line);
+        padding: 18px 12px;
+        flex-shrink: 0;
+      }
+      .file-inspector h3 {
+        font-size: 13px;
+      }
+      .file-inspector p {
+        margin: 15px 0;
+        font-size: 12px;
+      }
+      .file-inspector small {
+        font-size: 11px;
+        line-height: 1.7;
+      }
+      .current-account {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        padding: 25px;
+        background: linear-gradient(110deg, var(--soft), var(--surface));
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        margin-top: 20px;
+        box-shadow: 0 4px 12px #23395b08;
+      }
+      .current-account h3 {
+        margin: 8px 0;
+      }
+      .current-account > button {
+        margin-left: auto;
+        font-size: 12px;
+      }
+      .current-account > .glyph {
+        height: 56px;
+        width: 56px;
+        background: white;
+        border: 1px solid var(--line);
+      }
+      .settings-caption {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin: 22px 0 16px;
+        gap: 12px;
+      }
+      .settings-caption h3 {
+        font-size: 15px;
+      }
+      .settings-tiles {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+      }
+      .settings-tiles button {
+        background: var(--surface);
+        padding: 20px;
+        text-align: left;
+        font-size: 13px;
+        line-height: 1.9;
+        box-shadow: 0 4px 12px #23395b08;
+      }
+      .settings-tiles button span {
+        float: right;
+        font-size: 20px;
+      }
+      .settings-tiles small {
+        font-size: 11px;
+      }
+      .existing-panel {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 20px;
+        margin-top: 18px;
+      }
+      .existing-panel h3 {
+        font-size: 14px;
+      }
+      .field-chips,
+      .style-choices {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 15px 0;
+      }
+      .field-chips span {
+        font-size: 12px;
+        border: 1px solid var(--line);
+        border-radius: var(--control);
+        padding: 9px 12px;
+        background: var(--surface);
+      }
+      .style-choices button {
+        min-width: 105px;
+        padding: 16px;
+      }
+      .reuse-note {
+        font-size: 11px;
+        line-height: 1.8;
+        margin-top: 16px;
+        color: var(--muted);
+      }
+      .reference-strip {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+        font-size: 10px;
+        color: var(--muted);
+        border-top: 1px solid var(--line);
+        margin-top: 25px;
+        padding: 12px 0;
+      }
+      .reference-strip button {
+        font-size: 10px;
+        padding: 5px 8px;
+      }
+      .reference-strip a,
+      .reference-panel a {
+        color: var(--primary);
+        text-decoration: none;
+      }
+      .reference-panel {
+        max-width: 1000px;
+        margin: auto;
+        font-size: 13px;
+        line-height: 1.9;
+      }
+      .reference-panel h3 {
+        margin: 24px 0 10px;
+      }
+      .reference-panel code {
+        overflow-wrap: anywhere;
+        font-size: 12px;
+      }
+      .baseline {
+        width: 100%;
+        height: auto;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+      }
+      .provider-fields {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 20px;
+        margin: 20px 0;
+      }
+      .provider-fields p {
+        margin-top: 9px;
+      }
+      .table-wrap {
+        overflow: auto;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 12px;
+      }
+      th {
+        white-space: nowrap;
+        background: var(--canvas);
+        padding: 12px;
+        text-align: left;
+      }
+      td {
+        padding: 30px 12px;
+        text-align: center;
+        color: var(--muted);
+      }
+      .chart-empty {
+        height: 170px;
+        border-block: 1px solid var(--line);
+        margin-top: 20px;
+        display: grid;
+        place-content: center;
+        text-align: center;
+        color: var(--muted);
+        line-height: 2;
+        font-size: 13px;
+      }
+      .overviewitem .desktop-application-symbol {
+        display: inline-flex;
+      }
+      .phone .dock {
+        display: flex;
+        top: auto;
+        bottom: 10px;
+        max-height: 62px;
+        overflow: visible;
+        width: auto;
+        left: 10px;
+        right: 10px;
+      }
+      .phone .dock .optional {
+        display: none;
+      }
+      .phone .workarea {
+        inset: 10px 10px 82px;
+      }
+      .phone .groups {
+        margin: 0 0 10px;
+      }
+      .phone .cards {
+        grid-template-columns: 1fr;
+      }
+      .phone .current-account {
+        padding: 16px;
+        gap: 10px;
+      }
+      .phone .current-account > button {
+        display: none;
+      }
+      .phone .toptools {
+        gap: 4px;
+      }
+      .phone .mini {
+        min-height: 190px;
+      }
+      html.dark .bar {
+        background: #282e3c;
+      }
+      html.dark .top {
+        background: var(--canvas);
+      }
+      html.dark .page,
+      html.dark .wbody {
+        background: var(--canvas);
+      }
+      html.dark .side,
+      html.dark .page[data-application='files'] {
+        background: var(--surface);
+      }
+      html.dark .primary {
+        color: #201638;
+      }
+      html.dark #keeco-logo {
+        filter: brightness(0) invert(1);
+      }
+      @container (max-width:920px) {
+        .file-inspector {
+          display: none;
+        }
+      }
+      @container (max-width:680px) {
+        .page {
+          padding: 20px;
+        }
+        .side {
+          display: none;
+        }
+        .settings-tiles {
+          grid-template-columns: 1fr;
+        }
+        .current-account {
+          padding: 18px;
+        }
+        .file-items.grid {
+          grid-template-columns: repeat(auto-fill, minmax(95px, 1fr));
+        }
+        .page h2 {
+          font-size: 23px;
+        }
+      }
+      @media (max-width: 900px) {
+        .cards {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+      @media (max-width: 700px) {
+        .top {
+          height: auto;
+        }
+        .device {
+          height: calc(100dvh - 110px);
+        }
+        .brand > .muted {
+          display: none;
+        }
+      }
+      /* BEGIN EXISTING ICON CSS */
+      .desktop-application-artwork.desktop-application-symbol {
+        --symbol-color: #5069e8;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        width: 42px;
+        height: 42px;
+        border: 1px solid #ffffff52;
+        border-radius: 12px;
+        color: #fff;
+        background: linear-gradient(
+          145deg,
+          color-mix(in srgb, var(--symbol-color) 72%, #fff),
+          var(--symbol-color) 55%,
+          color-mix(in srgb, var(--symbol-color) 88%, #172549)
+        );
+        box-shadow:
+          inset 0 1px 1px #ffffff7a,
+          inset 0 -1px 2px #16214a1f,
+          0 3px 7px color-mix(in srgb, var(--symbol-color) 24%, transparent);
+      }
+      .desktop-application-symbol[data-icon-tone='blue'] {
+        --symbol-color: #2985e8;
+      }
+      .desktop-application-symbol[data-icon-tone='violet'],
+      .desktop-application-symbol[data-icon-tone='purple'] {
+        --symbol-color: #7960dc;
+      }
+      .desktop-application-symbol[data-icon-tone='pink'] {
+        --symbol-color: #de658e;
+      }
+      .desktop-application-symbol[data-icon-tone='cyan'] {
+        --symbol-color: #159cb2;
+      }
+      .desktop-application-symbol[data-icon-tone='green'] {
+        --symbol-color: #26a17d;
+      }
+      .desktop-application-symbol[data-icon-tone='slate'] {
+        --symbol-color: #63758e;
+      }
+      .desktop-application-artwork.desktop-application-symbol > svg,
+      .desktop-application-artwork.desktop-application-symbol > .anticon {
+        display: block;
+        width: 62%;
+        height: 62%;
+        flex-shrink: 0;
+      }
+      .desktop-application-symbol > .anticon > svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      .os-card-heading > .desktop-application-symbol {
+        width: 24px;
+        height: 24px;
+        border: 0;
+        border-radius: 0;
+        color: var(--symbol-color);
+        background: transparent;
+        box-shadow: none;
+      }
+      html.theme-dark .os-card-heading > .desktop-application-symbol {
+        color: color-mix(in srgb, var(--symbol-color) 55%, #fff);
+      }
+
+      /* END EXISTING ICON CSS */
+      .mini .minihead .desktop-application-symbol,
+      .win .bar > .desktop-application-symbol {
+        width: 24px;
+        height: 24px;
+        border-radius: 6px;
+      }
+      .dock button .desktop-application-symbol {
+        width: 36px;
+        height: 36px;
+      }
+      .mini-preview {
+        display: grid;
+        grid-template-columns: 106px minmax(0, 1fr);
+        flex: 1;
+        min-height: 132px;
+      }
+      .mini-preview nav {
+        background: color-mix(in srgb, var(--soft) 45%, var(--surface));
+        padding: 7px 4px;
+        max-height: 220px;
+        overflow: auto;
+        border-right: 1px solid var(--line);
+      }
+      .mini-preview nav button {
+        display: block;
+        width: 100%;
+        border: 0;
+        background: transparent;
+        font-size: 10px;
+        padding: 8px 5px;
+        text-align: left;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .mini-preview nav button.selected {
+        background: var(--soft);
+        color: var(--primary);
+      }
+      .mini-preview > p {
+        padding: 17px 12px;
+        font-size: 11px;
+        line-height: 1.9;
+      }
+      .mini[data-app='knowledge'] {
+        grid-row: span 2;
+        min-height: 446px;
+      }
+      .mini[data-app='knowledge'] .mini-preview nav {
+        max-height: none;
+      }
+      @media (max-width: 900px) {
+        .mini[data-app='knowledge'] {
+          grid-row: auto;
+          min-height: 216px;
+        }
+      }
+      .phone .mini[data-app='knowledge'] {
+        grid-row: auto;
+        min-height: 216px;
+      }
+      .side label small {
+        display: block;
+        font-weight: 400;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .side button svg {
+        width: 16px;
+        height: 16px;
+        vertical-align: middle;
+        margin-right: 9px;
+      }
+      .settings-search {
+        width: 100%;
+        min-width: 0;
+        background: transparent;
+        border: 0;
+        border-bottom: 1px solid var(--line);
+        padding: 10px 8px;
+        margin: 4px 0 14px;
+        font-size: 12px;
+        color: var(--text);
+      }
+      .side button[hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <img
+          id="keeco-logo"
+          src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3NzAiIGhlaWdodD0iMTgwIiB2aWV3Qm94PSIwIDAgNzcwIDE4MCIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJLZWVDbyBsb2dvLWxpZ2h0LnN2ZyI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJ3b3JkR3JhZGllbnQiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIiB4MT0iMzQwMCIgeTE9IjAiIHgyPSI2MzUwIiB5Mj0iMCI+PHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iIzA4N2VmYSIvPjxzdG9wIG9mZnNldD0iNDUlIiBzdG9wLWNvbG9yPSIjNDE2M2Y1Ii8+PHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjYTQ0YWYwIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHBhdGggZD0iTTEwNSA1MyBDOTIgMzcgNzQgMzYgNTkgNTAgTDMzIDczIEMxNiA4OCAxNyAxMTIgMzMgMTI2IEM0OCAxMzkgNjcgMTM4IDgyIDEyNSBMMTU1IDY4IEMxNzMgNTQgMTk0IDU2IDIwNyA2OCBDMjI0IDgzIDIyNSAxMDYgMjA5IDEyMSBDMTk1IDEzNSAxNzYgMTMzIDE2MyAxMjAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzA1MDUwNSIgc3Ryb2tlLXdpZHRoPSIzNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMjc1IDE0Nikgc2NhbGUoLjA3MiAtLjA3MikiPjxwYXRoIGQ9Ik0yODguMTY2ODcwMTE3MTg3NSAtMjUuOTE2NDQyODcxMDkzNzVRMTgxLjgzNDc3NzgzMjAzMTI1IC0yNS45MTY0NDI4NzEwOTM3NSAxMjMuOTE4NzMxNjg5NDUzMTIgMzQuODMyODg1NzQyMTg3NVE2Ni4wMDI2ODU1NDY4NzUgOTUuNTgyMjE0MzU1NDY4NzUgNjYuMDAyNjg1NTQ2ODc1IDIwNi44MzA5MzI2MTcxODc1VjEyMzYuMTY5MDY3MzgyODEyNVE2Ni4wMDI2ODU1NDY4NzUgMTM0OC41MDEwOTg2MzI4MTI1IDEyMy45MTg3MzE2ODk0NTMxMiAxNDA4LjcwODc3MDc1MTk1MzFRMTgxLjgzNDc3NzgzMjAzMTI1IDE0NjguOTE2NDQyODcxMDkzOCAyODguMTY2ODcwMTE3MTg3NSAxNDY4LjkxNjQ0Mjg3MTA5MzhRMzk0LjE2NTY0OTQxNDA2MjUgMTQ2OC45MTY0NDI4NzEwOTM4IDQ1Mi4yNDgzNTIwNTA3ODEyNSAxNDA4LjcwODc3MDc1MTk1MzFRNTEwLjMzMTA1NDY4NzUgMTM0OC41MDEwOTg2MzI4MTI1IDUxMC4zMzEwNTQ2ODc1IDEyMzYuMTY5MDY3MzgyODEyNVY4ODEuOTk3MzE0NDUzMTI1SDUxOC4xNjQ0Mjg3MTA5Mzc1TDk0NC41MDE4MzEwNTQ2ODc1IDEzNjcuNzUxMDM3NTk3NjU2MlExMDM1LjAwMDczMjQyMTg3NSAxNDY4LjgzMzEyOTg4MjgxMjUgMTE0Mi4yNDk0NTA2ODM1OTM4IDE0NjguODMzMTI5ODgyODEyNVExMjI5LjA4MTg0ODE0NDUzMTIgMTQ2OC44MzMxMjk4ODI4MTI1IDEyOTEuMDgxMTE1NzIyNjU2MiAxNDA5LjA0MjE0NDc3NTM5MDZRMTM1My4wODAzODMzMDA3ODEyIDEzNDkuMjUxMTU5NjY3OTY4OCAxMzUzLjA4MDM4MzMwMDc4MTIgMTI2My4zMzU0NDkyMTg3NVExMzUzLjA4MDM4MzMwMDc4MTIgMTIxMi42Njk0MzM1OTM3NSAxMzMzLjUzODk3MDk0NzI2NTYgMTE3MS41ODY2MDg4ODY3MTg4UTEzMTMuOTk3NTU4NTkzNzUgMTEzMC41MDM3ODQxNzk2ODc1IDEyNjYuMjQ4MjI5OTgwNDY4OCAxMDc5LjU4NzgyOTU4OTg0MzhMOTg0LjgyNzUxNDY0ODQzNzUgNzc4LjAwMDQ4ODI4MTI1TDEyNzYuNzQ5MDg0NDcyNjU2MiA0MTUuMzI4MTI1UTEzMzQuODMxNjA0MDAzOTA2MiAzNDQuMDc5MTYyNTk3NjU2MjUgMTM2MS4wMzk1NTA3ODEyNSAyOTAuMjQ2NTIwOTk2MDkzNzVRMTM4Ny4yNDc0OTc1NTg1OTM4IDIzNi40MTM4NzkzOTQ1MzEyNSAxMzg3LjI0NzQ5NzU1ODU5MzggMTg5LjA4MTExNTcyMjY1NjI1UTEzODcuMjQ3NDk3NTU4NTkzOCA5Ny44MzIxNTMzMjAzMTI1IDEzMjUuOTU2NTEyNDUxMTcxOSAzNS45OTk1MTE3MTg3NVExMjY0LjY2NTUyNzM0Mzc1IC0yNS44MzMxMjk4ODI4MTI1IDExNzMuNDk5ODc3OTI5Njg3NSAtMjUuODMzMTI5ODgyODEyNVExMTAxLjU4NDEwNjQ0NTMxMjUgLTI1LjgzMzEyOTg4MjgxMjUgMTA0Ny44MzQ3Nzc4MzIwMzEyIDMuNjY2NTAzOTA2MjVROTk0LjA4NTQ0OTIxODc1IDMzLjE2NjEzNzY5NTMxMjUgOTM5Ljc1Mjc0NjU4MjAzMTIgMTAyLjY2NTI4MzIwMzEyNUw2MzMuNDE1MTAwMDk3NjU2MiA0OTQuMDAzNDE3OTY4NzVMNTEwLjMzMTA1NDY4NzUgMzY3LjUwMjU2MzQ3NjU2MjVWMjA2LjgzMDkzMjYxNzE4NzVRNTEwLjMzMTA1NDY4NzUgOTUuNTgyMjE0MzU1NDY4NzUgNDUyLjI0ODM1MjA1MDc4MTI1IDM0LjgzMjg4NTc0MjE4NzVRMzk0LjE2NTY0OTQxNDA2MjUgLTI1LjkxNjQ0Mjg3MTA5Mzc1IDI4OC4xNjY4NzAxMTcxODc1IC0yNS45MTY0NDI4NzEwOTM3NVoiIGZpbGw9IiMwNTA1MDUiLz48cGF0aCBkPSJNMjAzNy40MTY4NzAxMTcxODc1IC0yOC44MzMxMjk4ODI4MTI1UTE3NjIuNjY3NzI0NjA5Mzc1IC0yOC44MzMxMjk4ODI4MTI1IDE2MDcuNzkzMjEyODkwNjI1IDEyNC42MjQ5Njk0ODI0MjE4OFExNDUyLjkxODcwMTE3MTg3NSAyNzguMDgzMDY4ODQ3NjU2MjUgMTQ1Mi45MTg3MDExNzE4NzUgNTQ4LjQ5OTM4OTY0ODQzNzVRMTQ1Mi45MTg3MDExNzE4NzUgNzMwLjkxNTcxMDQ0OTIxODggMTUyMi4yOTM0ODc1NDg4MjgxIDg2Mi42NjU1MjczNDM3NVExNTkxLjY2ODI3MzkyNTc4MTIgOTk0LjQxNTM0NDIzODI4MTIgMTcyMC4yMDk1MzM2OTE0MDYyIDEwNjYuMjkwMjUyNjg1NTQ2OVExODQ4Ljc1MDc5MzQ1NzAzMTIgMTEzOC4xNjUxNjExMzI4MTI1IDIwMjQuNTgzNDk2MDkzNzUgMTEzOC4xNjUxNjExMzI4MTI1UTIxOTguNzQ5Mzg5NjQ4NDM3NSAxMTM4LjE2NTE2MTEzMjgxMjUgMjMyNy4yOTA1NTc4NjEzMjggMTA3MC43MDY5Mzk2OTcyNjU2UTI0NTUuODMxNzI2MDc0MjE4OCAxMDAzLjI0ODcxODI2MTcxODggMjUyNi4yODk4MjU0Mzk0NTMgODg2LjY2NTUyNzM0Mzc1UTI1OTYuNzQ3OTI0ODA0Njg3NSA3NzAuMDgyMzM2NDI1NzgxMiAyNTk2Ljc0NzkyNDgwNDY4NzUgNjIwLjU4MjQ1ODQ5NjA5MzhRMjU5Ni43NDc5MjQ4MDQ2ODc1IDU0NS40MTYzMjA4MDA3ODEyIDI1NTQuODMxNTczNDg2MzI4IDUwNC44NzQ5MDg0NDcyNjU2UTI1MTIuOTE1MjIyMTY3OTY4OCA0NjQuMzMzNDk2MDkzNzUgMjQzMy41ODI1MTk1MzEyNSA0NjQuMzMzNDk2MDkzNzVIMTg2NS45MTQzMDY2NDA2MjVRMTg2NS45MTQzMDY2NDA2MjUgNDU2Ljc1MDMwNTE3NTc4MTI1IDE4NjUuOTE0MzA2NjQwNjI1IDQ1MC4yNTA0MjcyNDYwOTM3NVExODY1LjkxNDMwNjY0MDYyNSA0NDMuNzUwNTQ5MzE2NDA2MjUgMTg2NS45MTQzMDY2NDA2MjUgNDM2LjE2NzM1ODM5ODQzNzVRMTg2NS45MTQzMDY2NDA2MjUgMzYxLjQ5OTE0NTUwNzgxMjUgMTkxNi40MTQ4ODY0NzQ2MDk0IDMxMi4yNDgzNTIwNTA3ODEyNVExOTY2LjkxNTQ2NjMwODU5MzggMjYyLjk5NzU1ODU5Mzc1IDIwNDQuNDk5OTM4OTY0ODQzOCAyNjIuOTk3NTU4NTkzNzVRMjEwOS4wMDA0ODgyODEyNSAyNjIuOTk3NTU4NTkzNzUgMjE2MS4xMjU3MDE5MDQyOTcgMjgzLjc0Nzg2Mzc2OTUzMTI1UTIyMTMuMjUwOTE1NTI3MzQzOCAzMDQuNDk4MTY4OTQ1MzEyNSAyMjcxLjMzNDI4OTU1MDc4MTIgMzUzLjQ5ODkwMTM2NzE4NzVRMjMwNC44MzM5MjMzMzk4NDM4IDM4My4zMzIwMzEyNSAyMzMzLjcwODY3OTE5OTIxODggMzk0LjU4MTk3MDIxNDg0Mzc1UTIzNjIuNTgzNDM1MDU4NTkzOCA0MDUuODMxOTA5MTc5Njg3NSAyNDAxLjMzMzA2ODg0NzY1NjIgNDA1LjgzMTkwOTE3OTY4NzVRMjQ2Mi4zMzI1ODA1NjY0MDYyIDQwNS44MzE5MDkxNzk2ODc1IDI1MDkuODczNzQ4Nzc5Mjk3IDM2Ny45OTg5MDEzNjcxODc1UTI1NTcuNDE0OTE2OTkyMTg3NSAzMzAuMTY1ODkzNTU0Njg3NSAyNTU3LjQxNDkxNjk5MjE4NzUgMjYxLjU4MzE5MDkxNzk2ODc1UTI1NTcuNDE0OTE2OTkyMTg3NSAyMTMuNDE3MDUzMjIyNjU2MjUgMjUyOS4yNDg1MzUxNTYyNSAxNjguMzMzOTg0Mzc1UTI0NzMuNDk4NjU3MjI2NTYyNSA3Ny41MDAzNjYyMTA5Mzc1IDIzNDAuODc0MTc2MDI1MzkwNiAyNC4zMzM2MTgxNjQwNjI1UTIyMDguMjQ5Njk0ODI0MjE4OCAtMjguODMzMTI5ODgyODEyNSAyMDM3LjQxNjg3MDExNzE4NzUgLTI4LjgzMzEyOTg4MjgxMjVaTTE4NzIuMzMwODcxNTgyMDMxMiA2OTMuNDk4NDEzMDg1OTM3NUgyMTk3LjkxODcwMTE3MTg3NVEyMTk0LjUwMjA3NTE5NTMxMjUgNzQwLjE2NTg5MzU1NDY4NzUgMjE3Mi43MTAxNDQwNDI5Njg4IDc3NC4xMjQ4NDc0MTIxMDk0UTIxNTAuOTE4MjEyODkwNjI1IDgwOC4wODM4MDEyNjk1MzEyIDIxMTUuMzc2MDY4MTE1MjM0NCA4MjYuNjY3NDgwNDY4NzVRMjA3OS44MzM5MjMzMzk4NDM4IDg0NS4yNTExNTk2Njc5Njg4IDIwMzQuNTgzMjUxOTUzMTI1IDg0NS4yNTExNTk2Njc5Njg4UTE5OTEuMTY1ODkzNTU0Njg3NSA4NDUuMjUxMTU5NjY3OTY4OCAxOTU1Ljc5MDM3NDc1NTg1OTQgODI1LjU4NDE2NzQ4MDQ2ODhRMTkyMC40MTQ4NTU5NTcwMzEyIDgwNS45MTcxNzUyOTI5Njg4IDE4OTguMjg5NTUwNzgxMjUgNzcxLjk1ODIyMTQzNTU0NjlRMTg3Ni4xNjQyNDU2MDU0Njg4IDczNy45OTkyNjc1NzgxMjUgMTg3Mi4zMzA4NzE1ODIwMzEyIDY5My40OTg0MTMwODU5Mzc1WiIgZmlsbD0iIzA1MDUwNSIvPjxwYXRoIGQ9Ik0zMjUyLjQxNjg3MDExNzE4NzUgLTI4LjgzMzEyOTg4MjgxMjVRMjk3Ny42Njc3MjQ2MDkzNzUgLTI4LjgzMzEyOTg4MjgxMjUgMjgyMi43OTMyMTI4OTA2MjUgMTI0LjYyNDk2OTQ4MjQyMTg4UTI2NjcuOTE4NzAxMTcxODc1IDI3OC4wODMwNjg4NDc2NTYyNSAyNjY3LjkxODcwMTE3MTg3NSA1NDguNDk5Mzg5NjQ4NDM3NVEyNjY3LjkxODcwMTE3MTg3NSA3MzAuOTE1NzEwNDQ5MjE4OCAyNzM3LjI5MzQ4NzU0ODgyOCA4NjIuNjY1NTI3MzQzNzVRMjgwNi42NjgyNzM5MjU3ODEyIDk5NC40MTUzNDQyMzgyODEyIDI5MzUuMjA5NTMzNjkxNDA2MiAxMDY2LjI5MDI1MjY4NTU0NjlRMzA2My43NTA3OTM0NTcwMzEyIDExMzguMTY1MTYxMTMyODEyNSAzMjM5LjU4MzQ5NjA5Mzc1IDExMzguMTY1MTYxMTMyODEyNVEzNDEzLjc0OTM4OTY0ODQzNzUgMTEzOC4xNjUxNjExMzI4MTI1IDM1NDIuMjkwNTU3ODYxMzI4IDEwNzAuNzA2OTM5Njk3MjY1NlEzNjcwLjgzMTcyNjA3NDIxODggMTAwMy4yNDg3MTgyNjE3MTg4IDM3NDEuMjg5ODI1NDM5NDUzIDg4Ni42NjU1MjczNDM3NVEzODExLjc0NzkyNDgwNDY4NzUgNzcwLjA4MjMzNjQyNTc4MTIgMzgxMS43NDc5MjQ4MDQ2ODc1IDYyMC41ODI0NTg0OTYwOTM4UTM4MTEuNzQ3OTI0ODA0Njg3NSA1NDUuNDE2MzIwODAwNzgxMiAzNzY5LjgzMTU3MzQ4NjMyOCA1MDQuODc0OTA4NDQ3MjY1NlEzNzI3LjkxNTIyMjE2Nzk2ODggNDY0LjMzMzQ5NjA5Mzc1IDM2NDguNTgyNTE5NTMxMjUgNDY0LjMzMzQ5NjA5Mzc1SDMwODAuOTE0MzA2NjQwNjI1UTMwODAuOTE0MzA2NjQwNjI1IDQ1Ni43NTAzMDUxNzU3ODEyNSAzMDgwLjkxNDMwNjY0MDYyNSA0NTAuMjUwNDI3MjQ2MDkzNzVRMzA4MC45MTQzMDY2NDA2MjUgNDQzLjc1MDU0OTMxNjQwNjI1IDMwODAuOTE0MzA2NjQwNjI1IDQzNi4xNjczNTgzOTg0Mzc1UTMwODAuOTE0MzA2NjQwNjI1IDM2MS40OTkxNDU1MDc4MTI1IDMxMzEuNDE0ODg2NDc0NjA5NCAzMTIuMjQ4MzUyMDUwNzgxMjVRMzE4MS45MTU0NjYzMDg1OTM4IDI2Mi45OTc1NTg1OTM3NSAzMjU5LjQ5OTkzODk2NDg0MzggMjYyLjk5NzU1ODU5Mzc1UTMzMjQuMDAwNDg4MjgxMjUgMjYyLjk5NzU1ODU5Mzc1IDMzNzYuMTI1NzAxOTA0Mjk3IDI4My43NDc4NjM3Njk1MzEyNVEzNDI4LjI1MDkxNTUyNzM0MzggMzA0LjQ5ODE2ODk0NTMxMjUgMzQ4Ni4zMzQyODk1NTA3ODEyIDM1My40OTg5MDEzNjcxODc1UTM1MTkuODMzOTIzMzM5ODQzOCAzODMuMzMyMDMxMjUgMzU0OC43MDg2NzkxOTkyMTg4IDM5NC41ODE5NzAyMTQ4NDM3NVEzNTc3LjU4MzQzNTA1ODU5MzggNDA1LjgzMTkwOTE3OTY4NzUgMzYxNi4zMzMwNjg4NDc2NTYyIDQwNS44MzE5MDkxNzk2ODc1UTM2NzcuMzMyNTgwNTY2NDA2MiA0MDUuODMxOTA5MTc5Njg3NSAzNzI0Ljg3Mzc0ODc3OTI5NyAzNjcuOTk4OTAxMzY3MTg3NVEzNzcyLjQxNDkxNjk5MjE4NzUgMzMwLjE2NTg5MzU1NDY4NzUgMzc3Mi40MTQ5MTY5OTIxODc1IDI2MS41ODMxOTA5MTc5Njg3NVEzNzcyLjQxNDkxNjk5MjE4NzUgMjEzLjQxNzA1MzIyMjY1NjI1IDM3NDQuMjQ4NTM1MTU2MjUgMTY4LjMzMzk4NDM3NVEzNjg4LjQ5ODY1NzIyNjU2MjUgNzcuNTAwMzY2MjEwOTM3NSAzNTU1Ljg3NDE3NjAyNTM5MDYgMjQuMzMzNjE4MTY0MDYyNVEzNDIzLjI0OTY5NDgyNDIxODggLTI4LjgzMzEyOTg4MjgxMjUgMzI1Mi40MTY4NzAxMTcxODc1IC0yOC44MzMxMjk4ODI4MTI1Wk0zMDg3LjMzMDg3MTU4MjAzMTIgNjkzLjQ5ODQxMzA4NTkzNzVIMzQxMi45MTg3MDExNzE4NzVRMzQwOS41MDIwNzUxOTUzMTI1IDc0MC4xNjU4OTM1NTQ2ODc1IDMzODcuNzEwMTQ0MDQyOTY4OCA3NzQuMTI0ODQ3NDEyMTA5NFEzMzY1LjkxODIxMjg5MDYyNSA4MDguMDgzODAxMjY5NTMxMiAzMzMwLjM3NjA2ODExNTIzNDQgODI2LjY2NzQ4MDQ2ODc1UTMyOTQuODMzOTIzMzM5ODQzOCA4NDUuMjUxMTU5NjY3OTY4OCAzMjQ5LjU4MzI1MTk1MzEyNSA4NDUuMjUxMTU5NjY3OTY4OFEzMjA2LjE2NTg5MzU1NDY4NzUgODQ1LjI1MTE1OTY2Nzk2ODggMzE3MC43OTAzNzQ3NTU4NTk0IDgyNS41ODQxNjc0ODA0Njg4UTMxMzUuNDE0ODU1OTU3MDMxMiA4MDUuOTE3MTc1MjkyOTY4OCAzMTEzLjI4OTU1MDc4MTI1IDc3MS45NTgyMjE0MzU1NDY5UTMwOTEuMTY0MjQ1NjA1NDY4OCA3MzcuOTk5MjY3NTc4MTI1IDMwODcuMzMwODcxNTgyMDMxMiA2OTMuNDk4NDEzMDg1OTM3NVoiIGZpbGw9IiMwNTA1MDUiLz48cGF0aCBkPSJNNDY0Mi44MzMyNTE5NTMxMjUgLTI1LjA4MzMxMjk4ODI4MTI1UTQ0MTEuMzMzODYyMzA0Njg3NSAtMjUuMDgzMzEyOTg4MjgxMjUgNDI0Ny40NTkxOTc5OTgwNDcgNjIuMDgzNDM1MDU4NTkzNzVRNDA4My41ODQ1MzM2OTE0MDYyIDE0OS4yNTAxODMxMDU0Njg3NSAzOTk2LjUwMTM0Mjc3MzQzNzUgMzE2LjI1MDE4MzEwNTQ2ODc1UTM5MDkuNDE4MTUxODU1NDY4OCA0ODMuMjUwMTgzMTA1NDY4NzUgMzkwOS40MTgxNTE4NTU0Njg4IDcyMi4wUTM5MDkuNDE4MTUxODU1NDY4OCA5NjAuOTE2NDQyODcxMDkzOCAzOTk3LjAwMTM0Mjc3MzQzNzUgMTEyNy4zNzQ3ODYzNzY5NTMxUTQwODQuNTg0NTMzNjkxNDA2MiAxMjkzLjgzMzEyOTg4MjgxMjUgNDI0NS4xNjc2MDI1MzkwNjI1IDEzODAuOTU4MjIxNDM1NTQ2OVE0NDA1Ljc1MDY3MTM4NjcxOSAxNDY4LjA4MzMxMjk4ODI4MTIgNDYyNS41MDAyNDQxNDA2MjUgMTQ2OC4wODMzMTI5ODgyODEyUTQ3NjQuMDAwMTIyMDcwMzEyNSAxNDY4LjA4MzMxMjk4ODI4MTIgNDg3Ny4xMjUwOTE1NTI3MzQgMTQzNC4yNDk4MTY4OTQ1MzEyUTQ5OTAuMjUwMDYxMDM1MTU2IDE0MDAuNDE2MzIwODAwNzgxMiA1MDc3LjA4MzMxMjk4ODI4MSAxMzMzLjI5MTEwNzE3NzczNDRRNTE2My45MTY1NjQ5NDE0MDYgMTI2Ni4xNjU4OTM1NTQ2ODc1IDUyMjIuMTY2MjU5NzY1NjI1IDExNjUuNzQ5MDg0NDcyNjU2MlE1MjY4LjU4MjMzNjQyNTc4MSAxMDg2LjQ5OTg3NzkyOTY4NzUgNTI2OC41ODIzMzY0MjU3ODEgMTAwNC44MzQxMDY0NDUzMTI1UTUyNjguNTgyMzM2NDI1NzgxIDkyMC4xNjgzMzQ5NjA5Mzc1IDUyMTUuNzA3OTE2MjU5NzY2IDg2OS41MDIxOTcyNjU2MjVRNTE2Mi44MzM0OTYwOTM3NSA4MTguODM2MDU5NTcwMzEyNSA1MDc2LjAwMTA5ODYzMjgxMjUgODE4LjgzNjA1OTU3MDMxMjVRNTAwNC4wMDE4MzEwNTQ2ODc1IDgxOC44MzYwNTk1NzAzMTI1IDQ5NTcuMjEwNjAxODA2NjQxIDg0OC43MTA4NDU5NDcyNjU2UTQ5MTAuNDE5MzcyNTU4NTk0IDg3OC41ODU2MzIzMjQyMTg4IDQ4NzMuNzUzMTEyNzkyOTY5IDk0OC4wMDE3MDg5ODQzNzVRNDg0MS45MTk3Mzg3Njk1MzEgMTAwOC4wODU1MTAyNTM5MDYyIDQ4MDUuNzk0MjgxMDA1ODU5IDEwNDYuMDAyNTYzNDc2NTYyNVE0NzY5LjY2ODgyMzI0MjE4NzUgMTA4My45MTk2MTY2OTkyMTg4IDQ3MjYuOTE4MTUxODU1NDY5IDExMDIuNTQ0ODMwMzIyMjY1NlE0Njg0LjE2NzQ4MDQ2ODc1IDExMjEuMTcwMDQzOTQ1MzEyNSA0NjMwLjkxNjgwOTA4MjAzMSAxMTIxLjE3MDA0Mzk0NTMxMjVRNDU0OC40MTU3MTA0NDkyMTkgMTEyMS4xNzAwNDM5NDUzMTI1IDQ0ODguMzMxNTQyOTY4NzUgMTA3NC4wNDQ1ODYxODE2NDA2UTQ0MjguMjQ3Mzc1NDg4MjgxIDEwMjYuOTE5MTI4NDE3OTY4OCA0Mzk1LjEyMTkxNzcyNDYwOSA5MzcuNTQzMzY1NDc4NTE1NlE0MzYxLjk5NjQ1OTk2MDkzNzUgODQ4LjE2NzYwMjUzOTA2MjUgNDM2MS45OTY0NTk5NjA5Mzc1IDcyMy4wODMzMTI5ODgyODEyUTQzNjEuOTk2NDU5OTYwOTM3NSA1OTYuOTk5MDIzNDM3NSA0Mzk0LjYyMTkxNzcyNDYwOSA1MDcuMDgxNjA0MDAzOTA2MjVRNDQyNy4yNDczNzU0ODgyODEgNDE3LjE2NDE4NDU3MDMxMjUgNDQ4Ny44MzE1NDI5Njg3NSAzNjkuNDk3MDcwMzEyNVE0NTQ4LjQxNTcxMDQ0OTIxOSAzMjEuODI5OTU2MDU0Njg3NSA0NjMxLjkxNjgwOTA4MjAzMSAzMjEuODI5OTU2MDU0Njg3NVE0Njg2LjkxNzU0MTUwMzkwNiAzMjEuODI5OTU2MDU0Njg3NSA0NzMxLjI1MTUyNTg3ODkwNiAzNDEuMjg4NDIxNjMwODU5NFE0Nzc1LjU4NTUxMDI1MzkwNiAzNjAuNzQ2ODg3MjA3MDMxMjUgNDgxMS44MzU5Mzc1IDQwMS4yNDcxMzEzNDc2NTYyNVE0ODQ4LjA4NjM2NDc0NjA5NCA0NDEuNzQ3Mzc1NDg4MjgxMjUgNDg3Ny43NTMxMTI3OTI5NjkgNTA0LjMzMTA1NDY4NzVRNDkxMS4yNTI3NDY1ODIwMzEgNTc1LjI0NzAwOTI3NzM0MzggNDk1NS4wODU2MzIzMjQyMTkgNjA1LjQxMzM5MTExMzI4MTJRNDk5OC45MTg1MTgwNjY0MDYgNjM1LjU3OTc3Mjk0OTIxODggNTA2OS4wMDEwOTg2MzI4MTI1IDYzNS41Nzk3NzI5NDkyMTg4UTUxNjQuNTgzMzEyOTg4MjgxIDYzNS41Nzk3NzI5NDkyMTg4IDUyMjEuNzA3NjcyMTE5MTQxIDU4Mi4yNDcwMDkyNzczNDM4UTUyNzguODMyMDMxMjUgNTI4LjkxNDI0NTYwNTQ2ODggNTI3OC44MzIwMzEyNSA0MzkuNzQ4NTk2MTkxNDA2MjVRNTI3OC44MzIwMzEyNSAzODQuNzQ4ODQwMzMyMDMxMjUgNTI1NS45MTUzNDQyMzgyODEgMzI2Ljk5OTAyMzQzNzVRNTIxNC4zMzE5MDkxNzk2ODc1IDIyMi4yNDkyMDY1NDI5Njg3NSA1MTIzLjMzMjE1MzMyMDMxMjUgMTQyLjc5MTEwNzE3NzczNDM4UTUwMzIuMzMyMzk3NDYwOTM3NSA2My4zMzMwMDc4MTI1IDQ5MDguNDU3NzMzMTU0Mjk3IDE5LjEyNDg0NzQxMjEwOTM3NVE0Nzg0LjU4MzA2ODg0NzY1NiAtMjUuMDgzMzEyOTg4MjgxMjUgNDY0Mi44MzMyNTE5NTMxMjUgLTI1LjA4MzMxMjk4ODI4MTI1WiIgZmlsbD0idXJsKCN3b3JkR3JhZGllbnQpIi8+PHBhdGggZD0iTTU5OTIuNDE2Njg3MDExNzE5IC0yOC44MzMxMjk4ODI4MTI1UTU4MDkuNDE3NDE5NDMzNTk0IC0yOC44MzMxMjk4ODI4MTI1IDU2NzcuNjI2MTkwMTg1NTQ3IDM4LjgzMzQ5NjA5Mzc1UTU1NDUuODM0OTYwOTM3NSAxMDYuNTAwMTIyMDcwMzEyNSA1NDc1LjA0MzQ4NzU0ODgyOCAyMzcuMjQ5OTM4OTY0ODQzNzVRNTQwNC4yNTIwMTQxNjAxNTYgMzY3Ljk5OTc1NTg1OTM3NSA1NDA0LjI1MjAxNDE2MDE1NiA1NTUuNzQ5MzI4NjEzMjgxMlE1NDA0LjI1MjAxNDE2MDE1NiA3MzkuMDgyMzM2NDI1NzgxMiA1NDc2LjUwMTgwMDUzNzEwOSA4NjkuMzMyMTUzMzIwMzEyNVE1NTQ4Ljc1MTU4NjkxNDA2MjUgOTk5LjU4MTk3MDIxNDg0MzggNTY4MC43MDk0NzI2NTYyNSAxMDY4Ljg3MzU2NTY3MzgyODFRNTgxMi42NjczNTgzOTg0Mzc1IDExMzguMTY1MTYxMTMyODEyNSA1OTkyLjQxNjY4NzAxMTcxOSAxMTM4LjE2NTE2MTEzMjgxMjVRNjE3My4yNDkzMjg2MTMyODEgMTEzOC4xNjUxNjExMzI4MTI1IDYzMDUuNjIzODcwODQ5NjA5IDEwNjkuNDE1MjIyMTY3OTY4OFE2NDM3Ljk5ODQxMzA4NTkzNzUgMTAwMC42NjUyODMyMDMxMjUgNjUwOS44NzMxOTk0NjI4OTEgODcwLjQxNTQ2NjMwODU5MzhRNjU4MS43NDc5ODU4Mzk4NDQgNzQwLjE2NTY0OTQxNDA2MjUgNjU4MS43NDc5ODU4Mzk4NDQgNTU1Ljc0OTMyODYxMzI4MTJRNjU4MS43NDc5ODU4Mzk4NDQgMzY2LjkxNjQ0Mjg3MTA5Mzc1IDY1MTAuOTU2NTEyNDUxMTcyIDIzNi43MDgyODI0NzA3MDMxMlE2NDQwLjE2NTAzOTA2MjUgMTA2LjUwMDEyMjA3MDMxMjUgNjMwOC4zMzIxNTMzMjAzMTI1IDM4LjgzMzQ5NjA5Mzc1UTYxNzYuNDk5MjY3NTc4MTI1IC0yOC44MzMxMjk4ODI4MTI1IDU5OTIuNDE2Njg3MDExNzE5IC0yOC44MzMxMjk4ODI4MTI1Wk01OTkyLjQxNjY4NzAxMTcxOSAyNzUuODMwNjg4NDc2NTYyNVE2MDQwLjAwMDg1NDQ5MjE4NzUgMjc1LjgzMDY4ODQ3NjU2MjUgNjA3NC4zNzY0OTUzNjEzMjggMzA3LjgzMDkzMjYxNzE4NzVRNjEwOC43NTIxMzYyMzA0NjkgMzM5LjgzMTE3Njc1NzgxMjUgNjEyNy4yOTQxNTg5MzU1NDcgNDAyLjQ5ODI5MTAxNTYyNVE2MTQ1LjgzNjE4MTY0MDYyNSA0NjUuMTY1NDA1MjczNDM3NSA2MTQ1LjgzNjE4MTY0MDYyNSA1NTQuNjY2MDE1NjI1UTYxNDUuODM2MTgxNjQwNjI1IDY0MS45MTY2ODcwMTE3MTg4IDYxMjcuMjk0MTU4OTM1NTQ3IDcwNC42MjU0NTc3NjM2NzE5UTYxMDguNzUyMTM2MjMwNDY5IDc2Ny4zMzQyMjg1MTU2MjUgNjA3NC4zNzY0OTUzNjEzMjggODAwLjQxNzc4NTY0NDUzMTJRNjA0MC4wMDA4NTQ0OTIxODc1IDgzMy41MDEzNDI3NzM0Mzc1IDU5OTIuNDE2Njg3MDExNzE5IDgzMy41MDEzNDI3NzM0Mzc1UTU5NDUuOTE1ODMyNTE5NTMxIDgzMy41MDEzNDI3NzM0Mzc1IDU5MTEuNTQwMTkxNjUwMzkxIDgwMC40MTc3ODU2NDQ1MzEyUTU4NzcuMTY0NTUwNzgxMjUgNzY3LjMzNDIyODUxNTYyNSA1ODU4LjY2NDE4NDU3MDMxMjUgNzA0LjYyNTQ1Nzc2MzY3MTlRNTg0MC4xNjM4MTgzNTkzNzUgNjQxLjkxNjY4NzAxMTcxODggNTg0MC4xNjM4MTgzNTkzNzUgNTU0LjY2NjAxNTYyNVE1ODQwLjE2MzgxODM1OTM3NSA0NjUuMTY1NDA1MjczNDM3NSA1ODU4LjEyMjUyODA3NjE3MiA0MDIuNDk4MjkxMDE1NjI1UTU4NzYuMDgxMjM3NzkyOTY5IDMzOS44MzExNzY3NTc4MTI1IDU5MTAuNDU2ODc4NjYyMTA5IDMwNy44MzA5MzI2MTcxODc1UTU5NDQuODMyNTE5NTMxMjUgMjc1LjgzMDY4ODQ3NjU2MjUgNTk5Mi40MTY2ODcwMTE3MTkgMjc1LjgzMDY4ODQ3NjU2MjVaIiBmaWxsPSJ1cmwoI3dvcmRHcmFkaWVudCkiLz48L2c+PC9zdmc+Cg=="
+          alt="KeeCo"
+        /><strong>KeeCo</strong><span class="muted">现有系统 · 窗口规范校准</span
+        ><span class="review">现状参照稿</span>
+      </div>
+      <div class="toptools">
+        <label
+          ><span class="muted">风格 </span
+          ><select id="style" aria-label="界面风格">
+            <option value="web">Web</option>
+            <option value="windows">Windows</option>
+            <option value="macos">macOS</option>
+            <option value="android">Android</option>
+            <option value="ios">iOS</option>
+          </select></label
+        ><button id="theme">切换深色</button><button id="device">手机预览</button
+        ><button id="baseline">现状对照</button><button id="reset">重置</button>
+      </div>
+    </header>
+    <main class="device" id="screen">
+      <nav class="dock" aria-label="系统应用栏">
+        <button id="home" title="显示桌面 / 恢复布局"></button
+        ><button id="launcher" title="搜索全部应用"></button>
+        <hr />
+        <button data-open="files" class="optional"></button
+        ><button data-open="settings" class="optional"></button>
+        <div class="spacer"></div>
+        <button id="overview"></button><button id="split" class="optional"></button>
+      </nav>
+      <div class="workarea" id="area">
+        <section class="desktop">
+          <div class="eyebrow">KEECO WORKSPACE / 统一应用体系</div>
+          <h1>每个窗口，都有自己的工作现场。</h1>
+          <p class="muted">在窗口中专注，在桌面上掌握进展。</p>
+          <div class="groups" id="groups"></div>
+          <div class="sectionlabel">
+            <span>桌面小窗 · 沿用现有卡片结构</span><span id="count"></span>
+          </div>
+          <div class="cards" id="cards"></div>
+          <p class="help">
+            拖动标题栏移动窗口，拖动边缘调整大小。点击 −
+            收到桌面卡片，恢复时保留窗口实例与页面。窗口菜单支持新开实例、分屏和草稿状态演示。所有数据仅用于设计评审。
+          </p>
+        </section>
+        <div id="windows"></div>
+        <section class="overlay" id="panel" hidden aria-label="更多应用">
+          <div class="overlayhead">
+            <h2 id="paneltitle">更多应用</h2>
+            <button id="dismiss" aria-label="关闭面板">关闭</button>
+          </div>
+          <div id="panelbody"></div>
+        </section>
+        <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      </div>
+    </main>
+    <script id="catalog" type="application/json">
+      [
+        {
+          "id": "files",
+          "name": "文件与资料",
+          "scope": "work",
+          "size": "m",
+          "single": false,
+          "description": "共用窗口、页面和桌面卡片规则；所有内容仅为交互示例。",
+          "pages": [
+            {
+              "id": "0",
+              "label": "个人空间",
+              "path": "/files?section=self",
+              "template": "E",
+              "source": "src/client/app/pages/FilesPage.tsx",
+              "hash": "52fa059e7b85",
+              "labels": [
+                "文件与资料",
+                "工作空间位置",
+                "工作空间导航",
+                "个人空间",
+                "团队空间",
+                "工作成果",
+                "返回个人空间",
+                "文件夹路径",
+                "上一级文件夹",
+                "文件显示方式",
+                "平铺视图",
+                "列表视图",
+                "刷新文件列表",
+                "文件列表",
+                "文件详情"
+              ],
+              "visual": false,
+              "reconstruction": true,
+              "review": "基于源码校准 · 待登录态视觉复核"
+            },
+            {
+              "id": "1",
+              "label": "团队空间",
+              "path": "/files?section=tenant",
+              "template": "E",
+              "source": "src/client/app/pages/FilesPage.tsx",
+              "hash": "52fa059e7b85",
+              "labels": [
+                "文件与资料",
+                "工作空间位置",
+                "工作空间导航",
+                "个人空间",
+                "团队空间",
+                "工作成果",
+                "返回个人空间",
+                "文件夹路径",
+                "上一级文件夹",
+                "文件显示方式",
+                "平铺视图",
+                "列表视图",
+                "刷新文件列表",
+                "文件列表",
+                "文件详情"
+              ],
+              "visual": false,
+              "reconstruction": true,
+              "review": "基于源码校准 · 待登录态视觉复核"
+            },
+            {
+              "id": "2",
+              "label": "工作成果",
+              "path": "/files?section=results",
+              "template": "E",
+              "source": "src/client/app/pages/FilesPage.tsx",
+              "hash": "52fa059e7b85",
+              "labels": [
+                "文件与资料",
+                "工作空间位置",
+                "工作空间导航",
+                "个人空间",
+                "团队空间",
+                "工作成果",
+                "返回个人空间",
+                "文件夹路径",
+                "上一级文件夹",
+                "文件显示方式",
+                "平铺视图",
+                "列表视图",
+                "刷新文件列表",
+                "文件列表",
+                "文件详情"
+              ],
+              "visual": false,
+              "reconstruction": true,
+              "review": "基于源码校准 · 待登录态视觉复核"
+            }
+          ],
+          "href": "/files",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-folder\" aria-hidden=\"true\">\u003cpath d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\">\u003c/path>\u003c/svg>",
+          "tone": "blue"
+        },
+        {
+          "id": "knowledge",
+          "name": "知识库",
+          "scope": "work",
+          "size": "m",
+          "single": false,
+          "description": "共用窗口、页面和桌面卡片规则；所有内容仅为交互示例。",
+          "pages": [
+            {
+              "id": "0",
+              "label": "我的知识库",
+              "path": "/knowledge?scope=self&layout=grid",
+              "template": "E",
+              "source": "src/client/app/pages/knowledge/KnowledgeHubPage.tsx",
+              "hash": "32583821d29c",
+              "labels": ["删除知识库", "知识库", "知识库不存在或无权访问", "搜索知识库"],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "1",
+              "label": "团队知识库",
+              "path": "/knowledge?scope=tenant&layout=grid",
+              "template": "E",
+              "source": "src/client/app/pages/knowledge/KnowledgeHubPage.tsx",
+              "hash": "32583821d29c",
+              "labels": ["删除知识库", "知识库", "知识库不存在或无权访问", "搜索知识库"],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            }
+          ],
+          "href": "/knowledge",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-book-open\" aria-hidden=\"true\">\u003cpath d=\"M12 7v14\">\u003c/path>\u003cpath d=\"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z\">\u003c/path>\u003c/svg>",
+          "tone": "violet"
+        },
+        {
+          "id": "memory",
+          "name": "记忆",
+          "scope": "work",
+          "size": "m",
+          "single": false,
+          "description": "共用窗口、页面和桌面卡片规则；所有内容仅为交互示例。",
+          "pages": [
+            {
+              "id": "0",
+              "label": "个人公开记忆",
+              "path": "/memory/personal?section=text",
+              "template": "E",
+              "source": "src/client/app/pages/memory/MemoryWorkbenchPage.tsx",
+              "hash": "6286385d9dd6",
+              "labels": [
+                "记忆",
+                "选择记忆连接",
+                "时间轴",
+                "图谱",
+                "会话与轨迹",
+                "文件目录",
+                "连接数据",
+                "记忆文件目录",
+                "导入解析预览",
+                "导入包",
+                "将生成",
+                "日期范围",
+                "跳过的轨迹包/指针",
+                "忽略 deleted sessions",
+                "归属账号",
+                "导入正文预览",
+                "选择要编辑的导入记忆",
+                "关键词"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "1",
+              "label": "隐私记忆",
+              "path": "/memory/personal?section=private",
+              "template": "E",
+              "source": "src/client/app/pages/memory/MemoryWorkbenchPage.tsx",
+              "hash": "6286385d9dd6",
+              "labels": [
+                "记忆",
+                "选择记忆连接",
+                "时间轴",
+                "图谱",
+                "会话与轨迹",
+                "文件目录",
+                "连接数据",
+                "记忆文件目录",
+                "导入解析预览",
+                "导入包",
+                "将生成",
+                "日期范围",
+                "跳过的轨迹包/指针",
+                "忽略 deleted sessions",
+                "归属账号",
+                "导入正文预览",
+                "选择要编辑的导入记忆",
+                "关键词"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "2",
+              "label": "所属团队记忆",
+              "path": "/memory/personal?section=team",
+              "template": "E",
+              "source": "src/client/app/pages/memory/MemoryWorkbenchPage.tsx",
+              "hash": "6286385d9dd6",
+              "labels": [
+                "记忆",
+                "选择记忆连接",
+                "时间轴",
+                "图谱",
+                "会话与轨迹",
+                "文件目录",
+                "连接数据",
+                "记忆文件目录",
+                "导入解析预览",
+                "导入包",
+                "将生成",
+                "日期范围",
+                "跳过的轨迹包/指针",
+                "忽略 deleted sessions",
+                "归属账号",
+                "导入正文预览",
+                "选择要编辑的导入记忆",
+                "关键词"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "3",
+              "label": "全局记忆",
+              "path": "/memory/personal?section=tenant",
+              "template": "E",
+              "source": "src/client/app/pages/memory/MemoryWorkbenchPage.tsx",
+              "hash": "6286385d9dd6",
+              "labels": [
+                "记忆",
+                "选择记忆连接",
+                "时间轴",
+                "图谱",
+                "会话与轨迹",
+                "文件目录",
+                "连接数据",
+                "记忆文件目录",
+                "导入解析预览",
+                "导入包",
+                "将生成",
+                "日期范围",
+                "跳过的轨迹包/指针",
+                "忽略 deleted sessions",
+                "归属账号",
+                "导入正文预览",
+                "选择要编辑的导入记忆",
+                "关键词"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            }
+          ],
+          "href": "/memory/personal",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-brain\" aria-hidden=\"true\">\u003cpath d=\"M12 18V5\">\u003c/path>\u003cpath d=\"M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4\">\u003c/path>\u003cpath d=\"M17.598 6.5A3 3 0 1 0 12 5a3 3 0 1 0-5.598 1.5\">\u003c/path>\u003cpath d=\"M17.997 5.125a4 4 0 0 1 2.526 5.77\">\u003c/path>\u003cpath d=\"M18 18a4 4 0 0 0 2-7.464\">\u003c/path>\u003cpath d=\"M19.967 17.483A4 4 0 1 1 12 18a4 4 0 1 1-7.967-.517\">\u003c/path>\u003cpath d=\"M6 18a4 4 0 0 1-2-7.464\">\u003c/path>\u003cpath d=\"M6.003 5.125a4 4 0 0 0-2.526 5.77\">\u003c/path>\u003c/svg>",
+          "tone": "pink"
+        },
+        {
+          "id": "agents",
+          "name": "智能体中心",
+          "scope": "work",
+          "size": "m",
+          "single": false,
+          "description": "共用窗口、页面和桌面卡片规则；所有内容仅为交互示例。",
+          "pages": [
+            {
+              "id": "0",
+              "label": "智能体",
+              "path": "/market/agents",
+              "template": "C",
+              "source": "src/client/app/pages/MarketPage.tsx",
+              "hash": "17c2bda7f5c6",
+              "labels": [
+                "全部",
+                "热门",
+                "官方",
+                "自研",
+                "新建智能体",
+                "新建模型",
+                "导入开源技能",
+                "新建工作流",
+                "对话创建工作流",
+                "应用商店",
+                "智能体目录",
+                "默认排序",
+                "最多使用",
+                "名称排序",
+                "工作流目录",
+                "最近更新",
+                "已发布",
+                "灰度中"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            }
+          ],
+          "href": "/market/agents",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-bot\" aria-hidden=\"true\">\u003cpath d=\"M12 8V4H8\">\u003c/path>\u003crect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\">\u003c/rect>\u003cpath d=\"M2 14h2\">\u003c/path>\u003cpath d=\"M20 14h2\">\u003c/path>\u003cpath d=\"M15 13v2\">\u003c/path>\u003cpath d=\"M9 13v2\">\u003c/path>\u003c/svg>",
+          "tone": "cyan"
+        },
+        {
+          "id": "matters",
+          "name": "协作任务",
+          "scope": "work",
+          "size": "m",
+          "single": false,
+          "description": "共用窗口、页面和桌面卡片规则；所有内容仅为交互示例。",
+          "pages": [
+            {
+              "id": "0",
+              "label": "协作任务",
+              "path": "/matters",
+              "template": "L",
+              "source": "src/client/app/pages/MattersPage.tsx",
+              "hash": "206578a77c16",
+              "labels": [
+                "草稿",
+                "进行中",
+                "受阻",
+                "已完成",
+                "已取消",
+                "全部事项",
+                "我负责",
+                "我参与",
+                "事项",
+                "事项范围",
+                "事项状态",
+                "全部状态",
+                "搜索事项",
+                "搜索标题或背景",
+                "正在加载事项",
+                "事项暂时无法加载",
+                "事项列表"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            }
+          ],
+          "href": "/matters",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-list-todo\" aria-hidden=\"true\">\u003cpath d=\"M13 5h8\">\u003c/path>\u003cpath d=\"M13 12h8\">\u003c/path>\u003cpath d=\"M13 19h8\">\u003c/path>\u003cpath d=\"m3 17 2 2 4-4\">\u003c/path>\u003crect x=\"3\" y=\"4\" width=\"6\" height=\"6\" rx=\"1\">\u003c/rect>\u003c/svg>",
+          "tone": "green"
+        },
+        {
+          "id": "market",
+          "name": "应用商店",
+          "scope": "work",
+          "size": "m",
+          "single": false,
+          "description": "共用窗口、页面和桌面卡片规则；所有内容仅为交互示例。",
+          "pages": [
+            {
+              "id": "0",
+              "label": "探索能力",
+              "path": "/market?view=explore",
+              "template": "C",
+              "source": "src/client/app/pages/MarketPage.tsx",
+              "hash": "17c2bda7f5c6",
+              "labels": [
+                "全部",
+                "热门",
+                "官方",
+                "自研",
+                "新建智能体",
+                "新建模型",
+                "导入开源技能",
+                "新建工作流",
+                "对话创建工作流",
+                "应用商店",
+                "智能体目录",
+                "默认排序",
+                "最多使用",
+                "名称排序",
+                "工作流目录",
+                "最近更新",
+                "已发布",
+                "灰度中"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "1",
+              "label": "插件",
+              "path": "/market/plugins",
+              "template": "C",
+              "source": "src/client/app/pages/MarketPage.tsx",
+              "hash": "17c2bda7f5c6",
+              "labels": [
+                "全部",
+                "热门",
+                "官方",
+                "自研",
+                "新建智能体",
+                "新建模型",
+                "导入开源技能",
+                "新建工作流",
+                "对话创建工作流",
+                "应用商店",
+                "智能体目录",
+                "默认排序",
+                "最多使用",
+                "名称排序",
+                "工作流目录",
+                "最近更新",
+                "已发布",
+                "灰度中"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "2",
+              "label": "技能",
+              "path": "/market/skills",
+              "template": "C",
+              "source": "src/client/app/pages/MarketPage.tsx",
+              "hash": "17c2bda7f5c6",
+              "labels": [
+                "全部",
+                "热门",
+                "官方",
+                "自研",
+                "新建智能体",
+                "新建模型",
+                "导入开源技能",
+                "新建工作流",
+                "对话创建工作流",
+                "应用商店",
+                "智能体目录",
+                "默认排序",
+                "最多使用",
+                "名称排序",
+                "工作流目录",
+                "最近更新",
+                "已发布",
+                "灰度中"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "3",
+              "label": "智能体",
+              "path": "/market/agents",
+              "template": "C",
+              "source": "src/client/app/pages/MarketPage.tsx",
+              "hash": "17c2bda7f5c6",
+              "labels": [
+                "全部",
+                "热门",
+                "官方",
+                "自研",
+                "新建智能体",
+                "新建模型",
+                "导入开源技能",
+                "新建工作流",
+                "对话创建工作流",
+                "应用商店",
+                "智能体目录",
+                "默认排序",
+                "最多使用",
+                "名称排序",
+                "工作流目录",
+                "最近更新",
+                "已发布",
+                "灰度中"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "4",
+              "label": "模型",
+              "path": "/market/models",
+              "template": "C",
+              "source": "src/client/app/pages/MarketPage.tsx",
+              "hash": "17c2bda7f5c6",
+              "labels": [
+                "全部",
+                "热门",
+                "官方",
+                "自研",
+                "新建智能体",
+                "新建模型",
+                "导入开源技能",
+                "新建工作流",
+                "对话创建工作流",
+                "应用商店",
+                "智能体目录",
+                "默认排序",
+                "最多使用",
+                "名称排序",
+                "工作流目录",
+                "最近更新",
+                "已发布",
+                "灰度中"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "5",
+              "label": "工作流",
+              "path": "/market/workflows",
+              "template": "C",
+              "source": "src/client/app/pages/MarketPage.tsx",
+              "hash": "17c2bda7f5c6",
+              "labels": [
+                "全部",
+                "热门",
+                "官方",
+                "自研",
+                "新建智能体",
+                "新建模型",
+                "导入开源技能",
+                "新建工作流",
+                "对话创建工作流",
+                "应用商店",
+                "智能体目录",
+                "默认排序",
+                "最多使用",
+                "名称排序",
+                "工作流目录",
+                "最近更新",
+                "已发布",
+                "灰度中"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            }
+          ],
+          "href": "/market/plugins",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-store\" aria-hidden=\"true\">\u003cpath d=\"M15 21v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5\">\u003c/path>\u003cpath d=\"M17.774 10.31a1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.451 0 1.12 1.12 0 0 0-1.548 0 2.5 2.5 0 0 1-3.452 0 1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.77-3.248l2.889-4.184A2 2 0 0 1 7 2h10a2 2 0 0 1 1.653.873l2.895 4.192a2.5 2.5 0 0 1-3.774 3.244\">\u003c/path>\u003cpath d=\"M4 10.95V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8.05\">\u003c/path>\u003c/svg>",
+          "tone": "purple"
+        },
+        {
+          "id": "collaboration",
+          "name": "KeeCo 协作",
+          "scope": "work",
+          "size": "l",
+          "single": false,
+          "description": "共用窗口、页面和桌面卡片规则；所有内容仅为交互示例。",
+          "pages": [
+            {
+              "id": "0",
+              "label": "与 KeeCo 协作",
+              "path": "/agent",
+              "template": "T",
+              "source": "src/client/app/pages/CollaborationAgentPage.tsx",
+              "hash": "93ba86d9acdc",
+              "labels": [],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            }
+          ],
+          "href": "/agent",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-sparkles\" aria-hidden=\"true\">\u003cpath d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\">\u003c/path>\u003cpath d=\"M20 2v4\">\u003c/path>\u003cpath d=\"M22 4h-4\">\u003c/path>\u003ccircle cx=\"4\" cy=\"20\" r=\"2\">\u003c/circle>\u003c/svg>",
+          "tone": "violet"
+        },
+        {
+          "id": "automation",
+          "name": "任务",
+          "scope": "work",
+          "size": "m",
+          "single": false,
+          "description": "共用窗口、页面和桌面卡片规则；所有内容仅为交互示例。",
+          "pages": [
+            {
+              "id": "0",
+              "label": "全部任务",
+              "path": "/automations?filter=all",
+              "template": "L",
+              "source": "src/client/app/pages/AutomationPage.tsx",
+              "hash": "6c6bd9b085df",
+              "labels": [
+                "删除自动化任务",
+                "自动化任务",
+                "搜索已安排任务",
+                "定时任务目录",
+                "默认排序",
+                "最近更新",
+                "名称排序",
+                "自动化空状态",
+                "已安排任务列表",
+                "找不到这个自动化任务"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "1",
+              "label": "已开启",
+              "path": "/automations?filter=enabled",
+              "template": "L",
+              "source": "src/client/app/pages/AutomationPage.tsx",
+              "hash": "6c6bd9b085df",
+              "labels": [
+                "删除自动化任务",
+                "自动化任务",
+                "搜索已安排任务",
+                "定时任务目录",
+                "默认排序",
+                "最近更新",
+                "名称排序",
+                "自动化空状态",
+                "已安排任务列表",
+                "找不到这个自动化任务"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "2",
+              "label": "已暂停",
+              "path": "/automations?filter=paused",
+              "template": "L",
+              "source": "src/client/app/pages/AutomationPage.tsx",
+              "hash": "6c6bd9b085df",
+              "labels": [
+                "删除自动化任务",
+                "自动化任务",
+                "搜索已安排任务",
+                "定时任务目录",
+                "默认排序",
+                "最近更新",
+                "名称排序",
+                "自动化空状态",
+                "已安排任务列表",
+                "找不到这个自动化任务"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "3",
+              "label": "运行记录",
+              "path": "/automations?filter=runs",
+              "template": "L",
+              "source": "src/client/app/pages/AutomationPage.tsx",
+              "hash": "6c6bd9b085df",
+              "labels": [
+                "删除自动化任务",
+                "自动化任务",
+                "搜索已安排任务",
+                "定时任务目录",
+                "默认排序",
+                "最近更新",
+                "名称排序",
+                "自动化空状态",
+                "已安排任务列表",
+                "找不到这个自动化任务"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            }
+          ],
+          "href": "/automations",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-calendar-clock\" aria-hidden=\"true\">\u003cpath d=\"M16 14v2.2l1.6 1\">\u003c/path>\u003cpath d=\"M16 2v4\">\u003c/path>\u003cpath d=\"M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5\">\u003c/path>\u003cpath d=\"M3 10h5\">\u003c/path>\u003cpath d=\"M8 2v4\">\u003c/path>\u003ccircle cx=\"16\" cy=\"16\" r=\"6\">\u003c/circle>\u003c/svg>",
+          "tone": "green"
+        },
+        {
+          "id": "conversion",
+          "name": "能力转化",
+          "scope": "work",
+          "size": "m",
+          "single": false,
+          "description": "共用窗口、页面和桌面卡片规则；所有内容仅为交互示例。",
+          "pages": [
+            {
+              "id": "0",
+              "label": "能力转化",
+              "path": "/?purpose=conversion",
+              "template": "T",
+              "source": "src/client/app/pages/AssetConversionPage.tsx",
+              "hash": "0ae14baafbf5",
+              "labels": [],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            }
+          ],
+          "href": "/?purpose=conversion",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-workflow\" aria-hidden=\"true\">\u003crect width=\"8\" height=\"8\" x=\"3\" y=\"3\" rx=\"2\">\u003c/rect>\u003cpath d=\"M7 11v4a2 2 0 0 0 2 2h4\">\u003c/path>\u003crect width=\"8\" height=\"8\" x=\"13\" y=\"13\" rx=\"2\">\u003c/rect>\u003c/svg>",
+          "tone": "blue"
+        },
+        {
+          "id": "settings",
+          "name": "系统设置",
+          "scope": "personal",
+          "size": "s",
+          "single": true,
+          "description": "共用窗口、页面和桌面卡片规则；所有内容仅为交互示例。",
+          "pages": [
+            {
+              "id": "0",
+              "label": "主页",
+              "path": "/settings?section=overview",
+              "template": "S",
+              "source": "src/client/app/shells/CollaborationDefaultsSettings.tsx",
+              "hash": "c21f7c892790",
+              "labels": [
+                "请求批准",
+                "帮我批准",
+                "完全访问",
+                "浏览器识别",
+                "流式识别",
+                "快速",
+                "平衡",
+                "稳定",
+                "设置",
+                "自动选择",
+                "主页",
+                "协作",
+                "协作基础参数",
+                "默认模型",
+                "执行权限",
+                "推理强度",
+                "速度",
+                "语音输入"
+              ],
+              "visual": true,
+              "reconstruction": true,
+              "review": "现有页面已视觉核对"
+            },
+            {
+              "id": "1",
+              "label": "外观",
+              "path": "/settings?section=appearance",
+              "template": "S",
+              "source": "src/client/app/shells/CollaborationDefaultsSettings.tsx",
+              "hash": "c21f7c892790",
+              "labels": [
+                "请求批准",
+                "帮我批准",
+                "完全访问",
+                "浏览器识别",
+                "流式识别",
+                "快速",
+                "平衡",
+                "稳定",
+                "设置",
+                "自动选择",
+                "主页",
+                "协作",
+                "协作基础参数",
+                "默认模型",
+                "执行权限",
+                "推理强度",
+                "速度",
+                "语音输入"
+              ],
+              "visual": true,
+              "reconstruction": true,
+              "review": "现有页面已视觉核对"
+            },
+            {
+              "id": "2",
+              "label": "协作",
+              "path": "/settings?section=collaboration",
+              "template": "S",
+              "source": "src/client/app/shells/CollaborationDefaultsSettings.tsx",
+              "hash": "c21f7c892790",
+              "labels": [
+                "请求批准",
+                "帮我批准",
+                "完全访问",
+                "浏览器识别",
+                "流式识别",
+                "快速",
+                "平衡",
+                "稳定",
+                "设置",
+                "自动选择",
+                "主页",
+                "协作",
+                "协作基础参数",
+                "默认模型",
+                "执行权限",
+                "推理强度",
+                "速度",
+                "语音输入"
+              ],
+              "visual": false,
+              "reconstruction": true,
+              "review": "基于源码校准 · 待登录态视觉复核"
+            },
+            {
+              "id": "3",
+              "label": "渠道绑定",
+              "path": "/settings?section=channels",
+              "template": "S",
+              "source": "src/client/app/shells/CollaborationDefaultsSettings.tsx",
+              "hash": "c21f7c892790",
+              "labels": [
+                "请求批准",
+                "帮我批准",
+                "完全访问",
+                "浏览器识别",
+                "流式识别",
+                "快速",
+                "平衡",
+                "稳定",
+                "设置",
+                "自动选择",
+                "主页",
+                "协作",
+                "协作基础参数",
+                "默认模型",
+                "执行权限",
+                "推理强度",
+                "速度",
+                "语音输入"
+              ],
+              "visual": false,
+              "reconstruction": true,
+              "review": "基于源码校准 · 待登录态视觉复核"
+            },
+            {
+              "id": "4",
+              "label": "账号与安全",
+              "path": "/settings?section=account",
+              "template": "S",
+              "source": "src/client/app/shells/CollaborationDefaultsSettings.tsx",
+              "hash": "c21f7c892790",
+              "labels": [
+                "请求批准",
+                "帮我批准",
+                "完全访问",
+                "浏览器识别",
+                "流式识别",
+                "快速",
+                "平衡",
+                "稳定",
+                "设置",
+                "自动选择",
+                "主页",
+                "协作",
+                "协作基础参数",
+                "默认模型",
+                "执行权限",
+                "推理强度",
+                "速度",
+                "语音输入"
+              ],
+              "visual": false,
+              "reconstruction": true,
+              "review": "基于源码校准 · 待登录态视觉复核"
+            },
+            {
+              "id": "5",
+              "label": "关于",
+              "path": "/settings?section=about",
+              "template": "S",
+              "source": "src/client/app/shells/CollaborationDefaultsSettings.tsx",
+              "hash": "c21f7c892790",
+              "labels": [
+                "请求批准",
+                "帮我批准",
+                "完全访问",
+                "浏览器识别",
+                "流式识别",
+                "快速",
+                "平衡",
+                "稳定",
+                "设置",
+                "自动选择",
+                "主页",
+                "协作",
+                "协作基础参数",
+                "默认模型",
+                "执行权限",
+                "推理强度",
+                "速度",
+                "语音输入"
+              ],
+              "visual": false,
+              "reconstruction": true,
+              "review": "基于源码校准 · 待登录态视觉复核"
+            }
+          ],
+          "href": "/settings",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-settings2 lucide-settings-2\" aria-hidden=\"true\">\u003cpath d=\"M14 17H5\">\u003c/path>\u003cpath d=\"M19 7h-9\">\u003c/path>\u003ccircle cx=\"17\" cy=\"17\" r=\"3\">\u003c/circle>\u003ccircle cx=\"7\" cy=\"7\" r=\"3\">\u003c/circle>\u003c/svg>",
+          "tone": "slate",
+          "sectionIcons": [
+            "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-house\" aria-hidden=\"true\">\u003cpath d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\">\u003c/path>\u003cpath d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\">\u003c/path>\u003c/svg>",
+            "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-palette\" aria-hidden=\"true\">\u003cpath d=\"M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z\">\u003c/path>\u003ccircle cx=\"13.5\" cy=\"6.5\" r=\".5\" fill=\"currentColor\">\u003c/circle>\u003ccircle cx=\"17.5\" cy=\"10.5\" r=\".5\" fill=\"currentColor\">\u003c/circle>\u003ccircle cx=\"6.5\" cy=\"12.5\" r=\".5\" fill=\"currentColor\">\u003c/circle>\u003ccircle cx=\"8.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\">\u003c/circle>\u003c/svg>",
+            "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-bot\" aria-hidden=\"true\">\u003cpath d=\"M12 8V4H8\">\u003c/path>\u003crect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\">\u003c/rect>\u003cpath d=\"M2 14h2\">\u003c/path>\u003cpath d=\"M20 14h2\">\u003c/path>\u003cpath d=\"M15 13v2\">\u003c/path>\u003cpath d=\"M9 13v2\">\u003c/path>\u003c/svg>",
+            "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-link2 lucide-link-2\" aria-hidden=\"true\">\u003cpath d=\"M9 17H7A5 5 0 0 1 7 7h2\">\u003c/path>\u003cpath d=\"M15 7h2a5 5 0 1 1 0 10h-2\">\u003c/path>\u003cline x1=\"8\" x2=\"16\" y1=\"12\" y2=\"12\">\u003c/line>\u003c/svg>",
+            "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-shield\" aria-hidden=\"true\">\u003cpath d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\">\u003c/path>\u003c/svg>",
+            "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-info\" aria-hidden=\"true\">\u003ccircle cx=\"12\" cy=\"12\" r=\"10\">\u003c/circle>\u003cpath d=\"M12 16v-4\">\u003c/path>\u003cpath d=\"M12 8h.01\">\u003c/path>\u003c/svg>"
+          ]
+        },
+        {
+          "id": "notifications",
+          "name": "通知中心",
+          "scope": "personal",
+          "size": "s",
+          "single": true,
+          "description": "共用窗口、页面和桌面卡片规则；所有内容仅为交互示例。",
+          "pages": [
+            {
+              "id": "0",
+              "label": "通知中心",
+              "path": "/notifications",
+              "template": "A",
+              "source": "src/client/app/pages/NotificationsPage.tsx",
+              "hash": "4e15ba6df0c4",
+              "labels": ["通知中心", "最近通知"],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            }
+          ],
+          "href": "/notifications",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-bell\" aria-hidden=\"true\">\u003cpath d=\"M10.268 21a2 2 0 0 0 3.464 0\">\u003c/path>\u003cpath d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\">\u003c/path>\u003c/svg>",
+          "tone": "blue"
+        },
+        {
+          "id": "platform.tenants",
+          "name": "租户 / 工作区",
+          "scope": "platform",
+          "description": "创建、修改与治理平台租户",
+          "size": "m",
+          "pages": [
+            {
+              "id": "workspaces",
+              "label": "租户 / 工作区",
+              "path": "/center/workspaces",
+              "aliases": ["租户", "工作区", "平台租户"],
+              "template": "L",
+              "source": "src/client/admin/pages/center/TenantsPage.tsx",
+              "hash": "3af614e4cd32",
+              "labels": [
+                "关键词",
+                "租户名 / ID",
+                "租户",
+                "状态 / 健康",
+                "全部状态",
+                "启用",
+                "冻结",
+                "成员 / Agent",
+                "Token / 费用",
+                "风险评分",
+                "最近活动",
+                "操作",
+                "详情",
+                "进入",
+                "编辑",
+                "配额",
+                "新建租户",
+                "新增租户"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            }
+          ],
+          "href": "/center/workspaces",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-building2 lucide-building-2\" aria-hidden=\"true\">\u003cpath d=\"M10 12h4\">\u003c/path>\u003cpath d=\"M10 8h4\">\u003c/path>\u003cpath d=\"M14 21v-3a2 2 0 0 0-4 0v3\">\u003c/path>\u003cpath d=\"M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2\">\u003c/path>\u003cpath d=\"M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16\">\u003c/path>\u003c/svg>",
+          "tone": "blue"
+        },
+        {
+          "id": "platform.ai-resources",
+          "name": "AI 资源供给",
+          "scope": "platform",
+          "description": "平台标准模型资产与元数据",
+          "size": "m",
+          "pages": [
+            {
+              "id": "model-specs",
+              "label": "标准模型资产",
+              "path": "/center/model-specs",
+              "aliases": ["模型资产", "模型规格"],
+              "template": "L",
+              "source": "src/client/admin/pages/center/ModelSpecsPage.tsx",
+              "hash": "634e123605ca",
+              "labels": [
+                "稳定",
+                "预览",
+                "已弃用",
+                "开源",
+                "闭源",
+                "未知",
+                "搜索",
+                "模型名称、ID、厂商、能力或描述",
+                "标准模型",
+                "厂商 / 发布方",
+                "发布日期",
+                "能力与模态",
+                "限制",
+                "生命周期",
+                "全部状态",
+                "模型来源",
+                "全部来源",
+                "开放文档"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            }
+          ],
+          "href": "/center/model-specs",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-boxes\" aria-hidden=\"true\">\u003cpath d=\"M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3-4.03 2.42Z\">\u003c/path>\u003cpath d=\"m7 16.5-4.74-2.85\">\u003c/path>\u003cpath d=\"m7 16.5 5-3\">\u003c/path>\u003cpath d=\"M7 16.5v5.17\">\u003c/path>\u003cpath d=\"M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5l-5 3Z\">\u003c/path>\u003cpath d=\"m17 16.5-5-3\">\u003c/path>\u003cpath d=\"m17 16.5 4.74-2.85\">\u003c/path>\u003cpath d=\"M17 16.5v5.17\">\u003c/path>\u003cpath d=\"M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0l-3 1.8Z\">\u003c/path>\u003cpath d=\"M12 8 7.26 5.15\">\u003c/path>\u003cpath d=\"m12 8 4.74-2.85\">\u003c/path>\u003cpath d=\"M12 13.5V8\">\u003c/path>\u003c/svg>",
+          "tone": "violet"
+        },
+        {
+          "id": "platform.login-hosts",
+          "name": "域名与准入",
+          "scope": "platform",
+          "description": "登录域名与 OAuth 准入配置",
+          "size": "m",
+          "pages": [
+            {
+              "id": "login-hosts",
+              "label": "域名与准入",
+              "path": "/center/login-hosts",
+              "aliases": ["域名", "登录域名", "准入"],
+              "template": "S",
+              "source": "src/client/admin/pages/center/LoginHostsPage.tsx",
+              "hash": "0b1ca3ad5c5f",
+              "labels": ["操作"],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            }
+          ],
+          "href": "/center/login-hosts",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-earth\" aria-hidden=\"true\">\u003cpath d=\"M21.54 15H17a2 2 0 0 0-2 2v4.54\">\u003c/path>\u003cpath d=\"M7 3.34V5a3 3 0 0 0 3 3a2 2 0 0 1 2 2c0 1.1.9 2 2 2a2 2 0 0 0 2-2c0-1.1.9-2 2-2h3.17\">\u003c/path>\u003cpath d=\"M11 21.95V18a2 2 0 0 0-2-2a2 2 0 0 1-2-2v-1a2 2 0 0 0-2-2H2.05\">\u003c/path>\u003ccircle cx=\"12\" cy=\"12\" r=\"10\">\u003c/circle>\u003c/svg>",
+          "tone": "cyan"
+        },
+        {
+          "id": "platform.audit",
+          "name": "平台审计",
+          "scope": "platform",
+          "description": "平台管理操作追溯（待接通）",
+          "size": "m",
+          "pages": [
+            {
+              "id": "audit",
+              "label": "平台审计",
+              "path": "/center/audit",
+              "pending": true,
+              "template": "A",
+              "source": "src/client/admin/pages/EnterpriseCapabilityPendingPage.tsx",
+              "hash": "e980d4ad93e2",
+              "labels": [],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            }
+          ],
+          "href": "/center/audit",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-shield-check\" aria-hidden=\"true\">\u003cpath d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\">\u003c/path>\u003cpath d=\"m9 12 2 2 4-4\">\u003c/path>\u003c/svg>",
+          "tone": "slate"
+        },
+        {
+          "id": "platform.branding",
+          "name": "网站外观设置",
+          "scope": "platform",
+          "description": "品牌、站点外观与上传资源",
+          "size": "m",
+          "pages": [
+            {
+              "id": "branding",
+              "label": "网站外观设置",
+              "path": "/center/branding",
+              "aliases": ["品牌", "外观设置", "网站外观"],
+              "template": "S",
+              "source": "src/client/admin/pages/center/BrandingPage.tsx",
+              "hash": "7d92cacb91a1",
+              "labels": ["简体中文", "繁體中文", "日本語"],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            }
+          ],
+          "href": "/center/branding",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-brush\" aria-hidden=\"true\">\u003cpath d=\"m11 10 3 3\">\u003c/path>\u003cpath d=\"M6.5 21A3.5 3.5 0 1 0 3 17.5a2.62 2.62 0 0 1-.708 1.792A1 1 0 0 0 3 21z\">\u003c/path>\u003cpath d=\"M9.969 17.031 21.378 5.624a1 1 0 0 0-3.002-3.002L6.967 14.031\">\u003c/path>\u003c/svg>",
+          "tone": "pink"
+        },
+        {
+          "id": "tenant.overview",
+          "name": "工作区总览",
+          "scope": "tenant",
+          "description": "租户用量与健康概览",
+          "size": "m",
+          "pages": [
+            {
+              "id": "overview",
+              "label": "总览",
+              "path": "/tenant",
+              "aliases": ["总览驾驶舱", "驾驶舱", "首页"],
+              "template": "D",
+              "source": "src/client/admin/pages/tenant/OverviewPage.tsx",
+              "hash": "f9d66cd29d38",
+              "labels": [],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            }
+          ],
+          "href": "/tenant",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-gauge\" aria-hidden=\"true\">\u003cpath d=\"m12 14 4-4\">\u003c/path>\u003cpath d=\"M3.34 19a10 10 0 1 1 17.32 0\">\u003c/path>\u003c/svg>",
+          "tone": "green"
+        },
+        {
+          "id": "tenant.models-and-providers",
+          "name": "模型与供应商",
+          "scope": "tenant",
+          "description": "供应商、模型目录与网关排障",
+          "size": "m",
+          "pages": [
+            {
+              "id": "endpoints",
+              "label": "供应商",
+              "path": "/tenant/endpoints",
+              "aliases": ["API 网关路由", "网关路由", "供应商接入"],
+              "template": "L",
+              "source": "src/client/admin/pages/tenant/ProvidersPage.tsx",
+              "hash": "3c707952157b",
+              "labels": [
+                "暂无供应商",
+                "标识",
+                "凭据",
+                "关联模型",
+                "连接地址",
+                "配置",
+                "协议检测",
+                "筛选模型",
+                "未检测",
+                "检测中",
+                "异常",
+                "需重检",
+                "正常",
+                "待检测",
+                "供应商已停用，无法执行新检测",
+                "暂无平台协议",
+                "搜索模型"
+              ],
+              "visual": false,
+              "reconstruction": true,
+              "review": "基于源码校准 · 待登录态视觉复核"
+            },
+            {
+              "id": "models",
+              "label": "模型",
+              "path": "/tenant/models",
+              "aliases": ["模型目录"],
+              "details": ["models/new"],
+              "template": "L",
+              "source": "src/client/admin/pages/tenant/ModelsPage.tsx",
+              "hash": "37cf97fba507",
+              "labels": [
+                "全部供应商",
+                "关键词",
+                "模型名称、调用 ID 或供应商",
+                "模型",
+                "供应商",
+                "能力与上下文",
+                "状态",
+                "来源",
+                "全员可用",
+                "操作",
+                "编辑",
+                "查看请求",
+                "删除",
+                "添加模型",
+                "供应商配置",
+                "价格单位",
+                "每 1K tokens",
+                "每 1M tokens"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "speech-recognition",
+              "label": "语音识别",
+              "path": "/tenant/speech-recognition",
+              "aliases": ["语音", "ASR", "转写"],
+              "template": "S",
+              "source": "src/client/admin/pages/tenant/SpeechRecognitionPage.tsx",
+              "hash": "a16dabad2762",
+              "labels": [],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "gateway-security",
+              "label": "网关安全策略",
+              "path": "/tenant/gateway-security",
+              "aliases": ["安全", "网关安全"],
+              "permissions": ["api.manage"],
+              "template": "S",
+              "source": "src/client/admin/pages/tenant/GatewaySecurityPolicyPage.tsx",
+              "hash": "43480e4361d7",
+              "labels": [
+                "暂无安全策略数据",
+                "策略在推理流水线中生效：参数校验之后、治理授权之前。OAuth 客户端与 mTLS 证书可通过 API 管理。",
+                "系统提示词",
+                "例如：你是企业合规助手，不得泄露内部信息。",
+                "允许工具调用",
+                "启用 DLP 扫描",
+                "启用 WAF 语义拦截",
+                "最大请求体（字节）",
+                "要求客户端 mTLS"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "traces",
+              "label": "链路追踪",
+              "path": "/tenant/traces",
+              "aliases": ["调用链", "Tracing", "排障"],
+              "details": ["traces/detail", "traces/span"],
+              "template": "A",
+              "source": "src/client/admin/pages/tenant/GatewayRequestTracesPage.tsx",
+              "hash": "ea5e6bf31756",
+              "labels": [
+                "关键词",
+                "request-id / trace-id / agent-id / 用户名 / 模型",
+                "时间范围",
+                "调用方",
+                "agent id，例如 coding-api",
+                "网关版本",
+                "例如 89c09c12d3f8",
+                "服务实例",
+                "全部实例",
+                "网关 A",
+                "网关 B",
+                "控制面 API",
+                "状态",
+                "全部状态",
+                "成功",
+                "失败",
+                "请求",
+                "用户"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            }
+          ],
+          "href": "/tenant/endpoints",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-network\" aria-hidden=\"true\">\u003crect x=\"16\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\">\u003c/rect>\u003crect x=\"2\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\">\u003c/rect>\u003crect x=\"9\" y=\"2\" width=\"6\" height=\"6\" rx=\"1\">\u003c/rect>\u003cpath d=\"M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3\">\u003c/path>\u003cpath d=\"M12 12V8\">\u003c/path>\u003c/svg>",
+          "tone": "blue"
+        },
+        {
+          "id": "tenant.tags",
+          "name": "全局标签",
+          "scope": "tenant",
+          "description": "标签资产与资源关联检索",
+          "size": "m",
+          "pages": [
+            {
+              "id": "tags",
+              "label": "全局标签",
+              "path": "/tenant/tags",
+              "aliases": ["标签"],
+              "template": "L",
+              "source": "src/client/admin/pages/tenant/TagsPage.tsx",
+              "hash": "ab7006681260",
+              "labels": [
+                "通用",
+                "官方",
+                "热门",
+                "模型特性",
+                "模型",
+                "智能体",
+                "上下文",
+                "计费",
+                "来源",
+                "自定义",
+                "搜索",
+                "标签名称、徽标或描述",
+                "标签",
+                "类型",
+                "全部类型",
+                "徽标",
+                "主题",
+                "使用"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            }
+          ],
+          "href": "/tenant/tags",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-tags\" aria-hidden=\"true\">\u003cpath d=\"M13.172 2a2 2 0 0 1 1.414.586l6.71 6.71a2.4 2.4 0 0 1 0 3.408l-4.592 4.592a2.4 2.4 0 0 1-3.408 0l-6.71-6.71A2 2 0 0 1 6 9.172V3a1 1 0 0 1 1-1z\">\u003c/path>\u003cpath d=\"M2 7v6.172a2 2 0 0 0 .586 1.414l6.71 6.71a2.4 2.4 0 0 0 3.191.193\">\u003c/path>\u003ccircle cx=\"10.5\" cy=\"6.5\" r=\".5\" fill=\"currentColor\">\u003c/circle>\u003c/svg>",
+          "tone": "violet"
+        },
+        {
+          "id": "tenant.agent-apps",
+          "name": "智能体与应用",
+          "scope": "tenant",
+          "description": "智能体、工作流、插件与技能治理",
+          "size": "l",
+          "pages": [
+            {
+              "id": "agent-center",
+              "label": "智能体管理",
+              "path": "/tenant/agent",
+              "aliases": ["智能体"],
+              "details": [
+                "agent/studio",
+                "agent/git-studio",
+                "agent/oci-studio",
+                "agent/source-studio"
+              ],
+              "template": "W",
+              "source": "src/client/admin/pages/tenant/AgentCenterPage.tsx",
+              "hash": "dc8726506a9f",
+              "labels": [
+                "OCI 镜像",
+                "Git 仓库",
+                "源代码",
+                "平台原生",
+                "搜索",
+                "搜索名称、简介或来源",
+                "智能体",
+                "来源",
+                "检查",
+                "环境",
+                "发布",
+                "授权",
+                "版本",
+                "操作",
+                "编辑"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "workflows",
+              "label": "工作流管理",
+              "path": "/tenant/workflows",
+              "aliases": ["工作流", "流程编排"],
+              "details": ["workflow"],
+              "template": "W",
+              "source": "src/client/admin/pages/tenant/agents/WorkflowListPage.tsx",
+              "hash": "187b98ade508",
+              "labels": [
+                "搜索",
+                "搜索名称、发布状态、关注项或节点",
+                "工作流",
+                "发布",
+                "关注",
+                "节点",
+                "使用",
+                "版本",
+                "更新",
+                "创建人",
+                "操作",
+                "编辑",
+                "导入工作流",
+                "观察",
+                "强制执行"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "observability",
+              "label": "运行监控",
+              "path": "/tenant/agent/observability",
+              "aliases": ["运行记录", "执行观察"],
+              "template": "A",
+              "source": "src/client/admin/pages/tenant/agents/AgentObservabilityPage.tsx",
+              "hash": "b1c956d4328f",
+              "labels": [
+                "裁决不确定的外部效果",
+                "核验外部系统的执行结果",
+                "不确定效果列表加载失败",
+                "当前执行没有待裁决的不确定效果",
+                "待裁决效果",
+                "精确效果证据加载失败",
+                "核验结论",
+                "已确认生效",
+                "已确认未生效",
+                "外部回执文件",
+                "裁决说明",
+                "说明核验渠道、时间和结论依据",
+                "工作流运行监控",
+                "运行概览加载失败",
+                "最近执行",
+                "正在进行",
+                "等待处理",
+                "需要关注"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "plugins",
+              "label": "插件治理",
+              "path": "/tenant/plugins",
+              "aliases": ["插件"],
+              "template": "C",
+              "source": "src/client/admin/pages/tenant/PluginsPage.tsx",
+              "hash": "110800c976ef",
+              "labels": [],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "skills",
+              "label": "技能管理",
+              "path": "/tenant/skills",
+              "aliases": ["技能"],
+              "template": "W",
+              "source": "src/client/admin/pages/tenant/SkillsPage.tsx",
+              "hash": "e0872b4b66f1",
+              "labels": [
+                "技能",
+                "技能总数",
+                "可用技能",
+                "待处理",
+                "技能库",
+                "暂无技能资产",
+                "名称",
+                "状态",
+                "更新时间",
+                "操作",
+                "新建技能",
+                "如 周报摘要技能",
+                "描述",
+                "技能的用途与适用场景",
+                "技能正文",
+                "说明什么时候使用、怎样完成，以及需要输出什么。"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "websearch",
+              "label": "WebSearch 策略",
+              "path": "/tenant/websearch",
+              "aliases": ["搜索策略", "联网搜索"],
+              "template": "S",
+              "source": "src/client/admin/pages/tenant/WebSearchPolicyPage.tsx",
+              "hash": "bc77376b046e",
+              "labels": [
+                "当前账号仅可查看策略与审计记录；修改需要 websearch.manage 权限。",
+                "策略配置",
+                "暂无策略数据",
+                "公网黑名单（每行一个域名）",
+                "内网白名单（每行一个域名）",
+                "用户 RPM",
+                "租户 RPM",
+                "供应商",
+                "DuckDuckGo（免密钥）",
+                "启用",
+                "SerpAPI 需要配置 API Key 后才能使用。",
+                "SerpAPI Key（留空则保持不变）",
+                "仅在需要更新时填写",
+                "清除已保存的 Key",
+                "拒绝事件 Webhook URL",
+                "安全模块",
+                "已启用安全链路",
+                "暂无模块信息"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            }
+          ],
+          "href": "/tenant/agent",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-bot\" aria-hidden=\"true\">\u003cpath d=\"M12 8V4H8\">\u003c/path>\u003crect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\">\u003c/rect>\u003cpath d=\"M2 14h2\">\u003c/path>\u003cpath d=\"M20 14h2\">\u003c/path>\u003cpath d=\"M15 13v2\">\u003c/path>\u003cpath d=\"M9 13v2\">\u003c/path>\u003c/svg>",
+          "tone": "cyan"
+        },
+        {
+          "id": "tenant.organization",
+          "name": "组织与访问",
+          "scope": "tenant",
+          "description": "用户、团队与企业集成",
+          "size": "m",
+          "pages": [
+            {
+              "id": "users",
+              "label": "用户管理",
+              "path": "/tenant/users",
+              "permissions": ["user.create"],
+              "aliases": ["成员管理"],
+              "template": "L",
+              "source": "src/client/admin/pages/tenant/UserManagementPage.tsx",
+              "hash": "72a1fd0d2df5",
+              "labels": [
+                "成员",
+                "团队负责人",
+                "用量管理员",
+                "模型管理员",
+                "API 管理员",
+                "租户管理员",
+                "全部状态",
+                "启用",
+                "邀请中",
+                "已冻结",
+                "已归档",
+                "搜索",
+                "搜索账号或姓名",
+                "状态",
+                "账号",
+                "用户",
+                "团队",
+                "角色"
+              ],
+              "visual": false,
+              "reconstruction": true,
+              "review": "基于源码校准 · 待登录态视觉复核"
+            },
+            {
+              "id": "login-events",
+              "label": "登录记录",
+              "path": "/tenant/login-events",
+              "permissions": ["user.create", "audit.view"],
+              "template": "A",
+              "source": "src/client/admin/pages/tenant/LoginEventsPage.tsx",
+              "hash": "ab002cf7202f",
+              "labels": [
+                "搜索",
+                "搜索登录账号",
+                "登录方式",
+                "结果",
+                "登录入口",
+                "登录时间",
+                "账号",
+                "登录 IP",
+                "浏览器",
+                "操作系统",
+                "设备",
+                "登录详情",
+                "登录结果",
+                "失败原因",
+                "累计失败次数",
+                "剩余尝试次数",
+                "请求 ID",
+                "成功"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "default-password",
+              "label": "默认初始密码",
+              "path": "/tenant/default-password",
+              "permissions": ["user.create"],
+              "pending": true,
+              "aliases": ["初始凭据策略", "初始密码"],
+              "template": "S",
+              "source": "src/client/admin/pages/EnterpriseCapabilityPendingPage.tsx",
+              "hash": "e980d4ad93e2",
+              "labels": [],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "teams",
+              "label": "团队与成员",
+              "path": "/tenant/teams",
+              "aliases": ["团队"],
+              "template": "E",
+              "source": "src/client/admin/pages/tenant/TeamsPage.tsx",
+              "hash": "1c0dacf6bd54",
+              "labels": [
+                "成员",
+                "所属团队",
+                "状态",
+                "角色",
+                "成员额度",
+                "本结算周期用量",
+                "操作",
+                "组织树",
+                "同步组织架构与成员（在线 / Excel）",
+                "同步组织架构",
+                "新增一级团队",
+                "搜索团队",
+                "团队成员",
+                "邮箱",
+                "按成员邮箱筛选",
+                "用户名",
+                "按用户名 / 显示名筛选",
+                "用户标签"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "enterprise-integration",
+              "label": "企业集成",
+              "path": "/tenant/enterprise-integration",
+              "aliases": ["组织同步", "集成"],
+              "template": "S",
+              "source": "src/client/admin/pages/tenant/EnterpriseIntegrationPage.tsx",
+              "hash": "23d8eb720d07",
+              "labels": [],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            }
+          ],
+          "href": "/tenant/users",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-user-round-cog\" aria-hidden=\"true\">\u003cpath d=\"m14.305 19.53.923-.382\">\u003c/path>\u003cpath d=\"m15.228 16.852-.923-.383\">\u003c/path>\u003cpath d=\"m16.852 15.228-.383-.923\">\u003c/path>\u003cpath d=\"m16.852 20.772-.383.924\">\u003c/path>\u003cpath d=\"m19.148 15.228.383-.923\">\u003c/path>\u003cpath d=\"m19.53 21.696-.382-.924\">\u003c/path>\u003cpath d=\"M2 21a8 8 0 0 1 10.434-7.62\">\u003c/path>\u003cpath d=\"m20.772 16.852.924-.383\">\u003c/path>\u003cpath d=\"m20.772 19.148.924.383\">\u003c/path>\u003ccircle cx=\"10\" cy=\"8\" r=\"5\">\u003c/circle>\u003ccircle cx=\"18\" cy=\"18\" r=\"3\">\u003c/circle>\u003c/svg>",
+          "tone": "green"
+        },
+        {
+          "id": "tenant.cost-governance",
+          "name": "成本与治理",
+          "scope": "tenant",
+          "description": "用量分析与多币种换算",
+          "size": "m",
+          "pages": [
+            {
+              "id": "usage",
+              "label": "用量分析",
+              "path": "/tenant/usage",
+              "aliases": ["用量", "成本"],
+              "template": "D",
+              "source": "src/client/admin/pages/tenant/UsagePage.tsx",
+              "hash": "a1bbc7ec840b",
+              "labels": ["用量分析"],
+              "visual": false,
+              "reconstruction": true,
+              "review": "基于源码校准 · 待登录态视觉复核"
+            },
+            {
+              "id": "exchange-rates",
+              "label": "汇率管理",
+              "path": "/tenant/exchange-rates",
+              "pending": true,
+              "aliases": ["汇率"],
+              "template": "L",
+              "source": "src/client/admin/pages/EnterpriseCapabilityPendingPage.tsx",
+              "hash": "e980d4ad93e2",
+              "labels": [],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            }
+          ],
+          "href": "/tenant/usage",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-wallet-cards\" aria-hidden=\"true\">\u003cpath d=\"M3 11h3.75a2 2 0 0 1 1.6.8l.45.6a4 4 0 0 0 6.4 0l.45-.6a2 2 0 0 1 1.6-.8H21\">\u003c/path>\u003cpath d=\"M3 7h18\">\u003c/path>\u003crect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\">\u003c/rect>\u003c/svg>",
+          "tone": "purple"
+        },
+        {
+          "id": "tenant.audit",
+          "name": "操作审计",
+          "scope": "tenant",
+          "description": "租户管理操作追溯（待接通）",
+          "size": "m",
+          "pages": [
+            {
+              "id": "audit",
+              "label": "操作审计",
+              "path": "/tenant/audit",
+              "permissions": ["audit.view"],
+              "pending": true,
+              "template": "A",
+              "source": "src/client/admin/pages/EnterpriseCapabilityPendingPage.tsx",
+              "hash": "e980d4ad93e2",
+              "labels": [],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            }
+          ],
+          "href": "/tenant/audit",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-file-search\" aria-hidden=\"true\">\u003cpath d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\">\u003c/path>\u003cpath d=\"M14 2v5a1 1 0 0 0 1 1h5\">\u003c/path>\u003ccircle cx=\"11.5\" cy=\"14.5\" r=\"2.5\">\u003c/circle>\u003cpath d=\"M13.3 16.3 15 18\">\u003c/path>\u003c/svg>",
+          "tone": "slate"
+        },
+        {
+          "id": "personal.center",
+          "name": "个人中心",
+          "scope": "personal",
+          "description": "账户、用量与个人接入",
+          "size": "m",
+          "pages": [
+            {
+              "id": "overview",
+              "label": "概览",
+              "path": "/profile",
+              "aliases": ["个人概览", "账户"],
+              "template": "D",
+              "source": "src/client/app/pages/ProfilePage.tsx",
+              "hash": "3322c5a3be6a",
+              "labels": [
+                "概览",
+                "Token 用量",
+                "费用账单",
+                "模型接入",
+                "个人中心",
+                "资源与额度",
+                "账户与治理",
+                "智能体",
+                "账期",
+                "请求数",
+                "输入 Token",
+                "输出 Token",
+                "隐式缓存命中",
+                "显式缓存读取",
+                "显式缓存创建",
+                "合计 Token",
+                "费用",
+                "个人中心状态"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "token",
+              "label": "Token 用量",
+              "path": "/profile/token",
+              "aliases": ["Token", "令牌用量"],
+              "template": "D",
+              "source": "src/client/app/pages/ProfilePage.tsx",
+              "hash": "3322c5a3be6a",
+              "labels": [
+                "概览",
+                "Token 用量",
+                "费用账单",
+                "模型接入",
+                "个人中心",
+                "资源与额度",
+                "账户与治理",
+                "智能体",
+                "账期",
+                "请求数",
+                "输入 Token",
+                "输出 Token",
+                "隐式缓存命中",
+                "显式缓存读取",
+                "显式缓存创建",
+                "合计 Token",
+                "费用",
+                "个人中心状态"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "billing",
+              "label": "费用账单",
+              "path": "/profile/billing",
+              "aliases": ["账单", "费用"],
+              "template": "D",
+              "source": "src/client/app/pages/ProfilePage.tsx",
+              "hash": "3322c5a3be6a",
+              "labels": [
+                "概览",
+                "Token 用量",
+                "费用账单",
+                "模型接入",
+                "个人中心",
+                "资源与额度",
+                "账户与治理",
+                "智能体",
+                "账期",
+                "请求数",
+                "输入 Token",
+                "输出 Token",
+                "隐式缓存命中",
+                "显式缓存读取",
+                "显式缓存创建",
+                "合计 Token",
+                "费用",
+                "个人中心状态"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "model-access",
+              "label": "模型接入",
+              "path": "/profile/model-access",
+              "aliases": ["个人模型"],
+              "template": "L",
+              "source": "src/client/app/pages/ProfilePage.tsx",
+              "hash": "3322c5a3be6a",
+              "labels": [
+                "概览",
+                "Token 用量",
+                "费用账单",
+                "模型接入",
+                "个人中心",
+                "资源与额度",
+                "账户与治理",
+                "智能体",
+                "账期",
+                "请求数",
+                "输入 Token",
+                "输出 Token",
+                "隐式缓存命中",
+                "显式缓存读取",
+                "显式缓存创建",
+                "合计 Token",
+                "费用",
+                "个人中心状态"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            },
+            {
+              "id": "api-keys",
+              "label": "API Keys",
+              "path": "/profile/api-keys",
+              "aliases": ["API Key", "密钥"],
+              "template": "L",
+              "source": "src/client/app/pages/ProfilePage.tsx",
+              "hash": "3322c5a3be6a",
+              "labels": [
+                "概览",
+                "Token 用量",
+                "费用账单",
+                "模型接入",
+                "个人中心",
+                "资源与额度",
+                "账户与治理",
+                "智能体",
+                "账期",
+                "请求数",
+                "输入 Token",
+                "输出 Token",
+                "隐式缓存命中",
+                "显式缓存读取",
+                "显式缓存创建",
+                "合计 Token",
+                "费用",
+                "个人中心状态"
+              ],
+              "visual": false,
+              "reconstruction": false,
+              "review": "现有组件结构索引 · 待视觉复核"
+            }
+          ],
+          "href": "/profile",
+          "iconSvg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-user-round\" aria-hidden=\"true\">\u003ccircle cx=\"12\" cy=\"8\" r=\"5\">\u003c/circle>\u003cpath d=\"M20 21a8 8 0 0 0-16 0\">\u003c/path>\u003c/svg>",
+          "tone": "violet"
+        }
+      ]
+    </script>
+    <script>
+      const $ = (id) => document.getElementById(id),
+        data = JSON.parse($('catalog').textContent),
+        apps = new Map(data.map((a) => [a.id, a]));
+      const paths = {
+        home: 'M3 10 12 3l9 7v11h-6v-7H9v7H3Z',
+        grid: 'M3 3h7v7H3ZM14 3h7v7h-7ZM3 14h7v7H3ZM14 14h7v7h-7Z',
+        minus: 'M5 12h14',
+        max: 'M5 5h14v14H5Z',
+        close: 'm6 6 12 12M18 6 6 18',
+        more: 'M5 12h1m5 0h1m5 0h1',
+        split: 'M3 4h18v16H3ZM12 4v16',
+        folder: 'M3 7h7l2-3h9v16H3Z',
+        settings:
+          'M12 3v3m0 12v3M3 12h3m12 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0',
+        restore: 'M4 8h12v12H4ZM8 4h12v12'
+      };
+      const icon = (n) =>
+        `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[n] || paths.grid}"/></svg>`;
+      const esc = (s) =>
+        String(s).replace(
+          /[&<>"']/g,
+          (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
+        );
+      const groupNames = {
+        work: '工作应用',
+        tenant: '控制台',
+        platform: '平台管理',
+        personal: '个人与系统'
+      };
+      let wins = [],
+        active = null,
+        seq = 0,
+        topz = 10,
+        exposed = false,
+        forcedPhone = false,
+        toastTimer,
+        drag = null,
+        returnFocus = null;
+      const mobile = () => forcedPhone || window.innerWidth < 700;
+      const box = () => ({ width: $('area').clientWidth, height: $('area').clientHeight });
+      function clamp(b) {
+        const a = box(),
+          w = Math.min(a.width, Math.max(340, b.width)),
+          h = Math.min(a.height, Math.max(300, b.height));
+        return {
+          x: Math.max(0, Math.min(b.x, a.width - w)),
+          y: Math.max(0, Math.min(b.y, a.height - h)),
+          width: w,
+          height: h
+        };
+      }
+      function notify(t) {
+        $('toast').textContent = t;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => ($('toast').textContent = ''), 3200);
+      }
+      function page(w) {
+        return apps.get(w.app).pages[w.page] || apps.get(w.app).pages[0];
+      }
+      function scope(w) {
+        return apps.get(w.app).scope === 'tenant'
+          ? '演示工作区'
+          : groupNames[apps.get(w.app).scope];
+      }
+      function focus(w) {
+        if (w.mode === 'minimized') restore(w);
+        active = w.id;
+        w.z = ++topz;
+        exposed = false;
+        sync();
+      }
+      function add(id, fresh = false) {
+        const app = apps.get(id);
+        if (!app) return;
+        if (!fresh || app.single) {
+          const existing = [...wins].reverse().find((w) => w.app === id);
+          if (existing) {
+            focus(existing);
+            closePanel();
+            return existing;
+          }
+        }
+        const a = box(),
+          size = app.size === 's' ? [760, 580] : app.size === 'l' ? [1100, 740] : [940, 660];
+        const w = {
+          id: `window-${++seq}`,
+          app: id,
+          page: 0,
+          mode: 'floating',
+          resume: 'floating',
+          bounds: clamp({
+            x: 35 + (seq % 4) * 24,
+            y: 42 + (seq % 4) * 22,
+            width: Math.min(size[0], a.width * 0.8),
+            height: Math.min(size[1], a.height * 0.84)
+          }),
+          z: ++topz,
+          dirty: false,
+          filter: '',
+          draft: '',
+          created: seq
+        };
+        wins.push(w);
+        active = w.id;
+        exposed = false;
+        mount(w);
+        closePanel();
+        sync();
+        return w;
+      }
+      function restore(w) {
+        if (w.mode === 'minimized') {
+          let next = w.resume;
+          if (next.startsWith('snap') && wins.some((x) => x.id !== w.id && x.mode === next)) {
+            next = 'floating';
+            notify('原分屏位置已占用，已恢复为常规窗口');
+          }
+          w.mode = next;
+        }
+        active = w.id;
+        w.z = ++topz;
+        exposed = false;
+        sync();
+      }
+      function minimize(w) {
+        w.resume = w.mode;
+        w.mode = 'minimized';
+        if (active === w.id)
+          active =
+            wins.filter((x) => x.mode !== 'minimized').sort((a, b) => b.z - a.z)[0]?.id || null;
+        sync();
+        notify('已收至桌面卡片，页面与草稿状态保留');
+      }
+      function closeWin(w) {
+        if (w.dirty && !confirm('此演示窗口有未保存修改。确定放弃修改并关闭吗？')) return;
+        wins = wins.filter((x) => x.id !== w.id);
+        $(w.id)?.remove();
+        if (active === w.id)
+          active =
+            wins.filter((x) => x.mode !== 'minimized').sort((a, b) => b.z - a.z)[0]?.id || null;
+        sync();
+      }
+      function setMode(w, m) {
+        if (m === 'maximized') w.mode = w.mode === 'maximized' ? 'floating' : 'maximized';
+        else {
+          if (m.startsWith('snap') && (mobile() || box().width < 852)) {
+            notify('当前工作区不足以分屏，请扩大窗口');
+            return;
+          }
+          for (const other of wins)
+            if (other.id !== w.id && other.mode === m) other.mode = 'floating';
+          w.mode = m;
+        }
+        focus(w);
+      }
+      function geometry(w) {
+        let b = w.bounds,
+          a = box();
+        if (mobile() || w.mode === 'maximized')
+          b = { x: 0, y: 0, width: a.width, height: a.height };
+        else if (w.mode.startsWith('snap'))
+          b = {
+            x: w.mode === 'snap-right' ? (a.width + 12) / 2 : 0,
+            y: 0,
+            width: (a.width - 12) / 2,
+            height: a.height
+          };
+        return b;
+      }
+      function mount(w) {
+        const app = apps.get(w.app),
+          el = document.createElement('section');
+        el.id = w.id;
+        el.className = 'win';
+        el.tabIndex = -1;
+        el.setAttribute('aria-label', `${app.name}窗口 ${w.created}`);
+        el.innerHTML = `<header class="bar">${appGlyph(app)}<strong class="wtitle"></strong><span class="context">${scope(w)}</span><div class="controls">${[
+          ['menu', 'more', '窗口菜单'],
+          ['min', 'minus', '最小化为桌面卡片'],
+          ['max', 'max', '最大化或还原'],
+          ['close', 'close', '关闭窗口']
+        ]
+          .map(
+            ([cmd, ic, label]) =>
+              `<button data-cmd="${cmd}" aria-label="${label}" title="${label}">${icon(ic)}</button>`
+          )
+          .join(
+            ''
+          )}</div></header><div class="wbody"><nav class="side" aria-label="应用内页面"></nav><div class="page"></div></div><div class="layoutmenu" hidden>${[
+          ['snap-left', '左半屏'],
+          ['snap-right', '右半屏'],
+          ['float', '还原常规窗口'],
+          ['new', '在新窗口打开'],
+          ['dirty', '切换未保存状态']
+        ]
+          .map(([cmd, t]) => `<button data-cmd="${cmd}">${t}</button>`)
+          .join(
+            ''
+          )}</div>${['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'].map((edge) => `<span class="resize" data-edge="${edge}"></span>`).join('')}`;
+        el.addEventListener('pointerdown', () => {
+          if (active !== w.id) focus(w);
+        });
+        el.addEventListener('click', (e) => {
+          const c = e.target.closest('[data-cmd]');
+          if (!c) return;
+          const cmd = c.dataset.cmd,
+            menu = el.querySelector('.layoutmenu');
+          if (cmd === 'menu') {
+            menu.hidden = !menu.hidden;
+            return;
+          }
+          menu.hidden = true;
+          if (cmd === 'min') minimize(w);
+          if (cmd === 'close') closeWin(w);
+          if (cmd === 'max') setMode(w, 'maximized');
+          if (cmd === 'float') setMode(w, 'floating');
+          if (cmd.startsWith('snap')) setMode(w, cmd);
+          if (cmd === 'new') add(w.app, true);
+          if (cmd === 'dirty') {
+            w.dirty = !w.dirty;
+            sync();
+          }
+        });
+        el.querySelector('.bar').addEventListener('dblclick', (e) => {
+          if (!e.target.closest('button') && !mobile()) setMode(w, 'maximized');
+        });
+        el.addEventListener('pointerdown', (e) => {
+          const edge = e.target.closest('.resize')?.dataset.edge;
+          if (
+            mobile() ||
+            w.mode !== 'floating' ||
+            e.button !== 0 ||
+            (!edge && (!e.target.closest('.bar') || e.target.closest('button')))
+          )
+            return;
+          drag = { w, edge, startX: e.clientX, startY: e.clientY, b: { ...w.bounds } };
+          el.setPointerCapture(e.pointerId);
+          e.preventDefault();
+        });
+        el.addEventListener('pointermove', (e) => {
+          if (!drag || drag.w !== w) return;
+          const d = drag,
+            dx = e.clientX - d.startX,
+            dy = e.clientY - d.startY,
+            b = { ...d.b };
+          if (!d.edge) {
+            b.x += dx;
+            b.y += dy;
+          } else {
+            if (d.edge.includes('e')) b.width += dx;
+            if (d.edge.includes('s')) b.height += dy;
+            if (d.edge.includes('w')) {
+              const width = Math.max(340, d.b.width - dx);
+              b.x = d.b.x + d.b.width - width;
+              b.width = width;
+            }
+            if (d.edge.includes('n')) {
+              const height = Math.max(300, d.b.height - dy);
+              b.y = d.b.y + d.b.height - height;
+              b.height = height;
+            }
+          }
+          w.bounds = clamp(b);
+          paintGeometry(w);
+        });
+        for (const ev of ['pointerup', 'pointercancel'])
+          el.addEventListener(ev, () => (drag = null));
+        $('windows').append(el);
+        renderContent(w);
+      }
+      function rows(p) {
+        return p.template === 'E'
+          ? ['项目资料', '产品设计说明', '团队工作记录', '本周交付成果']
+          : p.template === 'A'
+            ? ['配置变更 · 操作记录', '访问事件 · 详情', '执行结果 · 关联上下文']
+            : ['示例条目 Alpha', '示例条目 Beta', '示例条目 Gamma', '示例条目 Delta'];
+      }
+      // BEGIN SOURCE REFERENCE RENDERER
+      // Source-backed review renderer. This is a prototype adapter, not a replacement business page.
+      function appGlyph(app) {
+        return `<span class="desktop-application-artwork desktop-application-symbol" data-icon-tone="${app.tone}">${app.iconSvg}</span>`;
+      }
+      function referencePanel(w) {
+        const app = apps.get(w.app),
+          p = page(w);
+        openPanel('现状依据与本页改造边界');
+        $('panelbody').innerHTML =
+          `<div class="reference-panel"><span class="pill">${esc(p.review)}</span><h3>${esc(app.name)} / ${esc(p.label)}</h3><p>现有路由：<code>${esc(p.path)}</code></p><p>复用组件：<code>${esc(p.source)}</code></p><p>源码快照：<code>${p.hash}</code></p><h3>保留</h3><p>现有业务字段、分区、请求链、权限、操作入口与异常状态。后台页面当前未做登录态视觉验收。</p><h3>此次只调整</h3><p>宿主统一控制最小化 / 最大化 / 尺寸 / 实例；导航按窗口容器收敛；卡片从同一实例恢复。正文以现有组件适配，不按通用模板重写。</p><h3>现有代码中的界面文案</h3><div class="field-chips">${p.labels.map((t) => `<span>${esc(t)}</span>`).join('') || '<span>文案由子组件 / i18n 定义，需追踪具体组件</span>'}</div><p><a href="${esc(p.path)}" target="_blank" rel="noopener">打开现有页面 ↗</a>（使用真实系统权限）</p>${app.id === 'settings' ? '<h3>现有设置首页 · 未登录会话</h3><img class="baseline" src="baseline-settings.png" alt="当前系统设置首页截图">' : ''}<h3>当前桌面视觉基线 · 未登录会话</h3><img class="baseline" src="baseline-desktop.png" alt="当前系统桌面截图"></div>`;
+        $('dismiss').focus();
+      }
+      function sectionButton(label, index) {
+        return `<button data-setting="${index}">${label}<span>›</span></button>`;
+      }
+      function settingsBody(w) {
+        const part = new URL(page(w).path, 'http://localhost').searchParams.get('section');
+        if (part === 'overview')
+          return `<div class="current-account"><span class="glyph">${apps.get('personal.center').iconSvg}</span><div><small>当前账号</small><h3>尚未登录</h3><small>登录后可同步账号与协作设置</small></div><button data-setting="4">账号与安全 ›</button></div><div class="settings-caption"><h3>常用设置</h3><small>选择一个类别继续</small></div><div class="settings-tiles">${sectionButton('外观<br><small>Web · 简体中文</small>', 1)}${sectionButton('协作<br><small>默认模型：自动选择</small>', 2)}${sectionButton('渠道绑定<br><small>连接消息与工作空间</small>', 3)}${sectionButton('账号与安全<br><small>身份、密码与登录</small>', 4)}${sectionButton('关于 KeeCo', 5)}</div>`;
+        if (part === 'appearance')
+          return `<section class="existing-panel"><h3>应用风格</h3><p class="lead">桌面与业务页面共用这一风格，切换后立即生效。</p><small>电脑端</small><div class="style-choices">${['Web', '跟随系统', 'Windows', 'macOS'].map((s) => `<button data-preview-style="${s.toLowerCase()}">${s}</button>`).join('')}</div><small>移动端</small><div class="style-choices">${['跟随系统', 'Android', 'iOS'].map((s) => `<button data-preview-style="${s.toLowerCase()}">${s}</button>`).join('')}</div></section>${[
+            ['界面语言', ['简体中文', '繁體中文', 'English', '日本語', '한국어']],
+            ['主题模式', ['跟随系统', '明亮', '暗色']],
+            ['色彩主题', ['KeeCo 默认', '深海', '酷日暖阳', '森林', '落日霞光', '青花瓷']],
+            ['字体', ['黑体', '微软雅黑', '宋体']],
+            ['字体大小', ['小', '标准', '大', '超大']]
+          ]
+            .map(
+              ([title, values]) =>
+                `<section class="existing-panel"><h3>${title}</h3><div class="field-chips">${values.map((v) => `<span>${v}</span>`).join('')}</div></section>`
+            )
+            .join('')}`;
+        return existingStructure(page(w));
+      }
+      function existingStructure(p) {
+        return `<section class="existing-panel"><h3>继续使用现有业务页面</h3><p class="lead">此处是组件结构索引，不是已经完成的页面重绘。当前没有登录态截图，暂不虚构表单、业务数据或操作成功状态。</p><div class="field-chips">${
+          p.labels
+            .slice(0, 12)
+            .map((t) => `<span>${esc(t)}</span>`)
+            .join('') || '<span>字段与分区由现有子组件提供</span>'
+        }</div><div class="reuse-note">实施：${esc(p.source.split('/').at(-1))} → 宿主窗口 / 容器适配 → 原页面回归</div></section>`;
+      }
+      function renderContent(w) {
+        const app = apps.get(w.app),
+          p = page(w),
+          el = $(w.id),
+          side = el.querySelector('.side');
+        side.hidden = app.pages.length === 1;
+        side.innerHTML =
+          `<label>${app.id === 'files' ? '工作空间' : app.id === 'settings' ? '<strong>设置</strong><small>按你的习惯配置 KeeCo</small>' : esc(app.name)}</label>` +
+          app.pages
+            .map(
+              (p, i) =>
+                `<button data-page="${i}" class="${w.page === i ? 'selected' : ''}">${app.sectionIcons?.[i] || ''}${esc(p.label)}${p.pending ? '<small>待接通</small>' : ''}</button>`
+            )
+            .join('');
+        if (app.id === 'settings') {
+          const search = document.createElement('input');
+          search.className = 'settings-search';
+          search.placeholder = '搜索设置';
+          search.setAttribute('aria-label', '搜索设置');
+          search.oninput = () =>
+            side
+              .querySelectorAll('[data-page]')
+              .forEach((b) => (b.hidden = !b.textContent.includes(search.value)));
+          side.querySelector('label').after(search);
+        }
+        side.querySelectorAll('button').forEach(
+          (b) =>
+            (b.onclick = () => {
+              w.page = +b.dataset.page;
+              w.filter = '';
+              renderContent(w);
+              sync();
+            })
+        );
+        const picker =
+          app.pages.length > 1
+            ? `<select class="pager" aria-label="当前应用页面">${app.pages.map((p, i) => `<option value="${i}" ${i === w.page ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}</select>`
+            : '';
+        let header = `<div class="pagetop"><h2>${esc(p.label)}</h2><span class="demo">${p.pending ? '待接通' : p.visual ? '现状校准稿' : '源码结构参照'}</span></div>`,
+          body = '';
+        if (p.pending)
+          body = `<div class="empty"><span class="glyph" style="margin:auto">i</span><h3>${esc(p.label)} · 尚未接通</h3><p>沿用 EnterpriseCapabilityPendingPage。<br>不把尚未接入的能力画成已完成的业务界面。</p></div>`;
+        else if (app.id === 'files') {
+          header = '';
+          body = `<div class="file-command"><strong>⌂　${w.page === 0 ? '我的文件' : p.label}</strong><div><button data-file-layout="grid" aria-label="平铺视图">▦</button><button data-file-layout="list" aria-label="列表视图">☷</button></div></div><div class="toolbar"><input class="filter" aria-label="筛选示例条目" placeholder="搜索文件名称（仅交互样本）"><span class="demo">样本数据</span></div><div class="file-content"><div class="file-items ${w.fileLayout || 'grid'} filterrows">${['项目资料', '产品设计说明.md', '团队工作记录.docx', '本周交付成果'].map((n, i) => `<button class="file-entry filterrow" data-file="${i}"><span class="file-art">${icon(i === 0 || i === 3 ? 'folder' : 'restore')}</span><strong>${n}</strong><small>${i === 0 || i === 3 ? '文件夹' : '文档'} · 示例</small></button>`).join('')}</div><aside class="file-inspector"><h3>详情</h3><p>${esc(w.selection || '选择文件查看详细信息')}</p><small>保留现有目录、视图切换与详情面板。此处文件为交互样本。</small></aside></div>`;
+        } else if (app.id === 'settings') {
+          const descriptions = [
+            '查看当前配置，快速进入常用设置。',
+            '调整桌面风格、语言、主题和文字显示。',
+            '为新协作设定模型、执行权限和语音输入。'
+          ];
+          header += `<p class="lead">${descriptions[w.page] || '沿用现有设置分区与业务内容。'}</p>`;
+          body = settingsBody(w);
+        } else if (p.path === '/tenant/endpoints')
+          body = `<div class="toolbar"><button class="primary" disabled>新增供应商</button><span class="demo">布局参照 · 无真实数据</span></div><section class="existing-panel provider-sample"><h3>供应商名称 <span class="pill">字段位置示意</span></h3><div class="provider-fields">${['标识', '凭据', '关联模型', '连接地址'].map((t) => `<div><small>${t}</small><p>—</p></div>`).join('')}</div><div class="field-chips"><span>配置</span><span>协议检测</span><span>模型列表检测</span></div><p class="lead">保留供应商卡片、配置抽屉和检测流程；不改造成通用条目表格。</p></section>`;
+        else if (p.path === '/tenant/users')
+          body = `<div class="existing-panel"><div class="toolbar"><input class="filter" aria-label="筛选示例条目" placeholder="搜索账号或姓名"><span class="pill">全部状态</span><button disabled>查询</button><button disabled>重置</button></div></div><section class="existing-panel"><div class="settings-caption"><h3>用户管理</h3><button class="primary" disabled>创建用户</button></div><div class="table-wrap"><table><thead><tr>${['账号', '用户', '团队', '角色', '状态', '登录安全', '最近登录', '操作'].map((t) => `<th>${t}</th>`).join('')}</tr></thead><tbody><tr><td colspan="8">仅展示现有列结构 · 未连接用户查询</td></tr></tbody></table></div></section>`;
+        else if (p.path === '/tenant/usage')
+          body = `<section class="existing-panel"><div class="settings-caption"><h3>本租户 <small>租户维度</small></h3><span class="pill">本周</span></div><div class="grid">${['Token 用量', '费用', '请求数'].map((t) => `<div class="tile"><span>${t}</span><b>—</b><small>未连接真实统计</small></div>`).join('')}</div><div class="chart-empty">沿用 UsageInsightBoard 趋势区<br><small>保留指标 / 期间 / 日期切换及导出契约</small></div>${['智能体分布', '模型用量', 'API Key 用量'].map((t) => `<div class="settingsrow"><strong>${t}</strong><small>待真实数据</small></div>`).join('')}</section>`;
+        else if (app.id === 'collaboration')
+          body = `<div class="empty"><h3>与 KeeCo 协作</h3><p>保留现有消息、任务和产物组件；此处只验证窗口与输入草稿关系。</p></div><div class="composer"><input class="draft" aria-label="示例任务草稿" placeholder="有什么想法？尽管问我…"><div class="settings-caption"><span>＋　♧</span><span>自动选择　↑</span></div></div>`;
+        else body = existingStructure(p);
+        const target = el.querySelector('.page');
+        target.dataset.application = app.id;
+        target.innerHTML =
+          picker +
+          header +
+          body +
+          `<footer class="reference-strip"><span>${esc(p.review)}</span><button class="reference-button">设计依据</button><a href="${esc(p.path)}" target="_blank" rel="noopener">现有页面 ↗</a></footer>`;
+        target.querySelector('.reference-button').onclick = () => referencePanel(w);
+        const pager = target.querySelector('.pager');
+        if (pager)
+          pager.onchange = () => {
+            w.page = +pager.value;
+            w.filter = '';
+            renderContent(w);
+            sync();
+          };
+        const filter = target.querySelector('.filter');
+        if (filter) {
+          filter.value = w.filter;
+          filter.oninput = () => {
+            w.filter = filter.value;
+            target
+              .querySelectorAll('.filterrow')
+              .forEach(
+                (row) =>
+                  (row.hidden = !row.textContent.toLowerCase().includes(w.filter.toLowerCase()))
+              );
+          };
+          filter.oninput();
+        }
+        const draft = target.querySelector('.draft');
+        if (draft) {
+          draft.value = w.draft;
+          draft.oninput = () => {
+            w.draft = draft.value;
+            w.dirty = !!w.draft;
+            sync();
+          };
+        }
+        target.querySelectorAll('[data-setting]').forEach(
+          (b) =>
+            (b.onclick = () => {
+              w.page = +b.dataset.setting;
+              renderContent(w);
+              sync();
+            })
+        );
+        target.querySelectorAll('[data-preview-style]').forEach(
+          (b) =>
+            (b.onclick = () => {
+              const val = b.dataset.previewStyle;
+              if (['web', 'windows', 'macos', 'android', 'ios'].includes(val)) {
+                $('style').value = val;
+                $('style').dispatchEvent(new Event('change'));
+              } else notify('跟随系统策略沿用真实设置；原型不修改账户偏好');
+            })
+        );
+        target.querySelectorAll('[data-file-layout]').forEach(
+          (b) =>
+            (b.onclick = () => {
+              w.fileLayout = b.dataset.fileLayout;
+              renderContent(w);
+            })
+        );
+        target.querySelectorAll('[data-file]').forEach(
+          (b) =>
+            (b.onclick = () => {
+              w.selection = b.querySelector('strong').textContent;
+              renderContent(w);
+            })
+        );
+      }
+
+      // END SOURCE REFERENCE RENDERER
+      function paintGeometry(w) {
+        const el = $(w.id),
+          b = geometry(w);
+        Object.assign(el.style, {
+          left: b.x + 'px',
+          top: b.y + 'px',
+          width: b.width + 'px',
+          height: b.height + 'px',
+          zIndex: w.z
+        });
+        el.querySelectorAll('.resize').forEach(
+          (x) => (x.hidden = w.mode !== 'floating' || mobile())
+        );
+      }
+      function sync() {
+        for (const w of wins) {
+          const el = $(w.id);
+          el.hidden = w.mode === 'minimized' || exposed || (mobile() && w.id !== active);
+          el.inert = el.hidden;
+          el.classList.toggle('active', w.id === active);
+          el.querySelector('.wtitle').textContent =
+            apps.get(w.app).name + (w.dirty ? ' · 未保存' : '');
+          el.querySelector('[data-cmd=max]').innerHTML = icon(
+            w.mode === 'maximized' ? 'restore' : 'max'
+          );
+          paintGeometry(w);
+        }
+        const minis = wins.filter((w) => w.mode === 'minimized');
+        $('count').textContent = minis.length + ' 个窗口';
+        $('cards').innerHTML =
+          minis
+            .map((w) => {
+              const a = apps.get(w.app),
+                p = page(w);
+              return `<article class="mini" data-app="${a.id}"><div class="minihead">${appGlyph(a)}<div><h3>${esc(a.name)}</h3><small>${esc(scope(w))} · 实例 ${w.created}</small></div></div><div class="mini-preview"><nav aria-label="${esc(a.name)}卡片分类">${a.pages
+                .slice(0, 5)
+                .map(
+                  (item, i) =>
+                    `<button class="${i === w.page ? 'selected' : ''}" data-card-page="${w.id}:${i}">${esc(item.label)}</button>`
+                )
+                .join(
+                  ''
+                )}</nav><p>${esc(p.label)}${w.filter ? ' · 筛选：' + esc(w.filter) : ''}<br>${p.pending ? '尚未接通，当前无法查询真实记录' : w.dirty ? '有未保存修改 · 草稿保留在原窗口' : '沿用现有组件摘要 · 待真实数据'}</p></div><div class="minifoot"><small>${w.resume === 'maximized' ? '恢复到最大化' : w.resume.startsWith('snap') ? '恢复到分屏' : '恢复到常规窗口'}</small><button class="primary" data-restore="${w.id}">恢复窗口</button></div></article>`;
+            })
+            .join('') || '<p class="muted">还没有最小化窗口。点击窗口标题栏的 − 即可生成卡片。</p>';
+        $('cards')
+          .querySelectorAll('[data-card-page]')
+          .forEach(
+            (b) =>
+              (b.onclick = () => {
+                const [id, index] = b.dataset.cardPage.split(':');
+                const w = wins.find((w) => w.id === id);
+                w.page = +index;
+                renderContent(w);
+                sync();
+              })
+          );
+        $('cards')
+          .querySelectorAll('[data-restore]')
+          .forEach(
+            (b) =>
+              (b.onclick = () => {
+                restore(wins.find((w) => w.id === b.dataset.restore));
+                $(active)?.focus();
+              })
+          );
+      }
+      function closePanel() {
+        if (!$('panel').hidden) {
+          $('panel').hidden = true;
+          returnFocus?.focus();
+        }
+      }
+      function openPanel(title) {
+        returnFocus = document.activeElement;
+        $('paneltitle').textContent = title;
+        $('panel').hidden = false;
+      }
+      function launcher(group) {
+        openPanel('更多应用');
+        $('panelbody').innerHTML =
+          '<input id="search" aria-label="搜索应用和页面" placeholder="搜索应用、小菜单或功能…"><div id="results"></div>';
+        const render = () => {
+          const q = $('search').value.trim().toLowerCase();
+          $('results').innerHTML =
+            Object.entries(groupNames)
+              .filter(([g]) => !group || group === g)
+              .map(([g, label]) => {
+                const found = data.filter(
+                  (a) =>
+                    a.scope === g &&
+                    (a.name + ' ' + a.pages.map((p) => p.label).join(' ')).toLowerCase().includes(q)
+                );
+                if (!found.length) return '';
+                return `<h3 class="groupheading">${label}</h3><div class="applist">${found.map((a) => `<button data-app="${a.id}">${appGlyph(a)}<span><strong>${esc(a.name)}</strong><small>${a.pages.length} 个页面 · ${a.single ? '单实例' : '支持新窗口'}</small></span></button>`).join('')}</div>`;
+              })
+              .join('') || '<p class="muted">没有匹配的应用或页面</p>';
+          $('results')
+            .querySelectorAll('[data-app]')
+            .forEach(
+              (b) =>
+                (b.onclick = () => {
+                  const a = apps.get(b.dataset.app),
+                    index = a.pages.findIndex((p) => q && p.label.toLowerCase().includes(q));
+                  const w = add(a.id);
+                  if (index >= 0) {
+                    w.page = index;
+                    renderContent(w);
+                    sync();
+                  }
+                })
+            );
+        };
+        $('search').oninput = render;
+        render();
+        $('search').focus();
+      }
+      function overview() {
+        openPanel('窗口总览');
+        $('panelbody').innerHTML =
+          `<p class="lead muted" style="margin-top:12px">每个实例保留自己的页面、筛选、尺寸与草稿。</p><div class="overviewgrid">${wins.map((w) => `<article class="overviewitem"><strong>${esc(apps.get(w.app).name)} · ${w.created}</strong><p>${esc(page(w).label)} / ${w.mode === 'minimized' ? '桌面卡片' : w.mode === 'maximized' ? '最大化' : w.mode.startsWith('snap') ? '分屏' : '常规窗口'}${w.dirty ? ' · 未保存' : ''}</p><button data-go="${w.id}" class="primary">切换到窗口</button><button data-close="${w.id}">关闭</button></article>`).join('') || '<p>暂无已打开窗口</p>'}</div>`;
+        $('panelbody')
+          .querySelectorAll('[data-go]')
+          .forEach(
+            (b) =>
+              (b.onclick = () => {
+                focus(wins.find((w) => w.id === b.dataset.go));
+                closePanel();
+                $(active)?.focus();
+              })
+          );
+        $('panelbody')
+          .querySelectorAll('[data-close]')
+          .forEach(
+            (b) =>
+              (b.onclick = () => {
+                closeWin(wins.find((w) => w.id === b.dataset.close));
+                overview();
+              })
+          );
+        $('dismiss').focus();
+      }
+      function adapt() {
+        const isMobile = mobile();
+        $('screen').classList.toggle('phone', isMobile);
+        if (!isMobile) for (const w of wins) w.bounds = clamp(w.bounds);
+        sync();
+      }
+      function reset() {
+        wins = [];
+        active = null;
+        seq = 0;
+        topz = 10;
+        exposed = false;
+        $('windows').innerHTML = '';
+        closePanel();
+        for (const id of ['files', 'knowledge', 'market', 'automation', 'memory']) {
+          const w = add(id);
+          minimize(w);
+        }
+        sync();
+        notify('演示预置 5 个最小化实例；点击恢复可查看基于现有页面的窗口稿');
+      }
+      $('home').innerHTML = icon('home') + '桌面';
+      $('launcher').innerHTML = icon('grid') + '更多';
+      $('overview').innerHTML = icon('restore') + '窗口';
+      $('split').innerHTML = icon('split') + '并排';
+      document.querySelector('[data-open=files]').innerHTML =
+        appGlyph(apps.get('files')) + '文件与资料';
+      document.querySelector('[data-open=settings]').innerHTML =
+        appGlyph(apps.get('settings')) + '系统设置';
+      $('groups').innerHTML = Object.entries(groupNames)
+        .map(
+          ([g, label]) =>
+            `<button class="group" data-group="${g}">${label}<span>${data.filter((a) => a.scope === g).length} 个应用</span></button>`
+        )
+        .join('');
+      $('groups')
+        .querySelectorAll('button')
+        .forEach((b) => (b.onclick = () => launcher(b.dataset.group)));
+      document
+        .querySelectorAll('[data-open]')
+        .forEach((b) => (b.onclick = () => add(b.dataset.open)));
+      $('home').onclick = () => {
+        exposed = !exposed;
+        sync();
+      };
+      $('launcher').onclick = () => launcher();
+      $('overview').onclick = overview;
+      $('dismiss').onclick = closePanel;
+      $('split').onclick = () => {
+        if (mobile() || box().width < 852) {
+          notify('请在宽屏中体验并排窗口');
+          return;
+        }
+        let visible = wins.filter((w) => w.mode !== 'minimized');
+        if (visible.length < 2) {
+          add('settings');
+          visible = wins.filter((w) => w.mode !== 'minimized');
+        }
+        setMode(visible.at(-2), 'snap-left');
+        setMode(visible.at(-1), 'snap-right');
+      };
+      $('style').onchange = (e) => {
+        document.documentElement.dataset.style = e.target.value;
+      };
+      $('theme').onclick = () => {
+        document.documentElement.classList.toggle('dark');
+        $('theme').textContent = document.documentElement.classList.contains('dark')
+          ? '切换浅色'
+          : '切换深色';
+      };
+      $('device').onclick = () => {
+        forcedPhone = !forcedPhone;
+        $('screen').classList.toggle('phone', forcedPhone);
+        $('device').textContent = forcedPhone ? '桌面预览' : '手机预览';
+        requestAnimationFrame(adapt);
+      };
+      $('reset').onclick = reset;
+      $('baseline').onclick = () => {
+        openPanel('现状对照 · 基于当前 KeeCo');
+        $('panelbody').innerHTML =
+          '<div class="reference-panel"><p>当前浏览器为未登录会话：已核对桌面、设置主页和外观。后台业务页依据源码核验，尚未完成登录态视觉复核。</p><h3>保留现有品牌、双列 Dock、页面结构</h3><img class="baseline" src="baseline-desktop.png" alt="当前系统桌面"><h3>设置主页 · 保留六分区与配置结构</h3><img class="baseline" src="baseline-settings.png" alt="当前系统设置主页"><h3>改造范围</h3><p>统一窗口状态与几何、容器响应式及最小化恢复。业务页面沿用现有组件；逐页点击“设计依据”可查看源文件、代码快照与真实路由。</p></div>';
+      };
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          closePanel();
+          document.querySelectorAll('.layoutmenu').forEach((m) => (m.hidden = true));
+        }
+      });
+      window.addEventListener('resize', adapt);
+      window.DesktopUX = {
+        snapshot: () => JSON.parse(JSON.stringify({ wins, active, exposed })),
+        open: add,
+        minimize: (id) => minimize(wins.find((w) => w.id === id)),
+        restore: (id) => restore(wins.find((w) => w.id === id)),
+        mode: (id, m) =>
+          setMode(
+            wins.find((w) => w.id === id),
+            m
+          ),
+        reset
+      };
+      adapt();
+      reset();
+    </script>
+  </body>
+</html>

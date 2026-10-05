@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntApp } from 'antd';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@tlaic/shared/api';
 import { createCatalogNode } from '../model/agentDraftFactory';
@@ -78,11 +79,12 @@ function prepareDebugAdmission(suffix: string) {
   return onCreateSnapshot;
 }
 
-function prepareSucceededRuntime() {
+function prepareSucceededRuntime(answer = '工作流给出的最终回复') {
   runtimeExecution.mockImplementation((executionId?: string) => ({
     data: executionId
       ? {
           id: executionId,
+          sessionId: 'runtime-session-1',
           status: 'succeeded',
           version: 2,
           createdAt: '2026-07-30T12:00:00.000Z',
@@ -133,7 +135,7 @@ function prepareSucceededRuntime() {
             {
               nodeId: 'end',
               nodeKind: 'End',
-              payload: { response: { text: '工作流给出的最终回复' } }
+              payload: { response: { text: answer } }
             }
           ]
         }
@@ -141,12 +143,12 @@ function prepareSucceededRuntime() {
   }));
 }
 
-function prepareWaitingRuntime() {
+function prepareWaitingRuntime(status = 'waiting') {
   runtimeExecution.mockImplementation((executionId?: string) => ({
     data: executionId
       ? {
           id: executionId,
-          status: 'waiting',
+          status,
           version: 2,
           createdAt: '2026-07-30T12:00:00.000Z',
           updatedAt: '2026-07-30T12:00:00.420Z',
@@ -284,7 +286,9 @@ function renderDebugDrawer(overrides: Partial<React.ComponentProps<typeof DebugD
     onClose,
     ...render(
       <AntApp>
-        <DebugDrawer {...props} />
+        <MemoryRouter>
+          <DebugDrawer {...props} />
+        </MemoryRouter>
       </AntApp>
     )
   };
@@ -319,6 +323,30 @@ describe('DebugDrawer', () => {
     expect(button.querySelector('.lucide-send')).toBeNull();
   });
 
+  it('renders the returned Markdown table without treating raw HTML as executable content', async () => {
+    const onCreateSnapshot = prepareDebugAdmission('markdown');
+    onCreateSnapshot.mockResolvedValue({
+      id: 'snapshot-markdown',
+      candidateId: 'selected-plugin-candidate'
+    });
+    prepareSucceededRuntime(
+      '| 算式 | 结果 |\n|---|---|\n| 23 × 29 | 667 |\n\n<script>alert(1)</script>'
+    );
+    const { container } = renderDebugDrawer({ onCreateSnapshot });
+    fireEvent.change(screen.getByRole('textbox', { name: '调试消息' }), {
+      target: { value: '计算 23 乘 29' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    expect(await screen.findByRole('cell', { name: '667' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: '算式' })).toBeTruthy();
+    expect(container.querySelector('script')).toBeNull();
+    expect(compileRevision).toHaveBeenCalledWith({
+      workflowId: 'workflow-1',
+      workflowAuthoringSnapshotId: 'snapshot-markdown',
+      body: { environmentId: 'debug', candidateId: 'selected-plugin-candidate' }
+    });
+  });
+
   it('runs the real workflow, shows only the final reply and reports runtime state to the canvas', async () => {
     const onCreateSnapshot = prepareDebugAdmission('conversation');
     const onRuntimeSnapshotChange = vi.fn();
@@ -331,6 +359,9 @@ describe('DebugDrawer', () => {
     fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
 
     expect(await screen.findByText('工作流给出的最终回复')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '查看会话' }).getAttribute('href')).toBe(
+      '/session/runtime-session-1'
+    );
     expect(triggerExecution).toHaveBeenCalledWith(
       expect.objectContaining({
         body: expect.objectContaining({ payload: { question: '你好，介绍一下这个流程' } })
@@ -394,7 +425,7 @@ describe('DebugDrawer', () => {
     expect(await screen.findByText('启动调试执行失败，请稍后重试')).toBeTruthy();
     expect(screen.queryByText(/internal_error|internal error/i)).toBeNull();
     expect(screen.getByRole('status', { name: '平台调试状态' }).textContent).toContain('平台');
-    expect(document.querySelector('.agent-workbench-debug-message.is-assistant')).toBeNull();
+    expect(document.querySelector('.agent-workbench-debug-message.is-agent')).toBeNull();
   });
 
   it('explains orphan dependencies instead of reporting a generic conflict', async () => {
@@ -492,29 +523,28 @@ describe('DebugDrawer', () => {
       expect(status.textContent).toContain('workflow_debug_runtime_executor_unavailable');
       expect(status.textContent).toContain('req-debug-123');
     });
-    expect(document.querySelector('.agent-workbench-debug-message.is-assistant')).toBeNull();
+    expect(document.querySelector('.agent-workbench-debug-message.is-agent')).toBeNull();
   });
 
-  it('shows an approval wait instead of leaving the conversation in generating state', async () => {
-    const onCreateSnapshot = prepareDebugAdmission('approval-wait');
-    prepareWaitingRuntime();
-    renderDebugDrawer({ onCreateSnapshot });
+  it.each(['waiting', 'running'])(
+    'shows actual pending actions when execution status is %s',
+    async (status) => {
+      const onCreateSnapshot = prepareDebugAdmission('approval-wait');
+      prepareWaitingRuntime(status);
+      renderDebugDrawer({ onCreateSnapshot });
 
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'history query' } });
-    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'history query' } });
+      fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
 
-    expect(
-      await screen.findByText(
-        '\u6388\u6743\u8bf7\u6c42\u6b63\u5728\u7b49\u5f85\u4eba\u5de5\u786e\u8ba4\u3002\u8bf7\u5728\u5ba1\u6279\u5f85\u529e\u4e2d\u5904\u7406\uff0c\u786e\u8ba4\u540e\u672c\u8f6e\u8c03\u8bd5\u4f1a\u81ea\u52a8\u7ee7\u7eed\u3002'
-      )
-    ).toBeTruthy();
-    expect(screen.queryByText('\u6b63\u5728\u751f\u6210\u2026')).toBeNull();
-    expect(screen.getByRole('status', { name: '平台调试状态' }).textContent).toContain('平台');
-    expect(document.querySelector('.agent-workbench-debug-message.is-assistant')).toBeNull();
-    expect(screen.getByText('\u5f85\u4f60\u5904\u7406')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '\u901a\u8fc7' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '\u62d2\u7edd' })).toBeTruthy();
-  });
+      expect(await screen.findByText('本轮调试正在等待，请查看上方待办。')).toBeTruthy();
+      expect(screen.queryByText('\u6b63\u5728\u751f\u6210\u2026')).toBeNull();
+      expect(screen.getByRole('status', { name: '平台调试状态' }).textContent).toContain('平台');
+      expect(document.querySelector('.agent-workbench-debug-message.is-agent')).toBeNull();
+      expect(screen.getByText('\u5f85\u4f60\u5904\u7406')).toBeTruthy();
+      expect(screen.getByRole('button', { name: '\u901a\u8fc7' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: '\u62d2\u7edd' })).toBeTruthy();
+    }
+  );
 
   it('allows text input for a plugin-only workflow with a conversational request contract', () => {
     renderDebugDrawer({

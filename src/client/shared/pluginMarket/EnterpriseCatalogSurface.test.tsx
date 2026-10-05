@@ -69,6 +69,39 @@ afterEach(() => {
 });
 
 describe('enterprise and community catalog boundaries', () => {
+  it('filters and sorts the same catalog records in list and grid views', async () => {
+    const bundled = document('Zulu');
+    bundled.product.distributionSource = 'bundled';
+    const enterprise = document('Alpha');
+    vi.mocked(pluginMarketApi.listEnterpriseCatalog).mockResolvedValue({
+      items: [bundled, enterprise],
+      nextCursor: ''
+    });
+    const { container } = render(<EnterpriseCatalogSurface tenantId="tenant-a" />, {
+      wrapper: wrapper()
+    });
+    await screen.findByText('Zulu');
+    fireEvent.change(screen.getByRole('combobox', { name: '插件目录排序' }), {
+      target: { value: 'name' }
+    });
+    expect(
+      [...container.querySelectorAll('.lk-list .catalog-item__title')].map(
+        (item) => item.textContent
+      )
+    ).toEqual(['Alpha', 'Zulu']);
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索企业插件' }), {
+      target: { value: 'Zulu' }
+    });
+    expect(screen.queryByText('Alpha')).toBeNull();
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索企业插件' }), {
+      target: { value: '' }
+    });
+    fireEvent.click(screen.getByRole('option', { name: '随平台' }));
+    expect(screen.queryByText('Alpha')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '网格' }));
+    expect(container.querySelector('.lk-list[data-layout="grid"]')).toBeTruthy();
+  });
+
   it('uses exact source and package identity for an imported community item', async () => {
     const community = document('Partner current', true, 'same-key');
     community.product.sourceNamespace = 'partner';
@@ -151,7 +184,9 @@ describe('enterprise and community catalog boundaries', () => {
     );
     render(<EnterpriseCatalogSurface tenantId="tenant-a" />, { wrapper: wrapper() });
     await screen.findByText('Community copy');
-    fireEvent.change(screen.getByLabelText('插件来源'), { target: { value: 'partner' } });
+    fireEvent.change(screen.getByRole('combobox', { name: '插件来源' }), {
+      target: { value: 'partner' }
+    });
     await screen.findByText('Partner copy');
     expect(screen.queryByText('Community copy')).toBeNull();
     expect(vi.mocked(pluginMarketApi.searchCommunity).mock.calls.at(-1)?.[3]).toBe('partner');

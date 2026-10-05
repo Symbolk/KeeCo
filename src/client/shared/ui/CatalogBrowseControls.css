@@ -1,0 +1,101 @@
+.catalog-browse-controls {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+.catalog-browse-controls__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+
+.catalog-browse-controls__search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  height: 46px;
+  padding: 0 14px;
+  color: var(--app-muted, #777780);
+  background: var(--app-surface, #fff);
+  border: 1px solid var(--app-border-soft, #e9e9ed);
+  border-radius: 8px;
+  transition: border-color 140ms ease;
+}
+
+.catalog-browse-controls__search:hover,
+.catalog-browse-controls__search:focus-within {
+  border-color: var(--app-primary, #e6174f);
+}
+
+.catalog-browse-controls__search:focus-within {
+  outline: 2px solid color-mix(in srgb, var(--app-primary, #e6174f) 18%, transparent);
+  outline-offset: 1px;
+}
+
+.catalog-browse-controls__search input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  color: var(--app-heading, #202024);
+  font: inherit;
+  font-size: 13px;
+  background: transparent;
+  border: 0;
+  outline: 0;
+}
+
+.catalog-browse-controls__search input::placeholder {
+  color: var(--app-muted, #8b8b95);
+}
+
+.catalog-browse-controls__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-inline-start: auto;
+}
+
+.catalog-browse-controls__filters {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.catalog-browse-controls__filters > button {
+  flex: none;
+  min-height: 42px;
+  padding-inline: 3px;
+  margin-inline-end: 25px;
+  font-size: 13px;
+}
+
+@media (max-width: 800px) {
+  .catalog-browse-controls__toolbar {
+    flex-wrap: wrap;
+  }
+
+  .catalog-browse-controls__filters {
+    flex-basis: 100%;
+  }
+
+  .catalog-browse-controls__actions {
+    margin-inline-start: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .catalog-browse-controls__search {
+    transition: none;
+  }
+}

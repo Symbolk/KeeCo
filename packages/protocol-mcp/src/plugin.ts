@@ -1,4 +1,4 @@
-import { Service, type Context, type Plugin } from 'cordis';
+import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { McpClientRuntime, type McpRuntimeDeps } from './service.js';
 export class McpRuntimeService extends Service {
   readonly client: McpClientRuntime;
@@ -10,7 +10,7 @@ export class McpRuntimeService extends Service {
     return this.client.close();
   }
 }
-declare module 'cordis' {
+declare module '@keeco/cordis' {
   interface Context {
     mcpRuntime: McpRuntimeService;
   }

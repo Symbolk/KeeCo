@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { runSubmitSchema } from '@keeco/contracts';
 import { loadConfig } from '@keeco/config';
@@ -155,16 +156,8 @@ async function driveThreeRounds(
 }
 
 /** H1 trusted multi-turn history: contract suite for the in-memory and PG ledgers. */
-function runHistoryContract(
-  name: string,
-  make: () => Promise<StoreHandle>,
-  cleanup?: () => Promise<void>
-) {
+function runHistoryContract(name: string, make: () => Promise<StoreHandle>) {
   describe(`${name} run-history contract`, () => {
-    beforeEach(async () => {
-      await cleanup?.();
-    });
-
     it('records three rounds: roles/toolCalls verbatim, non-recursive, no duplicates', async () => {
       const handle = await make();
       const model = new RecordingModelAdapter([
@@ -716,29 +709,26 @@ function runHistoryContract(
 runHistoryContract('in-memory', async () => ({ store: new InMemoryRunStore() }));
 
 const databaseConfig = resolve('.local/test-database.yaml');
-if (existsSync(databaseConfig)) {
-  runHistoryContract(
-    'PostgreSQL',
-    async () => {
-      const config = await loadConfig(databaseConfig);
-      if (!config.database) throw new Error('Integration database is not configured');
-      const pool = createPool(config.database, () => {});
-      await migrate(pool, resolve('migrations'));
-      return { store: new PgRunStore(pool), pool };
-    },
-    async () => {
-      const config = await loadConfig(databaseConfig);
-      if (!config.database) return;
-      const pool = createPool(config.database, () => {});
-      try {
-        await pool.query(
-          'TRUNCATE agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, agent_import_records'
-        );
-      } finally {
-        await pool.end();
-      }
+const databaseHandles: { pool: Pool; schema: string }[] = [];
+afterEach(async () => {
+  for (const { pool, schema } of databaseHandles.splice(0)) {
+    try {
+      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+    } finally {
+      await pool.end();
     }
-  );
+  }
+});
+if (existsSync(databaseConfig)) {
+  runHistoryContract('PostgreSQL', async () => {
+    const config = await loadConfig(databaseConfig);
+    if (!config.database) throw new Error('Integration database is not configured');
+    const schema = `history_${randomBytes(8).toString('hex')}`;
+    const pool = createPool({ ...config.database, schema }, () => {});
+    databaseHandles.push({ pool, schema });
+    await migrate(pool, resolve('migrations'), schema);
+    return { store: new PgRunStore(pool), pool };
+  });
 }
 
 describe('run submit wire schema (H1: principal/history never travel on the wire)', () => {

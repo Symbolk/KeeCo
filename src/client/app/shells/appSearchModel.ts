@@ -1,4 +1,3 @@
-import { agentLaunchPath } from '../agentLaunchNavigation';
 import { agentCollaborationPath } from '../pages/agentCollaborationRoute';
 import { marketPluginHref, marketSkillHref } from '../pages/marketRoutes';
 
@@ -37,10 +36,6 @@ export function appCollaborationSearchHref(
   searchParams: URLSearchParams
 ): string {
   return agentCollaborationPath(collaborationId, searchParams);
-}
-
-export function appAgentSearchHref(agentId: string): string {
-  return agentLaunchPath(agentId);
 }
 
 export function appSkillSearchHref(skillId: string): string {

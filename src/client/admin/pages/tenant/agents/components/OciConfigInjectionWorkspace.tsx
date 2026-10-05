@@ -1,7 +1,5 @@
 import Editor, { type BeforeMount, type OnMount } from '@monaco-editor/react';
-import { configureMonacoYaml } from 'monaco-yaml';
-import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
-import YamlWorker from 'monaco-yaml/yaml.worker?worker';
+import { installMonacoWorkers } from '../../../../../shared/ui/monacoWorkers';
 import {
   Alert,
   App,
@@ -73,8 +71,6 @@ const DEFAULT_DEPLOYMENT_FILES = [
   { target: 'docker', fileName: 'docker-compose.yaml' },
   { target: 'kubernetes', fileName: 'kubernetes.yaml' }
 ] as const;
-
-let yamlLanguageConfigured = false;
 
 interface OciConfigInjectionWorkspaceProps {
   spec: AgentSpec;
@@ -265,27 +261,7 @@ export function OciConfigInjectionWorkspace({
     };
   }, [immersive]);
 
-  const beforeEditorMount: BeforeMount = (monaco) => {
-    const monacoWindow = window as Window & {
-      MonacoEnvironment?: { getWorker(_moduleId: string, label: string): Worker };
-    };
-    monacoWindow.MonacoEnvironment = {
-      getWorker(_moduleId, label) {
-        return label === 'yaml' ? new YamlWorker() : new EditorWorker();
-      }
-    };
-    if (!yamlLanguageConfigured) {
-      configureMonacoYaml(monaco, {
-        enableSchemaRequest: false,
-        completion: true,
-        hover: true,
-        validate: true,
-        format: { enable: true },
-        yamlVersion: '1.2'
-      });
-      yamlLanguageConfigured = true;
-    }
-  };
+  const beforeEditorMount: BeforeMount = installMonacoWorkers;
 
   function commit(nextFiles: OciInjectedFileDraft[], environmentNames = names) {
     onChange(

@@ -1,5 +1,11 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import {
+  graphAgentSpecSchema,
+  isGraphAgentSpec,
+  canonicalGraphDefinition,
+  validateGraphDefinition
+} from './graph-definition/index.js';
 
 /**
  * AgentSpec model + canonicalization (P12a). Semantics ported from the legacy
@@ -53,7 +59,7 @@ export const DEPENDENCY_KINDS = [
   'workflow'
 ] as const;
 
-export const agentSpecSchema = z.strictObject({
+export const legacyAgentSpecSchema = z.strictObject({
   apiVersion: z.string(),
   kind: z.string(),
   metadata: z.strictObject({
@@ -224,6 +230,8 @@ export const agentSpecSchema = z.strictObject({
     .default([])
 });
 
+export const agentSpecSchema = z.union([legacyAgentSpecSchema, graphAgentSpecSchema]);
+export type LegacyAgentSpec = z.infer<typeof legacyAgentSpecSchema>;
 export type AgentSpec = z.infer<typeof agentSpecSchema>;
 
 /** Parse the draft shape. Throws ZodError on malformed input. */
@@ -243,6 +251,7 @@ const byId = <T extends { id: string }>(items: readonly T[]): T[] =>
 
 /** Normalize per the legacy rules: sort order-insensitive sets, nil → []. */
 export function normalizeAgentSpec(spec: AgentSpec): AgentSpec {
+  if (isGraphAgentSpec(spec)) return structuredClone(spec);
   return {
     ...spec,
     metadata: { ...spec.metadata, tags: sortedStrings(spec.metadata.tags) },
@@ -293,6 +302,7 @@ export interface CanonicalSpec {
 }
 
 function canonicalOf(spec: AgentSpec): CanonicalSpec {
+  if (isGraphAgentSpec(spec)) return canonicalGraphDefinition(spec);
   const json = stableStringify(normalizeAgentSpec(spec));
   const digest = `sha256:${createHash('sha256').update(json, 'utf8').digest('hex')}`;
   return { compilerVersion: CANONICAL_COMPILER_VERSION, json, digest };
@@ -312,6 +322,7 @@ export interface ValidationIssue {
 
 /** Semantic validation beyond shape: identity, unique ids, graph closure. */
 export function validateAgentSpec(spec: AgentSpec): ValidationIssue[] {
+  if (isGraphAgentSpec(spec)) return validateGraphDefinition(spec);
   const issues: ValidationIssue[] = [];
   const error = (code: string, path: string, message: string) =>
     issues.push({ severity: 'error', code, path, message });
@@ -417,8 +428,8 @@ export function canonicalizeSpec(spec: AgentSpec): CanonicalSpec {
 }
 
 /** Empty starting draft for a newly created agent. */
-export function defaultAgentSpec(name: string): AgentSpec {
-  return agentSpecSchema.parse({
+export function defaultAgentSpec(name: string): LegacyAgentSpec {
+  return legacyAgentSpecSchema.parse({
     apiVersion: AGENT_API_VERSION,
     kind: AGENT_KIND,
     metadata: {

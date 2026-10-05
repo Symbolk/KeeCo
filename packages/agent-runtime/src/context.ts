@@ -1,4 +1,34 @@
 import type { DriverTranscriptEntry } from './domain/driver.js';
+import type { ExecutionPrincipal } from './execution/binding.js';
+import type { ModelToolSpec } from './execution/model.js';
+
+/** Authorized, immutable Session history captured before Run admission. */
+export interface RunSessionContext {
+  sessionId: string;
+  policyRevision: number;
+  digest: string;
+  sourceInputSeq: number;
+  sections: readonly {
+    role: 'input' | 'agent' | 'summary' | 'notice';
+    text: string;
+    inputId: string | null;
+  }[];
+}
+
+/** Server-issued public context identity; never accepted from RunSubmit wire. */
+export interface RunContextReference {
+  kind: 'collaboration';
+  id: string;
+  digest: string;
+}
+
+export interface RunContextReader {
+  load(input: {
+    reference: RunContextReference;
+    principal: ExecutionPrincipal | null;
+    scope: { tenantId: string; workspaceId: string };
+  }): Promise<{ transcript: DriverTranscriptEntry[]; projectionId: string | null }>;
+}
 
 /** A verified skill instruction pinned by the run's execution binding. */
 export interface AgentSkillInstruction {
@@ -19,6 +49,12 @@ export interface AgentContextAssemblyRequest {
    * shapes them, it never invents or fetches content itself.
    */
   skills?: readonly AgentSkillInstruction[];
+  /** Server-owned facts for authorized context contributors; never model arguments. */
+  principal?: ExecutionPrincipal | null;
+  scope?: { readonly tenantId: string; readonly workspaceId: string };
+  reference?: RunContextReference;
+  tools?: readonly ModelToolSpec[];
+  signal?: AbortSignal;
 }
 
 export interface AgentContextAssembly {
@@ -34,6 +70,9 @@ export interface AgentContextAssembly {
   sourceCharacterCount: number;
   assembledCharacterCount: number;
   strategyVersion: string;
+  contributions?: readonly { id: string; version: string; digest: string; characters: number }[];
+  /** Conservative estimate, not provider-reported usage. */
+  estimatedInputTokens?: number;
 }
 
 /**

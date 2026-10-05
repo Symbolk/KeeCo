@@ -24,6 +24,9 @@ export function OfficeSheetTools({
   const [notice, setNotice] = useState('');
   const selected = sheetRange(range);
   const reference = sheetReferenceRange(range);
+  const commands =
+    session.capabilities?.formatCapabilities?.find((item) => item.format === 'xlsx')?.commands ??
+    [];
   const locked = Boolean(
     session.busy ||
     session.conflict ||
@@ -78,7 +81,8 @@ export function OfficeSheetTools({
           <button
             type="button"
             aria-label="区域自动换行"
-            disabled={locked || !selected}
+            disabled={locked || !selected || !commands.includes('setRangeStyle')}
+            title="当前 Office 引擎暂不支持区域样式"
             onClick={() => execute({ type: 'setRangeStyle', style: { wrapText: true } })}
           >
             <WrapText size={14} />
@@ -106,7 +110,7 @@ export function OfficeSheetTools({
           </button>
           <button
             type="button"
-            disabled={locked || !selected}
+            disabled={locked || !selected || !commands.includes('sortRange')}
             onClick={() => execute({ type: 'setAutoFilter', enabled: true })}
           >
             <Filter size={14} />
@@ -116,7 +120,7 @@ export function OfficeSheetTools({
             type="button"
             aria-label="按选区首列升序排序"
             title="保留首行表头，按选区首列排序"
-            disabled={locked || !selected}
+            disabled={locked || !selected || !commands.includes('sortRange')}
             onClick={() =>
               execute({ type: 'sortRange', sortColumn: 1, header: true, descending: false })
             }

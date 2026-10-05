@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { AgentPlatformError } from './types.js';
 import { DIGEST_PATTERN, type AgentSpec } from './spec.js';
 
@@ -15,11 +16,11 @@ import { DIGEST_PATTERN, type AgentSpec } from './spec.js';
  *   within this platform (same boundary as P12a).
  */
 
-export const newCandidateId = () => `cnd_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-export const newDecisionId = () => `dec_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-export const newReleaseId = () => `rel_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-export const newRevocationId = () => `rvk_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-export const newInstallationId = () => `ins_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+export const newCandidateId = () => newEntityId();
+export const newDecisionId = () => newEntityId();
+export const newReleaseId = () => newEntityId();
+export const newRevocationId = () => newEntityId();
+export const newInstallationId = () => newEntityId();
 
 export const RELEASE_CHANNELS = ['stable', 'beta', 'canary'] as const;
 export type ReleaseChannel = (typeof RELEASE_CHANNELS)[number];

@@ -11,7 +11,6 @@ import {
   Flex,
   FloatButton,
   Form,
-  Input,
   Modal,
   Row,
   Select,
@@ -30,21 +29,12 @@ import {
   Copy,
   Plus,
   Route,
-  Search,
   Server,
   SlidersHorizontal,
   Trash2,
   X
 } from 'lucide-react';
-import {
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-  type MouseEvent as ReactMouseEvent
-} from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import {
@@ -97,6 +87,9 @@ import {
 } from '@tlaic/shared/hooks';
 import {
   BrandLoading,
+  CatalogBrowseControls,
+  CatalogViewControls,
+  CatalogItem,
   DataTable,
   MODEL_PROTOCOL_OPTIONS,
   ModelCatalogForm,
@@ -115,7 +108,6 @@ import {
 } from '@tlaic/shared/ui';
 import { ProPageContainer } from '@tlaic/shared/ui';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
-import { useAppCatalogSearchElevation } from '../shells/AppHeaderSearch';
 
 const { Paragraph, Text } = Typography;
 
@@ -256,6 +248,8 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
   const [searchText, setSearchText] = useState('');
   const deferredSearch = useDeferredValue(searchText);
   const [activeAuthorFilter, setActiveAuthorFilter] = useState<ModelAuthorFilterId>('all');
+  const [catalogSort, setCatalogSort] = useState<'default' | 'name' | 'context'>('default');
+  const [catalogLayout, setCatalogLayout] = useState<'list' | 'grid'>('list');
   const [providerModalOpen, setProviderModalOpen] = useState(false);
   const [modelModalOpen, setModelModalOpen] = useState(false);
   const [visibleModelCount, setVisibleModelCount] = useState(MODEL_CATALOG_PAGE_SIZE);
@@ -339,12 +333,21 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
     [allModels, modelMatchesSearch]
   );
   const discoverModels = useMemo(() => {
-    return allModels.filter((model) => {
-      if (model.scope !== 'tenant' || !modelMatchesSearch(model)) return false;
-      if (activeAuthorFilter === 'all') return true;
-      return resolveModelAuthor(model).id === activeAuthorFilter;
-    });
-  }, [activeAuthorFilter, allModels, modelMatchesSearch]);
+    return allModels
+      .filter((model) => {
+        if (model.scope !== 'tenant' || !modelMatchesSearch(model)) return false;
+        if (activeAuthorFilter === 'all') return true;
+        return resolveModelAuthor(model).id === activeAuthorFilter;
+      })
+      .sort((left, right) =>
+        catalogSort === 'name'
+          ? left.displayName.localeCompare(right.displayName, 'zh-CN')
+          : catalogSort === 'context'
+            ? right.contextLength - left.contextLength ||
+              left.displayName.localeCompare(right.displayName, 'zh-CN')
+            : 0
+      );
+  }, [activeAuthorFilter, allModels, catalogSort, modelMatchesSearch]);
 
   const authorFilterOptions = useMemo<ModelAuthorOption[]>(
     () => [
@@ -356,7 +359,7 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
 
   useEffect(() => {
     setVisibleModelCount(MODEL_CATALOG_PAGE_SIZE);
-  }, [deferredSearch, activeAuthorFilter]);
+  }, [deferredSearch, activeAuthorFilter, catalogSort]);
 
   discoverModelsCountRef.current = discoverModels.length;
 
@@ -1060,8 +1063,6 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
       scrollable={!embedded}
     >
       <Flex vertical gap={24} className="maas-workspace">
-        {embedded ? null : <MaasCatalogSearch value={searchText} onChange={setSearchText} />}
-
         <section id="maas-catalog" className="maas-catalog-workspace">
           {!signedIn ? (
             <GuestAccessEmpty description={t('auth.modelsAfterLogin')} />
@@ -1070,28 +1071,33 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
           ) : (
             <Flex vertical gap={24} className="maas-catalog-stack">
               <section className="maas-section" aria-label="可发现模型">
-                <div
-                  className="maas-tag-row tm-option-switch"
-                  role="listbox"
-                  aria-label="模型作者"
-                  aria-orientation="horizontal"
-                >
-                  {authorFilterOptions.map((option) => {
-                    const selected = activeAuthorFilter === option.id;
-                    return (
-                      <button
-                        key={option.id}
-                        type="button"
-                        role="option"
-                        aria-selected={selected}
-                        className={`maas-filter-tag${selected ? ' maas-filter-tag-active' : ''}`}
-                        onClick={() => setActiveAuthorFilter(option.id)}
-                      >
-                        <span>{option.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <CatalogBrowseControls
+                  searchLabel="搜索模型"
+                  searchPlaceholder="搜索模型"
+                  searchValue={searchText}
+                  onSearchChange={setSearchText}
+                  filterLabel="模型作者"
+                  options={authorFilterOptions.map((option) => ({
+                    value: option.id,
+                    label: option.label
+                  }))}
+                  value={activeAuthorFilter}
+                  onFilterChange={setActiveAuthorFilter}
+                  searchActions={
+                    <CatalogViewControls
+                      label="模型目录"
+                      sort={catalogSort}
+                      sortOptions={[
+                        { value: 'default', label: '默认排序' },
+                        { value: 'name', label: '名称排序' },
+                        { value: 'context', label: '上下文长度' }
+                      ]}
+                      onSortChange={setCatalogSort}
+                      layout={catalogLayout}
+                      onLayoutChange={setCatalogLayout}
+                    />
+                  }
+                />
 
                 <div>
                   <Spin spinning={discoverModelFetching}>
@@ -1111,7 +1117,11 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
                         const hasMore = visibleModelCount < data.length;
                         return (
                           <Flex vertical gap={16}>
-                            <Row gutter={[16, 16]} className="maas-model-grid">
+                            <Row
+                              gutter={[16, 16]}
+                              className="maas-model-grid"
+                              data-layout={catalogLayout}
+                            >
                               {visibleItems.map((model) => (
                                 <Col key={model.id} xs={24} sm={12} lg={8} xl={8} xxl={8}>
                                   <ModelCatalogCard
@@ -1163,51 +1173,6 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
       />
       {sharedOverlays}
     </ProPageContainer>
-  );
-}
-
-function MaasCatalogSearch({
-  value,
-  onChange
-}: {
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const { elevated, anchorRef } = useAppCatalogSearchElevation({
-    id: 'maas-catalog-search',
-    value,
-    placeholder: '搜索模型',
-    ariaLabel: '搜索模型',
-    onChange
-  });
-
-  return (
-    <section
-      ref={anchorRef}
-      className={`maas-filter${elevated ? ' maas-filter-elevated' : ''}`}
-      aria-label="模型搜索"
-    >
-      <Flex
-        className="maas-filter-top"
-        gap={12}
-        wrap="wrap"
-        align="center"
-        justify="flex-end"
-        aria-hidden={elevated || undefined}
-      >
-        <Input
-          className="maas-search"
-          allowClear
-          value={value}
-          placeholder="搜索模型"
-          prefix={<Search size={15} strokeWidth={2} aria-hidden />}
-          aria-label="搜索模型"
-          tabIndex={elevated ? -1 : undefined}
-          onChange={(event) => onChange(event.target.value)}
-          onPressEnter={(event) => onChange(event.currentTarget.value)}
-        />
-      </Flex>
-    </section>
   );
 }
 
@@ -1525,155 +1490,66 @@ function ModelCatalogCard({
   onOpenDetails: () => void;
 }) {
   const reference = maasModelReference(model);
-  const modelDisplay = modelhubDisplayMeta(model, models);
+  const display = modelhubDisplayMeta(model, models);
   const author = resolveModelAuthor(model, reference);
-  const providerLabel = modelProviderLabel(model, reference);
-  const description = modelDescription(model, reference);
-  const pluginTags = modelCardPluginTags(model, reference);
-  const contextLabel = formatContextLength(model.contextLength);
+  const providerLabel = modelProviderLabel(model, reference) || model.providerName;
+  const provider = /^[A-Za-z0-9]{12,}$/.test(providerLabel) ? '未标注' : providerLabel;
+  const context = formatContextLength(model.contextLength);
   const maxOutputTokens =
     model.maxOutputTokens ?? parseTokenWindow(reference?.maxOutputTokens) ?? null;
-  const maxOutputLabel =
+  const maxOutput =
     maxOutputTokens && maxOutputTokens > 0 ? formatPreciseTokenWindow(maxOutputTokens) : null;
-  const inputPriceLabel = formatModelTokenPrice(model.inputPriceCentsPer1k, model.currency);
-  const outputPriceLabel = formatModelTokenPrice(model.outputPriceCentsPer1k, model.currency);
-  const statusBadge = resolveModelStatusBadge(model.scope);
-  const availabilityLabel = model.status === 'enabled' ? '可调用' : '已停用';
-
+  const inputPrice = formatModelTokenPrice(model.inputPriceCentsPer1k, model.currency);
+  const outputPrice = formatModelTokenPrice(model.outputPriceCentsPer1k, model.currency);
   return (
-    <ProCard
+    <CatalogItem
       className="maas-model-card"
-      role="link"
-      tabIndex={0}
-      onClick={onOpenDetails}
-      onKeyDown={(event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        onOpenDetails();
-      }}
-    >
-      <div className="maas-model-cover" aria-hidden="true" />
-      <div className="maas-model-logo-float">
-        <MaasBrandLogo
-          label={modelLogoLabel(model)}
-          candidates={modelLogoCandidates(model, reference)}
-          className="maas-model-logo"
-        />
-      </div>
-
-      <div className="maas-model-card-inner">
-        <div className="maas-model-copy">
-          <Flex className="maas-model-title-row" gap={8} align="center" wrap>
-            <Text className="maas-model-name" strong ellipsis={{ tooltip: modelDisplay.name }}>
-              {modelDisplay.name}
-            </Text>
-            <Tag
-              className={`maas-model-badge maas-model-availability-${model.status}`}
-              variant="filled"
-            >
-              {availabilityLabel}
-            </Tag>
-            {statusBadge ? (
-              <Tag
-                className={`maas-model-badge maas-model-badge-${statusBadge.tone}`}
-                variant="filled"
-              >
-                {statusBadge.label}
-              </Tag>
-            ) : null}
-          </Flex>
-          <span
-            className="maas-model-id"
-            onClick={(event: ReactMouseEvent) => event.stopPropagation()}
-            onKeyDown={(event) => event.stopPropagation()}
-          >
-            <Text
-              className="maas-model-subtitle"
-              type="secondary"
-              ellipsis={{ tooltip: model.modelId }}
-              copyable={{
-                text: model.modelId,
-                tooltips: ['复制模型 ID', '已复制']
-              }}
-            >
-              {model.modelId}
-            </Text>
-          </span>
-        </div>
-
-        <div className="maas-model-body">
-          <Paragraph
-            className="maas-model-description"
-            type="secondary"
-            ellipsis={{ rows: 3, tooltip: description }}
-          >
-            {description || '暂无描述'}
-          </Paragraph>
-        </div>
-
-        <div className="maas-model-tags" aria-hidden={pluginTags.length === 0}>
-          {pluginTags.map((tag) => (
-            <Tag key={tag} className="maas-plugin-tag" variant="filled">
-              {tag}
-            </Tag>
-          ))}
-        </div>
-
-        <div className="maas-model-pricing" aria-label="模型价格">
-          <Text type="secondary">
-            输入：<span>{inputPriceLabel}</span>
-          </Text>
-          <Text type="secondary">
-            输出：<span>{outputPriceLabel}</span>
-          </Text>
-        </div>
-
-        <div className={`maas-model-specs${maxOutputLabel ? '' : ' maas-model-specs-single'}`}>
-          <div className="maas-model-stat">
-            <Text className="maas-model-stat-value">{contextLabel}</Text>
-            <Text type="secondary">上下文</Text>
-          </div>
-          {maxOutputLabel ? (
-            <div className="maas-model-stat">
-              <Text className="maas-model-stat-value">{maxOutputLabel}</Text>
-              <Text type="secondary">最大输出</Text>
-            </div>
-          ) : null}
-        </div>
-
-        <div className="maas-model-footer">
-          <span className="maas-model-owner">
-            <Text type="secondary">作者：</Text>
+      item={{
+        title: display.name,
+        description: modelDescription(model, reference) || '暂无描述',
+        icon: (
+          <>
+            <span className="maas-model-cover" aria-hidden="true" />
             <MaasBrandLogo
-              label={author.label}
+              label={modelLogoLabel(model)}
               candidates={modelLogoCandidates(model, reference)}
-              className="maas-model-owner-logo"
+              className="maas-model-logo maas-model-logo-float"
             />
-            <Text ellipsis={{ tooltip: author.label }}>{author.label}</Text>
-          </span>
-          <span className="maas-model-owner">
-            <Text type="secondary">供应商：</Text>
-            <MaasBrandLogo
-              label={providerLabel || model.providerName}
-              candidates={[model.providerBaseUrl || '', model.providerId]}
-              className="maas-model-owner-logo"
-            />
-            <Text ellipsis={{ tooltip: providerLabel || model.providerName }}>
-              {providerLabel || model.providerName}
-            </Text>
-          </span>
-        </div>
-      </div>
-    </ProCard>
+          </>
+        ),
+        source: author.label,
+        tags: [
+          model.scope === 'personal' ? '我的' : '租户授权',
+          ...modelCardPluginTags(model, reference)
+        ],
+        status: model.status === 'enabled' ? '可调用' : '已停用',
+        meta: (
+          <>
+            <span
+              className="maas-model-id"
+              onClick={(event) => event.stopPropagation()}
+              onKeyDown={(event) => event.stopPropagation()}
+            >
+              <Text
+                className="maas-model-subtitle"
+                type="secondary"
+                copyable={{ text: model.modelId, tooltips: ['复制模型 ID', '已复制'] }}
+              >
+                {model.modelId}
+              </Text>
+            </span>
+            <span>输入：{inputPrice}</span>
+            <span>输出：{outputPrice}</span>
+            <span>{context} 上下文</span>
+            {maxOutput ? <span>{maxOutput} 最大输出</span> : null}
+            <span>作者：{author.label}</span>
+            <span>供应商：{provider}</span>
+          </>
+        )
+      }}
+      onOpen={onOpenDetails}
+    />
   );
-}
-
-function resolveModelStatusBadge(
-  scope: MaasScope
-): { label: string; tone: 'tenant' | 'mine' } | null {
-  if (scope === 'personal') return { label: '我的', tone: 'mine' };
-  if (scope === 'tenant') return { label: '租户授权', tone: 'tenant' };
-  return null;
 }
 
 function resolveMaasDebugProtocols(edges: readonly ProtocolRouteEdge[]): ModelProtocol[] {
@@ -2311,9 +2187,9 @@ function resolveModelAuthor(
 function modelProviderLabel(model: MaasModel, reference?: ModelReference) {
   const referenceProvider = reference ? getModelReferenceProvider(reference) : undefined;
   return firstMeaningfulModelLabel(
-    model.providerName,
     referenceProvider?.name,
-    referenceProvider?.company
+    referenceProvider?.company,
+    model.providerName
   );
 }
 

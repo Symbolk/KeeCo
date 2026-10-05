@@ -13,7 +13,19 @@ export interface PluginActivationHandle {
   release(): Promise<void>;
 }
 
+/** Activation must either clean up on rejection or return a retryable owner. */
+export class PluginActivationCleanupError extends Error {
+  constructor(
+    readonly handle: PluginActivationHandle,
+    cause: unknown
+  ) {
+    super('Plugin activation cleanup failed', { cause });
+    this.name = 'PluginActivationCleanupError';
+  }
+}
+
 export interface PluginActivator {
+  /** A rejected activation must have released resources or throw PluginActivationCleanupError. */
   activate(
     pkg: PluginPackageRecord,
     installation: PluginInstallationRecord

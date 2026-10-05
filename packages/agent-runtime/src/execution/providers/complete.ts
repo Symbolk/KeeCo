@@ -9,11 +9,14 @@ import type {
   ResolvedProviderOptions
 } from './types.js';
 import { mergeUsage } from './parse.js';
+import { compileModelParameters } from './parameters.js';
+import { compileGenerationParameters } from './generation-parameters.js';
 
 export async function completeProviderTurn(input: {
+  protocol: string;
   url: string;
   headers: Record<string, string>;
-  body: unknown;
+  body: Record<string, unknown>;
   options: ResolvedProviderOptions;
   request: AdapterGenerateRequest;
   parseJson: (body: Record<string, unknown>) => ProviderTurn;
@@ -22,21 +25,34 @@ export async function completeProviderTurn(input: {
     onDelta?: (delta: ModelStreamDelta) => void
   ) => Promise<ProviderTurn>;
 }): Promise<ProviderTurn> {
+  const body = input.options.generationParameters
+    ? compileGenerationParameters(input.protocol, input.options.generationParameters, input.body)
+    : input.body;
+  const wire = input.options.parameters
+    ? compileModelParameters({
+        ...input.options.parameters,
+        body,
+        headers: input.headers,
+        url: input.url
+      })
+    : { ...input, body };
   const posted = await postProvider({
-    url: input.url,
-    headers: input.headers,
-    body: input.body,
+    url: wire.url,
+    headers: wire.headers,
+    body: wire.body,
     timeoutMs: input.options.timeoutMs,
     maxResponseBytes: input.options.maxResponseBytes,
     request: input.request
   });
   if (posted.kind === 'json') return input.parseJson(posted.body);
-  if (!input.consumeSse)
+  if (!input.consumeSse) {
+    posted.done();
     throw new ProviderHttpError(
       'provider_invalid_response',
       200,
       'model provider returned a stream for a non-streaming request'
     );
+  }
   let seenUsage: ProviderUsage | undefined;
   try {
     const frames = annotateUsage(
@@ -44,7 +60,8 @@ export async function completeProviderTurn(input: {
         posted.response,
         input.options.maxResponseBytes,
         input.options.timeoutMs,
-        input.request.signal
+        input.request.signal,
+        posted.touch
       ),
       (usage) => {
         seenUsage = mergeUsage(seenUsage, usage);
@@ -58,6 +75,8 @@ export async function completeProviderTurn(input: {
       throw error;
     }
     throw classifyAbort(input.request.signal, input.options.timeoutMs);
+  } finally {
+    posted.done();
   }
 }
 

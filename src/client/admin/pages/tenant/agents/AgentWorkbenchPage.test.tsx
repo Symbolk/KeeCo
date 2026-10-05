@@ -10,7 +10,7 @@ import {
   createInitialAgentSpec,
   createInitialWorkflowSpec,
   createRunnableWorkflowSpec,
-  createRunnableAssistantSpec
+  createRunnableAgentSpec
 } from '@tlaic/shared/authoring/agentWorkflow/model/agentDraftFactory';
 import AgentWorkbenchPage, {
   resolveAgentWorkbenchKind,
@@ -19,7 +19,7 @@ import AgentWorkbenchPage, {
 
 const renderSharedAgentPage = vi.hoisted(() => vi.fn());
 
-const conversationalSpec = createRunnableAssistantSpec({
+const conversationalSpec = createRunnableAgentSpec({
   key: 'support-agent',
   name: '支持智能体',
   goal: '回答支持问题',
@@ -82,7 +82,6 @@ const workflowsQueryOptions = vi.fn();
 const pluginProjectsQueryOptions = vi.fn();
 const skillProjectsQueryOptions = vi.fn();
 let updateEditorError: Error | undefined;
-let modelRevisionsLoading = false;
 
 function useUpdateEditorDocumentMock() {
   const [isPending, setIsPending] = useState(false);
@@ -247,6 +246,12 @@ const membersGovernanceFixture = {
 vi.mock('@tlaic/shared/hooks', () => ({
   useAgent: () => projectQueryResult,
   useWorkflow: () => projectQueryResult,
+  useWorkflowApprovers: () => ({
+    data: membersGovernanceFixture,
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
   useAgents: () => ({
     data: agentsFixture,
     isLoading: false,
@@ -306,24 +311,6 @@ vi.mock('@tlaic/shared/hooks', () => ({
     isLoading: false,
     error: null,
     refetch: selfModelsRefetch
-  }),
-  useSelfModelRevisions: (modelCatalogId?: string) => ({
-    data: [
-      {
-        revisionDigest:
-          modelCatalogId === 'dS6n5mAGQxJ6'
-            ? `sha256:${'b'.repeat(64)}`
-            : `sha256:${'a'.repeat(64)}`,
-        ingressProtocol: 'openai.chat',
-        providerKey: 'sophnet',
-        providerId: 'sophnet',
-        routeStrategy: 'native'
-      }
-    ],
-    isLoading: modelRevisionsLoading,
-    isFetching: modelRevisionsLoading,
-    error: null,
-    refetch: vi.fn()
   }),
   useAgentPlugins: (options?: { enabled?: boolean }) => {
     pluginProjectsQueryOptions(options);
@@ -691,10 +678,10 @@ afterEach(() => {
     }
   ];
   updateEditorError = undefined;
-  modelRevisionsLoading = false;
   mutation.isPending = false;
   renameWorkflowMutation.isPending = false;
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -790,27 +777,25 @@ describe('AgentWorkbenchPage', () => {
     expect(screen.queryByRole('tab', { name: '导入智能体' })).toBeNull();
   }, 30_000);
 
-  it('keeps a publish deep link pending while the selected model revision is loading', async () => {
-    modelRevisionsLoading = true;
+  it('opens a publish deep link using the captured model snapshot', async () => {
     const { router } = renderWorkbench('/tenant/agent/studio?tid=tenant-1&id=project-1&publish=1');
 
     expect(await screen.findByRole('region', { name: '配置智能体' })).toBeTruthy();
-    await act(async () => {
-      await new Promise((resolve) => window.setTimeout(resolve, 50));
-    });
-
-    expect(router.state.location.search).toContain('publish=1');
-    expect(screen.queryByRole('dialog', { name: '发布智能体' })).toBeNull();
+    await waitFor(() => expect(router.state.location.search).not.toContain('publish=1'));
+    expect(screen.queryByText('所选模型缺少可用的发布快照，请重新选择模型')).toBeNull();
   });
 
   it('waits for the selected model revision before saving a new agent draft', async () => {
     const deepSeekRevisionDigest = `sha256:${'b'.repeat(64)}`;
-    let resolveRevisions:
-      ((value: Awaited<ReturnType<typeof selfModelsApi.listRevisions>>) => void) | undefined;
-    vi.spyOn(selfModelsApi, 'listRevisions').mockReturnValue(
-      new Promise<Awaited<ReturnType<typeof selfModelsApi.listRevisions>>>((resolve) => {
-        resolveRevisions = resolve;
-      })
+    let resolveRevision:
+      | ((value: Awaited<ReturnType<typeof selfModelsApi.capturePublicationRevision>>) => void)
+      | undefined;
+    vi.spyOn(selfModelsApi, 'capturePublicationRevision').mockReturnValue(
+      new Promise<Awaited<ReturnType<typeof selfModelsApi.capturePublicationRevision>>>(
+        (resolve) => {
+          resolveRevision = resolve;
+        }
+      )
     );
     mutation.mutateAsync.mockImplementationOnce(async (variables: unknown) => {
       const request = variables as { name: string; spec: AgentSpec };
@@ -829,21 +814,13 @@ describe('AgentWorkbenchPage', () => {
     );
     expect(mutation.mutateAsync).not.toHaveBeenCalled();
 
-    resolveRevisions?.({
-      data: [
-        {
-          modelId: 'deepseek/deepseek-v4-flash',
-          modelCatalogId: 'dS6n5mAGQxJ6',
-          providerId: 'deepseek',
-          providerRouteId: 'deepseek-native',
-          providerKey: 'deepseek',
-          upstreamModelId: 'deepseek-v4-flash',
-          ingressProtocol: 'openai.chat',
-          upstreamProtocol: 'openai.chat',
-          routeStrategy: 'native',
-          revisionDigest: deepSeekRevisionDigest
-        }
-      ]
+    resolveRevision?.({
+      modelId: 'deepseek/deepseek-v4-flash',
+      catalogId: 'dS6n5mAGQxJ6',
+      ingressProtocol: 'openai.chat',
+      revisionDigest: deepSeekRevisionDigest,
+      routeRevisionDigest: `sha256:${'c'.repeat(64)}`,
+      policyDigest: `sha256:${'d'.repeat(64)}`
     });
 
     await waitFor(() =>
@@ -860,9 +837,9 @@ describe('AgentWorkbenchPage', () => {
     const agentStep = request.spec.graph.nodes.find(({ kind }) => kind === 'AgentStep');
     expect(agentStep?.kind).toBe('AgentStep');
     if (agentStep?.kind !== 'AgentStep') throw new Error('expected AgentStep');
-    expect(agentStep.config.agentStep.modelDependencyId).toBe('ds6n5magqxj6');
+    expect(agentStep.config.agentStep.modelDependencyId).toBe('dS6n5mAGQxJ6');
     expect(request.spec.dependencyRequirements).toContainEqual({
-      id: 'ds6n5magqxj6',
+      id: 'dS6n5mAGQxJ6',
       kind: 'model',
       revisionDigest: deepSeekRevisionDigest
     });
@@ -932,7 +909,7 @@ describe('AgentWorkbenchPage', () => {
         pluginProjectsQueryOptions.mock.calls.some(([options]) => options?.enabled === true)
       ).toBe(true)
     );
-    expect(await screen.findByText('记忆（KeeCoMem） · memory')).toBeTruthy();
+    expect(await screen.findByText('记忆（KeeCoMem）')).toBeTruthy();
     expect(screen.queryByText(/^memory$/)).toBeNull();
   });
 
@@ -993,21 +970,13 @@ describe('AgentWorkbenchPage', () => {
   it('keeps the shared conversation model and saved AgentStep pin in sync', async () => {
     const deepSeekRevisionDigest = `sha256:${'b'.repeat(64)}`;
     draftQueryResult.data = buildDraftData(structuredClone(conversationalSpec));
-    vi.spyOn(selfModelsApi, 'listRevisions').mockResolvedValue({
-      data: [
-        {
-          modelId: 'deepseek/deepseek-v4-flash',
-          modelCatalogId: 'dS6n5mAGQxJ6',
-          providerId: 'deepseek',
-          providerRouteId: 'deepseek-native',
-          providerKey: 'deepseek',
-          upstreamModelId: 'deepseek-v4-flash',
-          ingressProtocol: 'openai.chat',
-          upstreamProtocol: 'openai.chat',
-          routeStrategy: 'native',
-          revisionDigest: deepSeekRevisionDigest
-        }
-      ]
+    vi.spyOn(selfModelsApi, 'capturePublicationRevision').mockResolvedValue({
+      modelId: 'deepseek/deepseek-v4-flash',
+      catalogId: 'dS6n5mAGQxJ6',
+      ingressProtocol: 'openai.chat',
+      revisionDigest: deepSeekRevisionDigest,
+      routeRevisionDigest: `sha256:${'c'.repeat(64)}`,
+      policyDigest: `sha256:${'d'.repeat(64)}`
     });
     mutation.mutateAsync.mockImplementationOnce(async (variables: unknown) => {
       const request = variables as { spec: AgentSpec };
@@ -1037,9 +1006,9 @@ describe('AgentWorkbenchPage', () => {
     const modelNode = request.spec.graph.nodes.find(({ kind }) => kind === 'AgentStep');
     expect(modelNode?.kind).toBe('AgentStep');
     if (modelNode?.kind !== 'AgentStep') throw new Error('expected AgentStep');
-    expect(modelNode.config.agentStep.modelDependencyId).toBe('ds6n5magqxj6');
+    expect(modelNode.config.agentStep.modelDependencyId).toBe('dS6n5mAGQxJ6');
     expect(request.spec.dependencyRequirements).toContainEqual({
-      id: 'ds6n5magqxj6',
+      id: 'dS6n5mAGQxJ6',
       kind: 'model',
       revisionDigest: deepSeekRevisionDigest
     });
@@ -1579,7 +1548,7 @@ describe('AgentWorkbenchPage', () => {
     renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     expect(await screen.findByRole('button', { name: '自动整理节点' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'AI 草稿助手' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '生成草稿建议' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '更多画布操作' })).toBeNull();
   });
 

@@ -4,15 +4,19 @@ import {
   createBrowserRouter,
   useLocation,
   useParams,
-  useSearchParams
+  useSearchParams,
+  type RouteObject
 } from 'react-router-dom';
 import { AuthProcessingPage, RequireAnyPermission } from '@tlaic/shared/auth/core';
 import { BrandingProvider } from '@tlaic/shared/branding/provider';
 import { RouteErrorBoundary } from '@tlaic/shared/ui/errors';
 import { adminRouteChildren } from '../admin/routes';
+import { useAaasAgents } from '@tlaic/shared/hooks';
+import { readManagementSurfaceMode } from '../shared/menu/preferences';
 import App from './App';
 import { legacyManagementSurfaceHref } from './adminConsoleRedirect';
-import { agentLaunchPath } from './agentLaunchNavigation';
+import { agentMentionNavigationState } from './agentLaunchNavigation';
+import { useSignedIn } from './guestAccess';
 import { collaborationPurposePath } from './pages/collaborationPurpose';
 import { automationTemplateById } from './pages/automationTemplates';
 import {
@@ -20,30 +24,37 @@ import {
   marketAgentEditorPath,
   marketModelsPath,
   marketPathForTab,
+  marketplaceTabFromKey,
   marketPluginsPath,
   marketPluginDetailPath,
   marketSkillDetailPath,
   marketSkillsPath,
   marketWorkflowsPath,
-  marketWorkflowEditorPath,
-  marketplaceTabFromKey
+  marketWorkflowEditorPath
 } from './pages/marketRoutes';
+import { managementWindowRoutes } from './workspace/managementWindowRoutes';
+import { uxReviewBasename } from './ux/reviewRouting';
 
 const AppLayout = lazy(() => import('./shells/AppLayout'));
+const SessionLayout = lazy(() => import('./session/SessionLayout'));
+const SessionPage = lazy(() => import('./session/SessionPage'));
 const ProfileLayout = lazy(() => import('./shells/ProfileLayout'));
 const LoginPage = lazy(() => import('./pages/login/LoginPage'));
 const LoginTransitionPage = lazy(() => import('./pages/login/LoginTransitionPage'));
-const CollaborationAgentPage = lazy(() => import('./pages/CollaborationAgentPage'));
+const LegacySessionRedirect = lazy(() => import('./session/LegacySessionRedirect'));
+const DesktopWorkspace = lazy(() => import('./workspace/DesktopWorkspace'));
+const DesktopHomePage = lazy(() => import('./desktop/DesktopHomePage'));
+const ApplicationsWindow = lazy(() => import('./desktop/ApplicationsWindow'));
 const AutomationPage = lazy(() => import('./pages/AutomationPage'));
 const MarketPage = lazy(() => import('./pages/MarketPage'));
 const MarketSkillDetailPage = lazy(() => import('./pages/MarketSkillDetailPage'));
 const MarketPluginDetailPage = lazy(() => import('./pages/MarketPluginDetailPage'));
 const MarketAuthoringPage = lazy(() => import('./pages/MarketAuthoringPage'));
-const AgentLaunchPage = lazy(() => import('./pages/AgentLaunchPage'));
 const AgentWorkspacePage = lazy(() => import('./pages/AgentWorkspacePage'));
 const AssetConversionPage = lazy(() => import('./pages/AssetConversionPage'));
 const MemoryWorkbenchPage = lazy(() => import('./pages/memory/MemoryWorkbenchPage'));
 const KnowledgeHubPage = lazy(() => import('./pages/knowledge/KnowledgeHubPage'));
+const FilesPage = lazy(() => import('./pages/FilesPage'));
 const CodingAgentPage = lazy(() => import('./pages/CodingAgentPage'));
 const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
@@ -52,121 +63,181 @@ const MattersPage = lazy(() => import('./pages/MattersPage'));
 const MatterPage = lazy(() => import('./pages/MatterPage'));
 const AdminApp = lazy(() => import('../admin/App'));
 
-export const router = createBrowserRouter([
+export const applicationRoutes: RouteObject[] = [
+  // The small-window desktop is the home surface; /desktop remains an alias.
+  { path: '/', element: <DesktopHomePage /> },
+  { path: '/desktop', element: <DesktopHomePage /> },
+  { path: '/agent', element: <LegacySessionRedirect /> },
   {
-    element: <App />,
-    errorElement: <RouteErrorBoundary />,
+    path: '/session',
+    element: <SessionLayout />,
     children: [
-      { path: '/login', element: <LoginPage /> },
-      { path: '/login/continue', element: <LoginTransitionPage /> },
-      { path: '/auth/processing', element: <AuthProcessingPage /> },
-      { path: '/auth/callback', element: <AuthProcessingPage /> },
-      { path: '/auth/callback/:provider', element: <AuthProcessingPage /> },
-      { path: '/admin/*', element: <LegacyManagementSurfaceRedirect /> },
-      { path: '/platform/*', element: <LegacyManagementSurfaceRedirect /> },
-      {
-        handle: { surface: 'management' },
-        element: (
-          <BrandingProvider app="admin">
-            <AdminApp />
-          </BrandingProvider>
-        ),
-        children: adminRouteChildren
-      },
-      {
-        handle: { surface: 'profile' },
-        element: <ProfileLayout />,
-        children: [
-          { path: '/profile', element: <ProfilePage /> },
-          { path: '/profile/token', element: <ProfilePage /> },
-          { path: '/profile/billing', element: <ProfilePage /> },
-          { path: '/profile/model-access', element: <ProfilePage /> },
-          { path: '/profile/api-keys', element: <ProfilePage /> }
-        ]
-      },
-      {
-        path: '/profile/models',
-        element: <Navigate to="/profile" replace />
-      },
-      {
-        path: '/profile/channels',
-        element: <Navigate to="/settings?section=channels" replace />
-      },
-      {
-        path: '/profile/security',
-        element: <Navigate to="/settings?section=account" replace />
-      },
-      {
-        path: '/profile/notifications',
-        element: <Navigate to="/notifications" replace />
-      },
-      {
-        handle: { surface: 'app' },
-        element: <AppLayout />,
-        children: [
-          { path: '/', element: <CollaborationAgentPage /> },
-          { path: '/agent', element: <CollaborationAgentPage /> },
-          { path: '/matters', element: <MattersPage /> },
-          { path: '/matter', element: <MatterPage /> },
-          { path: '/automations', element: <AutomationPage /> },
-          { path: '/automations/new', element: <AutomationPage /> },
-          { path: '/automations/edit', element: <AutomationPage /> },
-          { path: '/automations/create/*', element: <LegacyAutomationConversationRedirect /> },
-          { path: '/market', element: <Navigate to={marketAgentsPath} replace /> },
-          { path: '/market/agents', element: <MarketPage /> },
-          { path: marketModelsPath, element: <MarketPage /> },
-          { path: '/market/skills', element: <MarketPage /> },
-          { path: marketWorkflowsPath, element: <MarketPage /> },
-          { path: '/market/plugins', element: <MarketPage /> },
-          { path: marketPluginDetailPath, element: <MarketPluginDetailPage /> },
-          { path: marketSkillDetailPath, element: <MarketSkillDetailPage /> },
-          {
-            path: marketAgentEditorPath,
-            element: (
-              <RequireAnyPermission perms={['agent.manage']}>
-                <MarketAuthoringPage kind="studio" />
-              </RequireAnyPermission>
-            )
-          },
-          {
-            path: marketWorkflowEditorPath,
-            element: (
-              <RequireAnyPermission perms={['workflow.author', 'agent.manage']}>
-                <MarketAuthoringPage kind="workflow" />
-              </RequireAnyPermission>
-            )
-          },
-          { path: '/market/agents/launch', element: <AgentLaunchPage /> },
-          { path: '/aaas', element: <LegacyAaasRedirect /> },
-          { path: '/aaas/launch', element: <LegacyAaasLaunchRedirect /> },
-          { path: '/workspace', element: <AgentWorkspacePage /> },
-          { path: '/maas', element: <Navigate to={marketModelsPath} replace /> },
-          { path: '/maas/coding-agent', element: <CodingAgentPage /> },
-          { path: '/plugins', element: <Navigate to={marketPluginsPath} replace /> },
-          { path: '/skills', element: <Navigate to={marketSkillsPath} replace /> },
-          { path: '/knowledge', element: <KnowledgeHubPage /> },
-          { path: '/memory', element: <Navigate to="/memory/personal" replace /> },
-          {
-            path: '/memory/personal',
-            element: <MemoryWorkbenchPage />
-          },
-          {
-            path: '/memory/team',
-            element: <Navigate to="/memory/personal" replace />
-          },
-          {
-            path: '/memory/global',
-            element: <Navigate to="/memory/personal" replace />
-          },
-          { path: '/asset-conversion', element: <AssetConversionPage /> },
-          { path: '/asset-conversion/create', element: <AssetConversionPage /> },
-          { path: '/notifications', element: <NotificationsPage /> },
-          { path: '/settings', element: <SettingsPage /> }
-        ]
-      }
+      { index: true, element: <SessionPage /> },
+      { path: ':sessionId', element: <SessionPage /> }
     ]
+  },
+  { path: '/matters', element: <MattersPage /> },
+  { path: '/matter', element: <MatterPage /> },
+  { path: '/automations', element: <AutomationPage /> },
+  { path: '/automations/new', element: <AutomationPage /> },
+  { path: '/automations/edit', element: <AutomationPage /> },
+  { path: '/automations/create/*', element: <LegacyAutomationConversationRedirect /> },
+  { path: '/market', element: <MarketPage /> },
+  { path: '/market/agents', element: <MarketPage /> },
+  { path: marketModelsPath, element: <MarketPage /> },
+  { path: '/market/skills', element: <MarketPage /> },
+  { path: marketWorkflowsPath, element: <MarketPage /> },
+  { path: marketPluginsPath, element: <MarketPage /> },
+  { path: marketPluginDetailPath, element: <MarketPluginDetailPage /> },
+  { path: marketSkillDetailPath, element: <MarketSkillDetailPage /> },
+  {
+    path: marketAgentEditorPath,
+    element: (
+      <RequireAnyPermission perms={['agent.manage']}>
+        <MarketAuthoringPage kind="studio" />
+      </RequireAnyPermission>
+    )
+  },
+  {
+    path: marketWorkflowEditorPath,
+    element: (
+      <RequireAnyPermission perms={['workflow.author', 'agent.manage']}>
+        <MarketAuthoringPage kind="workflow" />
+      </RequireAnyPermission>
+    )
+  },
+  { path: '/market/agents/launch', element: <LegacyAgentLaunchRedirect /> },
+  { path: '/market/agents/launch/:agentId', element: <LegacyAgentLaunchRedirect /> },
+  { path: '/aaas', element: <LegacyAaasRedirect /> },
+  { path: '/aaas/launch', element: <LegacyAgentLaunchRedirect /> },
+  { path: '/workspace', element: <AgentWorkspacePage /> },
+  { path: '/maas', element: <Navigate to={marketModelsPath} replace /> },
+  { path: '/maas/coding-agent', element: <CodingAgentPage /> },
+  { path: '/plugins', element: <Navigate to={marketPluginsPath} replace /> },
+  { path: '/skills', element: <Navigate to={marketSkillsPath} replace /> },
+  { path: '/knowledge', element: <KnowledgeHubPage /> },
+  { path: '/files', element: <FilesPage /> },
+  { path: '/memory', element: <Navigate to="/memory/personal" replace /> },
+  {
+    path: '/memory/personal',
+    element: <MemoryWorkbenchPage />
+  },
+  {
+    path: '/memory/team',
+    element: <Navigate to="/memory/personal" replace />
+  },
+  {
+    path: '/memory/global',
+    element: <Navigate to="/memory/personal" replace />
+  },
+  { path: '/asset-conversion', element: <AssetConversionPage /> },
+  { path: '/asset-conversion/create', element: <AssetConversionPage /> },
+  { path: '/notifications', element: <NotificationsPage /> },
+  { path: '/settings', element: <SettingsPage /> }
+];
+
+// Historical /?cid and /agent translate to the same neutral Session entry.
+// The desktop itself is mounted by DesktopWorkspace, outside these routes.
+// “更多”（全部应用与资源）是一个普通桌面应用窗口（2026-09-30 设计方案 §2）。
+const applicationsWindowRoute: RouteObject = {
+  path: '/applications',
+  element: <ApplicationsWindow />
+};
+const windowRoutes: RouteObject[] = [
+  applicationsWindowRoute,
+  {
+    element: <AppLayout />,
+    children: applicationRoutes.map((route) =>
+      route.path === '/' ? { ...route, element: <LegacySessionRedirect /> } : route
+    )
   }
-]);
+];
+
+/**
+ * 迁移期展示模式（设计方案 §8.3）：桌面宿主模式下，平台管理 / 控制台 /
+ * 个人中心作为桌面窗口由 DesktopWorkspace 挂载（managementWindowRoutes）；
+ * classic 模式保留旧管理站与个人中心整页外壳。切换偏好后由设置入口整页
+ * 刷新，路由表在模块初始化时读取一次。
+ */
+export function buildRouterRoutes(managementHost: boolean, uxReview = false): RouteObject[] {
+  managementHost = managementHost || uxReview;
+  return [
+    {
+      element: <App />,
+      errorElement: <RouteErrorBoundary />,
+      children: [
+        { path: '/login', element: <LoginPage /> },
+        { path: '/login/continue', element: <LoginTransitionPage /> },
+        { path: '/auth/processing', element: <AuthProcessingPage /> },
+        { path: '/auth/callback', element: <AuthProcessingPage /> },
+        { path: '/auth/callback/:provider', element: <AuthProcessingPage /> },
+        { path: '/admin/*', element: <LegacyManagementSurfaceRedirect /> },
+        { path: '/platform/*', element: <LegacyManagementSurfaceRedirect /> },
+        ...(managementHost
+          ? []
+          : [
+              {
+                handle: { surface: 'management' },
+                element: (
+                  <BrandingProvider app="admin">
+                    <AdminApp />
+                  </BrandingProvider>
+                ),
+                children: adminRouteChildren
+              },
+              {
+                handle: { surface: 'profile' },
+                element: <ProfileLayout />,
+                children: [
+                  { path: '/profile', element: <ProfilePage /> },
+                  { path: '/profile/token', element: <ProfilePage /> },
+                  { path: '/profile/billing', element: <ProfilePage /> },
+                  { path: '/profile/model-access', element: <ProfilePage /> },
+                  { path: '/profile/api-keys', element: <ProfilePage /> }
+                ]
+              }
+            ]),
+        {
+          path: '/profile/models',
+          element: <Navigate to="/profile" replace />
+        },
+        {
+          path: '/profile/channels',
+          element: <Navigate to="/settings?section=channels" replace />
+        },
+        {
+          path: '/profile/security',
+          element: <Navigate to="/settings?section=account" replace />
+        },
+        {
+          path: '/profile/notifications',
+          element: <Navigate to="/notifications" replace />
+        },
+        {
+          handle: { surface: 'app' },
+          element: (
+            <DesktopWorkspace
+              uxReview={uxReview}
+              routes={managementHost ? [...windowRoutes, ...managementWindowRoutes] : windowRoutes}
+            />
+          ),
+          // 桌面宿主模式下管理端路径也归 DesktopWorkspace 匹配：子路由仅参与
+          // URL 匹配（DesktopWorkspace 不渲染 Outlet），窗口内容一律由窗口内
+          // useRoutes 按 routes prop 渲染，守卫与页面在窗口内生效。
+          children: managementHost
+            ? [...applicationRoutes, applicationsWindowRoute, ...managementWindowRoutes]
+            : [...applicationRoutes, applicationsWindowRoute]
+        }
+      ]
+    }
+  ];
+}
+
+const reviewBasename = uxReviewBasename(window.location.pathname, import.meta.env.DEV);
+export const router = createBrowserRouter(
+  buildRouterRoutes(readManagementSurfaceMode() === 'desktop', Boolean(reviewBasename)),
+  { basename: reviewBasename }
+);
 
 function LegacyAutomationConversationRedirect() {
   const { '*': routeSuffix } = useParams<'*'>();
@@ -200,8 +271,27 @@ function LegacyManagementSurfaceRedirect() {
   return null;
 }
 
-function LegacyAaasLaunchRedirect() {
+function LegacyAgentLaunchRedirect() {
   const [params] = useSearchParams();
-  const agentId = params.get('id')?.trim() ?? '';
-  return <Navigate to={agentLaunchPath(agentId)} replace />;
+  const { agentId: routeId } = useParams<'agentId'>();
+  const agentId = params.get('id')?.trim() || routeId?.trim() || '';
+  const signedIn = useSignedIn();
+  const agents = useAaasAgents(undefined, { enabled: signedIn && Boolean(agentId) });
+  if (!agentId) return <Navigate to={marketAgentsPath} replace />;
+  if (!signedIn) return <Navigate to="/" replace />;
+  if (agents.isLoading) return null;
+  const agent = agents.data?.find((item) => item.id === agentId || item.tenantAgentId === agentId);
+  if (!agent) return <Navigate to={marketAgentsPath} replace />;
+  return (
+    <Navigate
+      to="/session"
+      replace
+      state={agentMentionNavigationState({
+        id: agent.id,
+        name: agent.name,
+        subtitle: agent.subtitle,
+        avatarUrl: agent.avatarUrl
+      })}
+    />
+  );
 }

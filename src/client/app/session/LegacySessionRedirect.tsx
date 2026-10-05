@@ -1,0 +1,53 @@
+/** Read-only translation of old URLs. Opening a link never submits a message. */
+import { useEffect, useState } from 'react';
+import { Navigate, useLocation } from 'react-router-dom';
+import { apiGet } from '@tlaic/shared/api';
+import { useSignedIn } from '../guestAccess';
+
+export default function LegacySessionRedirect() {
+  const location = useLocation();
+  const signedIn = useSignedIn();
+  const query = new URLSearchParams(location.search);
+  const sourceId = query.get('cid')?.trim();
+  const [resolved, setResolved] = useState<{
+    sourceId: string;
+    sessionId?: string;
+    error?: string;
+  }>();
+  useEffect(() => {
+    if (!sourceId || !signedIn) return;
+    let active = true;
+    void apiGet<{ sessionId: string }>(
+      `/api/v1/session-aliases/collaboration/${encodeURIComponent(sourceId)}`
+    )
+      .then((result) => {
+        if (active) setResolved({ sourceId, sessionId: result.sessionId });
+      })
+      .catch(() => {
+        if (active) setResolved({ sourceId, error: '此历史会话尚未迁移或当前无权访问。' });
+      });
+    return () => {
+      active = false;
+    };
+  }, [sourceId, signedIn]);
+  if (sourceId) {
+    if (!signedIn) return <Navigate to="/session" replace />;
+    if (resolved?.sourceId !== sourceId) return <p role="status">正在打开会话…</p>;
+    if (resolved.sessionId)
+      return <Navigate to={`/session/${encodeURIComponent(resolved.sessionId)}`} replace />;
+    return <p role="alert">{resolved.error}</p>;
+  }
+  const state = location.state && typeof location.state === 'object' ? location.state : {};
+  const agentId = query.get('id')?.trim();
+  return (
+    <Navigate
+      to="/session"
+      replace
+      state={{
+        ...state,
+        ...(agentId ? { mentionAgent: { id: agentId, name: '所选智能体' } } : {}),
+        ...(query.get('prompt') ? { launchPrompt: query.get('prompt') } : {})
+      }}
+    />
+  );
+}

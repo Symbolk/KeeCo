@@ -37,8 +37,7 @@ import {
   type ExactOfferRef
 } from '../api';
 import { queryKeys } from '../hooks';
-import { CommunityProductCard } from './CommunityVisual';
-import { catalogItemToDisplay } from './display';
+import { CatalogItem } from '../ui/CatalogItem';
 import { PluginStatus, pluginCategoryName } from './PluginVisual';
 import { PluginContractFilter, pluginContractSearchText } from './PluginContractFilter';
 import './pluginCatalogSurface.css';
@@ -346,30 +345,40 @@ function CategoryTagFilter({
 
 function PluginCard({ item, onDetail }: { item: PluginCatalogItem; onDetail: () => void }) {
   return (
-    <article className={`plugin-catalog-card source-${item.source} lk-plugin`}>
-      <CommunityProductCard
-        document={catalogItemToDisplay(item)}
-        ariaLabel={`查看插件 ${friendlyName(item)}`}
-        onOpen={onDetail}
-      />
-      <footer>
-        <AvailabilityStatus
-          status={item.availability?.status}
-          reasonCode={item.availability?.reasonCode}
-        />
-        <Button
-          type="text"
-          aria-label="查看详情"
-          title={`查看 ${friendlyName(item)}`}
-          onClick={(event) => {
-            event.stopPropagation();
-            onDetail();
-          }}
-        >
-          <ArrowRight size={16} aria-hidden />
-        </Button>
-      </footer>
-    </article>
+    <CatalogItem
+      className={`plugin-catalog-card source-${item.source}`}
+      item={{
+        title: friendlyName(item),
+        description: friendlySummary(item),
+        icon: item.display.icon ? <img src={item.display.icon} alt="" /> : <LayoutGrid size={21} />,
+        source: item.display.providerName || 'KeeCo',
+        tags: item.display.abilities ?? [],
+        status:
+          item.availability?.status === 'available'
+            ? '可用'
+            : item.availability?.status === 'degraded'
+              ? '受限'
+              : undefined,
+        meta: item.display.labels?.['plugin.release'] ?? undefined
+      }}
+      onOpen={onDetail}
+      actions={
+        <>
+          <AvailabilityStatus
+            status={item.availability?.status}
+            reasonCode={item.availability?.reasonCode}
+          />
+          <Button
+            type="text"
+            aria-label="查看详情"
+            title={`查看 ${friendlyName(item)}`}
+            onClick={onDetail}
+          >
+            <ArrowRight size={16} aria-hidden />
+          </Button>
+        </>
+      }
+    />
   );
 }
 

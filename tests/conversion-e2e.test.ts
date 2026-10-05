@@ -1,3 +1,4 @@
+import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
@@ -41,6 +42,11 @@ import {
   type ConversionServiceDeps
 } from '@keeco/conversion';
 import { InMemoryMatterStore } from './matter-fakes.js';
+import {
+  createCollaborationCanceller,
+  createCollaborationReceiptObserver,
+  createCollaborationStarter
+} from './helpers/conversion-collaboration-fixture.js';
 import { registerConversionRoutes } from '../apps/api/src/conversion.js';
 
 /**
@@ -51,6 +57,12 @@ import { registerConversionRoutes } from '../apps/api/src/conversion.js';
  * the agent-runtime ledger. Nothing here stubs a domain authority; the model
  * client is the sanctioned test adapter and conversion never completes from
  * it (completion requires the real draft write-back via the real catalogs).
+ *
+ * US11 slice (c): the collaboration construction adapters left the package
+ * (production binds no starter — the aggregate is retired), so this suite
+ * binds them from the transitional fixture over the SAME real
+ * CollaborationService, keeping the construction lane provable until a
+ * unified-Session starter exists.
  */
 
 const TENANT = 'tenant-1';
@@ -166,7 +178,7 @@ async function makeStack(over: Partial<ConversionServiceDeps> = {}): Promise<Sta
     requiredSuites: ['suite-smoke'],
     actor: 'author-1'
   });
-  const { revision } = await lifecycle.recordDecision({
+  const { revision } = await recordApprovalFixture(agentPlatform, lifecycle, {
     tenantId: TENANT,
     candidateId: candidate.id,
     outcome: 'approved',
@@ -238,10 +250,14 @@ async function makeStack(over: Partial<ConversionServiceDeps> = {}): Promise<Sta
       constructionAgentId: agent.id,
       agentPlatform,
       skills,
-      collaboration,
       nativeSkillGenerator: async (job: ConversionJob) =>
         `# ${job.prompt.split('\n')[0] ?? '技能'}\n\n## 适用\n来自转化任务 ${job.id}`
     }),
+    // The retired construction lane, bound from the transitional fixture over
+    // the real collaboration service (slice (c): no production binding).
+    collaboration: createCollaborationStarter(collaboration),
+    canceller: createCollaborationCanceller(collaboration),
+    receipts: createCollaborationReceiptObserver(collaboration),
     now: () => NOW,
     newId: () => makeId('job'),
     ...over
@@ -316,7 +332,7 @@ describe('E2E: agent conversion through the real collaboration and catalog', () 
     const job = created.json();
     expect(job.status).toBe('waiting_product');
     expect(job.agentId).toBe(stack.constructionAgentId);
-    expect(job.grantId).toMatch(/^ins_/);
+    expect(job.grantId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
 
     // The real collaboration now has a purpose-conversion run with an inner id.
     const run = await stack.collaboration.getOuterRun(job.runId);
@@ -349,7 +365,7 @@ describe('E2E: agent conversion through the real collaboration and catalog', () 
       job.id
     );
     expect(completed.status).toBe('completed');
-    expect(completed.productId).toMatch(/^agt_/);
+    expect(completed.productId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect(completed.productRevision).toBe('draft:1');
     expect(completed.writeReceipt.operationId).toBe(`conversion-write:${job.id}`);
     expect(completed.writeReceipt.idempotencyKey).toBe(`conversion:${job.id}`);
@@ -567,12 +583,33 @@ describe('E2E: sources, native skill build and experience', () => {
     expect(completed.status).toBe('completed');
     const skill = await stack.skills.getSkill(TENANT, { key: conversionSkillKey(job.id) });
     expect(skill.name).toBe('沉淀报销审批技能');
-    const draft = await stack.skills.getDraft(TENANT, skill.id);
+    const draft = await stack.skills.getDraft(TENANT, skill.id, stack.users.user);
     expect(draft).not.toBeNull();
     expect(draft!.sourceRef).toBe(`conversion:${job.id}`);
     expect(draft!.content).toContain('沉淀报销审批技能');
     expect(completed.writeReceipt.idempotencyKey).toBe(conversionSkillKey(job.id));
     expect(completed.writeReceipt.definitionDigest).toBe(draft!.contentDigest);
+    // A second author's material must never replace the task owner's binding.
+    const writer = createCatalogProductWriter({
+      agentPlatform: new InMemoryAgentPlatformStore(),
+      skills: stack.skills
+    });
+    await stack.skills.putDraft({
+      ...draft!,
+      ownerUserId: stack.users.admin,
+      content: '# foreign draft'
+    });
+    expect((await writer.lookupBound(TENANT, stack.users.user, completed))?.definitionDigest).toBe(
+      draft!.contentDigest
+    );
+    await expect(writer.lookupBound(TENANT, stack.users.admin, completed)).rejects.toMatchObject({
+      code: 'conversion_product_unavailable'
+    });
+    await expect(
+      writer.lookupBound('foreign-tenant', stack.users.user, completed)
+    ).rejects.toMatchObject({ code: 'conversion_product_unavailable' });
+    await stack.skills.discardDraft(TENANT, skill.id, stack.users.user);
+    expect(await writer.lookupBound(TENANT, stack.users.user, completed)).toBeNull();
   });
 
   it('resolves a real matter experience snapshot and completes an experience job', async () => {

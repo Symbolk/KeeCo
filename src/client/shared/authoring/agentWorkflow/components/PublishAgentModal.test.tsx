@@ -30,7 +30,10 @@ beforeAll(() => {
 
 afterEach(cleanup);
 
-function renderModal(onPublish = vi.fn().mockResolvedValue(undefined)) {
+function renderModal(
+  onPublish = vi.fn().mockResolvedValue(undefined),
+  onUsePublished?: (releaseId: string) => Promise<void>
+) {
   render(
     <AntApp>
       <PublishAgentModal
@@ -40,6 +43,7 @@ function renderModal(onPublish = vi.fn().mockResolvedValue(undefined)) {
         sandboxEnabled
         onClose={vi.fn()}
         onPublish={onPublish}
+        onUsePublished={onUsePublished}
       />
     </AntApp>
   );
@@ -47,6 +51,22 @@ function renderModal(onPublish = vi.fn().mockResolvedValue(undefined)) {
 }
 
 describe('PublishAgentModal', () => {
+  it('opens only the actually published version on explicit use and allows retry without republishing', async () => {
+    const use = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValue(undefined);
+    const publish = renderModal(vi.fn().mockResolvedValue({ id: 'published-release' }), use);
+    expect(screen.queryByRole('button', { name: '用于会话' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
+    fireEvent.click(await screen.findByRole('button', { name: '用于会话' }));
+    expect(await screen.findByText('版本已发布，但暂时无法用于会话，请重试。')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '用于会话' }));
+    await waitFor(() => expect(use).toHaveBeenCalledTimes(2));
+    expect(use).toHaveBeenLastCalledWith('published-release');
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the workbench publish action focused on the current agent', async () => {
     const onPublish = renderModal();
 

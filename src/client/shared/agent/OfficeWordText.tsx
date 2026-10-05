@@ -4,6 +4,31 @@ import type { DocxBlock } from '../api/office';
 export type WordTextRange = { start: number; count: number };
 type TextFormat = NonNullable<DocxBlock['format']>;
 
+/** The editor uses stable block IDs internally, but readers locate a
+ * paragraph by its position in the inspected document. */
+export function wordParagraphLabel(blockId: string, blocks: readonly DocxBlock[]): string {
+  const index = blocks
+    .filter((block) => block.type === 'paragraph')
+    .findIndex((block) => block.blockId === blockId);
+  return index < 0 ? '段落' : `第 ${index + 1} 段`;
+}
+
+const EAST_ASIAN_FONT_FALLBACKS: Record<string, string[]> = {
+  宋体: ['Songti SC', 'SimSun'],
+  黑体: ['Heiti SC', 'SimHei'],
+  楷体: ['Kaiti SC', 'KaiTi'],
+  仿宋: ['FangSong', 'STFangsong'],
+  微软雅黑: ['Microsoft YaHei', 'PingFang SC']
+};
+
+export function wordFontFamily(format: TextFormat): string {
+  const latin = format.fontLatin ? [format.fontLatin] : ['Calibri', 'Arial'];
+  const eastAsian = format.fontEa
+    ? (EAST_ASIAN_FONT_FALLBACKS[format.fontEa] ?? [format.fontEa])
+    : ['Songti SC', 'SimSun'];
+  return [...latin, ...eastAsian].map((font) => JSON.stringify(font)).join(', ') + ', serif';
+}
+
 export function wordSelectionFormat(
   block: DocxBlock,
   selection: WordTextRange,
@@ -36,7 +61,7 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
     textDecoration:
       format.underline === undefined ? undefined : format.underline ? 'underline' : 'none',
     color: format.textColor,
-    fontFamily: [format.fontEa, format.fontLatin].filter(Boolean).join(', ') || undefined
+    fontFamily: wordFontFamily(format)
   };
 }
 
@@ -84,6 +109,7 @@ function restoreRange(element: HTMLElement, selected: WordTextRange) {
 /** Editable text uses DOM text nodes only. Imported HTML is never persisted. */
 export function OfficeWordText({
   block,
+  label,
   value,
   className,
   style,
@@ -91,9 +117,12 @@ export function OfficeWordText({
   onFocus,
   onChange,
   onRange,
+  onNavigate,
+  onSplit,
   runChanges = []
 }: {
   block: DocxBlock;
+  label: string;
   value: string;
   className: string;
   style: CSSProperties;
@@ -101,6 +130,8 @@ export function OfficeWordText({
   onFocus: () => void;
   onChange: (value: string) => void;
   onRange: (range: WordTextRange) => void;
+  onNavigate?: (direction: 'previous' | 'next') => boolean;
+  onSplit?: (range: WordTextRange, text: string) => boolean;
   runChanges?: Array<TextFormat & Partial<WordTextRange>>;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -186,7 +217,7 @@ export function OfficeWordText({
       ref={ref}
       role="textbox"
       aria-multiline="true"
-      aria-label={`编辑段落 ${block.blockId}`}
+      aria-label={`编辑${label}`}
       aria-disabled={disabled}
       contentEditable={disabled ? false : 'plaintext-only'}
       suppressContentEditableWarning
@@ -198,8 +229,31 @@ export function OfficeWordText({
       onMouseUp={reportRange}
       onKeyUp={reportRange}
       onKeyDown={(event) => {
+        if (
+          !event.nativeEvent.isComposing &&
+          ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)
+        ) {
+          const selected = ref.current && textRange(ref.current);
+          const length = [...(ref.current?.textContent ?? '')].length;
+          if (selected?.count === 0) {
+            const previous = ['ArrowLeft', 'ArrowUp'].includes(event.key) && selected.start === 0;
+            const next =
+              ['ArrowRight', 'ArrowDown'].includes(event.key) && selected.start === length;
+            if ((previous && onNavigate?.('previous')) || (next && onNavigate?.('next'))) {
+              event.preventDefault();
+              return;
+            }
+          }
+        }
         if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
           event.preventDefault();
+          if (event.shiftKey) {
+            insertText('\n');
+            return;
+          }
+          const element = ref.current;
+          const selected = element && textRange(element);
+          if (element && selected && onSplit?.(selected, element.textContent ?? '')) return;
           insertText('\n');
         }
       }}

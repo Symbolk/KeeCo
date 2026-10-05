@@ -42,6 +42,8 @@ export interface ChannelHostBinder {
 export interface ChannelHostRouteOptions {
   tokens: ChannelHostTokenResolver;
   inbound: InboundService;
+  /** Resolve active Cordis admission on each callback after plugin changes. */
+  resolveInbound?: () => InboundService | null;
   /** Null binder/limiter = the binding branch answers 503 unavailable. */
   binder: ChannelHostBinder | null;
   limiter: ChannelAdmissionLimiter | null;
@@ -98,7 +100,7 @@ export function registerChannelHostRoutes(
   app: FastifyInstance,
   options: ChannelHostRouteOptions
 ): void {
-  const { tokens, inbound, binder, limiter } = options;
+  const { tokens, binder, limiter } = options;
 
   void app.register(async (scope) => {
     const rawParser = (
@@ -211,6 +213,8 @@ export function registerChannelHostRoutes(
         return writeChannelHost(reply, 400, 'code', 'invalid_request');
       let receipt: InboundReceipt;
       try {
+        const inbound = options.resolveInbound ? options.resolveInbound() : options.inbound;
+        if (inbound === null) return writeChannelHost(reply, 503, 'code', 'unavailable');
         receipt = await inbound.admitChannel(claims.tenantId, rawMessage);
       } catch (error) {
         if (error instanceof ChannelError && error.code === 'channel_identity_unbound')

@@ -323,7 +323,9 @@ export function extractEmbeddedMessageReferences(content: string): ComposerMessa
       if (!isRecord(item) || typeof item.id !== 'string' || typeof item.content !== 'string') {
         return [];
       }
-      const role = item.role === 'assistant' ? 'assistant' : 'user';
+      // Original embedded references are immutable history; normalize only
+      // the display identity, without changing their stored text.
+      const role = item.role === 'agent' || item.role === 'assistant' ? 'agent' : 'user';
       return [
         {
           id: item.id,
@@ -331,8 +333,8 @@ export function extractEmbeddedMessageReferences(content: string): ComposerMessa
           author:
             typeof item.author === 'string' && item.author.trim()
               ? item.author
-              : role === 'assistant'
-                ? '助手'
+              : role === 'agent'
+                ? '智能体'
                 : '你',
           content: item.content
         }

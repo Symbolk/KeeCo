@@ -95,6 +95,38 @@ function rawUpgrade(port: number, path: string): Promise<{ statusLine: string; e
   });
 }
 
+function heldUpgrade(port: number, path: string): Promise<ReturnType<typeof connect>> {
+  return new Promise((resolve, reject) => {
+    const socket = connect(port, '127.0.0.1');
+    const fail = setTimeout(() => {
+      socket.destroy();
+      reject(new Error('upgrade timed out'));
+    }, 2000);
+    socket.once('error', (error) => {
+      clearTimeout(fail);
+      reject(error);
+    });
+    socket.once('data', (chunk: Buffer) => {
+      clearTimeout(fail);
+      if (!chunk.toString('utf8').startsWith('HTTP/1.1 101')) {
+        socket.destroy();
+        reject(new Error('upgrade refused'));
+        return;
+      }
+      resolve(socket);
+    });
+    socket.write(
+      `GET ${path} HTTP/1.1\r\n` +
+        'Host: 127.0.0.1\r\n' +
+        'Upgrade: websocket\r\n' +
+        'Connection: Upgrade\r\n' +
+        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n' +
+        'Sec-WebSocket-Version: 13\r\n' +
+        '\r\n'
+    );
+  });
+}
+
 describe('dev.ui configuration', () => {
   it('accepts an http upstream and rejects other shapes', () => {
     expect(
@@ -122,9 +154,10 @@ describe('single-port development proxy', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('x-upstream-marker')).toBe('vite-stand-in');
     expect(await response.text()).toBe('upstream:GET:/app/main.tsx');
-    expect(response.headers.get('content-security-policy') ?? '').not.toMatch(
-      /upgrade-insecure-requests/i
-    );
+    const csp = response.headers.get('content-security-policy') ?? '';
+    expect(csp).not.toMatch(/upgrade-insecure-requests/i);
+    expect(csp).toMatch(/script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'/);
+    expect(csp).not.toContain("'unsafe-eval'");
     expect(response.headers.get('strict-transport-security')).toBeNull();
   });
 
@@ -159,5 +192,28 @@ describe('single-port development proxy', () => {
     expect(forwarded.statusLine).toBe('HTTP/1.1 101 Switching Protocols');
     expect(forwarded.echo).toBe('ping-through-gateway');
     await expect(rawUpgrade(port, '/api/self/v1/collaboration-channel')).rejects.toThrow();
+  });
+
+  it('owns and closes a persistent Vite HMR bridge during application shutdown', async () => {
+    const { origin } = await fakeUpstream();
+    const app = await gateway(origin);
+    const port = (app.server.address() as { port: number }).port;
+    const socket = await heldUpgrade(port, '/__vite/hmr');
+    const socketClosed = new Promise<void>((resolve) => socket.once('close', () => resolve()));
+
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('application close timed out')), 2_000);
+      void app.close().then(
+        () => {
+          clearTimeout(timeout);
+          resolve();
+        },
+        (error: unknown) => {
+          clearTimeout(timeout);
+          reject(error);
+        }
+      );
+    });
+    await socketClosed;
   });
 });

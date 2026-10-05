@@ -611,7 +611,7 @@ describe('validator rejections (breaking proves the check is real)', () => {
         layer: {
           disposition: 'migrate' as const,
           status: 'fixture-verified' as const,
-          evidence: ['repo:AGENTS.md']
+          evidence: ['repo:package.json']
         },
         rationale: 'test'
       }
@@ -661,6 +661,10 @@ describe('validator rejections (breaking proves the check is real)', () => {
     const mini = makeMini();
     const base = mkdtempSync(path.join(tmpdir(), 'm01a-checkout-'));
     writeFileSync(path.join(base, 'AGENTS.md'), '# fake checkout\n');
+    // §20.4: checkout identity is structural (manifest + workspace dirs).
+    writeFileSync(path.join(base, 'package.json'), '{"name":"keeco"}\n');
+    mkdirSync(path.join(base, 'apps'), { recursive: true });
+    mkdirSync(path.join(base, 'packages'), { recursive: true });
     const escapeDir = path.join(base, 'escape');
     mkdirSync(escapeDir);
     writeFileSync(path.join(escapeDir, 'outside.txt'), 'outside\n');

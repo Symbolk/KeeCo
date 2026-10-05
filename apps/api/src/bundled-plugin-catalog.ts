@@ -1,0 +1,155 @@
+import type { LockedProfile } from '@keeco/plugins';
+
+/** Process-owned Cordis capabilities visible in the market. These entries are
+ * informational: installation and rollback remain owned by application
+ * composition, so a tenant cannot unload identity, budgets or the run loop. */
+export interface BundledPluginDocument {
+  schemaVersion: 'tlaic.plugin.display/v1';
+  product: {
+    sourceNamespace: 'bundled';
+    packageKey: string;
+    name: string;
+    summary: string;
+    publisher: 'KeeCo';
+    publisherOrigin: 'first-party';
+    distributionSource: 'bundled';
+    delivery: 'builtin-static';
+    sceneTags: string[];
+    contracts: string[];
+  };
+  release: null | {
+    sourceNamespace: 'bundled';
+    releaseId: string;
+    releaseDigest: string;
+    version: string;
+    protocol: 'builtin';
+    delivery: 'builtin-static';
+    compatibility: Record<string, never>;
+    permissionSummary: string[];
+    publishedAt: string;
+    catalogOnly: true;
+  };
+  context: {
+    kind: 'enterprise';
+    installation: 'installed' | 'not-installed';
+    health: 'available' | 'unavailable';
+  };
+  actions: [];
+}
+
+const definitions: readonly [key: string, name: string, summary: string, tags: string[]][] = [
+  ['foundation', 'Cordis 基础装配', '观察 Cordis 基础作用域的激活与释放。', ['运行', '装配']],
+  ['skills', '技能运行', 'Cordis 插件，装配技能发布、读取及授权服务。', ['技能', '智能体']],
+  [
+    'workflow-runs',
+    '工作流运行',
+    'Cordis 插件，在既有持久账本上驱动工作流图。',
+    ['工作流', '运行']
+  ],
+  ['monitor', '运行监测', '记录有界诊断事件并提供运行状态观察。', ['诊断', '运行']],
+  ['agent-context', '智能体上下文', '为智能体装配协作、记忆与执行上下文。', ['智能体', '上下文']],
+  ['identity', '账户身份', '维护登录账户与会话身份。', ['身份', '账户']],
+  ['team-spaces', '团队空间', '提供团队空间成员关系与资源范围。', ['身份', '团队']],
+  ['document', 'Document', '保存文档版本、提案与可核对的修改回执。', ['文档', '协作']],
+  ['office', 'Office', '在 Document 中创建、检查和修改 Office 文件。', ['文档', 'Office']],
+  ['channel-registry', '渠道注册', '管理渠道适配器的注册、替换与撤销。', ['渠道', '连接']],
+  ['feishu-channel', '飞书渠道', '接收并发送已授权的飞书消息。', ['渠道', '飞书']],
+  ['wecom-channel', '企业微信渠道', '接收并发送已授权的企业微信消息。', ['渠道', '企业微信']],
+  ['wechat-channel', '微信渠道', '提供已配置微信公众号的消息适配。', ['渠道', '微信']],
+  ['dingtalk-channel', '钉钉渠道', '发送已授权的钉钉消息。', ['渠道', '钉钉']],
+  ['telegram-channel', 'Telegram 渠道', '提供已配置的 Telegram 消息适配。', ['渠道', 'Telegram']],
+  ['channels', '渠道运行', '承载渠道入口、发送与持久恢复扫描。', ['渠道', '运行']],
+  ['budget', '预算与用量', '管理执行限流及模型和非模型用量记账。', ['预算', '用量']],
+  ['native-tools', '原生工具', '向智能体提供受信的协作工具。', ['工具', '智能体']],
+  ['execution-binding', '执行绑定', '解析执行时的资源与插件绑定。', ['智能体', '执行']],
+  ['agent-driver', '智能体驱动', '提供受信的模型调用与执行驱动。', ['智能体', '执行']],
+  ['agent-loop', 'Agent Loop', '驱动持久 Run、调用与失败恢复。', ['智能体', '执行']],
+  ['memory', 'KeeCoMem', '为协作与智能体提供持久记忆。', ['记忆', '协作']],
+  ['memory-workbench', '记忆工作台', '管理记忆内容与记忆扩展。', ['记忆', '工作台']],
+  ['automation', '自动任务', '安排定时任务并从持久账本恢复执行。', ['自动化', '定时']],
+  ['tags', '标签服务', '维护能力目录与模型使用的标签。', ['目录', '标签']],
+  ['websearch', '联网检索', '按租户策略调用已配置的检索与网页读取服务。', ['检索', '工具']],
+  ['conversion', '能力转化', '把协作经验转化为可审核的能力候选。', ['协作', '能力']],
+  ['governed-keys', '受管网关密钥', '管理服务账户使用的受管模型网关密钥。', ['身份', '模型']],
+  ['a2a', 'A2A 协议', '为已发布智能体提供授权的 A2A 入口。', ['协议', '智能体']]
+];
+
+const keyByEntryId: Readonly<Record<string, string>> = {
+  'keeco-account-identity': 'identity',
+  'keeco-agent-runs': 'agent-loop',
+  'keeco-channel-feishu': 'feishu-channel',
+  'keeco-channel-wecom': 'wecom-channel',
+  'keeco-channel-wechat': 'wechat-channel',
+  'keeco-channel-dingtalk': 'dingtalk-channel',
+  'keeco-channel-telegram': 'telegram-channel',
+  'keeco-execution-binding': 'execution-binding',
+  'keeco-gateway-governed-keys': 'governed-keys',
+  'keeco-native-agent-tools': 'native-tools',
+  'keeco-protocol-a2a': 'a2a',
+  KeeCoMem: 'memory',
+  'KeeCoMem.workbench': 'memory-workbench'
+};
+
+/** Every row comes from the running Loader profile; metadata cannot invent installation state. */
+export function bundledPluginCatalog(
+  rows: readonly { id: string; name: string; active: boolean }[],
+  unavailableKeys: ReadonlySet<string> = new Set(),
+  published: { profile: LockedProfile; createdAt: string; ready: boolean } | null = null
+): BundledPluginDocument[] {
+  const metadata = new Map(
+    definitions.map(([key, name, summary, tags]) => [key, { name, summary, tags }])
+  );
+  const seen = new Set<string>();
+  const apiEntries = new Set(published?.profile.deployment?.apiEntryIds ?? []);
+  const pins = new Map(published?.profile.artifacts.map((pin) => [pin.name, pin]) ?? []);
+  return rows.map((row) => {
+    const key = keyByEntryId[row.id] ?? row.id.replace(/^keeco-/, '');
+    if (seen.has(key)) throw new Error(`Duplicate market projection for ${key}`);
+    seen.add(key);
+    const display = metadata.get(key) ?? {
+      name: row.name,
+      summary: 'KeeCo 内置 Cordis 能力。',
+      tags: ['内置', '能力']
+    };
+    const pin = row.active && apiEntries.has(row.id) ? pins.get(row.name) : undefined;
+    return {
+      schemaVersion: 'tlaic.plugin.display/v1',
+      product: {
+        sourceNamespace: 'bundled',
+        packageKey: key,
+        name: display.name,
+        summary: display.summary,
+        publisher: 'KeeCo',
+        publisherOrigin: 'first-party',
+        distributionSource: 'bundled',
+        delivery: 'builtin-static',
+        sceneTags: display.tags,
+        contracts: ['cordis.service']
+      },
+      release:
+        pin && published
+          ? {
+              sourceNamespace: 'bundled',
+              releaseId: published.profile.publicationId,
+              releaseDigest: pin.digest,
+              version: pin.version,
+              protocol: 'builtin',
+              delivery: 'builtin-static',
+              compatibility: {},
+              permissionSummary: [],
+              publishedAt: published.createdAt,
+              catalogOnly: true
+            }
+          : null,
+      context: {
+        kind: 'enterprise',
+        installation: row.active ? 'installed' : 'not-installed',
+        health:
+          row.active && !unavailableKeys.has(key) && (published?.ready ?? true)
+            ? 'available'
+            : 'unavailable'
+      },
+      actions: []
+    };
+  });
+}

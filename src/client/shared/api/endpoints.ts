@@ -117,6 +117,7 @@ import type {
   MemberImportResult,
   MembersGovernanceView,
   MeResponse,
+  AccountContextsResponse,
   MonthlyQuota,
   ObservabilityAlertActionRequest,
   NotificationChannelType,
@@ -219,8 +220,6 @@ import type {
   ProtocolRouteGraphVerifyResult,
   SelfMaasCatalogView,
   SelfMaasProviderView,
-  SetAgentFavoriteRequest,
-  SetAgentFavoriteResult,
   SuspendTenantRequest,
   TableQueryParams,
   TeamGovernanceNode,
@@ -233,6 +232,7 @@ import type {
   TenantGovernanceConfig,
   TenantQuota,
   TenantSkillView,
+  StandardPackageSkillView,
   CreateTenantSkillRequest,
   CreateTenantSkillRevisionRequest,
   RevokeTenantSkillRevisionRequest,
@@ -361,6 +361,8 @@ export const authApi = {
   /** Session identity used by login processing and bootstrap. */
   me: (options?: { tolerate401?: boolean; clientApp?: ClientApp }) => authApi.meCenter(options),
   meTenant: () => apiQuery<MeResponse>('/api/v1/me'),
+  workContexts: () =>
+    apiQuery<AccountContextsResponse>('/api/v1/account/contexts', { tolerate401: true }),
   selfProfile: () => apiQuery<MeResponse>('/api/self/v1/profile')
 };
 
@@ -457,20 +459,8 @@ export const agentCenterApi = {
     apiQuery<ListResponse<AaasAgentView>>('/api/self/v1/agent-center/agents', {
       query: asQuery(params)
     }),
-  listMineAgents: (params?: { search?: string }) =>
-    apiQuery<ListResponse<AaasAgentView>>('/api/self/v1/agent-center/agents/mine', {
-      query: asQuery(params)
-    }),
-  listDiscoverAgents: (params?: { search?: string }) =>
-    apiQuery<ListResponse<AaasAgentView>>('/api/self/v1/agent-center/agents/discover', {
-      query: asQuery(params)
-    }),
   launch: (id: string) =>
     apiCommand<AgentLaunchResult>('/api/self/v1/agent-center/agents/launch', undefined, {
-      query: { id: id }
-    }),
-  setFavorite: (id: string, body: SetAgentFavoriteRequest) =>
-    apiUpdate<SetAgentFavoriteResult>('/api/self/v1/agent-center/agents/favorite/update', body, {
       query: { id: id }
     }),
   listTenantAgents: (params?: { search?: string }) =>
@@ -480,9 +470,6 @@ export const agentCenterApi = {
 };
 
 export const aaasApi = {
-  listAgents: (params?: { search?: string }) => agentCenterApi.listSelfAgents(params),
-  listMineAgents: (params?: { search?: string }) => agentCenterApi.listMineAgents(params),
-  listDiscoverAgents: (params?: { search?: string }) => agentCenterApi.listDiscoverAgents(params),
   createRequest: (body: CreateAaasAgentRequest) =>
     apiCommand<AaasAgentRequestView>('/api/self/v1/aaas/requests', body)
 };
@@ -578,6 +565,8 @@ export const tenantSkillsApi = {
 
 export const selfSkillsApi = {
   listSkills: () => apiQuery<ListResponse<TenantSkillView>>('/api/self/v1/skill'),
+  listStandardPackageSkills: () =>
+    apiQuery<ListResponse<StandardPackageSkillView>>('/api/v1/skill/standard-packages'),
   getSkill: (id: string) =>
     apiQuery<TenantSkillView>('/api/self/v1/skill/detail', {
       query: { id }
@@ -956,17 +945,44 @@ export const selfModelsApi = {
       throw error;
     }
   },
-  /** Agent/Workflow studio picker: skips prices and protocol-route enrichment. */
-  listAuthoring: () =>
-    apiQuery<ListResponse<AuthorizedModelAuthoringView>>('/api/self/v1/models', {
-      query: { view: 'authoring' }
-    }),
+  /** Agent/Workflow studio picker: include authorized shared execution models. */
+  listAuthoring: async () => {
+    const response = await apiQuery<
+      ListResponse<
+        Omit<AuthorizedModelAuthoringView, 'modelCatalogId' | 'providerName'> & {
+          id?: string;
+          modelCatalogId?: string;
+          providerName?: string;
+        }
+      >
+    >('/api/self/v1/models', {
+      query: { view: 'execution' }
+    });
+    return {
+      ...response,
+      data: response.data.flatMap((model) => {
+        const modelCatalogId = model.modelCatalogId || model.id;
+        return modelCatalogId
+          ? [{ ...model, modelCatalogId, providerName: model.providerName ?? '' }]
+          : [];
+      })
+    } satisfies ListResponse<AuthorizedModelAuthoringView>;
+  },
   get: (modelId: string) =>
     apiQuery<AuthorizedModel>('/api/self/v1/models/detail', { query: { modelId: modelId } }),
   listRevisions: (modelId: string) =>
     apiQuery<ListResponse<AuthorizedModelRevisionView>>('/api/self/v1/models/revisions', {
       query: { modelId: modelId }
     }),
+  capturePublicationRevision: (modelCatalogId: string) =>
+    apiCommand<{
+      modelId: string;
+      catalogId: string;
+      ingressProtocol: string;
+      revisionDigest: string;
+      routeRevisionDigest: string;
+      policyDigest: string;
+    }>(`/api/v1/models/${encodeURIComponent(modelCatalogId)}/publication-revisions`, {}),
   getProtocolRouteGraph: (modelId: string) =>
     apiQuery<ProtocolRouteGraph>('/api/self/v1/models/protocol-route-graph', {
       query: { modelId: modelId }
@@ -1073,9 +1089,10 @@ export const collaborationDefaultsApi = {
     apiUpdate<CollaborationDefaultsView>('/api/self/v1/collaboration-defaults/update', body)
 };
 
-export const collaborationPluginCatalogApi = {
-  get: () => apiQuery<CollaborationPluginCatalogView>('/api/runtime/v1/collaboration-plugins')
+export const sessionPluginCatalogApi = {
+  get: () => apiQuery<CollaborationPluginCatalogView>('/api/v1/session-plugins')
 };
+export const collaborationPluginCatalogApi = sessionPluginCatalogApi;
 
 // ---- Usage ----
 

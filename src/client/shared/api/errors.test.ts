@@ -1,3 +1,4 @@
+import { readErrorMessage } from './errors';
 import { describe, expect, it } from 'vitest';
 import { setupI18n } from '../i18n';
 import {
@@ -132,5 +133,21 @@ describe('localizedApiErrorMessage', () => {
     });
 
     expect(apiLoginAttempt(error)).toBeUndefined();
+  });
+});
+
+describe('structured API failure messages', () => {
+  it('shows the Session refusal message', () => {
+    expect(
+      readErrorMessage(
+        { error: { code: 'invalid_request', message: '提交内容不合法。' } },
+        'Bad Request'
+      )
+    ).toBe('提交内容不合法。');
+  });
+  it('shows the Fastify cause instead of the HTTP label', () => {
+    expect(
+      readErrorMessage({ error: 'Bad Request', message: 'Invalid request' }, 'Bad Request')
+    ).toBe('Invalid request');
   });
 });

@@ -1,4 +1,5 @@
-import type { AgentPluginView, TenantSkillView } from '@tlaic/shared/api';
+import type { AgentPluginView } from '@tlaic/shared/api';
+import { parseValueSchema } from '@tlaic/shared/agent-lifecycle';
 import type {
   WorkflowSpec,
   ConditionBranch,
@@ -31,7 +32,7 @@ export interface WorkflowPluginResource {
   projectId: string;
   name: string;
   description: string;
-  kind: 'plugin' | 'skill' | 'native';
+  kind: 'plugin' | 'native';
   operations: string[];
   revisionDigest: string;
   plugin?: {
@@ -173,15 +174,52 @@ export interface WorkflowStructuredJoinBinding {
 }
 
 export function buildWorkflowPluginResources(
-  plugins: readonly AgentPluginView[],
-  skills: readonly TenantSkillView[]
+  plugins: readonly AgentPluginView[]
 ): WorkflowPluginResource[] {
-  return [...packagePluginResources(plugins), ...skillPluginResources(skills)].sort(
-    (left, right) => {
-      if (left.kind !== right.kind) return left.kind === 'plugin' ? -1 : 1;
-      return left.name.localeCompare(right.name, 'zh-CN');
-    }
+  // A Skill publication is an instruction dependency, not a callable Plugin
+  // definition. GraphPlan requires every PluginCall binding to pin a plugin.
+  return packagePluginResources(plugins).sort((left, right) =>
+    left.name.localeCompare(right.name, 'zh-CN')
   );
+}
+
+/** Author a closed request shape without changing shared or platform schemas. */
+export function setWorkflowExtensionInputSchema(
+  spec: WorkflowSpec,
+  nodeId: string,
+  value: ValueSchema
+): WorkflowSpec {
+  const schema = parseValueSchema(structuredClone(value));
+  if (schema.type !== 'object') throw new Error('插件操作参数必须是对象结构');
+  const next = structuredClone(spec);
+  const node = next.graph.nodes.find(({ id }) => id === nodeId);
+  if (!node || !isWorkflowEnterpriseExtensionNode(node) || node.inputs.length !== 1)
+    throw new Error('请选择包含一个请求输入的扩展节点');
+  const input = node.inputs[0]!;
+  const currentName = input.schemaRef.replace(/^#\/schemas\//, '');
+  const shared =
+    next.graph.nodes.some((other) =>
+      [...other.inputs, ...other.outputs].some(
+        (port) => port !== input && port.schemaRef === input.schemaRef
+      )
+    ) ||
+    [
+      next.interface.inputSchemaRef,
+      next.interface.outputSchemaRef,
+      ...next.stateContract.slots.map(({ schemaRef }) => schemaRef),
+      ...next.triggerContract.triggers.map(({ inputSchemaRef }) => inputSchemaRef)
+    ].includes(input.schemaRef);
+  let name = currentName;
+  if (!/^PluginRequest\d+$/.test(name) || shared) {
+    let index = 1;
+    while (next.graph.schemas.some(({ name }) => name === `PluginRequest${index}`)) index += 1;
+    name = `PluginRequest${index}`;
+  }
+  const existing = next.graph.schemas.find((item) => item.name === name);
+  if (existing) existing.schema = schema;
+  else next.graph.schemas.push({ name, schema });
+  input.schemaRef = `#/schemas/${name}`;
+  return next;
 }
 
 export function workflowPluginResourcesForOperation(
@@ -515,6 +553,9 @@ export function bindWorkflowPluginDependency(
   const dependencyId = normalizePortableId(binding.projectId);
   const bindingId = normalizePortableId(`${binding.kind}-${binding.projectId}`);
   const revisionDigest = binding.revisionDigest.trim();
+  if (binding.kind !== 'plugin' && binding.kind !== 'native') {
+    throw new Error('工作流节点只能绑定可调用插件');
+  }
   if (!dependencyId || !bindingId) throw new Error('插件引用不能为空');
   if (!validRevisionDigest(revisionDigest)) {
     throw new Error('插件版本摘要无效');
@@ -1130,32 +1171,6 @@ function packagePluginResources(plugins: readonly AgentPluginView[]) {
           componentKey: plugin.componentKey,
           definitionRevisionDigest: plugin.definitionRevisionDigest
         }
-      }
-    ];
-  });
-}
-
-function skillPluginResources(skills: readonly TenantSkillView[]) {
-  return skills.flatMap((project): WorkflowPluginResource[] => {
-    const dependencyId = normalizePortableId(project.id);
-    const bindingId = normalizePortableId(`skill-${project.id}`);
-    const revisionDigest = project.latestRevisionDigest?.trim() ?? '';
-    const runnable =
-      project.status === 'active' &&
-      project.latestRevisionStatus === 'ready' &&
-      !project.latestRevisionRevoked &&
-      validRevisionDigest(revisionDigest);
-    if (!runnable || !dependencyId || !bindingId) return [];
-    return [
-      {
-        bindingId,
-        dependencyId,
-        projectId: project.id,
-        name: project.name,
-        description: project.description,
-        kind: 'skill',
-        operations: normalizePluginOperations(project.operations),
-        revisionDigest
       }
     ];
   });

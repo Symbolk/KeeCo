@@ -1,5 +1,20 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
+import { ZodError } from 'zod';
 import { AgentPlatformError, type EditorDocument } from './types.js';
+
+/** Keep invalid user definitions a domain validation failure at every authoring entry. */
+export function parseAuthoringSpec<T>(value: unknown, parse: (input: unknown) => T): T {
+  try {
+    return parse(value);
+  } catch (error) {
+    if (!(error instanceof ZodError)) throw error;
+    throw new AgentPlatformError(
+      'agent_spec_not_valid',
+      'draft specification does not match a supported schema'
+    );
+  }
+}
 
 /**
  * Pure authoring entity semantics (P12a), ported from the legacy Go
@@ -8,10 +23,10 @@ import { AgentPlatformError, type EditorDocument } from './types.js';
  * the store port's job; these functions never touch I/O.
  */
 
-export const newAgentId = () => `agt_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-export const newDraftId = () => `drf_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-export const newEditorDocumentId = () => `edoc_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-export const newRevisionId = () => `rev_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+export const newAgentId = () => newEntityId();
+export const newDraftId = () => newEntityId();
+export const newEditorDocumentId = () => newEntityId();
+export const newRevisionId = () => newEntityId();
 
 // eslint-disable-next-line no-control-regex -- intentional: legacy key hygiene rejects control chars
 const CONTROL_CHARS = /[\0-\x1f\x7f]/;

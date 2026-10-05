@@ -7,7 +7,7 @@ import {
   type WorkComponentAction,
   type WorkComponentReceipt
 } from './workComponentProtocol';
-import { createClientRandomId } from '../api/idempotency';
+import { createClientCorrelationToken } from '../api/idempotency';
 import './WorkComponent.css';
 
 export const WorkComponentBridgeContext = createContext<WorkComponentBridge | undefined>(undefined);
@@ -58,7 +58,7 @@ function ScopedWorkComponentView({
       componentSelection(component, selected);
       setReceipt(
         await bridge.dispatch({
-          requestId: createClientRandomId(),
+          requestId: createClientCorrelationToken(),
           component,
           componentDigest: await workComponentDigest(component),
           action,

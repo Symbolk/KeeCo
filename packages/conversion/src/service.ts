@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { authoringPluginKey } from './authoring.js';
 import { CONSTRUCTION_PROMPT_MAX_RUNES, constructionPrompt } from './brief.js';
 import { experienceConstructionPrompt, experiencePrompt, isValidExperience } from './experience.js';
@@ -77,9 +77,17 @@ export interface ConversionServiceDeps {
   experience: ConversionExperienceResolver | null;
   native: NativeProductBuilder | null;
   constructionAgents: ConstructionAgentResolver | null;
-  collaboration: CollaborationStarter | null;
-  canceller: CollaborationCanceller | null;
-  receipts: ExternalExecutionObserver | null;
+  /**
+   * The collaboration construction lane retired with the aggregate (US11
+   * slice (c)): these three are optional so a production composition that
+   * binds no transitional authority compiles — the service keeps the honest
+   * `conversion_collaboration_unbound` refusal while they stay unset. Only
+   * the transitional test fixture (tests/helpers/conversion-collaboration-
+   * fixture.ts) binds them.
+   */
+  collaboration?: CollaborationStarter | null;
+  canceller?: CollaborationCanceller | null;
+  receipts?: ExternalExecutionObserver | null;
   products: ConversionProductWriter | null;
   now?: () => Date;
   newId?: () => string;
@@ -131,13 +139,13 @@ export class ConversionService {
     this.experience = deps.experience;
     this.native = deps.native;
     this.constructionAgents = deps.constructionAgents;
-    this.collaboration = deps.collaboration;
-    this.canceller = deps.canceller;
-    this.receipts = deps.receipts;
+    this.collaboration = deps.collaboration ?? null;
+    this.canceller = deps.canceller ?? null;
+    this.receipts = deps.receipts ?? null;
     this.products = deps.products;
     this.now = deps.now ?? (() => new Date());
-    this.newId = deps.newId ?? (() => randomUUID());
-    this.instanceId = deps.instanceId ?? `conversion-${randomUUID()}`;
+    this.newId = deps.newId ?? (() => newEntityId());
+    this.instanceId = deps.instanceId ?? newEntityId();
     this.sweepIntervalMs = deps.sweepIntervalMs ?? 2000;
     this.leaseTtlMs = deps.leaseTtlMs ?? 30_000;
     this.sweepBatch = deps.sweepBatch ?? 8;

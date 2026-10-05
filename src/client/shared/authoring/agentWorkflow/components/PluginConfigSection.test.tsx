@@ -97,6 +97,19 @@ const unsupportedHTTPPlugin: AgentPluginView = {
   protocol: 'http'
 };
 
+const officePlugin: AgentPluginView = {
+  ...tenantPlugin,
+  installationHandle: 'office-installation',
+  packageKey: 'keeco-office',
+  packageVersion: '1.1.0',
+  displayName: 'KeeCo Office',
+  componentKey: 'office',
+  componentKind: 'builtin',
+  pluginKey: 'keeco-office',
+  operations: ['create', 'inspect'],
+  protocol: 'builtin'
+};
+
 const existingSkill: TenantSkillView = {
   id: 'tenant-summary-skill',
   tenantId: 'tenant-1',
@@ -107,6 +120,7 @@ const existingSkill: TenantSkillView = {
   latestRevisionId: 'tenant-summary-skill-revision',
   latestRevisionNumber: 1,
   latestRevisionDigest: `sha256:${'9'.repeat(64)}`,
+  latestPublicationDigest: `sha256:${'8'.repeat(64)}`,
   latestRevisionStatus: 'ready',
   latestRevisionRevoked: false,
   operations: ['summarize'],
@@ -234,8 +248,8 @@ describe('PluginConfigSection', () => {
     renderSection();
 
     fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
-    expect(screen.getByText('天气查询 · weather')).toBeTruthy();
-    expect(screen.getByText('记忆（KeeCoMem） · memory')).toBeTruthy();
+    expect(screen.getByText('天气查询')).toBeTruthy();
+    expect(screen.getByText('记忆（KeeCoMem）')).toBeTruthy();
   });
 
   it('hides HTTP toolsets until a governed executor is available', () => {
@@ -246,8 +260,44 @@ describe('PluginConfigSection', () => {
     ]);
 
     fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
-    expect(screen.getByText('天气查询 · weather')).toBeTruthy();
-    expect(screen.queryByText('天气查询 · weather-http')).toBeNull();
+    expect(screen.getByText('天气查询')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /天气查询/ })).toHaveLength(1);
+  });
+
+  it('selects an installed builtin Office component with its exact release pins', () => {
+    const onChange = renderSection(vi.fn(), [], undefined, undefined, [
+      tenantPlugin,
+      officePlugin,
+      unsupportedHTTPPlugin
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
+    expect(screen.getByText('KeeCo Office')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /天气查询/ })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: /KeeCo Office/ }));
+
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pluginBindings: expect.arrayContaining([
+          expect.objectContaining({
+            pluginDependencyId: 'keeco-office',
+            operations: ['create', 'inspect']
+          })
+        ]),
+        dependencyRequirements: expect.arrayContaining([
+          {
+            id: 'keeco-office',
+            kind: 'plugin',
+            revisionDigest: officePlugin.definitionRevisionDigest
+          },
+          {
+            id: 'office-installation',
+            kind: 'plugin',
+            revisionDigest: officePlugin.projectionDigest
+          }
+        ])
+      })
+    );
   });
 
   it('selects KeeCoMem through its exact package projection and component contract', () => {
@@ -330,7 +380,8 @@ describe('PluginConfigSection', () => {
       </MemoryRouter>
     );
 
-    const selectedTag = screen.getByText('记忆（KeeCoMem） · memory').closest('.ant-tag');
+    const selectedTag = screen.getAllByText('记忆（KeeCoMem）')[0]?.closest('.ant-tag');
+    expect(selectedTag?.getAttribute('title')).toBeNull();
     const close = selectedTag?.querySelector<HTMLElement>('.ant-tag-close-icon');
     expect(close).toBeTruthy();
     fireEvent.click(close!);
@@ -354,11 +405,25 @@ describe('PluginConfigSection', () => {
     );
   });
 
-  it('does not change the existing skill picker while introducing plugin provenance', () => {
-    renderSection(vi.fn(), [existingSkill]);
+  it('pins a Skill as an executable instruction dependency without a plugin provider', () => {
+    const onChange = renderSection(vi.fn(), [existingSkill]);
 
     fireEvent.click(screen.getByRole('button', { name: '技能市场' }));
     expect(screen.getByText('总结技能')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /总结技能/ }));
+
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pluginBindings: [],
+        dependencyRequirements: expect.arrayContaining([
+          {
+            id: existingSkill.id,
+            kind: 'skill',
+            revisionDigest: existingSkill.latestPublicationDigest
+          }
+        ])
+      })
+    );
   });
 
   it('uses the Agent relation as the only workflow source of truth after creation', () => {

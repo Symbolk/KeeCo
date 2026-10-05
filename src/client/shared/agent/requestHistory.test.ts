@@ -6,14 +6,14 @@ describe('requestHistoryTurns', () => {
     expect(
       requestHistoryTurns([
         { role: 'user', content: 'successful question' },
-        { role: 'assistant', content: 'successful answer' },
+        { role: 'agent', content: 'successful answer' },
         { role: 'user', content: 'failed attempt' },
-        { role: 'assistant', content: 'gateway failed', failed: true },
+        { role: 'agent', content: 'gateway failed', failed: true },
         { role: 'user', content: 'next question' }
       ])
     ).toEqual([
       { role: 'user', content: 'successful question' },
-      { role: 'assistant', content: 'successful answer' },
+      { role: 'agent', content: 'successful answer' },
       { role: 'user', content: 'next question' }
     ]);
   });

@@ -16,6 +16,8 @@ export const providerCreateSchema = z.object({
   apiKey: z.string().max(4096).nullable().optional(),
   rpmLimit: z.number().int().positive().nullable().optional(),
   tpmLimit: z.number().int().positive().nullable().optional(),
+  // P12/B04: daily spend ceiling in micro-units of the pricing currency.
+  spendLimitMicros: z.number().int().positive().nullable().optional(),
   status: z.enum(['active', 'disabled']).optional()
 });
 

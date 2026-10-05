@@ -1,5 +1,5 @@
-import { App as AntdApp, Button, Tabs } from 'antd';
-import { Plus } from 'lucide-react';
+import { App as AntdApp, Button, Input } from 'antd';
+import { Plus, Search, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { KnowledgeBase } from '@tlaic/shared/api';
@@ -10,12 +10,12 @@ import {
   useKnowledgeBase,
   useKnowledgeBases
 } from '@tlaic/shared/hooks';
-import { ProPageContainer, QueryState } from '@tlaic/shared/ui';
+import { QueryState } from '@tlaic/shared/ui';
 import { GuestAccessEmpty, useSignedIn } from '../../guestAccess';
-import { KnowledgeBaseCard } from './KnowledgeBaseCard';
+import { ResourceExplorer, ExplorerLayoutSwitch } from '../../workspace/ResourceExplorer';
+import { KnowledgeEntries, knowledgeSections } from '../../workspace/ResourcePanels';
 import { KnowledgeBaseDetail } from './KnowledgeBaseDetail';
 import { KnowledgeBaseFormModal, type KnowledgeBaseFormValues } from './KnowledgeBaseFormModal';
-import { knowledgeScopeLabels } from './knowledgePresentation';
 import './KnowledgeHubPage.css';
 
 type Scope = 'self' | 'tenant';
@@ -26,7 +26,9 @@ export default function KnowledgeHubPage() {
   const canManageContent = useCan('workspace.content.manage');
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const scope: Scope = searchParams.get('scope') === 'self' ? 'self' : 'tenant';
+  const scope: Scope = searchParams.get('scope') === 'tenant' ? 'tenant' : 'self';
+  const [keyword, setKeyword] = useState('');
+  const layout = searchParams.get('layout') === 'list' ? 'list' : 'grid';
   const [createOpen, setCreateOpen] = useState(false);
   const [createSubmitting, setCreateSubmitting] = useState(false);
 
@@ -98,14 +100,50 @@ export default function KnowledgeHubPage() {
     setSearchParams(params, { replace: true });
   }
 
-  if (signedIn && activeId) {
-    return (
-      <ProPageContainer scrollable className="knowledge-hub-page">
-        {activeBase ? (
+  const items = (knowledgeQuery.data ?? []).filter((base) =>
+    [base.name, base.description]
+      .join(' ')
+      .toLocaleLowerCase()
+      .includes(keyword.trim().toLocaleLowerCase())
+  );
+  return (
+    <ResourceExplorer
+      title="知识库"
+      className="knowledge-explorer"
+      section={scope}
+      sections={knowledgeSections}
+      onChange={switchScope}
+      path={activeBase?.name}
+      actions={
+        <>
+          {!activeId && (
+            <ExplorerLayoutSwitch
+              value={layout}
+              onChange={(value) => {
+                const next = new URLSearchParams(searchParams);
+                next.set('layout', value);
+                setSearchParams(next, { replace: true });
+              }}
+            />
+          )}
+          {canManage && (
+            <Button icon={<Plus size={15} />} onClick={() => setCreateOpen(true)}>
+              新建知识库
+            </Button>
+          )}
+        </>
+      }
+      footer={
+        <span>{activeBase ? activeBase.itemCount + ' 篇文档' : items.length + ' 个知识库'}</span>
+      }
+    >
+      {signedIn && activeId ? (
+        activeBase ? (
           <KnowledgeBaseDetail
             scope={scope}
             base={activeBase}
             canManage={canManage}
+            documentId={searchParams.get('documentId')?.trim() || undefined}
             onBack={closeDetail}
           />
         ) : (
@@ -122,62 +160,51 @@ export default function KnowledgeHubPage() {
               {() => null}
             </QueryState>
           </>
-        )}
-      </ProPageContainer>
-    );
-  }
-
-  return (
-    <ProPageContainer scrollable className="knowledge-hub-page">
-      <div className="knowledge-hub">
-        <Tabs
-          className="app-page-tabs"
-          activeKey={scope}
-          onChange={(key) => switchScope(key as Scope)}
-          items={[
-            { key: 'tenant', label: knowledgeScopeLabels.tenant },
-            { key: 'self', label: knowledgeScopeLabels.self }
-          ]}
-        />
-        <header className="knowledge-page-header">
-          <div className="knowledge-page-heading">
-            <h1 className="knowledge-page-title">知识库</h1>
-            <p className="knowledge-page-subtitle">
-              管理企业与个人知识库，为智能体和流程提供检索依据。
-            </p>
-          </div>
-          {canManage ? (
-            <Button type="primary" icon={<Plus size={15} />} onClick={() => setCreateOpen(true)}>
-              新建知识库
-            </Button>
-          ) : null}
-        </header>
-
-        <QueryState
-          isLoading={signedIn && knowledgeQuery.isLoading}
-          error={signedIn ? knowledgeQuery.error : null}
-          data={signedIn ? (knowledgeQuery.data ?? []) : []}
-          isEmpty={(data) => data.length === 0}
-          onRetry={() => knowledgeQuery.refetch()}
-          empty={signedIn ? undefined : <GuestAccessEmpty description="登录后查看知识库" />}
-          emptyDescription={scope === 'tenant' ? '还没有企业知识库' : '还没有个人知识库'}
-        >
-          {(data) => (
-            <div className="knowledge-hub-grid">
-              {data.map((item) => (
-                <KnowledgeBaseCard
-                  key={item.id}
-                  base={item}
-                  canManage={canManage}
-                  onOpen={openDetail}
-                  onDelete={confirmDelete}
-                />
-              ))}
-            </div>
-          )}
-        </QueryState>
-      </div>
-
+        )
+      ) : (
+        <>
+          <Input
+            className="resource-search"
+            prefix={<Search size={15} />}
+            aria-label="搜索知识库"
+            placeholder="搜索知识库"
+            allowClear
+            value={keyword}
+            onChange={(event) => setKeyword(event.target.value)}
+          />
+          <QueryState
+            isLoading={signedIn && knowledgeQuery.isLoading}
+            error={signedIn ? knowledgeQuery.error : null}
+            data={signedIn ? items : []}
+            isEmpty={(data) => data.length === 0}
+            onRetry={() => knowledgeQuery.refetch()}
+            empty={signedIn ? undefined : <GuestAccessEmpty description="登录后查看知识库" />}
+            emptyDescription={keyword ? '没有匹配的知识库' : '把常用资料整理成知识库'}
+          >
+            {(data) => (
+              <KnowledgeEntries
+                items={data}
+                layout={layout}
+                onOpen={openDetail}
+                renderAction={
+                  canManage
+                    ? (base) => (
+                        <Button
+                          type="text"
+                          size="small"
+                          danger
+                          aria-label={'删除知识库：' + base.name}
+                          icon={<Trash2 size={14} />}
+                          onClick={() => confirmDelete(base)}
+                        />
+                      )
+                    : undefined
+                }
+              />
+            )}
+          </QueryState>
+        </>
+      )}
       <KnowledgeBaseFormModal
         open={createOpen}
         editing={null}
@@ -185,6 +212,6 @@ export default function KnowledgeHubPage() {
         onClose={() => setCreateOpen(false)}
         onSubmit={(values) => void submitCreate(values)}
       />
-    </ProPageContainer>
+    </ResourceExplorer>
   );
 }

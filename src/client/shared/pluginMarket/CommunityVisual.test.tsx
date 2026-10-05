@@ -59,6 +59,8 @@ describe('Community visual baselines', () => {
     expect(container.querySelector('.lk-detail')?.getAttribute('data-viewport')).toBe('desktop');
     expect(screen.getAllByText('DSH 持久记忆').length).toBeGreaterThan(0);
     expect(screen.getByLabelText('获取与状态')).toBeTruthy();
+    expect(screen.getByText('已安装')).toBeTruthy();
+    expect(screen.getByText('可用')).toBeTruthy();
   });
 
   it('renders the narrow catalog and stacked detail surfaces', () => {

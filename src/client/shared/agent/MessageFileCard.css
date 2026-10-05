@@ -154,6 +154,159 @@
   font-size: 12px;
 }
 
+.message-file-reader {
+  display: grid;
+  margin-top: 6px;
+  color: var(--app-text, #273142);
+  background: var(--app-surface, #fff);
+  border: 1px solid var(--app-border-soft, #e3e7ee);
+  border-radius: 10px;
+}
+
+.message-file-reader-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--app-border-soft, #e3e7ee);
+}
+
+.message-file-reader-head strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--app-heading, #172033);
+}
+
+.message-file-reader-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.message-file-reader-meta {
+  overflow: hidden;
+  color: var(--app-text-secondary, #7b8492);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-file-reader-head-actions button {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  padding: 0;
+  color: var(--app-text-secondary, #667085);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+}
+
+.message-file-reader-head-actions button:hover {
+  color: var(--app-primary, #7c3aed);
+  background: var(--app-primary-soft, #f3efff);
+}
+
+.message-file-reader-head-actions button:focus-visible {
+  outline: 2px solid var(--app-primary, #7959bb);
+  outline-offset: 2px;
+}
+
+.message-file-reader-content {
+  max-height: 320px;
+  margin: 0;
+  overflow: auto;
+  padding: 10px 12px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.message-file-reader-status {
+  margin: 0;
+  padding: 12px;
+  color: var(--app-text-secondary, #7b8492);
+  font-size: 12px;
+}
+
+.message-file-reader-more {
+  justify-self: start;
+  margin: 0 10px 10px;
+  padding: 4px 12px;
+  color: var(--app-primary, #7c3aed);
+  font-size: 12px;
+  cursor: pointer;
+  background: var(--app-primary-soft, #f3efff);
+  border: 0;
+  border-radius: 7px;
+}
+
+.message-file-reader-more:hover:not(:disabled) {
+  filter: brightness(0.97);
+}
+
+.message-file-reader-more:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.message-file-reader-more:focus-visible {
+  outline: 2px solid var(--app-primary, #7959bb);
+  outline-offset: 2px;
+}
+
+.message-file-reader-stale,
+.message-file-reader-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 10px 10px;
+  padding: 6px 10px;
+  font-size: 12px;
+  border-radius: 7px;
+}
+
+.message-file-reader-stale {
+  color: #8a5a16;
+  background: #fdf6e7;
+}
+
+.message-file-reader-error {
+  color: var(--app-error, #bb3d3d);
+  background: color-mix(in srgb, var(--app-error, #bb3d3d) 6%, transparent);
+}
+
+.message-file-reader-stale button,
+.message-file-reader-error button {
+  flex-shrink: 0;
+  padding: 3px 10px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  background: var(--app-surface, #fff);
+  border: 1px solid currentcolor;
+  border-radius: 7px;
+}
+
+.message-file-reader-stale button:disabled,
+.message-file-reader-error button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.message-file-reader-stale button:focus-visible,
+.message-file-reader-error button:focus-visible {
+  outline: 2px solid var(--app-primary, #7959bb);
+  outline-offset: 2px;
+}
+
 .message-file-attachment > .office-preview-surface {
   margin-bottom: 0;
 }

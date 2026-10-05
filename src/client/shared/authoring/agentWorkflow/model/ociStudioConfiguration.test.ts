@@ -54,6 +54,14 @@ function packageWithWritableWorkspace() {
 }
 
 describe('OCI Studio authoritative configuration', () => {
+  it('preserves an exact Skill instruction pin without requiring a plugin binding', () => {
+    const skill = { id: 'skill-project-1', kind: 'skill' as const, revisionDigest: digest('e') };
+    const spec = { ...baseSpec(), dependencyRequirements: [skill] };
+    const materialized = materializeOciResourceDependencies(spec, { plugins: [], skills: [] });
+    expect(materialized.dependencyRequirements).toContainEqual(skill);
+    expect(materialized.pluginBindings).toEqual([]);
+  });
+
   it('persists deployment placement and sandbox isolation as independent fields', () => {
     const spec = applyOciDeploymentConfiguration(baseSpec(), {
       deploymentTarget: 'kubernetes',
@@ -159,6 +167,7 @@ describe('OCI Studio authoritative configuration', () => {
           status: 'active',
           latestRevisionNumber: 1,
           latestRevisionDigest: digest('f'),
+          latestPublicationDigest: digest('e'),
           latestRevisionRevoked: false,
           key: 'report',
           createdAt: '',

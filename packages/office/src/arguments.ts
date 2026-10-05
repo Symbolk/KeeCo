@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { invalidRequest } from './errors.js';
+import { invalidRequest, OfficeArgumentError } from './errors.js';
 
 /**
  * Office tool arguments (P14-5b), ported from runtime/service.go Arguments.
@@ -128,7 +128,12 @@ export function parseInvocation(operation: string, body: string): ParsedInvocati
   if (!isPlainObject(parsed)) throw invalidRequest();
   const allowed = (ALLOWED_FIELDS as Record<string, string>)[operation] ?? '';
   for (const field of Object.keys(parsed)) {
-    if (!` ${allowed} `.includes(` ${field} `)) throw invalidRequest();
+    if (!` ${allowed} `.includes(` ${field} `))
+      throw new OfficeArgumentError(
+        field === 'operation'
+          ? 'office: operation belongs at the top level of the tool call, outside arguments. Remove arguments.operation and keep the top-level operation.'
+          : `office: ${typedOperation} arguments accept only these fields: ${allowed || '(none)'}. Remove other fields.`
+      );
   }
   const args: OfficeArguments = {};
   // DisallowUnknownFields on the Arguments struct: every field must be one of
@@ -183,6 +188,7 @@ export function parseInvocation(operation: string, body: string): ParsedInvocati
       indexes.length === 0 ||
       indexes.length > 100 ||
       (args.baseVersion ?? 0) < 1 ||
+      (args.baseDigest?.length ?? 0) !== 64 ||
       (args.proposalDigest?.length ?? 0) !== 64
     )
       throw invalidRequest();
@@ -236,6 +242,52 @@ export function parseInvocation(operation: string, body: string): ParsedInvocati
 
   if (operation === 'export' && Object.prototype.hasOwnProperty.call(parsed, 'targetVersion')) {
     if (args.targetVersion === undefined || args.targetVersion < 1) throw invalidRequest();
+  }
+
+  if (operation === 'inspect') {
+    for (const [field, maximum] of [
+      ['offset', 100_000],
+      ['contentOffset', 10_000_000],
+      ['sourceOffset', 20_000_000]
+    ] as const) {
+      if (
+        Object.prototype.hasOwnProperty.call(parsed, field) &&
+        (!Number.isInteger(args[field]) ||
+          (args[field] as number) < 0 ||
+          (args[field] as number) > maximum)
+      )
+        throw invalidRequest();
+    }
+    for (const field of ['sourceSearch', 'textSearch'] as const) {
+      if (
+        Object.prototype.hasOwnProperty.call(parsed, field) &&
+        (typeof args[field] !== 'string' || args[field] === '' || [...args[field]].length > 256)
+      )
+        throw invalidRequest();
+    }
+    if (
+      parsed['sourceSearch'] !== undefined &&
+      (args.sourceOffset !== undefined ||
+        args.target !== undefined ||
+        args.textSearch !== undefined)
+    )
+      throw invalidRequest();
+    if (
+      parsed['textSearch'] !== undefined &&
+      (args.sourceOffset !== undefined ||
+        args.offset !== undefined ||
+        args.contentOffset !== undefined ||
+        args.formulaDependencies !== undefined)
+    )
+      throw invalidRequest();
+    if (
+      Object.prototype.hasOwnProperty.call(parsed, 'formulaDependencies') &&
+      (args.formulaDependencies !== true ||
+        !isPlainObject(args.target) ||
+        typeof args.target['sheetId'] !== 'string' ||
+        typeof args.target['cell'] !== 'string')
+    )
+      throw invalidRequest();
   }
 
   const hasPreviewCommands = Object.prototype.hasOwnProperty.call(parsed, 'commands');

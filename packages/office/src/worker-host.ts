@@ -1,6 +1,7 @@
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { KernelComputeError } from './errors.js';
+import type { OfficeFormat } from './formats.js';
 
 /**
  * Bounded compute host (P14-5b). Pure first-party kernel computation runs on
@@ -38,6 +39,14 @@ export interface ComputeJob {
     | 'validate-image'
     | '__spin';
   content?: Uint8Array;
+  format?: OfficeFormat;
+  sourceOffset?: number;
+  sourceSearch?: string;
+  wordSearch?: string;
+  wordTarget?: string;
+  sheetSearch?: string;
+  sheetTarget?: string;
+  pdfTarget?: string;
   commands?: string;
   plan?: string;
   title?: string;
@@ -95,7 +104,6 @@ function withAssets(host, assets) {
   } };
 }
 async function run(job) {
-  const { pptxEngine } = formats;
   if (job.operation === '__spin') {
     const until = Date.now() + Number(job.spinMs || 60000);
     while (Date.now() < until) { /* intentional spin for interruption tests */ }
@@ -105,35 +113,54 @@ async function run(job) {
     const verdict = images.validateImage(job.content);
     return { document: job.content ?? null, metadata: verdict };
   }
+  const format = job.format ?? 'pptx';
+  const engine = formats.engineForFormat(format);
+  const source = formats.isSourceFormat(format);
+  const word = format === 'docx';
+  const sheet = format === 'xlsx';
   if (job.operation === 'capabilities') {
-    return { document: null, metadata: pptxEngine.capabilities() };
+    return { document: null, metadata: engine.capabilities() };
   }
   if (job.operation === 'create') {
-    const created = pptxEngine.create(job.title ?? '演示文稿', job.theme ?? '');
+    const created = await engine.create(job.title ?? '演示文稿', job.theme ?? '');
     return { document: created.document, metadata: created.metadata };
   }
   const content = job.content;
   if (job.operation === 'inspect') {
-    const result = pptxEngine.inspect(content, baseHost);
+    const result = await (format === 'pdf'
+      ? engine.inspect(content, job.pdfTarget ? JSON.parse(job.pdfTarget) : undefined)
+      : sheet && job.sheetSearch
+      ? engine.search(content, job.sheetSearch, job.sheetTarget ? JSON.parse(job.sheetTarget) : undefined)
+      : sheet
+      ? engine.inspect(content, job.sheetTarget ? JSON.parse(job.sheetTarget) : undefined)
+      : word && job.wordSearch
+      ? engine.search(content, job.wordSearch, job.wordTarget ?? '')
+      : source && job.sourceSearch
+      ? engine.search(content, job.sourceSearch)
+      : source && job.sourceOffset !== undefined
+        ? engine.inspectWindow(content, job.sourceOffset)
+        : engine.inspect(content, baseHost));
     return { document: result.document, metadata: result.metadata };
   }
   if (job.operation === 'export') {
-    const result = pptxEngine.export(content, baseHost);
+    const result = await engine.export(content, baseHost);
     return { document: result.document, metadata: result.metadata };
   }
   if (job.operation === 'render') {
-    return { document: content, metadata: pptxEngine.render(content, job.target ?? '', baseHost) };
+    return { document: content, metadata: await engine.render(content, job.target ?? '', baseHost) };
   }
   const assets = Object.fromEntries(
     Object.entries(job.assets ?? {}).map(([id, base64]) => [id, Buffer.from(base64, 'base64')])
   );
   const host = withAssets(baseHost, assets);
   if (job.operation === 'apply') {
-    const result = pptxEngine.apply(content, JSON.parse(job.commands ?? '[]'), host, new Map(Object.entries(assets)));
+    const result = await (source || word
+      ? engine.apply(content, JSON.parse(job.commands ?? '[]'))
+      : engine.apply(content, JSON.parse(job.commands ?? '[]'), host, new Map(Object.entries(assets))));
     return { document: result.document, metadata: result.metadata };
   }
   if (job.operation === 'compose') {
-    const result = pptxEngine.compose(content, JSON.parse(job.plan ?? '{}'), host);
+    const result = await engine.compose(content, JSON.parse(job.plan ?? '{}'), host);
     return { document: result.document, metadata: result.metadata };
   }
   throw new Error('office: unknown compute operation ' + job.operation);
@@ -385,6 +412,14 @@ export class ComputeHost {
       id,
       operation: job.operation,
       content: job.content ? Buffer.from(job.content) : undefined,
+      format: job.format,
+      sourceOffset: job.sourceOffset,
+      sourceSearch: job.sourceSearch,
+      wordSearch: job.wordSearch,
+      wordTarget: job.wordTarget,
+      sheetSearch: job.sheetSearch,
+      sheetTarget: job.sheetTarget,
+      pdfTarget: job.pdfTarget,
       commands: job.commands,
       plan: job.plan,
       title: job.title,

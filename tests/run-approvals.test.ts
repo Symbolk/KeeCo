@@ -1,0 +1,605 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import Fastify from 'fastify';
+import { Context } from '@keeco/cordis';
+import type { Pool } from 'pg';
+import type { SideEffect, ToolApprovalMode } from '@keeco/contracts';
+import { loadConfig } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
+import { MonitorService } from '@keeco/monitor';
+import {
+  AgentRunService,
+  InMemoryRunStore,
+  PgRunStore,
+  LocalTrustedTarget,
+  EchoModelAdapter,
+  approvalDigest,
+  type ApprovalDecisionInput,
+  type ExecutionPrincipal,
+  type RunStore,
+  type CallRecord,
+  type ToolApprovalPolicy
+} from '@keeco/agent-runtime';
+import { registerRunRoutes } from '../apps/api/src/runs.js';
+
+const principal: ExecutionPrincipal = {
+  tenantId: 'approval-tenant',
+  workspaceId: 'default',
+  subject: { kind: 'user', id: 'owner' },
+  source: 'http-session',
+  delegatedBy: null
+};
+
+for (const backend of ['memory', 'pg'] as const) {
+  const suite =
+    backend === 'pg' && !existsSync('.local/test-database.yaml') ? describe.skip : describe;
+  suite(`${backend} durable tool approvals`, () => {
+    let store: RunStore;
+    let pool: Pool | undefined;
+    let schema: string;
+    let effects: number;
+    let live: boolean;
+    let currentTime: Date;
+    beforeEach(async () => {
+      effects = 0;
+      live = true;
+      currentTime = new Date();
+      if (backend === 'pg') {
+        const config = await loadConfig('.local/test-database.yaml');
+        if (!config.database) throw new Error('PostgreSQL configuration required');
+        schema = `approvals_${randomBytes(8).toString('hex')}`;
+        pool = createPool({ ...config.database, schema }, () => {});
+        await migrate(pool, resolve('migrations'), schema);
+        store = new PgRunStore(pool);
+      } else store = new InMemoryRunStore();
+    });
+    afterEach(async () => {
+      if (pool) {
+        try {
+          await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+        } finally {
+          await pool.end();
+          pool = undefined;
+        }
+      }
+    });
+
+    function service(
+      sideEffect: SideEffect = 'idempotent',
+      sideEffectForInput?: (input: Readonly<Record<string, unknown>>) => SideEffect,
+      approvalPolicy?: ToolApprovalPolicy
+    ) {
+      return new AgentRunService({
+        store,
+        ...(approvalPolicy ? { approvalPolicy } : {}),
+        scope: principal,
+        authority: 'test',
+        workerId: randomBytes(5).toString('hex'),
+        now: () => currentTime,
+        targets: [
+          new LocalTrustedTarget(new EchoModelAdapter(), [
+            {
+              id: 'approval.write',
+              version: '1.0.0',
+              sideEffect,
+              ...(sideEffectForInput ? { sideEffectForInput } : {}),
+              async run(input) {
+                effects++;
+                return { text: input.text };
+              }
+            }
+          ])
+        ],
+        revalidator: {
+          async revalidateForDispatch() {
+            return live
+              ? { ok: true }
+              : { ok: false, reason: 'account_disabled', message: 'Revoked fixture owner' };
+          }
+        }
+      });
+    }
+
+    async function waiting(
+      mode: ToolApprovalMode = 'always_ask',
+      effect: SideEffect = 'idempotent'
+    ) {
+      const api = service(effect);
+      const submitted = await api.submit(
+        {
+          idempotencyKey: randomBytes(12).toString('hex'),
+          prompt: '[use-tool] write exact value',
+          tools: ['approval.write'],
+          approvalMode: mode
+        },
+        { principal }
+      );
+      if (submitted.outcome !== 'created') throw new Error('Submission not created');
+      await api.drain();
+      const call = (await store.listCalls(submitted.run.id)).find((row) => row.kind === 'tool');
+      if (!call) throw new Error('Tool intent missing');
+      return { api, call, runId: submitted.run.id };
+    }
+
+    function decision(
+      call: CallRecord,
+      choice: 'approved' | 'rejected' = 'approved'
+    ): ApprovalDecisionInput {
+      if (!call.approval) throw new Error('Approval missing');
+      return {
+        runId: call.runId,
+        callId: call.id,
+        requestDigest: call.approval.requestDigest,
+        decision: choice,
+        principal,
+        now: currentTime
+      };
+    }
+
+    it('compares cancellation versions under the same lock as the state mutation', async () => {
+      const { api, runId } = await waiting();
+      const version = (await store.getRun(runId))!.driverVersion;
+      expect(await api.cancel(runId, version + 1)).toMatchObject({
+        outcome: 'rejected',
+        reason: 'version-conflict'
+      });
+      expect((await store.getRun(runId))?.status).toBe('running');
+      const results = await Promise.all([api.cancel(runId, version), api.cancel(runId, version)]);
+      expect(results.filter((result) => result.outcome === 'canceled')).toHaveLength(1);
+      expect(results.filter((result) => result.outcome === 'rejected')).toEqual([
+        { outcome: 'rejected', reason: 'version-conflict' }
+      ]);
+      expect(effects).toBe(0);
+    });
+
+    it('waits without attempts, allows unrelated work, and resumes once through another worker/store', async () => {
+      const { call, runId } = await waiting();
+      expect(call).toMatchObject({
+        status: 'intended',
+        attemptCount: 0,
+        approval: { status: 'pending' }
+      });
+      expect(effects).toBe(0);
+      const worker = service();
+      const other = await worker.submit(
+        { idempotencyKey: 'unrelated-run', prompt: 'plain answer' },
+        { principal }
+      );
+      if (other.outcome !== 'created') throw new Error('Missing unrelated run');
+      await worker.drain();
+      expect((await store.getRun(other.run.id))?.status).toBe('succeeded');
+      await worker.recover();
+      expect((await store.listCalls(runId)).find((row) => row.id === call.id)?.attemptCount).toBe(
+        0
+      );
+      if (pool) store = new PgRunStore(pool);
+      const requests = await Promise.all([
+        store.decideApproval(decision(call)),
+        store.decideApproval(decision(call))
+      ]);
+      expect(requests.map((r) => r.outcome).sort()).toEqual(['decided', 'duplicate']);
+      await Promise.all([service().drain(), service().drain()]);
+      expect(effects).toBe(1);
+      expect((await store.getRun(runId))?.status).toBe('succeeded');
+      expect((await store.decideApproval(decision(call))).outcome).toBe('duplicate');
+      const events = await store.listEvents(runId, 0, 100);
+      expect(events.events.filter((e) => e.type === 'call.approval_requested')).toHaveLength(1);
+      expect(events.events.filter((e) => e.type === 'call.approval_decided')).toHaveLength(1);
+    });
+
+    it('rejects foreign scope, foreign owner, machine decisions and conflicting digests', async () => {
+      const { call } = await waiting();
+      for (const stranger of [
+        { ...principal, tenantId: 'elsewhere' },
+        { ...principal, workspaceId: 'elsewhere' },
+        { ...principal, subject: { kind: 'user' as const, id: 'stranger' } },
+        { ...principal, subject: { kind: 'service' as const, id: 'owner' } }
+      ]) {
+        expect(await store.decideApproval({ ...decision(call), principal: stranger })).toEqual({
+          outcome: 'rejected',
+          reason: 'not-found'
+        });
+      }
+      expect(
+        await store.decideApproval({ ...decision(call), requestDigest: 'a'.repeat(64) })
+      ).toEqual({ outcome: 'rejected', reason: 'conflict' });
+      const choices = await Promise.all([
+        store.decideApproval(decision(call)),
+        store.decideApproval(decision(call, 'rejected'))
+      ]);
+      expect(choices.filter((r) => r.outcome === 'decided')).toHaveLength(1);
+      expect(choices.filter((r) => r.outcome === 'rejected')).toEqual([
+        { outcome: 'rejected', reason: 'conflict' }
+      ]);
+      expect(effects).toBe(0);
+    });
+
+    it('records a rejected tool result without invoking it and lets the model respond', async () => {
+      const { call, runId } = await waiting();
+      await store.decideApproval(decision(call, 'rejected'));
+      await service().drain();
+      expect(effects).toBe(0);
+      expect((await store.listCalls(runId)).find((row) => row.id === call.id)).toMatchObject({
+        status: 'failed',
+        error: { code: 'tool_approval_rejected' }
+      });
+      expect((await store.getRun(runId))?.output).toContain('tool_approval_rejected');
+    });
+
+    it('does not let approval override revoked execution authority', async () => {
+      const { call, runId } = await waiting();
+      await store.decideApproval(decision(call));
+      live = false;
+      await service().drain();
+      expect(effects).toBe(0);
+      expect((await store.listCalls(runId)).find((row) => row.id === call.id)?.error?.code).toBe(
+        'account_disabled'
+      );
+    });
+
+    it.each([false, true])(
+      'recovers a rejected external call without inventing an unknown effect (cancel=%s)',
+      async (cancel) => {
+        const { call, runId } = await waiting('always_ask', 'external-unknown');
+        await store.decideApproval(decision(call, 'rejected'));
+        const claim = await store.claimDispatch({
+          workerId: 'crashed-before-refusal',
+          now: currentTime,
+          leaseTtlMs: 50
+        });
+        expect(claim?.call.id).toBe(call.id);
+        if (cancel) expect((await store.cancelRun(runId, currentTime)).outcome).toBe('canceling');
+        currentTime = new Date(currentTime.getTime() + 51);
+        const worker = service('external-unknown');
+        await worker.recover();
+        await worker.drain();
+        expect(effects).toBe(0);
+        expect((await store.getRun(runId))?.status).toBe(cancel ? 'canceled' : 'succeeded');
+        if (!cancel)
+          expect((await store.getRun(runId))?.output).toContain('tool_approval_rejected');
+        expect((await store.listCalls(runId)).find((row) => row.id === call.id)?.error?.code).toBe(
+          'tool_approval_rejected'
+        );
+      }
+    );
+
+    it('refuses changed side-effect metadata on the replacement executor', async () => {
+      const { call, runId } = await waiting('always_ask', 'none');
+      await store.decideApproval(decision(call));
+      await service('external-unknown').drain();
+      expect(effects).toBe(0);
+      expect((await store.listCalls(runId)).find((row) => row.id === call.id)?.error?.code).toBe(
+        'tool_effect_changed'
+      );
+    });
+
+    it('does not dispatch an approved call whose run expired before a worker received it', async () => {
+      const { call, runId } = await waiting();
+      await store.decideApproval(decision(call));
+      const run = (await store.getRun(runId))!;
+      currentTime = new Date(currentTime.getTime() + run.budget.runDeadlineMs + 1);
+      await service().drain();
+      expect(effects).toBe(0);
+      expect((await store.getRun(runId))?.failure?.code).toBe('budget_exhausted');
+      expect((await store.listCalls(runId)).find((row) => row.id === call.id)?.attemptCount).toBe(
+        0
+      );
+    });
+
+    it('never reuses an old decision after rewind or cancellation', async () => {
+      const { api, call, runId } = await waiting();
+      await store.decideApproval(decision(call));
+      const checkpoint = (await store.listCheckpoints(runId))[0]!;
+      await api.rewind(runId, checkpoint.id);
+      expect(await store.decideApproval(decision(call))).toEqual({
+        outcome: 'rejected',
+        reason: 'stale'
+      });
+      await api.drain();
+      const newCall = (await store.listCalls(runId)).find(
+        (row) => row.kind === 'tool' && row.generation === 2
+      )!;
+      expect(newCall.approval?.status).toBe('pending');
+      expect(newCall.approval?.requestDigest).not.toBe(call.approval?.requestDigest);
+      expect(effects).toBe(0);
+      await api.cancel(runId);
+      expect(await store.decideApproval(decision(newCall))).toEqual({
+        outcome: 'rejected',
+        reason: 'stale'
+      });
+      await service().drain();
+      expect(effects).toBe(0);
+    });
+
+    it('distinguishes read-only, retry-safe writes, and full access without widening authority', async () => {
+      const read = await waiting('on_demand', 'none');
+      expect(read.call.approval).toBeNull();
+      expect(effects).toBe(1);
+      const write = await waiting('on_demand', 'idempotent');
+      expect(write.call.approval?.status).toBe('pending');
+      expect(effects).toBe(1);
+      const full = await waiting('full_access');
+      expect(full.call.approval).toBeNull();
+      expect(effects).toBe(2);
+    });
+
+    it('records the asking mode on the approval', async () => {
+      const { call } = await waiting('always_ask');
+      expect(call.approval).toMatchObject({ status: 'pending', mode: 'always_ask' });
+    });
+
+    describe('session-owned waivers', () => {
+      async function runWith(policy: ToolApprovalPolicy, mode: ToolApprovalMode = 'on_demand') {
+        const api = service('idempotent', undefined, policy);
+        const submitted = await api.submit(
+          {
+            idempotencyKey: randomBytes(12).toString('hex'),
+            prompt: '[use-tool] write exact value',
+            tools: ['approval.write'],
+            approvalMode: mode
+          },
+          { principal }
+        );
+        if (submitted.outcome !== 'created') throw new Error('Submission not created');
+        await api.drain();
+        const call = (await store.listCalls(submitted.run.id)).find((row) => row.kind === 'tool');
+        if (!call) throw new Error('Tool intent missing');
+        return { call, runId: submitted.run.id };
+      }
+
+      it('records a waived call as approved by policy and runs it without asking', async () => {
+        const seen: unknown[] = [];
+        const { call, runId } = await runWith({
+          async waiver(input) {
+            seen.push(input);
+            return 'session-owned';
+          }
+        });
+        expect(seen).toEqual([
+          expect.objectContaining({
+            runId,
+            tenantId: principal.tenantId,
+            mode: 'on_demand',
+            capabilityId: 'approval.write',
+            arguments: { text: 'write exact value' }
+          })
+        ]);
+        expect(call.approval).toMatchObject({
+          status: 'approved',
+          decidedBy: 'policy:session-owned',
+          mode: 'on_demand'
+        });
+        expect(effects).toBe(1);
+        expect((await store.getRun(runId))?.status).toBe('succeeded');
+        const events = await store.listEvents(runId, 0, 100);
+        expect(events.events.some((e) => e.type === 'call.approval_requested')).toBe(false);
+        expect(await store.decideApproval(decision(call, 'rejected'))).toEqual({
+          outcome: 'rejected',
+          reason: 'conflict'
+        });
+      });
+
+      it('still asks when the policy declines or fails', async () => {
+        const declined = await runWith({ waiver: async () => null });
+        expect(declined.call.approval?.status).toBe('pending');
+        const failed = await runWith({
+          waiver: async () => {
+            throw new Error('lookup unavailable');
+          }
+        });
+        expect(failed.call.approval?.status).toBe('pending');
+        expect(effects).toBe(0);
+      });
+
+      it('does not consult the policy under full access', async () => {
+        let consulted = 0;
+        const { call } = await runWith(
+          {
+            async waiver() {
+              consulted++;
+              return 'session-owned';
+            }
+          },
+          'full_access'
+        );
+        expect(consulted).toBe(0);
+        expect(call.approval).toBeNull();
+        expect(effects).toBe(1);
+      });
+    });
+
+    it('classifies each operation before approval and preserves previously approved calls', async () => {
+      const classify = (input: Readonly<Record<string, unknown>>): SideEffect =>
+        input['text'] === 'read' ? 'none' : 'idempotent';
+      const api = service('idempotent', classify);
+      const submit = async (prompt: string) => {
+        const result = await api.submit(
+          {
+            idempotencyKey: randomBytes(12).toString('hex'),
+            prompt: `[use-tool] ${prompt}`,
+            tools: ['approval.write'],
+            approvalMode: 'on_demand'
+          },
+          { principal }
+        );
+        if (result.outcome !== 'created') throw new Error('Submission not created');
+        await api.drain();
+        const call = (await store.listCalls(result.run.id)).find((row) => row.kind === 'tool');
+        if (!call) throw new Error('Tool intent missing');
+        return call;
+      };
+      const read = await submit('read');
+      expect(read.sideEffect).toBe('none');
+      expect(read.approval).toBeNull();
+      expect(effects).toBe(1);
+
+      const write = await submit('write');
+      expect(write.sideEffect).toBe('idempotent');
+      expect(write.approval?.status).toBe('pending');
+      expect(effects).toBe(1);
+      await store.decideApproval(decision(write));
+      await api.drain();
+      expect(effects).toBe(2);
+
+      const legacy = service();
+      const oldRun = await legacy.submit(
+        {
+          idempotencyKey: randomBytes(12).toString('hex'),
+          prompt: '[use-tool] read',
+          tools: ['approval.write'],
+          approvalMode: 'on_demand'
+        },
+        { principal }
+      );
+      if (oldRun.outcome !== 'created') throw new Error('Legacy submission not created');
+      await legacy.drain();
+      const oldCall = (await store.listCalls(oldRun.run.id)).find((row) => row.kind === 'tool');
+      if (!oldCall) throw new Error('Legacy tool intent missing');
+      expect(oldCall.sideEffect).toBe('idempotent');
+      await store.decideApproval(decision(oldCall));
+      await api.drain();
+      expect(effects).toBe(3);
+      expect((await store.getRun(oldRun.run.id))?.status).toBe('succeeded');
+    });
+
+    it('binds policy to idempotency and honors the server-owned policy', async () => {
+      const api = service();
+      const input = {
+        idempotencyKey: 'policy-replay-key',
+        prompt: '[use-tool]',
+        tools: ['approval.write'],
+        approvalMode: 'full_access' as const
+      };
+      const first = await api.submit(input, { principal, approvalMode: 'always_ask' });
+      if (first.outcome !== 'created') throw new Error('Missing run');
+      expect((await api.submit(input, { principal, approvalMode: 'always_ask' })).outcome).toBe(
+        'duplicate'
+      );
+      expect((await api.submit(input, { principal })).outcome).toBe('conflict');
+      await api.drain();
+      expect(effects).toBe(0);
+      const call = (await store.listCalls(first.run.id)).find((c) => c.kind === 'tool')!;
+      const run = (await store.getRun(first.run.id))!;
+      expect(approvalDigest(run, { ...call, input: { ...call.input, text: 'changed' } })).not.toBe(
+        call.approval?.requestDigest
+      );
+      expect(approvalDigest(run, { ...call, capabilityVersion: '2.0.0' })).not.toBe(
+        call.approval?.requestDigest
+      );
+      currentTime = new Date(currentTime.getTime() + run.budget.runDeadlineMs + 1);
+      expect(await store.decideApproval(decision(call))).toEqual({
+        outcome: 'rejected',
+        reason: 'stale'
+      });
+      await api.drain();
+      expect((await store.getRun(first.run.id))?.failure?.code).toBe('budget_exhausted');
+    });
+
+    it('exposes only owner approvals and rejects forged payloads at the HTTP edge', async () => {
+      const { api, call, runId } = await waiting();
+      const app = Fastify();
+      registerRunRoutes(app, {
+        service: api,
+        store,
+        scope: principal,
+        monitor: new MonitorService(new Context(), { capacity: 32 }),
+        kickExecution: () => {},
+        // A controlled authentication adapter, not a production header contract.
+        principalOf: (request) =>
+          request.headers['x-owner'] === 'owner'
+            ? principal
+            : { ...principal, subject: { kind: 'user', id: 'stranger' } }
+      });
+      try {
+        const base = `/api/v1/runs/${runId}/approvals`;
+        const headers = { 'x-owner': 'owner' };
+        expect((await app.inject({ url: base })).statusCode).toBe(404);
+        const listing = await app.inject({ url: base, headers });
+        expect(listing.json().approvals).toMatchObject([
+          { callId: call.id, actionable: true, arguments: { text: 'write exact value' } }
+        ]);
+        const payload = { requestDigest: call.approval!.requestDigest, decision: 'approved' };
+        expect(
+          (await app.inject({ method: 'POST', url: `${base}/${call.id}`, payload })).statusCode
+        ).toBe(404);
+        expect(
+          (
+            await app.inject({
+              method: 'POST',
+              url: `${base}/${call.id}`,
+              headers,
+              payload: { ...payload, principal }
+            })
+          ).statusCode
+        ).toBe(400);
+        expect(
+          (await app.inject({ method: 'POST', url: `${base}/${call.id}`, headers, payload }))
+            .statusCode
+        ).toBe(200);
+        await service().drain();
+        expect(effects).toBe(1);
+      } finally {
+        await app.close();
+      }
+    });
+
+    if (backend === 'pg')
+      it('fails closed if approved input drifts or the durable approval disappears before dispatch', async () => {
+        for (const mutation of ['input', 'approval'] as const) {
+          const { call, runId } = await waiting();
+          await store.decideApproval(decision(call));
+          if (mutation === 'input') {
+            await pool!.query(
+              'UPDATE agent_calls SET input = input || \'{"text":"different effect"}\'::jsonb WHERE id = $1',
+              [call.id]
+            );
+          } else {
+            await pool!.query('UPDATE agent_calls SET approval = NULL WHERE id = $1', [call.id]);
+          }
+          await service().drain();
+          expect(effects).toBe(0);
+          expect(
+            (await store.listCalls(runId)).find((row) => row.id === call.id)?.error?.code
+          ).toBe('tool_approval_invalid');
+        }
+      });
+
+    if (backend === 'pg')
+      it('rolls back call, approval and outbox together when the approval audit fails', async () => {
+        const api = service();
+        const submitted = await api.submit(
+          { idempotencyKey: 'rollback-approval', prompt: 'plain', approvalMode: 'always_ask' },
+          { principal }
+        );
+        if (submitted.outcome !== 'created') throw new Error('Missing run');
+        await pool!
+          .query(`CREATE FUNCTION fail_approval_event() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+        IF NEW.type = 'call.approval_requested' THEN RAISE EXCEPTION 'injected failure'; END IF;
+        RETURN NEW; END $$;
+        CREATE TRIGGER fail_approval BEFORE INSERT ON agent_run_events FOR EACH ROW EXECUTE FUNCTION fail_approval_event()`);
+        await expect(
+          store.createCall({
+            callId: 'rollback-call',
+            runId: submitted.run.id,
+            kind: 'tool',
+            capabilityId: 'approval.write',
+            capabilityVersion: '1.0.0',
+            input: { text: 'no effect' },
+            idempotencyKey: 'rollback-tool',
+            sideEffect: 'idempotent',
+            deadlineAt: null,
+            now: currentTime
+          })
+        ).rejects.toThrow('injected failure');
+        expect(
+          (await store.listCalls(submitted.run.id)).some((call) => call.id === 'rollback-call')
+        ).toBe(false);
+        expect(
+          (await pool!.query('SELECT 1 FROM agent_outbox WHERE call_id = $1', ['rollback-call']))
+            .rows
+        ).toHaveLength(0);
+      });
+  });
+}

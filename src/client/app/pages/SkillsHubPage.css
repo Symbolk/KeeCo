@@ -113,3 +113,87 @@
     width: 100%;
   }
 }
+
+.skills-hub-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.skills-hub-grid > .catalog-item {
+  border-radius: 0;
+}
+.skills-hub-grid > .catalog-item:not(:first-child) {
+  border-top: 0;
+}
+
+/* 发现 / 已安装 tabs over the remote skill sources. */
+.skills-hub-discover {
+  display: grid;
+  gap: 16px;
+}
+
+.skills-hub-discover-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.skills-hub-discover-controls .skills-hub-search {
+  flex: 1 1 240px;
+  max-width: 360px;
+}
+
+.skills-hub-acquisition {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--app-border-soft, rgba(0, 0, 0, 0.08));
+  border-radius: 8px;
+  background: var(--app-surface-soft, rgba(0, 0, 0, 0.02));
+}
+
+.skills-hub-acquisition strong {
+  font-size: 13px;
+}
+
+.skills-hub-findings {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+.skills-hub-file-preview {
+  max-height: 320px;
+  overflow: auto;
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: var(--app-surface-soft, rgba(0, 0, 0, 0.02));
+  border: 1px solid var(--app-border-soft, rgba(0, 0, 0, 0.08));
+  border-radius: 8px;
+}
+
+.skills-hub-file-button {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+}
+
+.skills-hub-file-button[aria-pressed='true'] code {
+  color: var(--app-primary, #1677ff);
+}

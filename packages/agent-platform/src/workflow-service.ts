@@ -1,9 +1,11 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import {
   assertEditorDocument,
   assertVersion,
   editorViewDigest,
   emptyEditorDocument,
+  parseAuthoringSpec,
   requireValues,
   validateCreateIdempotency
 } from './authoring.js';
@@ -35,10 +37,10 @@ import {
   type WorkflowRevisionRecord
 } from './types.js';
 
-const newWorkflowId = () => `wf_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-const newWorkflowDraftId = () => `wdr_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-const newWorkflowEditorId = () => `wed_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-const newWorkflowRevisionId = () => `wrev_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+const newWorkflowId = () => newEntityId();
+const newWorkflowDraftId = () => newEntityId();
+const newWorkflowEditorId = () => newEntityId();
+const newWorkflowRevisionId = () => newEntityId();
 
 // Legacy Rename hygiene: ≤256 runes, no control characters.
 // eslint-disable-next-line no-control-regex -- intentional: workflow name hygiene rejects control chars
@@ -68,7 +70,9 @@ export class WorkflowAuthoringService {
     const name = input.name.trim();
     if (name === '') throw new AgentPlatformError('agent_invalid', 'name is required');
     const spec =
-      input.spec !== undefined ? parseWorkflowSpec(input.spec) : defaultWorkflowSpec(name);
+      input.spec !== undefined
+        ? parseAuthoringSpec(input.spec, parseWorkflowSpec)
+        : defaultWorkflowSpec(name);
     if (!isWorkflowSpecIdentity(spec))
       throw new AgentPlatformError(
         'agent_invalid',
@@ -93,7 +97,7 @@ export class WorkflowAuthoringService {
       id: newWorkflowId(),
       tenantId: input.tenantId,
       name,
-      description: spec.metadata.description,
+      description: spec.metadata.description ?? '',
       tags: spec.metadata.tags,
       version: 1,
       idempotencyKey: key,
@@ -231,7 +235,7 @@ export class WorkflowAuthoringService {
     requireValues(input.actor);
     const current = await this.getDraft(input.tenantId, input.workflowId);
     assertVersion(input.expectedVersion, current.version);
-    const spec = parseWorkflowSpec(input.spec);
+    const spec = parseAuthoringSpec(input.spec, parseWorkflowSpec);
     if (!isWorkflowSpecIdentity(spec))
       throw new AgentPlatformError(
         'agent_invalid',

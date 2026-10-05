@@ -93,26 +93,21 @@ export function CollaborationExecutionFeedback({
         }
         aria-label={rejectedOnly ? '授权决定' : '执行遇到问题'}
       >
-        {rejectedOnly ? <Ban size={17} aria-hidden /> : <AlertCircle size={17} aria-hidden />}
+        {rejectedOnly ? <Ban size={17} aria-hidden /> : null}
         <div>
-          <div className="collaboration-execution-feedback-heading">
-            <strong>
-              {rejectedOnly
-                ? '已拒绝本次操作'
-                : run.presentation.lifecycle === 'terminal'
-                  ? '本轮未能完成'
-                  : '执行遇到问题'}
-            </strong>
-            <CollaborationMessageTime value={run.failure?.occurredAt || run.updatedAt} />
-          </div>
+          {rejectedOnly ? (
+            <div className="collaboration-execution-feedback-heading">
+              <strong>已拒绝本次操作</strong>
+              <CollaborationMessageTime value={run.failure?.occurredAt || run.updatedAt} />
+            </div>
+          ) : null}
           {latestFailures.length ? (
             <ul>
               {latestFailures.map((step) => (
                 <li key={step.id}>
                   <span>
-                    {step.agentName || '智能体'}：
                     {collaborationStepApprovalRejected(run, step.id)
-                      ? '你已拒绝授权，待批准操作未执行。'
+                      ? `${step.agentName || '智能体'}：你已拒绝授权，待批准操作未执行。`
                       : step.failure!.message}
                   </span>
                 </li>
@@ -144,9 +139,7 @@ export function CollaborationExecutionFeedback({
     if (unresolved.length) {
       return (
         <aside className="collaboration-execution-feedback is-failed" aria-label="执行遇到问题">
-          <AlertCircle size={17} aria-hidden />
           <div>
-            <strong>本轮未能完成</strong>
             <ul>
               {unresolved.map((call) => {
                 const action = invocationAction(call);

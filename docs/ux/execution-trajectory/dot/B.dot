@@ -1,0 +1,28 @@
+digraph detail_B { graph [rankdir=TB, bgcolor="transparent", pad="0.22", nodesep="0.34", ranksep="0.57", splines=polyline, outputorder=edgesfirst, fontname="sans-serif"];
+node [shape=box, style="rounded,filled", color="#8da5bc", fillcolor="#f1f6fb", fontcolor="#182f43", fontname="sans-serif", fontsize=19, margin="0.2,0.15", penwidth=1.25];
+edge [fontname="sans-serif", fontsize=15, color="#687d8f", fontcolor="#42586a", arrowsize=0.75, penwidth=1.3];
+graph [pack=true, packmode="array_u2"];
+B01 [label="B01  HTTP 鉴权与契约", URL="#node-B01", fillcolor="#f1f6fb", color="#8da5bc", width=3.43];
+B02 [label="B02  检查会话权限", URL="#node-B02", fillcolor="#f1f6fb", color="#8da5bc", width=2.92];
+B03 [label="B03  执行预检", URL="#node-B03", fillcolor="#f1f6fb", color="#8da5bc", width=2.39];
+B04 [label="B04  是否重复提交？", URL="#node-B04", shape=diamond, style=filled, margin="0.14,0.08", fillcolor="#f1f6fb", color="#8da5bc", width=4.89];
+B05 [label="B05  事务创建会话与输入", URL="#node-B05", fillcolor="#f1f6fb", color="#8da5bc", width=3.71];
+B06 [label="B06  输入去往哪里？", URL="#node-B06", shape=diamond, style=filled, margin="0.14,0.08", fillcolor="#f1f6fb", color="#8da5bc", width=4.89];
+B07 [label="B07  ACK 与执行解耦", URL="#node-B07", fillcolor="#f1f6fb", color="#8da5bc", width=3.28];
+B08 [label="B08  创建或复用 Run", URL="#node-B08", fillcolor="#f1f6fb", color="#8da5bc", width=3.28];
+B09 [label="B09  投递与处理证据", URL="#node-B09", fillcolor="#f1f6fb", color="#8da5bc", width=3.18];
+B10 [label="B10  队列与迟到投递收敛", URL="#node-B10", fillcolor="#f1f6fb", color="#8da5bc", width=3.71];
+B01 -> B02 [label="继续"];
+B02 -> B04 [label="核对原 token"];
+B04 -> B03 [label="未接纳 → 预检"];
+B05 -> B06 [label="继续"];
+B06 -> B07 [label="继续"];
+B07 -> B08 [label="继续"];
+B06 -> B10 [label="主线忙 → queued"];
+B10 -> B08 [label="空闲后投递"];
+B08 -> B09 [label="投递证据"];
+out_A07 [label="A07 受理后进入会话", shape=invhouse, style="filled,dashed", fillcolor="#ffffff", color="#8da5bc", URL="#node-A07", width=3.03];
+out_J06 [label="J06 中途补充要求", shape=invhouse, style="filled,dashed", fillcolor="#fff4df", color="#c98326", URL="#node-J06", width=2.76];
+B04 -> out_A07 [label="已接纳 → 原结果", style=dashed];
+B06 -> out_J06 [label="显式 steer", style=dashed];
+}

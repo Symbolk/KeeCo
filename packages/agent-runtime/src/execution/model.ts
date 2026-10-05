@@ -1,4 +1,5 @@
 import type { DriverTranscriptEntry, ModelResponse } from '../domain/driver.js';
+import { newEntityId } from '@keeco/ids';
 import type { InvocationContext } from './binding.js';
 
 /**
@@ -16,6 +17,7 @@ export interface ModelToolSpec {
 /** Incremental SSE text or tool-call fragment. Adapters omit unused fields. */
 export interface ModelStreamDelta {
   text?: string;
+  reasoning?: string;
   toolCall?: {
     index: number;
     id?: string;
@@ -74,16 +76,14 @@ export class EchoModelAdapter implements ModelClient {
     const replies = request.transcript.filter((entry) => entry.role === 'tool');
     if (replies.length)
       return { content: `done: ${replies.map((r) => r.content).join('; ')}`, toolCalls: [] };
-    const user = request.transcript.find((entry) => entry.role === 'user');
+    const user = request.transcript.findLast((entry) => entry.role === 'user');
     const prompt = user?.content ?? '';
     const tool = request.tools[0]?.id;
     if (tool && prompt.includes('[use-tool]')) {
       const text = prompt.split('[use-tool]')[1]?.trim() || 'hello';
       return {
         content: null,
-        toolCalls: [
-          { id: `tc_${Date.now().toString(36)}`, name: tool, arguments: JSON.stringify({ text }) }
-        ]
+        toolCalls: [{ id: newEntityId(), name: tool, arguments: JSON.stringify({ text }) }]
       };
     }
     return { content: `echo: ${prompt}`, toolCalls: [] };

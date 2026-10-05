@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -59,7 +60,9 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-async function hostApp(): Promise<{
+async function hostApp(
+  authorizeActor: (actor: DocumentActor) => Promise<boolean> = async () => true
+): Promise<{
   app: FastifyInstance;
   store: InMemoryDocumentStore;
   attachments: StubAttachments;
@@ -69,7 +72,9 @@ async function hostApp(): Promise<{
   const attachments = new StubAttachments();
   const signer = new HostTokenSigner(KEY, 60_000);
   const app = Fastify({ logger: false });
-  registerDocumentHostRoutes(app, { store, attachments, tokens: signer });
+  // Explicit authority fixture: wire-format tests below are independent of
+  // identity. Production membership revocation is covered in the PG suite.
+  registerDocumentHostRoutes(app, { store, attachments, tokens: signer, authorizeActor });
   await app.ready();
   cleanup.push(() => app.close());
   return { app, store, attachments, signer };
@@ -130,6 +135,51 @@ async function seedDocument(
 }
 
 describe('host authorization envelope', () => {
+  it.each(['revoked', 'unavailable'] as const)(
+    'rechecks live authority before every Host operation when %s',
+    async (state) => {
+      const checked: DocumentActor[] = [];
+      const { app, signer } = await hostApp(async (subject) => {
+        checked.push(subject);
+        if (state === 'unavailable') throw new Error('private database failure');
+        return false;
+      });
+      const token = claimsFor(signer, scope());
+      const routes = [
+        ['GET', '/attachments?id=attachment-1'],
+        ['POST', '/attachments'],
+        ['POST', '/invocations/verify'],
+        ['POST', '/artifacts'],
+        ['GET', '/documents/doc-1'],
+        ['GET', '/documents/doc-1/proposals'],
+        ['GET', '/documents/doc-1/receipts/idem-1'],
+        ['POST', '/documents/doc-1/commit'],
+        ['POST', '/documents/doc-1/preview']
+      ] as const;
+      for (const [method, path] of routes) {
+        const response = await app.inject({
+          method,
+          url: `/host/v1${path}`,
+          headers: bearer(token),
+          ...(method === 'POST' ? { payload: {} } : {})
+        });
+        expect(response.statusCode, `${method} ${path}: ${response.body}`).toBe(
+          state === 'revoked' ? 403 : 503
+        );
+        expect(response.json()).toEqual({
+          code: state === 'revoked' ? 'forbidden' : 'document_unavailable'
+        });
+      }
+      expect(checked).toEqual(routes.map(() => actor));
+      // Invalid signatures never become identity lookups.
+      expect(
+        (await app.inject({ url: '/host/v1/documents/doc-1', headers: bearer('invalid') }))
+          .statusCode
+      ).toBe(401);
+      expect(checked).toHaveLength(routes.length);
+    }
+  );
+
   it('rejects missing, malformed and invalid bearer tokens with 401', async () => {
     const { app } = await hostApp();
     for (const headers of [
@@ -736,20 +786,22 @@ describePg('document host wiring (PostgreSQL)', () => {
   it('mounts /host/v1 with bearer authorization and reports the component active', async () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-      await setup.query(
-        'TRUNCATE document_receipts, document_proposals, document_revisions, artifacts'
-      );
-    } finally {
-      await setup.end();
-    }
+    const schema = `document_host_${randomBytes(8).toString('hex')}`;
+    const database = { ...fileConfig.database, schema };
+    const setup = createPool(database, () => {});
+    cleanup.push(async () => {
+      try {
+        await setup.query(`DROP SCHEMA "${schema}" CASCADE`);
+      } finally {
+        await setup.end();
+      }
+    });
+    await migrate(setup, resolve('migrations'), schema);
     const blobDir = mkdtempSync(join(tmpdir(), 'lkd-doc-host-'));
     cleanup.push(async () => rmSync(blobDir, { recursive: true, force: true }));
     const config = configSchema.parse({
       logging: { level: 'silent' },
-      database: fileConfig.database,
+      database,
       artifacts: { directory: blobDir },
       document: {
         hostTokenKey: Buffer.from('document-host-wiring-key-32bytes!').toString('base64')

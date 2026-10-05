@@ -27,10 +27,6 @@ export const queryKeys = {
     selfInstallations: (params?: unknown) =>
       ['self', 'agentCenter', 'grants', params ?? 'all'] as const,
     selfAgents: (params?: unknown) => ['self', 'agentCenter', 'agents', params ?? 'all'] as const,
-    selfMineAgents: (params?: unknown) =>
-      ['self', 'agentCenter', 'agents', 'mine', params ?? 'all'] as const,
-    selfDiscoverAgents: (params?: unknown) =>
-      ['self', 'agentCenter', 'agents', 'discover', params ?? 'all'] as const,
     tenantAgents: (params?: unknown) =>
       ['tenant', 'agentCenter', 'agents', params ?? 'all'] as const
   },
@@ -133,6 +129,9 @@ export const queryKeys = {
   collaborationPluginCatalog: {
     current: ['self', 'collaborationPluginCatalog'] as const
   },
+  sessionPluginCatalog: {
+    current: ['session', 'pluginCatalog'] as const
+  },
   collaborationRuns: {
     all: ['self', 'collaborationRuns'] as const,
     list: (limit: number, agentId?: string) =>
@@ -199,9 +198,22 @@ export const queryKeys = {
   },
   selfSkills: {
     skills: ['self', 'skills'] as const,
+    standardPackages: ['self', 'skills', 'standard-packages'] as const,
     skill: (id: string) => ['self', 'skills', id] as const,
     skillRevisions: (revisionId: string) => ['self', 'skills', 'revisions', revisionId] as const,
     skillAsset: (digest: string) => ['self', 'skills', 'assets', digest] as const
+  },
+  skillHub: {
+    sources: ['skillHub', 'sources'] as const,
+    search: (input: unknown) => ['skillHub', 'search', input] as const,
+    detail: (sourceKey: string, remoteAssetId: string) =>
+      ['skillHub', 'detail', sourceKey, remoteAssetId] as const,
+    filesystem: (sourceKey: string, remoteAssetId: string, version: string) =>
+      ['skillHub', 'filesystem', sourceKey, remoteAssetId, version] as const,
+    file: (sourceKey: string, remoteAssetId: string, version: string, path: string) =>
+      ['skillHub', 'file', sourceKey, remoteAssetId, version, path] as const,
+    installed: ['skillHub', 'installed'] as const,
+    useFacts: (filter: unknown) => ['skillHub', 'useFacts', filter] as const
   },
   notifications: {
     all: ['self', 'notifications'] as const,

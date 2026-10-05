@@ -92,7 +92,7 @@ function usageFixture(): KnowledgeWorkflowUsage[] {
   return [{ workflowId: 'wf-1', name: '客服问答工作流', version: 3, source: 'input' }];
 }
 
-function renderKnowledgeHub(path = '/knowledge') {
+function renderKnowledgeHub(path = '/knowledge?scope=tenant') {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
   });
@@ -168,13 +168,24 @@ describe('KnowledgeHubPage', () => {
     vi.restoreAllMocks();
   });
 
+  it('keeps its navigation mounted across scope and detail switches and preserves list layout', () => {
+    const { container } = renderKnowledgeHub('/knowledge?scope=self&layout=list');
+    const sidebar = screen.getByRole('navigation', { name: '知识库分类' });
+    expect(container.querySelector('.knowledge-entries')?.getAttribute('data-layout')).toBe('list');
+    fireEvent.click(screen.getByRole('button', { name: '团队知识库' }));
+    fireEvent.click(screen.getByRole('button', { name: /^产品手册/ }));
+    expect(screen.getByRole('navigation', { name: '知识库分类' })).toBe(sidebar);
+    expect(screen.getByText('manual.md')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '团队知识库，返回根目录' }));
+    expect(container.querySelector('.knowledge-entries')?.getAttribute('data-layout')).toBe('list');
+  });
   it('renders tenant knowledge base cards with name and document count', () => {
     const { container } = renderKnowledgeHub();
 
-    expect(screen.getByText('产品手册')).toBeTruthy();
+    expect(screen.getAllByText('产品手册').length).toBeGreaterThan(0);
     expect(screen.getByText('内部制度')).toBeTruthy();
-    expect(screen.getByText('2 个文档')).toBeTruthy();
-    expect(container.querySelectorAll('.knowledge-base-card')).toHaveLength(2);
+    expect(screen.getByText('2 篇文档')).toBeTruthy();
+    expect(container.querySelectorAll('.knowledge-entry')).toHaveLength(2);
   });
 
   it('hides the create action without workspace.content.manage on the tenant surface', () => {
@@ -188,7 +199,7 @@ describe('KnowledgeHubPage', () => {
     state.permissions = new Set();
     renderKnowledgeHub();
 
-    fireEvent.click(screen.getByText('个人知识库'));
+    fireEvent.click(screen.getByRole('button', { name: '我的知识库' }));
     expect(screen.getByText('新建知识库')).toBeTruthy();
   });
 
@@ -201,9 +212,9 @@ describe('KnowledgeHubPage', () => {
   });
 
   it('opens the detail view with documents, settings and workflow usage', async () => {
-    renderKnowledgeHub('/knowledge?id=kb-1');
+    renderKnowledgeHub('/knowledge?scope=tenant&id=kb-1');
 
-    expect(screen.getByText('产品手册')).toBeTruthy();
+    expect(screen.getAllByText('产品手册').length).toBeGreaterThan(0);
     expect(screen.queryByText('返回')).toBeNull();
     expect(screen.queryByText('使用此知识库对话')).toBeNull();
     expect(document.querySelector('.knowledge-detail-header')?.textContent).not.toContain(
@@ -247,7 +258,7 @@ describe('KnowledgeHubPage', () => {
     });
     renderKnowledgeHub('/knowledge?id=kb-1&scope=self');
     expect(sharedMock.useKnowledgeBase).toHaveBeenCalledWith('self', 'kb-1', { enabled: true });
-    expect(screen.getByText('产品手册')).toBeTruthy();
+    expect(screen.getAllByText('产品手册').length).toBeGreaterThan(0);
     expect(screen.getByText('manual.md')).toBeTruthy();
   });
 });

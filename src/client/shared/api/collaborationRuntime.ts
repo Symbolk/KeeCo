@@ -4,7 +4,7 @@ import { parsePluginLifecycle } from './pluginLifecycle';
 import { validGoalProgress } from './collaborationGoalProgress';
 import { isRuntimeModeView } from './runtimeModes';
 import { getActiveTenantScope } from './tenantScope';
-import { createClientRandomId } from './idempotency';
+import { createClientCorrelationToken } from './idempotency';
 import { mergePreparationStages } from './collaborationPreparation';
 import {
   parseEntryPlan,
@@ -686,7 +686,9 @@ export class CollaborationRuntimeChannel {
     const platformOutput = stepId === directOutputStepID || stepId === planningOutputStepID;
     const delta: PendingOutputDelta = {
       stepId,
-      sequence: platformOutput ? (envelope.sequence ?? sequence) : sequence,
+      // Provider indexes can restart per channel or retry. The durable event
+      // sequence is unique across reasoning and answer for this collaboration.
+      sequence: envelope.sequence ?? sequence,
       kind,
       turn,
       text,
@@ -807,6 +809,12 @@ export class CollaborationRuntimeChannel {
         : {}),
       ...(next.inputResults === undefined && previous?.inputResults !== undefined
         ? { inputResults: previous.inputResults }
+        : {}),
+      ...(previous?.officeEvidence !== undefined &&
+      (next.officeEvidence === undefined ||
+        compareSnapshotTime(next.updatedAt, previous.updatedAt) < 0 ||
+        activityEpoch(next) < activityEpoch(previous))
+        ? { officeEvidence: previous.officeEvidence }
         : {}),
       ...(previous?.documentReceipts !== undefined &&
       (next.documentReceipts === undefined ||
@@ -1372,6 +1380,10 @@ function runFromValue(
   const activityWindow = hasActivityWindow
     ? activityWindowFromValue(run.activityWindow)
     : undefined;
+  const hasOfficeEvidence = Object.prototype.hasOwnProperty.call(run, 'officeEvidence');
+  const officeEvidence = hasOfficeEvidence
+    ? officeEvidenceFromValue(run.officeEvidence)
+    : undefined;
   const hasUserInputs = Object.prototype.hasOwnProperty.call(run, 'userInputs');
   const userInputs = hasUserInputs ? runUserInputsFromValue(run.userInputs) : undefined;
   const hasDocumentReceipts = Object.prototype.hasOwnProperty.call(run, 'documentReceipts');
@@ -1402,6 +1414,7 @@ function runFromValue(
     ].includes(String(run.status ?? '')) ||
     !presentation ||
     (hasActivityWindow && !activityWindow) ||
+    (hasOfficeEvidence && !officeEvidence) ||
     (hasUserInputs && !userInputs) ||
     (hasDocumentReceipts && !documentReceipts) ||
     (hasEventWaits && !eventWaits) ||
@@ -1438,6 +1451,7 @@ function runFromValue(
       collaborationMode,
       presentation,
       activities,
+      ...(officeEvidence ? { officeEvidence } : {}),
       ...(documentReceipts ? { documentReceipts } : {}),
       ...(eventWaits ? { eventWaits } : {}),
       ...(userInputs ? { userInputs } : {})
@@ -1447,6 +1461,7 @@ function runFromValue(
     ...run,
     collaborationMode,
     presentation,
+    ...(officeEvidence ? { officeEvidence } : {}),
     ...(documentReceipts ? { documentReceipts } : {}),
     ...(eventWaits ? { eventWaits } : {}),
     ...(userInputs ? { userInputs } : {})
@@ -1649,6 +1664,47 @@ function activityWindowFromValue(
   };
 }
 
+function officeEvidenceFromValue(
+  value: unknown
+): CollaborationRunView['officeEvidence'] | undefined {
+  const evidence = asRecord(value);
+  const totalCalls = nonNegativeInteger(evidence.totalCalls);
+  if (
+    totalCalls === undefined ||
+    typeof evidence.truncated !== 'boolean' ||
+    !Array.isArray(evidence.receipts) ||
+    evidence.receipts.length > 128 ||
+    evidence.receipts.length > totalCalls
+  )
+    return undefined;
+  const receipts: NonNullable<CollaborationRunView['officeEvidence']>['receipts'] = [];
+  for (const raw of evidence.receipts) {
+    const receipt = asRecord(raw);
+    const callId = stringValue(receipt.callId);
+    const operation = stringValue(receipt.operation);
+    const documentId = stringValue(receipt.documentId);
+    const version = positiveInteger(receipt.version);
+    const digest = stringValue(receipt.digest);
+    const format = stringValue(receipt.format);
+    if (
+      !callId ||
+      !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/u.test(callId) ||
+      !operation ||
+      !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,63}$/u.test(operation) ||
+      !documentId ||
+      !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/u.test(documentId) ||
+      !version ||
+      !digest ||
+      !/^(?:sha256:)?[0-9a-f]{64}$/u.test(digest) ||
+      !format ||
+      !['docx', 'pptx', 'xlsx', 'pdf', 'markdown', 'text', 'code'].includes(format)
+    )
+      return undefined;
+    receipts.push({ callId, operation, documentId, version, digest, format });
+  }
+  return { totalCalls, truncated: evidence.truncated, receipts };
+}
+
 function presentationFromValue(value: unknown): CollaborationRunPresentationView | undefined {
   const presentation = asRecord(value);
   // Snapshots written before the server-side empty-slice fix encoded an empty
@@ -1744,12 +1800,14 @@ export async function decideCollaborationRunApproval(
     collaborationId: collaborationId,
     runId: runId
   });
-  return channel.waitForRun(
-    collaborationId,
-    runId,
-    undefined,
-    (run) => run.approvalRequest?.interactionId !== body.interactionId
-  );
+  // The command ACK is emitted only after the durable decision commits. Read
+  // that state directly: the WebSocket subscription may still be restoring,
+  // and waiting for its next projection can leave the approval button spinning
+  // even though the operation has already been approved and executed.
+  const run = await apiQuery<CollaborationRunView>('/api/self/v1/collaboration-run', {
+    query: { collaborationId, runId }
+  });
+  return channel.primeRun(run);
 }
 
 export async function provideCollaborationRunInput(
@@ -2319,6 +2377,15 @@ function applyConversationActivityMutation(
       {
         ...run,
         steps,
+        // An upgraded projection can move a tool from the old run-wide lane
+        // into its actual model turn. Do not leave a second live copy behind.
+        ...(run.activities
+          ? {
+              activities: run.activities.filter(
+                (activity) => activity.activityId !== mutation.activityId
+              )
+            }
+          : {}),
         updatedAt: mutation.occurredAt ?? run.updatedAt
       },
       mutation.epoch
@@ -2711,7 +2778,7 @@ function hasOnlyKeys(value: Record<string, unknown>, keys: string[]): boolean {
 }
 
 function messageId(prefix: string): string {
-  return `${prefix}_${createClientRandomId()}`;
+  return `${prefix}_${createClientCorrelationToken()}`;
 }
 
 function parseActivityDetails(value: unknown): CollaborationRunActivityView['details'] {

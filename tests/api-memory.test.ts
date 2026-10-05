@@ -1,3 +1,4 @@
+import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -54,7 +55,7 @@ describe('memory REST wiring', () => {
       enabled: true,
       config: { engine: 'embedded' }
     });
-    expect(record.id).toMatch(/^[A-Za-z0-9]{12}$/);
+    expect(record.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect(typeof record.createdAt).toBe('string');
 
     const list = await app.inject({ url: '/api/v1/memory' });
@@ -144,8 +145,9 @@ describePg('memory wiring (PostgreSQL + session identity)', () => {
       await setup.end();
     }
     const runId = randomBytes(4).toString('hex');
+    const participationStore = new InMemoryIdentityStore();
     const identity = new IdentityService({
-      store: new InMemoryIdentityStore(),
+      store: participationStore,
       tenantId: 'local',
       sessionTtlMs: 8 * 3_600_000,
       rememberMeTtlMs: 30 * 86_400_000,
@@ -160,6 +162,7 @@ describePg('memory wiring (PostgreSQL + session identity)', () => {
       logging: { level: 'silent' },
       database: fileConfig.database
     });
+    await mirrorDirectorySubjects(fileConfig.database, participationStore, 'local');
     const built = await buildApp(config, { identity });
     cleanup.push(() => built.app.close());
     expect((await built.app.inject({ url: '/api/v1/memory' })).statusCode).toBe(401);

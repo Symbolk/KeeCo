@@ -1,10 +1,10 @@
-import { Service, type Context, type Plugin } from 'cordis';
+import { Service, type Context, type Plugin } from '@keeco/cordis';
 import {
   IdentityAuthorizationService,
   type IdentityAuthorizationDeps
 } from './authorization-service.js';
 
-declare module 'cordis' {
+declare module '@keeco/cordis' {
   interface Context {
     identityAuthorization: IdentityAuthorizationServiceHost;
   }

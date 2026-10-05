@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { AgentPlatformError } from './types.js';
 import { isValidPluginDigest } from './plugin-resolution.js';
 
@@ -20,7 +21,7 @@ import { isValidPluginDigest } from './plugin-resolution.js';
 
 export const VALIDATION_EVIDENCE_SCHEMA_V1 = 'validation-evidence.tlaic.io/v1';
 
-export const newValidationEvidenceId = () => `evd_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+export const newValidationEvidenceId = () => newEntityId();
 
 /** Legacy validation suite vocabulary (domain/policy.go constants). */
 export const VALIDATION_SUITES = [

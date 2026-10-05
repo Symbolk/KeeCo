@@ -1,11 +1,13 @@
 import { Dropdown } from 'antd';
-import { Download, MoreHorizontal, RotateCcw } from 'lucide-react';
+import { BookOpen, Download, MoreHorizontal, RotateCcw, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   downloadAgentAttachment,
   getAgentAttachment,
+  getAgentAttachmentTextWindow,
   retryAgentAttachmentParsing
 } from '../api/agentAttachments';
+import { ApiError } from '../api/errors';
 import type { AgentAttachmentView } from '../api/types';
 import {
   attachmentDisplayName,
@@ -15,6 +17,79 @@ import {
 import { attachmentTypeBadge, formatAttachmentSize } from '../ui/composerAttachments';
 import { useOfficePreview } from './OfficePreview';
 import './MessageFileCard.css';
+
+/** Reader position pinned to the content+parse version it was opened with. */
+interface AttachmentReaderPin {
+  offset: number;
+  contentDigest: string;
+  parseDigest: string;
+}
+
+interface AttachmentReaderState {
+  chunks: string[];
+  nextOffset: number;
+  hasMore: boolean;
+  contentDigest: string;
+  parseDigest: string;
+  extractedCharacters: number;
+  sourceTruncated: boolean;
+}
+
+function readerPinKey(attachmentId: string): string {
+  return `keeco.attachment.reader.${attachmentId}`;
+}
+
+function readStoredPin(attachmentId: string): AttachmentReaderPin | null {
+  try {
+    const raw = sessionStorage.getItem(readerPinKey(attachmentId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AttachmentReaderPin>;
+    if (
+      typeof parsed.offset !== 'number' ||
+      !Number.isInteger(parsed.offset) ||
+      parsed.offset < 0 ||
+      typeof parsed.contentDigest !== 'string' ||
+      typeof parsed.parseDigest !== 'string' ||
+      parsed.contentDigest === '' ||
+      parsed.parseDigest === ''
+    ) {
+      return null;
+    }
+    return {
+      offset: parsed.offset,
+      contentDigest: parsed.contentDigest,
+      parseDigest: parsed.parseDigest
+    };
+  } catch {
+    return null;
+  }
+}
+
+function storeReaderPin(attachmentId: string, pin: AttachmentReaderPin): void {
+  try {
+    sessionStorage.setItem(readerPinKey(attachmentId), JSON.stringify(pin));
+  } catch {
+    /* Storage outages (private mode) must not break reading itself. */
+  }
+}
+
+function clearStoredPin(attachmentId: string): void {
+  try {
+    sessionStorage.removeItem(readerPinKey(attachmentId));
+  } catch {
+    /* Nothing pinned is an acceptable failure here. */
+  }
+}
+
+/** The server refuses a pinned read whose version changed with a typed 409. */
+function attachmentVersionConflict(error: unknown): 'content' | 'parse' | null {
+  if (!(error instanceof ApiError) || !error.isConflict) return null;
+  const body = error.body as { error?: { code?: unknown } } | null | undefined;
+  const code = body?.error?.code;
+  if (code === 'attachment_content_changed') return 'content';
+  if (code === 'attachment_parse_changed') return 'parse';
+  return null;
+}
 
 export function MessageFileCard({
   attachmentId,
@@ -27,12 +102,29 @@ export function MessageFileCard({
   const [busy, setBusy] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState('');
+  // Full-text reader (G5 recovery: same content digest + same parse version
+  // across refresh/switch; the position rides the pinned digests).
+  const [readerOpen, setReaderOpen] = useState(false);
+  const [reader, setReader] = useState<AttachmentReaderState>();
+  const [readerLoading, setReaderLoading] = useState(false);
+  const [readerError, setReaderError] = useState('');
+  const [versionStale, setVersionStale] = useState<'content' | 'parse' | null>(null);
+  const reading = useRef(false);
+  const readerEpoch = useRef(0);
   const { openOfficePreview } = useOfficePreview();
   const pending = useRef(false);
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     setFile(undefined);
+    // A reused card instance must not carry another attachment's reader.
+    readerEpoch.current += 1;
+    reading.current = false;
+    setReaderOpen(false);
+    setReader(undefined);
+    setReaderLoading(false);
+    setReaderError('');
+    setVersionStale(null);
     const load = () => {
       void getAgentAttachment(attachmentId)
         .then((value) => {
@@ -134,6 +226,85 @@ export function MessageFileCard({
     if (previewable) openOfficePreview({ attachmentId, name });
     else void download();
   };
+  // ---- Full-text reader (G5 recovery: same content digest + same parse
+  // version across refresh/switch; the position rides the pinned digests). ----
+  const readable = file?.status === 'ready' && format !== 'other';
+  const loadReaderWindow = async (offset: number, append: boolean) => {
+    if (reading.current) return;
+    reading.current = true;
+    setReaderLoading(true);
+    setReaderError('');
+    setVersionStale(null);
+    // A stored pin keeps the paged read on the exact version the reader last
+    // saw; an unpinned first read starts fresh at the requested offset.
+    const pin = readStoredPin(attachmentId);
+    const epoch = readerEpoch.current;
+    try {
+      const view = await getAgentAttachmentTextWindow(
+        attachmentId,
+        pin?.contentDigest ?? '',
+        pin?.parseDigest ?? '',
+        offset
+      );
+      // The card may have switched to another attachment mid-flight.
+      if (epoch !== readerEpoch.current) return;
+      storeReaderPin(attachmentId, {
+        offset: view.offset,
+        contentDigest: view.contentDigest,
+        parseDigest: view.parseDigest
+      });
+      // The wire contract ends the stream with nextOffset 0 — hasMore is not
+      // a server-produced field, so never trust it for paging decisions.
+      const more = view.nextOffset !== 0;
+      setReader((previous) =>
+        previous && append
+          ? {
+              ...previous,
+              chunks: [...previous.chunks, view.content],
+              nextOffset: view.nextOffset,
+              hasMore: more,
+              contentDigest: view.contentDigest,
+              parseDigest: view.parseDigest,
+              extractedCharacters: view.extractedCharacters,
+              sourceTruncated: view.sourceTruncated
+            }
+          : {
+              chunks: [view.content],
+              nextOffset: view.nextOffset,
+              hasMore: more,
+              contentDigest: view.contentDigest,
+              parseDigest: view.parseDigest,
+              extractedCharacters: view.extractedCharacters,
+              sourceTruncated: view.sourceTruncated
+            }
+      );
+    } catch (error) {
+      if (epoch !== readerEpoch.current) return;
+      const conflict = attachmentVersionConflict(error);
+      if (conflict) setVersionStale(conflict);
+      else setReaderError('全文读取失败，请重试。');
+    } finally {
+      reading.current = false;
+      if (epoch === readerEpoch.current) setReaderLoading(false);
+    }
+  };
+  const openReader = () => {
+    setReaderOpen(true);
+    // Resume: the stored pin's offset is where the last window began — a
+    // refresh continues the same version from the same position.
+    if (!reader) void loadReaderWindow(readStoredPin(attachmentId)?.offset ?? 0, false);
+  };
+  const rereadCurrentVersion = () => {
+    clearStoredPin(attachmentId);
+    setReader(undefined);
+    void loadReaderWindow(0, false);
+  };
+  const retryReader = () => {
+    void loadReaderWindow(
+      reader ? reader.nextOffset : (readStoredPin(attachmentId)?.offset ?? 0),
+      Boolean(reader)
+    );
+  };
   return (
     <section className="message-file-attachment" aria-label={`文件：${name}`}>
       <div className="message-file-card">
@@ -164,6 +335,16 @@ export function MessageFileCard({
               <RotateCcw size={17} aria-hidden />
             </button>
           ) : null}
+          {readable ? (
+            <button
+              type="button"
+              disabled={busy}
+              aria-label={`读取全文 ${name}`}
+              onClick={openReader}
+            >
+              <BookOpen size={17} aria-hidden />
+            </button>
+          ) : null}
           {previewable ? (
             <button
               type="button"
@@ -179,6 +360,7 @@ export function MessageFileCard({
             menu={{
               items: [
                 ...(previewable ? [{ key: 'open', label: '打开' }] : []),
+                ...(readable ? [{ key: 'read', label: '读取全文' }] : []),
                 ...(file?.status === 'failed' ||
                 file?.status === 'pending' ||
                 file?.status === 'partial'
@@ -188,6 +370,7 @@ export function MessageFileCard({
               ],
               onClick: ({ key }) => {
                 if (key === 'open') open();
+                else if (key === 'read') openReader();
                 else if (key === 'retry') void retryParsing();
                 else void download();
               }
@@ -199,6 +382,63 @@ export function MessageFileCard({
           </Dropdown>
         </div>
       </div>
+      {readerOpen ? (
+        <div className="message-file-reader" role="region" aria-label={`全文：${name}`}>
+          <div className="message-file-reader-head">
+            <strong>全文读取</strong>
+            <div className="message-file-reader-head-actions">
+              {reader ? (
+                <span className="message-file-reader-meta">
+                  {`已读 ${reader.chunks.join('').length} / 共 ${reader.extractedCharacters} 字符`}
+                  {reader.sourceTruncated ? ' · 来源解析已截断' : ''}
+                </span>
+              ) : null}
+              <button
+                type="button"
+                aria-label={`关闭全文 ${name}`}
+                onClick={() => setReaderOpen(false)}
+              >
+                <X size={16} aria-hidden />
+              </button>
+            </div>
+          </div>
+          {reader ? (
+            <pre className="message-file-reader-content">{reader.chunks.join('')}</pre>
+          ) : readerLoading ? (
+            <p className="message-file-reader-status">读取中…</p>
+          ) : null}
+          {reader?.hasMore ? (
+            <button
+              type="button"
+              className="message-file-reader-more"
+              disabled={readerLoading}
+              onClick={() => void loadReaderWindow(reader.nextOffset, true)}
+            >
+              继续读取
+            </button>
+          ) : null}
+          {versionStale ? (
+            <div className="message-file-reader-stale" role="alert">
+              <span>
+                {versionStale === 'content'
+                  ? '文件内容已更新，原读取位置基于旧版本。'
+                  : '文件解析版本已更新，原读取位置基于旧版本。'}
+              </span>
+              <button type="button" disabled={readerLoading} onClick={rereadCurrentVersion}>
+                按当前版本重新读取
+              </button>
+            </div>
+          ) : null}
+          {readerError ? (
+            <div className="message-file-reader-error" role="alert">
+              <span>{readerError}</span>
+              <button type="button" disabled={readerLoading} onClick={retryReader}>
+                重试
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       {error ? (
         <span className="message-file-card-error" role="alert">
           {error}

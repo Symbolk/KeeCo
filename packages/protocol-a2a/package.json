@@ -13,10 +13,11 @@
     "dist"
   ],
   "dependencies": {
+    "@keeco/ids": "0.1.0",
     "@a2a-js/sdk": "1.2.0",
     "@keeco/agent-runtime": "0.1.0",
     "@keeco/contracts": "0.1.0",
-    "cordis": "4.0.0-rc.10",
+    "@keeco/cordis": "0.1.0",
     "pg": "8.23.0"
   }
 }

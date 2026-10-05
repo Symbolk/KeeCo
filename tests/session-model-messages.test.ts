@@ -1,0 +1,257 @@
+/** Prepared for US14: dispatch receipts, projection recovery and real context consumption. */
+import { describe, expect, it } from 'vitest';
+import type { CallCorrelationRecord } from '@keeco/harness';
+import { projectSessionModelMessage, readSessionModelMessage } from '@keeco/execution-plane';
+import {
+  createMemorySessionCore,
+  InMemorySessionAdmission,
+  InMemorySessionStore,
+  SessionContextService,
+  SessionItemProjection
+} from '@keeco/session';
+
+const scope = { tenantId: 'tenant' };
+const sessionId = 'session';
+const run = { runId: 'run', runRole: 'root', sourceInputSeq: 1 };
+function reply(
+  callId: string,
+  text: string,
+  at: string,
+  outcome: 'succeeded' | 'failed' | 'cancelled' = 'succeeded'
+): CallCorrelationRecord {
+  return {
+    runId: run.runId,
+    callId,
+    attemptId: `${callId}:attempt`,
+    kind: 'model',
+    providerOrTool: 'provider',
+    dispatchState: 'completed',
+    intentRecordedAt: at,
+    receiptRecordedAt: at,
+    receipt: {
+      outcome,
+      result: { text: 'aggregate must not override blocks' },
+      blocks: [{ type: 'text', text }],
+      ...(outcome === 'succeeded' ? {} : { reason: 'interrupted' })
+    }
+  };
+}
+async function fixture() {
+  const core = createMemorySessionCore();
+  const store = new InMemorySessionStore(core);
+  const admission = new InMemorySessionAdmission(core);
+  await store.createSession({
+    sessionId,
+    tenantId: scope.tenantId,
+    workspaceId: 'workspace',
+    ownerType: 'human',
+    ownerId: 'owner',
+    title: '',
+    now: new Date('2026-10-01T00:00:00Z')
+  });
+  return { store, admission, projection: new SessionItemProjection({ store }) };
+}
+
+describe('one reply per actual model dispatch', () => {
+  it('retains provider reasoning separately and projects a reasoning-only dispatch', async () => {
+    const h = await fixture();
+    const call: CallCorrelationRecord = {
+      ...reply('reasoning-only', '', '2026-10-01T00:00:01Z'),
+      receipt: {
+        outcome: 'succeeded',
+        blocks: [{ type: 'reasoning', text: '检查所需资料。' }]
+      }
+    };
+    expect(readSessionModelMessage(call)).toMatchObject({ text: '', reasoning: '检查所需资料。' });
+    await projectSessionModelMessage(h.store, scope, sessionId, run, call);
+    await h.projection.advance(scope, sessionId);
+    expect((await h.store.listItems(scope, sessionId)).map((item) => item.itemId)).toEqual([
+      'message:run:reasoning-only'
+    ]);
+    expect(
+      JSON.stringify(await h.store.listEvents(scope, sessionId, { afterSeq: -1 }))
+    ).not.toContain('检查所需资料。');
+  });
+  it('uses terminal text blocks and excludes reasoning, tools, unfinished and uncertain receipts', () => {
+    const call = reply('c1', '实际文本', '2026-10-01T00:00:01Z');
+    expect(
+      readSessionModelMessage({
+        ...call,
+        receipt: {
+          ...call.receipt!,
+          blocks: [
+            { type: 'reasoning', text: 'private model block' },
+            { type: 'text', text: '实际文本' },
+            { type: 'tool-call', id: 'tool', name: 'read', arguments: '{}' }
+          ]
+        }
+      })?.text
+    ).toBe('实际文本');
+    expect(readSessionModelMessage({ ...call, kind: 'tool' })).toBeNull();
+    expect(readSessionModelMessage({ ...call, dispatchState: 'in-flight' })).toBeNull();
+    expect(readSessionModelMessage({ ...call, dispatchState: 'external-unknown' })).toBeNull();
+    expect(
+      readSessionModelMessage({ ...call, receipt: { outcome: 'external-unknown' } })
+    ).toBeNull();
+    expect(
+      readSessionModelMessage({
+        ...call,
+        receipt: { outcome: 'succeeded', result: { text: '旧回执文本' } }
+      })?.text
+    ).toBe('旧回执文本');
+  });
+
+  it('recovers separate replies around tools, idempotently, without copying text into Session events', async () => {
+    const h = await fixture();
+    const first = reply('c1', '先读取资料。', '2026-10-01T00:00:01Z');
+    const last = reply('c2', '读取完成。', '2026-10-01T00:00:03Z');
+    await projectSessionModelMessage(h.store, scope, sessionId, run, first);
+    await h.store.appendEvents(scope, sessionId, [
+      {
+        eventId: 'read:done',
+        type: 'call.updated',
+        source: { kind: 'run', id: run.runId, eventId: 'read:done' },
+        actor: { type: 'service', id: 'projection' },
+        itemId: 'tool:read',
+        payload: { status: 'succeeded', timelineAt: '2026-10-01T00:00:02Z', sourceInputSeq: 1 },
+        occurredAt: new Date('2026-10-01T00:00:02Z')
+      }
+    ]);
+    await projectSessionModelMessage(h.store, scope, sessionId, run, last);
+    await projectSessionModelMessage(h.store, scope, sessionId, run, first);
+    await h.projection.advance(scope, sessionId);
+    const before = await h.store.listItems(scope, sessionId);
+    expect(before.map((item) => item.itemId)).toEqual([
+      'message:run:c1',
+      'tool:read',
+      'message:run:c2'
+    ]);
+    expect(before.filter((item) => item.kind === 'agent_message')).toHaveLength(2);
+    expect(
+      JSON.stringify((await h.store.listEvents(scope, sessionId, { afterSeq: -1 })).events)
+    ).not.toContain('先读取资料。');
+    await h.projection.rebuild(scope, sessionId);
+    expect(await h.store.listItems(scope, sessionId)).toEqual(before);
+    await projectSessionModelMessage(
+      h.store,
+      scope,
+      sessionId,
+      { ...run, runRole: 'child' },
+      reply('child', '不得写主线', '2026-10-01T00:00:04Z')
+    );
+    await h.projection.advance(scope, sessionId);
+    expect(await h.store.listItems(scope, sessionId)).toEqual(before);
+  });
+
+  it('consumes exact committed replies in the next request, never duplicating aggregate output or partial failures', async () => {
+    const h = await fixture();
+    const replies = new Map([
+      ['c1', '正在检查。'],
+      ['c2', '检查完成。']
+    ]);
+    for (const [id, text] of replies)
+      await projectSessionModelMessage(
+        h.store,
+        scope,
+        sessionId,
+        run,
+        reply(id, text, `2026-10-01T00:00:0${id === 'c1' ? 1 : 3}Z`)
+      );
+    await projectSessionModelMessage(
+      h.store,
+      scope,
+      sessionId,
+      run,
+      reply('failed', '未完成片段', '2026-10-01T00:00:04Z', 'failed')
+    );
+    await h.store.appendEvents(scope, sessionId, [
+      {
+        eventId: 'old-settlement',
+        type: 'run.settled',
+        source: { kind: 'run', id: run.runId, eventId: 'old-settlement' },
+        actor: { type: 'service', id: 'projection' },
+        itemId: 'run:run',
+        payload: { runId: run.runId, sourceInputSeq: 1 },
+        occurredAt: new Date('2026-10-01T00:00:05Z')
+      }
+    ]);
+    await h.projection.advance(scope, sessionId);
+    const reads: string[] = [];
+    const context = new SessionContextService({
+      ...h,
+      runs: {
+        getRun: async () => {
+          throw new Error('aggregate output must not be substituted');
+        },
+        getMessage: async (_tenantId, _sessionId, _runId, callId) => {
+          reads.push(callId);
+          return replies.get(callId) ?? null;
+        }
+      }
+    });
+    const snapshot = await context.buildSnapshot(scope, sessionId);
+    expect(
+      snapshot.sections.filter((section) => section.role === 'agent').map((section) => section.text)
+    ).toEqual(['正在检查。', '检查完成。']);
+    expect(reads).not.toContain('failed');
+  });
+
+  it('carries bounded real tool receipts across a yielded Run, while excluding child and model call payloads', async () => {
+    const h = await fixture();
+    await projectSessionModelMessage(
+      h.store,
+      scope,
+      sessionId,
+      run,
+      reply('model', '先核对资料。', '2026-10-01T00:00:01Z')
+    );
+    for (const [id, kind, parentItemId] of [
+      ['read', 'tool', null],
+      ['nested', 'tool', 'child'],
+      ['model', 'model', null]
+    ] as const) {
+      await h.store.appendEvents(scope, sessionId, [
+        {
+          eventId: `${id}:done`,
+          type: 'call.updated',
+          source: { kind: 'run', id: run.runId, eventId: `${id}:done` },
+          actor: { type: 'service', id: 'projection' },
+          itemId: `call:${id}`,
+          payload: {
+            runId: run.runId,
+            callId: id,
+            kind,
+            parentItemId,
+            status: 'succeeded',
+            sourceInputSeq: 1,
+            timelineAt: '2026-10-01T00:00:02Z'
+          },
+          occurredAt: new Date('2026-10-01T00:00:02Z')
+        }
+      ]);
+    }
+    await h.projection.advance(scope, sessionId);
+    const reads: string[] = [];
+    const context = new SessionContextService({
+      ...h,
+      runs: {
+        getRun: async () => null,
+        getMessage: async () => '先核对资料。',
+        getCall: async (_tenant, _session, _run, callId) => {
+          reads.push(callId);
+          return { tool: 'documents.read', result: { excerpt: '真实读取的资料'.repeat(500) } };
+        }
+      }
+    });
+    const snapshot = await context.buildSnapshot(scope, sessionId);
+    expect(reads).toEqual(['read']);
+    const trace = snapshot.sections.find((section) => section.sourceItemId === 'call:read');
+    expect(trace?.role).toBe('notice');
+    expect(JSON.parse(trace!.text)).toMatchObject({ traceReference: 'call:read', truncated: true });
+    expect(trace!.text.length).toBeLessThan(2200);
+    expect(snapshot.sections.map((section) => section.sourceItemId)).toEqual([
+      'message:run:model',
+      'call:read'
+    ]);
+  });
+});

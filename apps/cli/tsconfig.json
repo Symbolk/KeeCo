@@ -7,8 +7,12 @@
   },
   "include": ["src/**/*.ts"],
   "references": [
+    { "path": "../../packages/knowledge" },
     {
       "path": "../../packages/contracts"
+    },
+    {
+      "path": "../../packages/artifacts"
     },
     {
       "path": "../../packages/config"
@@ -20,13 +24,25 @@
       "path": "../../packages/identity"
     },
     {
+      "path": "../../packages/monitor"
+    },
+    {
       "path": "../../packages/secrets"
     },
     {
       "path": "../../packages/agent-runtime"
     },
     {
+      "path": "../../packages/execution-plane"
+    },
+    {
       "path": "../../packages/protocol-acp"
+    },
+    {
+      "path": "../../packages/plugins"
+    },
+    {
+      "path": "../../packages/cordis"
     }
   ]
 }

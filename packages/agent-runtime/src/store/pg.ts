@@ -1,10 +1,14 @@
+import { GRAPH_DRIVER_VERSION } from '../graph/driver-state.js';
 import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
+import { newEntityId } from '@keeco/ids';
+import { revalidateSessionRun } from './session-authorization.js';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { checkAttemptBudget, checkCallBudget, isTerminalRun } from '../domain/state.js';
 import type {
   AttemptRecord,
   CallRecord,
   CheckpointRecord,
+  ExecutionKind,
   RunFailureCode,
   RunRecord,
   TaskRecord
@@ -14,6 +18,8 @@ import type {
   CancelResult,
   CreateCallInput,
   CreateCallResult,
+  CommitDriverInput,
+  CommitDriverResult,
   DispatchClaim,
   DriverPatch,
   EventsPage,
@@ -25,7 +31,19 @@ import type {
   SubmitOutcome,
   SubmitRunInput
 } from './port.js';
-import { assertTransition } from './port.js';
+import {
+  createCallApproval,
+  decideCallApproval,
+  type ApprovalDecisionInput,
+  type ApprovalDecisionResult
+} from '../domain/approval.js';
+import {
+  assertTransition,
+  driverCommitBudgetExceeded,
+  driverCommitRefusal,
+  RunCompositionAdmissionError,
+  SessionRunAdmissionError
+} from './port.js';
 
 interface RunRow extends QueryResultRow {
   id: string;
@@ -35,6 +53,10 @@ interface RunRow extends QueryResultRow {
   idempotency_key: string;
   idempotency_digest: string;
   binding: unknown;
+  composition_publication_id: string | null;
+  composition_generation: string | number | null;
+  composition_scope: string | null;
+  execution_kind: string | null;
   status: RunRecord['status'];
   input: RunRecord['input'];
   output: string | null;
@@ -50,6 +72,7 @@ interface RunRow extends QueryResultRow {
 }
 
 interface CallRow extends QueryResultRow {
+  approval: CallRecord['approval'];
   id: string;
   run_id: string;
   task_id: string;
@@ -102,6 +125,16 @@ interface EventRow extends QueryResultRow {
 
 const num = (value: string | number): number => Number(value);
 
+/**
+ * P09: NULL reads as 'legacy' (0151 semantics — pre-migration rows and an
+ * un-upgraded writer during a rolling upgrade); 'harness' is the bridge seal
+ * (the historical 'dsh' value was migrated in place by 0154); any OTHER
+ * value passes through verbatim — unknown kinds are isolated, never
+ * reinterpreted as legacy, so neither loop claims them (see bridgeExclusion).
+ */
+const decodeExecutionKind = (value: string | null): ExecutionKind =>
+  value === null || value === 'legacy' ? 'legacy' : value;
+
 const toRun = (row: RunRow): RunRecord => ({
   id: row.id,
   tenantId: row.tenant_id,
@@ -109,6 +142,16 @@ const toRun = (row: RunRow): RunRecord => ({
   idempotencyKey: row.idempotency_key,
   idempotencyDigest: row.idempotency_digest,
   binding: (row.binding as RunRecord['binding']) ?? null,
+  composition:
+    row.composition_generation === null
+      ? null
+      : {
+          publicationId: row.composition_publication_id,
+          generation: num(row.composition_generation)
+        },
+  // NULL (pre-0151 rows, or an un-upgraded writer during a rolling upgrade)
+  // reads as 'legacy' — the identity those rows were actually served under.
+  executionKind: decodeExecutionKind(row.execution_kind),
   authority: row.authority,
   status: row.status,
   input: row.input,
@@ -125,6 +168,7 @@ const toRun = (row: RunRow): RunRecord => ({
 });
 
 const toCall = (row: CallRow): CallRecord => ({
+  approval: row.approval ?? null,
   id: row.id,
   runId: row.run_id,
   taskId: row.task_id,
@@ -181,7 +225,115 @@ const toEvent = (row: EventRow): RunEventRow => ({
  * between intent and dispatch leaves a consistent, recoverable ledger.
  */
 export class PgRunStore implements RunStore {
-  constructor(private readonly pool: Pool) {}
+  private submissionStarted = false;
+
+  constructor(
+    private readonly pool: Pool,
+    private compositionAdmission?:
+      | {
+          /** Same scope passed to PgCompositionPublicationStore.publish. */
+          scope: string;
+          localPublicationId: null;
+          /** Static API nodes may serve multiple workspaces. */
+          scopeFor?: (tenantId: string, workspaceId: string) => string;
+          owner?: never;
+        }
+      | {
+          scope: string;
+          localPublicationId: string;
+          /** Published nodes must prove every Run belongs to their exact scope. */
+          scopeFor: (tenantId: string, workspaceId: string) => string;
+          /** Fenced receipt for the exact prepared local publication. */
+          owner?: { ownerId: string; fence: number; role?: 'api' | 'worker' };
+        }
+  ) {
+    if (
+      compositionAdmission?.localPublicationId !== null &&
+      compositionAdmission?.localPublicationId !== undefined &&
+      (!compositionAdmission.scope.trim() || !compositionAdmission.scopeFor)
+    )
+      throw new Error('Published RunStore requires an exact scope resolver');
+  }
+
+  /** Bind the prepared API receipt before this store accepts its first Run. */
+  bindPublishedApiOwner(owner: { ownerId: string; fence: number; role: 'api' }): void {
+    const admission = this.compositionAdmission;
+    if (
+      this.submissionStarted ||
+      !admission ||
+      admission.localPublicationId === null ||
+      admission.owner ||
+      owner.role !== 'api'
+    )
+      throw new Error('Published API owner cannot be bound to this RunStore');
+    this.compositionAdmission = { ...admission, owner };
+  }
+
+  private get multiScopeStatic(): boolean {
+    return Boolean(
+      this.compositionAdmission?.scopeFor && this.compositionAdmission.localPublicationId === null
+    );
+  }
+
+  private compositionWhere(alias: '' | 'r.', publicationParameter: number): string {
+    if (!this.compositionAdmission) return '';
+    const prefix = `${alias}composition_`;
+    if (this.multiScopeStatic)
+      return `AND ${prefix}generation IS NOT NULL AND ${prefix}publication_id IS NULL AND ${prefix}scope IS NOT NULL`;
+    return `AND ${prefix}generation IS NOT NULL AND ${prefix}publication_id IS NOT DISTINCT FROM $${publicationParameter} AND ${prefix}scope = $${publicationParameter + 1}`;
+  }
+
+  /**
+   * F02.1/F02.2 — the legacy loop's DURABLE exclusion, in SQL so no
+   * cross-process in-memory map decides exclusivity: a run sealed
+   * `execution_kind = 'harness'` (P09/0154 vocabulary) is bridge-only
+   * forever, and any run with a session mapping row (live OR released — a
+   * bridged run never falls back to the old loop) is permanently bridge
+   * authority. The legacy loop matches 'legacy' EXACTLY (not "not
+   * 'harness'"), so an unknown sealed value is claimable by neither loop —
+   * isolated until an operator resolves it. The bridge's claimQueuedRun
+   * takes the same run row lock, so the two claimants serialize and can
+   * never both advance one run (I-12).
+   */
+  private bridgeExclusion(alias: '' | 'r.'): string {
+    const prefix = alias;
+    return `AND (${prefix}execution_kind IS NULL OR ${prefix}execution_kind = 'legacy')
+            AND NOT EXISTS (SELECT 1 FROM agent_session_mappings brm WHERE brm.run_id = ${prefix}id)`;
+  }
+
+  private compositionParameters(): readonly [string | null, string] | readonly [] {
+    const admission = this.compositionAdmission;
+    return admission && !this.multiScopeStatic
+      ? [admission.localPublicationId, admission.scope]
+      : [];
+  }
+
+  private async assertReadyCompositionOwner(
+    client: Pick<PoolClient, 'query'>,
+    lock = false,
+    allowDraining = false
+  ): Promise<void> {
+    const admission = this.compositionAdmission;
+    if (!admission || admission.localPublicationId === null) return;
+    const owner = admission.owner;
+    if (!owner) throw new RunCompositionAdmissionError();
+    const result = await client.query(
+      `SELECT 1 FROM plugin_composition_owners
+        WHERE scope = $1 AND publication_id = $2 AND owner_id = $3 AND fence = $4
+          AND role = $5
+          AND state ${allowDraining ? "IN ('active', 'draining')" : "= 'active'"}
+          AND lease_expires_at > clock_timestamp()
+        ${lock ? 'FOR SHARE' : ''}`,
+      [
+        admission.scope,
+        admission.localPublicationId,
+        owner.ownerId,
+        owner.fence,
+        owner.role ?? 'worker'
+      ]
+    );
+    if (result.rowCount !== 1) throw new RunCompositionAdmissionError();
+  }
 
   private async withClient<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
@@ -192,11 +344,22 @@ export class PgRunStore implements RunStore {
     }
   }
 
-  private async transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+  private async transaction<T>(
+    work: (client: PoolClient) => Promise<T>,
+    lockCompositionScope: string | null = null,
+    assertOwner = true
+  ): Promise<T> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
       try {
+        if (lockCompositionScope !== null) {
+          await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))', [
+            lockCompositionScope
+          ]);
+        }
+        if (assertOwner)
+          await this.assertReadyCompositionOwner(client, true, lockCompositionScope === null);
         const result = await work(client);
         await client.query('COMMIT');
         return result;
@@ -233,62 +396,279 @@ export class PgRunStore implements RunStore {
     const result = await client.query<RunRow>('SELECT * FROM agent_runs WHERE id = $1 FOR UPDATE', [
       runId
     ]);
-    return result.rows[0] ?? null;
+    const row = result.rows[0];
+    const admission = this.compositionAdmission;
+    const expectedScope = row && admission?.scopeFor?.(row.tenant_id, row.workspace_id);
+    if (
+      row &&
+      admission &&
+      (row.composition_generation === null ||
+        row.composition_publication_id !== admission.localPublicationId ||
+        row.composition_scope !== (expectedScope ?? admission.scope) ||
+        (admission.localPublicationId !== null && expectedScope !== admission.scope))
+    )
+      throw new RunCompositionAdmissionError();
+    return row ?? null;
   }
 
   async submitRun(input: SubmitRunInput): Promise<SubmitOutcome> {
-    return this.transaction(async (client) => {
-      const inserted = await client.query<RunRow>(
-        `INSERT INTO agent_runs (id, tenant_id, workspace_id, authority, idempotency_key, idempotency_digest,
+    this.submissionStarted = true;
+    const scope =
+      this.compositionAdmission?.scopeFor?.(input.tenantId, input.workspaceId) ??
+      this.compositionAdmission?.scope;
+    if (
+      this.compositionAdmission?.localPublicationId !== null &&
+      this.compositionAdmission?.localPublicationId !== undefined &&
+      scope !== this.compositionAdmission.scope
+    )
+      throw new RunCompositionAdmissionError();
+    return this.transaction(
+      async (client) => {
+        const admission = input.sessionAdmission;
+        const session = admission
+          ? (
+              await client.query<{
+                lifecycle: string;
+                dispatch_paused: boolean;
+                stop_epoch: string;
+                main_run_id: string | null;
+                policy_revision: string;
+              }>(
+                `SELECT lifecycle, dispatch_paused, stop_epoch, main_run_id, policy_revision FROM sessions
+               WHERE id=$1 AND tenant_id=$2 AND workspace_id=$3 FOR UPDATE`,
+                [admission.sessionId, input.tenantId, input.workspaceId]
+              )
+            ).rows[0]
+          : undefined;
+        // A replay returns its original Run even after the pointer moved or its
+        // former owner drained. It creates no work and needs no current owner.
+        const existing = await client.query<RunRow>(
+          `SELECT * FROM agent_runs
+          WHERE tenant_id = $1 AND workspace_id = $2 AND idempotency_key = $3
+          FOR UPDATE`,
+          [input.tenantId, input.workspaceId, input.idempotencyKey]
+        );
+        if (existing.rows[0]) {
+          const run = existing.rows[0];
+          if (admission) {
+            const bound = await client.query(
+              'SELECT 1 FROM agent_runs WHERE id=$1 AND session_id=$2',
+              [run.id, admission.sessionId]
+            );
+            if (!bound.rowCount) throw new SessionRunAdmissionError('session_input_unavailable');
+          }
+          return {
+            outcome: run.idempotency_digest === input.idempotencyDigest ? 'duplicate' : 'conflict',
+            run: toRun(run)
+          } satisfies SubmitOutcome;
+        }
+        if (admission) {
+          if (
+            !session ||
+            session.lifecycle !== 'open' ||
+            session.dispatch_paused ||
+            Number(session.stop_epoch) !== admission.stopEpoch
+          ) {
+            throw new SessionRunAdmissionError('session_stopped');
+          }
+          if (
+            admission.policyRevision !== undefined &&
+            Number(session.policy_revision) !== admission.policyRevision
+          )
+            throw new SessionRunAdmissionError('session_busy');
+          // Recheck the effective execution principal, including service lanes
+          // acting for a human. Checking only the input's attribution would let
+          // a queued lane bypass a later membership downgrade.
+          if (!input.principal) throw new SessionRunAdmissionError('session_input_unavailable');
+          const authorized = await client.query(
+            `SELECT 1 FROM session_memberships WHERE session_id=$1 AND tenant_id=$2
+             AND principal_type=$3 AND principal_id=$4 AND status='active'
+             AND role IN ('owner','editor')`,
+            [
+              admission.sessionId,
+              input.tenantId,
+              input.principal.subject.kind === 'user' ? 'human' : 'service',
+              input.principal.subject.id
+            ]
+          );
+          if (!authorized.rowCount) throw new SessionRunAdmissionError('session_input_unavailable');
+          if (admission.role !== 'child') {
+            const blocked = await client.query<{ blocked: boolean }>(
+              'SELECT session_has_blocking_question($1,$2) AS blocked',
+              [admission.sessionId, input.tenantId]
+            );
+            if (blocked.rows[0]?.blocked) throw new SessionRunAdmissionError('session_busy');
+            const live = await client.query(
+              `SELECT id FROM agent_runs WHERE session_id=$1 AND tenant_id=$2
+               AND parent_run_id IS NULL AND run_role IN ('root','continuation')
+               AND status IN ('pending','running','canceling') LIMIT 1`,
+              [admission.sessionId, input.tenantId]
+            );
+            if (live.rowCount) throw new SessionRunAdmissionError('session_busy');
+            const accepted = await client.query(
+              `SELECT i.id FROM session_inputs i
+               WHERE i.id=$1 AND i.session_id=$2 AND i.tenant_id=$3
+                 AND i.status IN ('accepted','queued','attached')
+                 AND (i.actor_type <> 'human' OR EXISTS (
+                   SELECT 1 FROM session_memberships m WHERE m.session_id=i.session_id
+                     AND m.tenant_id=i.tenant_id AND m.principal_type='human'
+                     AND m.principal_id=i.actor_id AND m.status='active'
+                     AND m.role IN ('owner','editor')))
+               FOR UPDATE`,
+              [admission.inputId, admission.sessionId, input.tenantId]
+            );
+            if (!accepted.rowCount) throw new SessionRunAdmissionError('session_input_unavailable');
+            const answered = await client.query(
+              `SELECT 1 FROM session_inputs i JOIN session_questions q ON q.session_id=i.session_id
+               AND q.tenant_id=i.tenant_id AND q.question_id=i.content->>'questionId'
+               WHERE i.id=$1 AND i.actor_type='service' AND i.actor_id='delegation'
+                 AND q.status='answered' AND q.follow_up_requested
+                 AND i.authority_ceiling->>'continuationRunId' IS NOT NULL
+                 AND (q.asked_by_run IS NULL OR q.asked_by_run=i.authority_ceiling->>'continuationRunId')`,
+              [admission.inputId]
+            );
+            const earlier = await client.query(
+              `SELECT 1 FROM session_inputs older JOIN session_inputs current ON current.id=$1
+               WHERE older.session_id=$2 AND older.tenant_id=$3
+                 AND older.input_seq < current.input_seq AND older.kind IN ('advance','queue')
+                 AND (older.status IN ('accepted','attached') OR (older.status='queued' AND NOT $4::boolean)) LIMIT 1`,
+              [admission.inputId, admission.sessionId, input.tenantId, Boolean(answered.rowCount)]
+            );
+            if (earlier.rowCount) throw new SessionRunAdmissionError('session_busy');
+            if (!answered.rowCount) {
+              const waitingAnswer = await client.query(
+                `SELECT 1 FROM session_questions WHERE session_id=$1 AND tenant_id=$2 AND status='answered'
+                 AND follow_up_requested AND answer_effects_pending AND follow_up_input_id IS NULL LIMIT 1`,
+                [admission.sessionId, input.tenantId]
+              );
+              if (waitingAnswer.rowCount) throw new SessionRunAdmissionError('session_busy');
+            }
+          } else {
+            const parent = await client.query(
+              `SELECT id FROM agent_runs WHERE id=$1 AND session_id=$2 AND tenant_id=$3
+               AND status IN ('pending','running') AND session_stop_epoch=$4`,
+              [admission.parentRunId, admission.sessionId, input.tenantId, admission.stopEpoch]
+            );
+            if (!parent.rowCount) throw new SessionRunAdmissionError('session_input_unavailable');
+          }
+        }
+        await this.assertReadyCompositionOwner(client, true);
+        let composition: { publicationId: string | null; generation: number } | null = null;
+        if (this.compositionAdmission) {
+          // The transaction acquired the scope lock before checking the owner.
+          // It also fences an absent head against concurrent first publication.
+          const head = await client.query<{
+            publication_id: string;
+            generation: string | number;
+          }>('SELECT publication_id, generation FROM plugin_composition_heads WHERE scope = $1', [
+            scope
+          ]);
+          const published = head.rows[0];
+          const publicationId = published?.publication_id ?? null;
+          if (publicationId !== this.compositionAdmission.localPublicationId)
+            throw new RunCompositionAdmissionError();
+          composition = {
+            publicationId,
+            generation: published ? num(published.generation) : 0
+          };
+        }
+        const inserted = await client.query<RunRow>(
+          `INSERT INTO agent_runs (id, tenant_id, workspace_id, authority, idempotency_key, idempotency_digest,
            status, input, output, failure, budget, usage, lease_generation, barrier, driver_state, driver_version,
-           binding, created_at, updated_at)
+           binding, composition_publication_id, composition_generation, composition_scope, execution_kind,
+           created_at, updated_at${admission ? ', session_id, run_role, parent_run_id, session_stop_epoch, sealed_strategy' : ''})
          VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7::jsonb, NULL, NULL, $8::jsonb, $9::jsonb, 1,
-           $10::jsonb, $11::jsonb, 0, $12::jsonb, $13, $13)
+           $10::jsonb, $11::jsonb, 0, $12::jsonb, $13, $14, $15, $16, $17, $17${admission ? ', $18, $19, $20, $21, $22' : ''})
          ON CONFLICT (tenant_id, workspace_id, idempotency_key) DO NOTHING
          RETURNING *`,
-        [
-          input.runId,
-          input.tenantId,
-          input.workspaceId,
-          input.authority,
-          input.idempotencyKey,
-          input.idempotencyDigest,
-          // E01 H1: the persisted input carries the submitting principal and
-          // the accepted history references alongside prompt/tools — one jsonb
-          // row, read back by the same authority path on every later load.
-          JSON.stringify({
-            prompt: input.prompt,
-            tools: input.tools,
-            principal: input.principal,
-            history: input.history
-          }),
-          JSON.stringify(input.budget),
-          JSON.stringify({ callsCreated: 0, attemptsCreated: 0 }),
-          JSON.stringify({ active: false, reason: null, targetCheckpointId: null }),
-          JSON.stringify(null),
-          input.binding === null ? null : JSON.stringify(input.binding),
-          input.now
-        ]
-      );
-      if (inserted.rows[0]) {
-        await client.query(
-          `INSERT INTO agent_tasks (id, run_id, status, checkpoint_id, created_at, updated_at)
-           VALUES ($1, $2, 'pending', NULL, $3, $3)`,
-          [input.taskId, input.runId, input.now]
+          [
+            input.runId,
+            input.tenantId,
+            input.workspaceId,
+            input.authority,
+            input.idempotencyKey,
+            input.idempotencyDigest,
+            // E01 H1: the persisted input carries the submitting principal and
+            // the accepted history references alongside prompt/tools — one jsonb
+            // row, read back by the same authority path on every later load.
+            JSON.stringify({
+              prompt: input.prompt,
+              tools: input.tools,
+              principal: input.principal,
+              history: input.history,
+              ...(input.sessionContext
+                ? { sessionContext: structuredClone(input.sessionContext) }
+                : {}),
+              ...(input.context ? { context: input.context } : {}),
+              ...(input.approvalMode ? { approvalMode: input.approvalMode } : {})
+            }),
+            JSON.stringify(input.budget),
+            JSON.stringify({ callsCreated: 0, attemptsCreated: 0 }),
+            JSON.stringify({ active: false, reason: null, targetCheckpointId: null }),
+            JSON.stringify(null),
+            input.binding === null ? null : JSON.stringify(input.binding),
+            composition?.publicationId ?? null,
+            composition?.generation ?? null,
+            composition ? scope : null,
+            input.executionKind ?? 'legacy',
+            input.now,
+            ...(admission
+              ? [
+                  admission.sessionId,
+                  admission.role === 'child'
+                    ? 'child'
+                    : session?.main_run_id
+                      ? 'continuation'
+                      : 'root',
+                  admission.parentRunId ?? null,
+                  admission.stopEpoch,
+                  'agent'
+                ]
+              : [])
+          ]
         );
-        await this.emit(client, input.runId, 'run.created', { prompt: input.prompt }, input.now);
-        return { outcome: 'created', run: toRun(inserted.rows[0]) } satisfies SubmitOutcome;
-      }
-      const existing = await client.query<RunRow>(
-        'SELECT * FROM agent_runs WHERE tenant_id = $1 AND workspace_id = $2 AND idempotency_key = $3',
-        [input.tenantId, input.workspaceId, input.idempotencyKey]
-      );
-      const run = existing.rows[0]!;
-      return {
-        outcome: run.idempotency_digest === input.idempotencyDigest ? 'duplicate' : 'conflict',
-        run: toRun(run)
-      } satisfies SubmitOutcome;
-    });
+        if (inserted.rows[0]) {
+          if (admission && admission.role !== 'child') {
+            await client.query(
+              `UPDATE sessions SET main_run_id=$3, updated_at=$4 WHERE id=$1 AND tenant_id=$2`,
+              [admission.sessionId, input.tenantId, input.runId, input.now]
+            );
+            await client.query(
+              `UPDATE session_inputs SET status='runtime_received', claim=$4::jsonb, updated_at=$5
+               WHERE id=$1 AND session_id=$2 AND tenant_id=$3`,
+              [
+                admission.inputId,
+                admission.sessionId,
+                input.tenantId,
+                JSON.stringify({
+                  claimedByRun: input.runId,
+                  requestRef: `session-input:${admission.inputId}`
+                }),
+                input.now
+              ]
+            );
+          }
+          await client.query(
+            `INSERT INTO agent_tasks (id, run_id, status, checkpoint_id, created_at, updated_at)
+           VALUES ($1, $2, 'pending', NULL, $3, $3)`,
+            [input.taskId, input.runId, input.now]
+          );
+          await this.emit(client, input.runId, 'run.created', { prompt: input.prompt }, input.now);
+          return { outcome: 'created', run: toRun(inserted.rows[0]) } satisfies SubmitOutcome;
+        }
+        const concurrentlyInserted = await client.query<RunRow>(
+          'SELECT * FROM agent_runs WHERE tenant_id = $1 AND workspace_id = $2 AND idempotency_key = $3',
+          [input.tenantId, input.workspaceId, input.idempotencyKey]
+        );
+        const run = concurrentlyInserted.rows[0]!;
+        return {
+          outcome: run.idempotency_digest === input.idempotencyDigest ? 'duplicate' : 'conflict',
+          run: toRun(run)
+        } satisfies SubmitOutcome;
+      },
+      scope ?? null,
+      false
+    );
   }
 
   async getRun(runId: string): Promise<RunRecord | null> {
@@ -306,13 +686,17 @@ export class PgRunStore implements RunStore {
 
   async listRuns(
     scope: RunScope,
-    options: { limit: number; afterCreatedAt?: Date; afterRunId?: string }
+    options: { limit: number; afterCreatedAt?: Date; afterRunId?: string; ownerId?: string }
   ): Promise<RunRecord[]> {
     const values: unknown[] = [scope.tenantId, scope.workspaceId, options.limit];
     let clause = '';
     if (options.afterCreatedAt && options.afterRunId) {
       values.push(options.afterCreatedAt, options.afterRunId);
       clause = 'AND (created_at, id) > ($4::timestamptz, $5)';
+    }
+    if (options.ownerId) {
+      values.push(options.ownerId);
+      clause += ` AND input->'principal'->'subject'->>'kind' = 'user' AND input->'principal'->'subject'->>'id' = ${values.length}`;
     }
     const result = await this.pool.query<RunRow>(
       `SELECT * FROM agent_runs WHERE tenant_id = $1 AND workspace_id = $2 ${clause}
@@ -380,6 +764,73 @@ export class PgRunStore implements RunStore {
     });
   }
 
+  async commitDriver(command: CommitDriverInput): Promise<CommitDriverResult> {
+    const input = structuredClone(command);
+    return this.transaction(async (client) => {
+      const row = await this.loadRunForUpdate(client, input.runId);
+      const run = row ? toRun(row) : null;
+      const refusal = driverCommitRefusal(run, input);
+      if (refusal) return { outcome: 'rejected', reason: refusal };
+      const current = run!;
+      if (input.calls.length) {
+        const duplicates = await client.query(
+          `SELECT 1 FROM agent_calls WHERE id = ANY($1::text[]) OR
+           (run_id = $2 AND idempotency_key = ANY($3::text[])) LIMIT 1`,
+          [
+            input.calls.map((call) => call.callId),
+            input.runId,
+            input.calls.map((call) => call.idempotencyKey)
+          ]
+        );
+        if (duplicates.rows.length) return { outcome: 'rejected', reason: 'duplicate' };
+      }
+      if (driverCommitBudgetExceeded(current, input))
+        return { outcome: 'rejected', reason: 'budget' };
+      const { patch, now } = input;
+      const nextState = patch.driverState !== undefined ? patch.driverState : current.driverState;
+      const calls: CallRecord[] = [];
+      for (const intent of input.calls)
+        calls.push(await this.insertCall(client, current, { ...intent, runId: current.id, now }));
+      let checkpoint: CheckpointRecord | null = null;
+      if (input.checkpoint) {
+        const inserted = await client.query<CheckpointRow>(
+          `INSERT INTO agent_checkpoints (id, run_id, generation, state, reason, created_at)
+           VALUES ($1, $2, $3, $4::jsonb, $5, $6) RETURNING *`,
+          [
+            input.checkpoint.id,
+            current.id,
+            current.leaseGeneration,
+            JSON.stringify(nextState),
+            input.checkpoint.reason,
+            now
+          ]
+        );
+        checkpoint = toCheckpoint(inserted.rows[0]!);
+      }
+      const updated = await client.query<RunRow>(
+        `UPDATE agent_runs SET status = $2, driver_state = $3::jsonb, output = $4,
+         failure = $5::jsonb, barrier = $6::jsonb, usage = $7::jsonb,
+         driver_version = driver_version + 1, updated_at = $8 WHERE id = $1 RETURNING *`,
+        [
+          current.id,
+          patch.status ?? current.status,
+          JSON.stringify(nextState),
+          patch.output !== undefined ? patch.output : current.output,
+          JSON.stringify(patch.failure !== undefined ? patch.failure : current.failure),
+          JSON.stringify(patch.barrier ?? current.barrier),
+          JSON.stringify({
+            ...current.usage,
+            callsCreated: current.usage.callsCreated + calls.length
+          }),
+          now
+        ]
+      );
+      if (patch.event)
+        await this.emit(client, current.id, patch.event.type, patch.event.payload, now);
+      return { outcome: 'committed', run: toRun(updated.rows[0]!), calls, checkpoint };
+    });
+  }
+
   async saveCheckpoint(input: {
     id: string;
     runId: string;
@@ -419,6 +870,61 @@ export class PgRunStore implements RunStore {
     return result.rows.map(toCheckpoint);
   }
 
+  /** Caller holds the run lock and owns the enclosing transaction. */
+  private async insertCall(
+    client: PoolClient,
+    run: RunRecord,
+    input: CreateCallInput
+  ): Promise<CallRecord> {
+    const task = await client.query<{ id: string }>(
+      'SELECT id FROM agent_tasks WHERE run_id = $1 ORDER BY created_at LIMIT 1',
+      [input.runId]
+    );
+    if (!task.rows[0]) throw new Error(`Run ${input.runId} has no task`);
+    const call = await client.query<CallRow>(
+      `INSERT INTO agent_calls (id, run_id, task_id, kind, status, capability_id, capability_version,
+           input, idempotency_key, generation, attempt_count, side_effect, deadline_at, result, error,
+           created_at, updated_at)
+         VALUES ($1, $2, $3, $4, 'intended', $5, $6, $7::jsonb, $8, $9, 0, $10, $11, NULL, NULL, $12, $12)
+         RETURNING *`,
+      [
+        input.callId,
+        input.runId,
+        task.rows[0].id,
+        input.kind,
+        input.capabilityId,
+        input.capabilityVersion,
+        JSON.stringify(input.input),
+        input.idempotencyKey,
+        run.leaseGeneration,
+        input.sideEffect,
+        input.deadlineAt,
+        input.now
+      ]
+    );
+    const record = toCall(call.rows[0]!);
+    record.approval = createCallApproval(run, record, input.approvalWaiver);
+    if (record.approval) {
+      await client.query('UPDATE agent_calls SET approval = $2::jsonb WHERE id = $1', [
+        record.id,
+        JSON.stringify(record.approval)
+      ]);
+      if (record.approval.status === 'pending')
+        await this.emit(
+          client,
+          run.id,
+          'call.approval_requested',
+          { callId: record.id, requestDigest: record.approval.requestDigest },
+          input.now
+        );
+    }
+    await client.query(
+      'INSERT INTO agent_outbox (run_id, call_id, generation, created_at) VALUES ($1, $2, $3, $4)',
+      [input.runId, input.callId, run.leaseGeneration, input.now]
+    );
+    return record;
+  }
+
   async createCall(input: CreateCallInput): Promise<CreateCallResult> {
     return this.transaction(async (client) => {
       const run = await this.loadRunForUpdate(client, input.runId);
@@ -436,43 +942,14 @@ export class PgRunStore implements RunStore {
         return { outcome: 'rejected', reason: 'duplicate' } satisfies CreateCallResult;
       if (!checkCallBudget(runRecord, input.now).ok)
         return { outcome: 'rejected', reason: 'budget' } satisfies CreateCallResult;
-      const task = await client.query<{ id: string }>(
-        'SELECT id FROM agent_tasks WHERE run_id = $1 ORDER BY created_at LIMIT 1',
-        [input.runId]
-      );
-      if (!task.rows[0]) throw new Error(`Run ${input.runId} has no task`);
-      const call = await client.query<CallRow>(
-        `INSERT INTO agent_calls (id, run_id, task_id, kind, status, capability_id, capability_version,
-           input, idempotency_key, generation, attempt_count, side_effect, deadline_at, result, error,
-           created_at, updated_at)
-         VALUES ($1, $2, $3, $4, 'intended', $5, $6, $7::jsonb, $8, $9, 0, $10, $11, NULL, NULL, $12, $12)
-         RETURNING *`,
-        [
-          input.callId,
-          input.runId,
-          task.rows[0].id,
-          input.kind,
-          input.capabilityId,
-          input.capabilityVersion,
-          JSON.stringify(input.input),
-          input.idempotencyKey,
-          num(run.lease_generation),
-          input.sideEffect,
-          input.deadlineAt,
-          input.now
-        ]
-      );
-      await client.query(
-        'INSERT INTO agent_outbox (run_id, call_id, generation, created_at) VALUES ($1, $2, $3, $4)',
-        [input.runId, input.callId, num(run.lease_generation), input.now]
-      );
+      const record = await this.insertCall(client, runRecord, input);
       const usage = { ...run.usage, callsCreated: run.usage.callsCreated + 1 };
       await client.query('UPDATE agent_runs SET usage = $2::jsonb, updated_at = $3 WHERE id = $1', [
         input.runId,
         JSON.stringify(usage),
         input.now
       ]);
-      return { outcome: 'created', call: toCall(call.rows[0]!) } satisfies CreateCallResult;
+      return { outcome: 'created', call: record } satisfies CreateCallResult;
     });
   }
 
@@ -490,10 +967,65 @@ export class PgRunStore implements RunStore {
     return result.rows.map(toCall);
   }
 
+  async listNativeToolResults(runId: string) {
+    const rows = await this.pool.query<{
+      call_id: string;
+      provider_or_tool: string;
+      intent: { arguments?: Record<string, unknown> } | null;
+      receipt: { result?: { value?: unknown } };
+      receipt_recorded_at: Date;
+    }>(
+      `SELECT call_id,provider_or_tool,intent,receipt,receipt_recorded_at
+        FROM agent_call_correlations WHERE run_id=$1 AND kind='tool' AND dispatch_state='completed'
+          AND receipt->>'outcome'='succeeded' ORDER BY receipt_recorded_at DESC,call_id`,
+      [runId]
+    );
+    return rows.rows.map((row) => ({
+      callId: row.call_id,
+      tool: row.provider_or_tool,
+      arguments: row.intent?.arguments ?? {},
+      value: row.receipt.result?.value,
+      recordedAt: new Date(row.receipt_recorded_at)
+    }));
+  }
+
+  async decideApproval(input: ApprovalDecisionInput): Promise<ApprovalDecisionResult> {
+    return this.transaction(async (client) => {
+      const row = await this.loadRunForUpdate(client, input.runId);
+      const callRow = (
+        await client.query<CallRow>('SELECT * FROM agent_calls WHERE id = $1 AND run_id = $2', [
+          input.callId,
+          input.runId
+        ])
+      ).rows[0];
+      const result = decideCallApproval(
+        row ? toRun(row) : null,
+        callRow ? toCall(callRow) : null,
+        input
+      );
+      if (result.outcome === 'decided') {
+        await client.query(
+          'UPDATE agent_calls SET approval = $2::jsonb, updated_at = $3 WHERE id = $1',
+          [input.callId, JSON.stringify(result.approval), input.now]
+        );
+        await this.emit(
+          client,
+          input.runId,
+          'call.approval_decided',
+          { callId: input.callId, ...result.approval },
+          input.now
+        );
+      }
+      return result;
+    });
+  }
+
   async claimDispatch(input: {
     workerId: string;
     leaseTtlMs: number;
     now: Date;
+    skipUnserviceable?: boolean;
+    canServeRun?: (run: RunRecord) => boolean;
     selectTarget?: (info: { call: CallRecord; run: RunRecord }) => {
       id: string;
       kind: 'local-trusted' | 'sandbox' | 'remote-device';
@@ -502,16 +1034,27 @@ export class PgRunStore implements RunStore {
     return this.transaction(async (client) => {
       // Voided entries (rewound/canceled branch) are consumed and skipped so
       // they never strand later dispatchable work behind them.
+      const skipped: string[] = [];
       for (;;) {
         const claimed = await client.query<{ id: string; call_id: string; run_id: string }>(
-          'SELECT id, call_id, run_id FROM agent_outbox WHERE claimed = false ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED'
+          `SELECT o.id, o.call_id, o.run_id FROM agent_outbox o
+           JOIN agent_runs r ON r.id = o.run_id
+           WHERE o.claimed = false AND NOT (o.id::text = ANY($1::text[]))
+             ${this.compositionWhere('r.', 2)}
+             ${this.bridgeExclusion('r.')}
+           ORDER BY o.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`,
+          [skipped, ...this.compositionParameters()]
         );
         const entry = claimed.rows[0];
         if (!entry) return null;
-        await client.query(
-          'UPDATE agent_outbox SET claimed = true, claimed_by = $2, claimed_at = $3 WHERE id = $1',
+        // Lock the run before its children, matching cancel/rewind/approval.
+        // Recheck the outbox after acquiring that lock: the candidate query's
+        // snapshot may predate another dispatcher's commit.
+        const owned = await client.query(
+          'UPDATE agent_outbox SET claimed = true, claimed_by = $2, claimed_at = $3 WHERE id = $1 AND claimed = false RETURNING id',
           [entry.id, input.workerId, input.now]
         );
+        if (!owned.rows.length) continue;
         const callRow = (
           await client.query<CallRow>('SELECT * FROM agent_calls WHERE id = $1 FOR UPDATE', [
             entry.call_id
@@ -519,6 +1062,14 @@ export class PgRunStore implements RunStore {
         ).rows[0];
         const runRow = await this.loadRunForUpdate(client, entry.run_id);
         if (!callRow || !runRow) return null;
+        if (input.canServeRun && !input.canServeRun(toRun(runRow))) {
+          await client.query(
+            'UPDATE agent_outbox SET claimed = false, claimed_by = NULL, claimed_at = NULL WHERE id = $1',
+            [entry.id]
+          );
+          skipped.push(String(entry.id));
+          continue;
+        }
         if (
           callRow.status !== 'intended' ||
           runRow.status !== 'running' ||
@@ -526,14 +1077,69 @@ export class PgRunStore implements RunStore {
           num(callRow.generation) !== num(runRow.lease_generation)
         )
           continue;
+        if (
+          callRow.approval?.status === 'pending' ||
+          (callRow.approval &&
+            input.now.getTime() - runRow.created_at.getTime() > runRow.budget.runDeadlineMs)
+        ) {
+          if (input.now.getTime() - runRow.created_at.getTime() > runRow.budget.runDeadlineMs) {
+            const active = await client.query(
+              "SELECT 1 FROM agent_attempts WHERE run_id = $1 AND status = 'in-flight' LIMIT 1",
+              [entry.run_id]
+            );
+            if (!active.rows.length) {
+              await client.query(
+                "UPDATE agent_calls SET status = 'canceled', updated_at = $2 WHERE run_id = $1 AND status = 'intended'",
+                [entry.run_id, input.now]
+              );
+              await client.query(
+                "UPDATE agent_outbox SET claimed = true, claimed_by = 'approval-deadline', claimed_at = $2 WHERE run_id = $1 AND claimed = false",
+                [entry.run_id, input.now]
+              );
+              await client.query(
+                "UPDATE agent_runs SET status = 'failed', failure = $2::jsonb, updated_at = $3 WHERE id = $1",
+                [
+                  entry.run_id,
+                  JSON.stringify({
+                    code: 'budget_exhausted',
+                    message: 'Run deadline expired while awaiting tool approval'
+                  }),
+                  input.now
+                ]
+              );
+              await this.emit(
+                client,
+                entry.run_id,
+                'run.failed',
+                { code: 'budget_exhausted' },
+                input.now
+              );
+              continue;
+            }
+          }
+          await client.query(
+            'UPDATE agent_outbox SET claimed = false, claimed_by = NULL, claimed_at = NULL WHERE id = $1',
+            [entry.id]
+          );
+          skipped.push(String(entry.id));
+          continue;
+        }
         // A PRESENT selector returning null means "no admissible target" —
         // that is 'unassigned' and the caller refuses with zero execution.
         // Only an ABSENT selector falls back to the local-trusted default.
         const selected = input.selectTarget
           ? input.selectTarget({ call: toCall(callRow), run: toRun(runRow) })
           : ({ id: 'local-trusted', kind: 'local-trusted' } as const);
+        if (!selected && input.skipUnserviceable) {
+          await client.query(
+            'UPDATE agent_outbox SET claimed = false, claimed_by = NULL, claimed_at = NULL WHERE id = $1',
+            [entry.id]
+          );
+          skipped.push(String(entry.id));
+          continue;
+        }
         const target = selected ?? null;
-        const attemptId = `att_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`;
+        const attemptId = newEntityId();
         const leaseExpiresAt = new Date(input.now.getTime() + input.leaseTtlMs);
         const attempt = (
           await client.query<AttemptRow>(
@@ -586,6 +1192,39 @@ export class PgRunStore implements RunStore {
         return { command, attempt: toAttempt(attempt), call, run } satisfies DispatchClaim;
       }
     });
+  }
+
+  async renewDispatchLease(input: {
+    attemptId: string;
+    generation: number;
+    leaseTtlMs: number;
+    now: Date;
+  }): Promise<boolean> {
+    const attempt = await this.pool.query<{ run_id: string }>(
+      'SELECT run_id FROM agent_attempts WHERE id=$1',
+      [input.attemptId]
+    );
+    if (!attempt.rows[0] || !(await revalidateSessionRun(this.pool, attempt.rows[0].run_id)).ok)
+      return false;
+    const leaseExpiresAt = new Date(input.now.getTime() + input.leaseTtlMs);
+    // Generation-fenced renewal (O05): the attempt must still be in-flight on
+    // the same generation, its call still dispatched, its run still running,
+    // and the old lease not yet expired (an expired lease belongs to the
+    // recovery scan — renewal never revives it).
+    const result = await this.pool.query(
+      `UPDATE agent_attempts a SET lease_expires_at = $3
+       FROM agent_calls c, agent_runs r
+       WHERE a.id = $1 AND a.status = 'in-flight' AND a.generation = $2
+         AND a.lease_expires_at > $4
+         AND c.id = a.call_id AND c.status = 'dispatched'
+         AND r.id = a.run_id AND r.status = 'running' AND r.lease_generation = $2`,
+      [input.attemptId, input.generation, leaseExpiresAt, input.now]
+    );
+    return (result.rowCount ?? 0) === 1;
+  }
+
+  revalidateSessionRun(runId: string) {
+    return revalidateSessionRun(this.pool, runId);
   }
 
   async applyReceipt(input: {
@@ -667,7 +1306,10 @@ export class PgRunStore implements RunStore {
         } satisfies ApplyReceiptResult;
       }
       let callStatus: CallRow['status'];
-      let callResult: Record<string, unknown> | null = null;
+      // A failed/canceled model dispatch can still own real streamed text.
+      // Its failure status is retained; no failed tool output becomes usable.
+      let callResult: Record<string, unknown> | null =
+        callRow.kind === 'model' ? (input.receipt.output ?? null) : null;
       let callError: { code: string; message: string } | null = null;
       switch (input.receipt.outcome) {
         case 'succeeded':
@@ -736,10 +1378,12 @@ export class PgRunStore implements RunStore {
     });
   }
 
-  async cancelRun(runId: string, now: Date): Promise<CancelResult> {
+  async cancelRun(runId: string, now: Date, expectedVersion?: number): Promise<CancelResult> {
     return this.transaction(async (client) => {
       const runRow = await this.loadRunForUpdate(client, runId);
       if (!runRow) return { outcome: 'rejected', reason: 'run-missing' } satisfies CancelResult;
+      if (expectedVersion !== undefined && num(runRow.driver_version) !== expectedVersion)
+        return { outcome: 'rejected', reason: 'version-conflict' } satisfies CancelResult;
       if (isTerminalRun(runRow.status))
         return { outcome: 'rejected', reason: 'terminal' } satisfies CancelResult;
       // Undispatched intents are dropped outright; dispatched calls stay open so
@@ -763,7 +1407,7 @@ export class PgRunStore implements RunStore {
       if (target === 'canceled') assertTransition('canceling', 'canceled');
       const runUpdated = (
         await client.query<RunRow>(
-          'UPDATE agent_runs SET status = $2, updated_at = $3 WHERE id = $1 RETURNING *',
+          'UPDATE agent_runs SET status = $2, driver_version = driver_version + 1, updated_at = $3 WHERE id = $1 RETURNING *',
           [runId, target, now]
         )
       ).rows[0]!;
@@ -776,6 +1420,24 @@ export class PgRunStore implements RunStore {
           now
         );
       return { outcome: target, run: toRun(runUpdated) } satisfies CancelResult;
+    });
+  }
+
+  async refuseQueuedRun(
+    runId: string,
+    now: Date,
+    failure: { code: RunFailureCode; message: string }
+  ): Promise<{ refused: boolean }> {
+    return this.transaction(async (client) => {
+      const runRow = await this.loadRunForUpdate(client, runId);
+      if (!runRow || runRow.status !== 'pending') return { refused: false };
+      assertTransition('pending', 'failed');
+      await client.query(
+        'UPDATE agent_runs SET status = $2, failure = $3::jsonb, driver_version = driver_version + 1, updated_at = $4 WHERE id = $1',
+        [runId, 'failed', JSON.stringify(failure), now]
+      );
+      await this.emit(client, runId, 'run.refused', { code: failure.code }, now);
+      return { refused: true };
     });
   }
 
@@ -838,17 +1500,31 @@ export class PgRunStore implements RunStore {
   }
 
   async listActiveRunIds(limit: number): Promise<string[]> {
+    await this.assertReadyCompositionOwner(this.pool, false, true);
     const result = await this.pool.query<{ id: string }>(
-      "SELECT id FROM agent_runs WHERE status IN ('pending', 'running', 'canceling') ORDER BY created_at, id LIMIT $1",
-      [limit]
+      `SELECT id FROM agent_runs WHERE status IN ('pending', 'running', 'canceling')
+         ${this.compositionWhere('', 2)}
+         ${this.bridgeExclusion('')}
+       ORDER BY created_at, id LIMIT $1`,
+      [limit, ...this.compositionParameters()]
     );
     return result.rows.map((row) => row.id);
   }
 
-  async recoverExpired(input: { now: Date; limit: number }): Promise<RecoveryAction[]> {
+  async recoverExpired(input: {
+    now: Date;
+    limit: number;
+    canServeRun?: (run: RunRecord) => boolean;
+  }): Promise<RecoveryAction[]> {
+    await this.assertReadyCompositionOwner(this.pool, false, true);
     const candidates = await this.pool.query<{ id: string; run_id: string }>(
-      "SELECT id, run_id FROM agent_attempts WHERE status = 'in-flight' AND lease_expires_at <= $1 ORDER BY dispatched_at LIMIT $2",
-      [input.now, input.limit]
+      `SELECT a.id, a.run_id FROM agent_attempts a
+       JOIN agent_runs r ON r.id = a.run_id
+       WHERE a.status = 'in-flight' AND a.lease_expires_at <= $1
+         ${this.compositionWhere('r.', 3)}
+         ${this.bridgeExclusion('r.')}
+       ORDER BY a.dispatched_at LIMIT $2`,
+      [input.now, input.limit, ...this.compositionParameters()]
     );
     const actions: RecoveryAction[] = [];
     for (const candidate of candidates.rows) {
@@ -867,6 +1543,8 @@ export class PgRunStore implements RunStore {
         ).rows[0]!;
         const runRow = await this.loadRunForUpdate(client, attemptRow.run_id);
         if (!runRow) throw new Error('Ledger references missing run');
+        if (input.canServeRun && !input.canServeRun(toRun(runRow)))
+          return { action: 'skipped', runId: attemptRow.run_id };
         await client.query(
           "UPDATE agent_attempts SET status = 'stale', settled_at = $2 WHERE id = $1",
           [attemptRow.id, input.now]
@@ -892,6 +1570,52 @@ export class PgRunStore implements RunStore {
           }
           return { action: 'skipped', runId: attemptRow.run_id };
         }
+        // A durable rejection proves this attempt could not cross admission.
+        if (callRow.approval?.status === 'rejected') {
+          const error = { code: 'tool_approval_rejected', message: 'Tool call was rejected' };
+          await client.query(
+            'UPDATE agent_calls SET status = $4, error = $2::jsonb, updated_at = $3 WHERE id = $1',
+            [
+              callRow.id,
+              JSON.stringify(error),
+              input.now,
+              runRow.status === 'canceling' ? 'canceled' : 'failed'
+            ]
+          );
+          await this.emit(
+            client,
+            attemptRow.run_id,
+            'call.failed',
+            { callId: callRow.id, code: error.code },
+            input.now
+          );
+          if (runRow.status === 'canceling') {
+            const active = await client.query(
+              "SELECT 1 FROM agent_attempts WHERE run_id = $1 AND status = 'in-flight' LIMIT 1",
+              [attemptRow.run_id]
+            );
+            if (!active.rows.length) {
+              await client.query(
+                "UPDATE agent_runs SET status = 'canceled', updated_at = $2 WHERE id = $1",
+                [attemptRow.run_id, input.now]
+              );
+              await this.emit(
+                client,
+                attemptRow.run_id,
+                'run.canceled',
+                { via: 'rejected-approval-recovery' },
+                input.now
+              );
+              return { action: 'run-canceled', runId: attemptRow.run_id };
+            }
+          }
+          return {
+            action: 'call-failed',
+            runId: attemptRow.run_id,
+            callId: callRow.id,
+            code: error.code
+          };
+        }
         const deadlineExceeded =
           runRecord.createdAt.getTime() + runRecord.budget.runDeadlineMs <= input.now.getTime();
         const decision =
@@ -912,6 +1636,16 @@ export class PgRunStore implements RunStore {
             { callId: callRow.id },
             input.now
           );
+          if (
+            runRow.status === 'running' &&
+            (runRow.driver_state as { version?: string } | null)?.version === GRAPH_DRIVER_VERSION
+          )
+            return {
+              action: 'call-failed',
+              runId: attemptRow.run_id,
+              callId: callRow.id,
+              code: 'unknown_side_effect'
+            };
           assertTransition(runRow.status, 'failed');
           const failure = {
             code: 'unknown_side_effect' as RunFailureCode,

@@ -1,5 +1,11 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import {
+  graphWorkflowSpecSchema,
+  isGraphWorkflowSpec,
+  canonicalGraphDefinition,
+  validateGraphDefinition
+} from './graph-definition/index.js';
 import { DEPENDENCY_KINDS, DIGEST_PATTERN, TRIGGER_KINDS, type ValidationIssue } from './spec.js';
 
 /**
@@ -14,7 +20,7 @@ export const WORKFLOW_API_VERSION = 'workflow.tlaic.io/v1alpha1';
 export const WORKFLOW_KIND = 'Workflow';
 export const WORKFLOW_CANONICAL_COMPILER_VERSION = 'workflow-spec-canonicalizer/v1';
 
-export const workflowSpecSchema = z.strictObject({
+export const legacyWorkflowSpecSchema = z.strictObject({
   apiVersion: z.string(),
   kind: z.string(),
   metadata: z.strictObject({
@@ -142,6 +148,8 @@ export const workflowSpecSchema = z.strictObject({
     .default([])
 });
 
+export const workflowSpecSchema = z.union([legacyWorkflowSpecSchema, graphWorkflowSpecSchema]);
+export type LegacyWorkflowSpec = z.infer<typeof legacyWorkflowSpecSchema>;
 export type WorkflowSpec = z.infer<typeof workflowSpecSchema>;
 
 export function parseWorkflowSpec(input: unknown): WorkflowSpec {
@@ -160,6 +168,7 @@ const byId = <T extends { id: string }>(items: readonly T[]): T[] =>
 
 /** Same normalization family as AgentSpec: sort order-insensitive sets. */
 export function normalizeWorkflowSpec(spec: WorkflowSpec): WorkflowSpec {
+  if (isGraphWorkflowSpec(spec)) return structuredClone(spec);
   return {
     ...spec,
     metadata: { ...spec.metadata, tags: sortedStrings(spec.metadata.tags) },
@@ -207,6 +216,7 @@ export interface CanonicalWorkflowSpec {
 }
 
 function canonicalOf(spec: WorkflowSpec): CanonicalWorkflowSpec {
+  if (isGraphWorkflowSpec(spec)) return canonicalGraphDefinition(spec);
   const json = stableStringify(normalizeWorkflowSpec(spec));
   const digest = `sha256:${createHash('sha256').update(json, 'utf8').digest('hex')}`;
   return { compilerVersion: WORKFLOW_CANONICAL_COMPILER_VERSION, json, digest };
@@ -219,6 +229,7 @@ export function fingerprintWorkflowSpec(spec: WorkflowSpec): CanonicalWorkflowSp
 
 /** Semantic validation: identity, unique ids, graph closure, hygiene. */
 export function validateWorkflowSpec(spec: WorkflowSpec): ValidationIssue[] {
+  if (isGraphWorkflowSpec(spec)) return validateGraphDefinition(spec);
   const issues: ValidationIssue[] = [];
   const error = (code: string, path: string, message: string) =>
     issues.push({ severity: 'error', code, path, message });
@@ -307,8 +318,8 @@ export function canonicalizeWorkflowSpec(spec: WorkflowSpec): CanonicalWorkflowS
 }
 
 /** Empty starting draft for a newly created workflow. */
-export function defaultWorkflowSpec(name: string): WorkflowSpec {
-  return workflowSpecSchema.parse({
+export function defaultWorkflowSpec(name: string): LegacyWorkflowSpec {
+  return legacyWorkflowSpecSchema.parse({
     apiVersion: WORKFLOW_API_VERSION,
     kind: WORKFLOW_KIND,
     metadata: {

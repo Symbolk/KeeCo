@@ -1,4 +1,12 @@
 import { z } from 'zod';
+export * from './execution-options.js';
+import {
+  toolApprovalModeSchema,
+  modelParameterSelectionsSchema,
+  thinkingEffortSchema,
+  speedPreferenceSchema
+} from './execution-options.js';
+export * from './collaboration-work.js';
 
 export const eventSchema = z.object({
   id: z.string(),
@@ -34,6 +42,7 @@ export const systemStatusSchema = z.object({
   uptimeSeconds: z.number().nonnegative(),
   nodeVersion: z.string(),
   cordisVersion: z.string(),
+  compositionRevisionId: z.string().regex(/^sha256:[a-f0-9]{64}$/),
   instanceId: z.uuid(),
   memory: z.object({ rssBytes: z.number(), heapUsedBytes: z.number() }),
   database: z.enum(['disabled', 'ready', 'unavailable', 'migration-required']),
@@ -54,14 +63,18 @@ export const errorSchema = z.object({
 
 // ---- Agent runtime wire contracts (browser-safe; no Node/Cordis/DB references) ----
 
+const uuidV7Pattern = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const entityIdWithLegacy = (legacy: RegExp) =>
+  z.string().refine((value) => uuidV7Pattern.test(value) || legacy.test(value));
+
 /** Stable resource identity: opaque strings, no OS/path meaning. */
 export const resourceIdsSchema = z.strictObject({
   tenantId: z.string().min(1).max(128),
   workspaceId: z.string().min(1).max(128),
-  runId: z.string().regex(/^run_[A-Za-z0-9]{8,64}$/),
-  taskId: z.string().regex(/^task_[A-Za-z0-9]{8,64}$/),
-  callId: z.string().regex(/^call_[A-Za-z0-9]{8,64}$/),
-  attemptId: z.string().regex(/^att_[A-Za-z0-9]{8,64}$/)
+  runId: entityIdWithLegacy(/^run_[A-Za-z0-9]{8,64}$/),
+  taskId: entityIdWithLegacy(/^task_[A-Za-z0-9]{8,64}$/),
+  callId: entityIdWithLegacy(/^call_[A-Za-z0-9]{8,64}$/),
+  attemptId: entityIdWithLegacy(/^att_[A-Za-z0-9]{8,64}$/)
 });
 
 export const runStatusSchema = z.enum([
@@ -91,11 +104,31 @@ export const runBudgetSchema = z.strictObject({
 });
 export type RunBudget = z.infer<typeof runBudgetSchema>;
 
+export const toolApprovalDecisionSchema = z.strictObject({
+  requestDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  decision: z.enum(['approved', 'rejected'])
+});
+
+export const collaborationDefaultsSchema = z.strictObject({
+  modelPreference: z.string().trim().max(256),
+  permissionMode: toolApprovalModeSchema,
+  thinkingEffort: thinkingEffortSchema,
+  speedPreference: speedPreferenceSchema,
+  pluginIds: z.array(z.string().trim().min(1).max(256)).max(64).default([])
+});
+export type CollaborationDefaults = z.infer<typeof collaborationDefaultsSchema>;
+
 export const runSubmitSchema = z.strictObject({
   idempotencyKey: z.string().min(8).max(200),
   prompt: z.string().min(1).max(20_000),
+  modelPreference: z.string().trim().min(1).max(256).optional(),
+  modelParameters: modelParameterSelectionsSchema.optional(),
+  modelParameterProfileRevision: z.string().trim().min(1).max(128).optional(),
+  thinkingEffort: thinkingEffortSchema.optional(),
+  speedPreference: speedPreferenceSchema.optional(),
   budget: runBudgetSchema.partial().optional(),
-  tools: z.array(z.string().min(1).max(120)).max(32).optional()
+  tools: z.array(z.string().min(1).max(120)).max(32).optional(),
+  approvalMode: toolApprovalModeSchema.optional()
 });
 export type RunSubmit = z.infer<typeof runSubmitSchema>;
 
@@ -207,10 +240,10 @@ export type ExecutionReceipt = z.infer<typeof executionReceiptSchema>;
 // ---- Collaboration wire contracts (coordination above the run ledger) ----
 
 export const collaborationIdsSchema = z.strictObject({
-  collaborationId: z.string().regex(/^colb_[A-Za-z0-9_]{8,64}$/),
-  participantId: z.string().regex(/^prt_[A-Za-z0-9_]{8,64}$/),
-  messageId: z.string().regex(/^msg_[A-Za-z0-9_]{8,64}$/),
-  outerRunId: z.string().regex(/^crun_[A-Za-z0-9_]{8,64}$/)
+  collaborationId: entityIdWithLegacy(/^colb_[A-Za-z0-9_]{8,64}$/),
+  participantId: entityIdWithLegacy(/^prt_[A-Za-z0-9_]{8,64}$/),
+  messageId: entityIdWithLegacy(/^msg_[A-Za-z0-9_]{8,64}$/),
+  outerRunId: entityIdWithLegacy(/^crun_[A-Za-z0-9_]{8,64}$/)
 });
 
 export const collaborationKindSchema = z.enum(['personal', 'group', 'task']);
@@ -287,6 +320,8 @@ export const collaborationPublicSchema = z.strictObject({
   kind: collaborationKindSchema,
   purpose: collaborationPurposeSchema,
   title: z.string(),
+  /** US08 one-way session binding; null while unbound. */
+  sessionId: z.string().min(1).max(128).nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime()
 });
@@ -349,10 +384,17 @@ export type MessagePublic = z.infer<typeof messagePublicSchema>;
 export const outerRunSubmitSchema = z.strictObject({
   requestKey: z.string().min(8).max(200),
   prompt: z.string().min(1).max(20_000),
-  /** Parallel branch fan-out (2–8 unique agent ids); omitted = single branch. */
+  modelPreference: z.string().trim().min(1).max(256).optional(),
+  modelParameters: modelParameterSelectionsSchema.optional(),
+  modelParameterProfileRevision: z.string().trim().min(1).max(128).optional(),
+  thinkingEffort: thinkingEffortSchema.optional(),
+  speedPreference: speedPreferenceSchema.optional(),
+  approvalMode: toolApprovalModeSchema.optional(),
+  contextPolicy: z.enum(['smart', 'isolated', 'explicit']).optional(),
+  /** Selected published Agents (1–8 unique ids); omitted = free execution. */
   agents: z
     .array(z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/))
-    .min(2)
+    .min(1)
     .max(8)
     .refine((agents) => new Set(agents).size === agents.length, {
       message: 'agent ids must be unique'
@@ -421,3 +463,15 @@ export const submitInputSchema = z.strictObject({
 export type SubmitInput = z.infer<typeof submitInputSchema>;
 
 export * from './identity.js';
+export * from './collaboration-protocol.js';
+export * from './session.js';
+export * from './session-inputs.js';
+export * from './session-plugins.js';
+export * from './session-events.js';
+export * from './session-resources.js';
+export * from './skill-hub.js';
+
+export * from './session-activity.js';
+export * from './session-a2ui.js';
+
+export * from './session-document.js';

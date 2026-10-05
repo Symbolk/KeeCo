@@ -1,3 +1,4 @@
+import { cordisSessionItems, type CordisCatalogReader } from './cordis-plugin-views.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   MemoryWorkbenchError,
@@ -25,6 +26,7 @@ import {
  */
 
 export interface MemoryWorkbenchRouteOptions {
+  cordis?: CordisCatalogReader;
   /** null = degraded: every endpoint answers 503 memory_workbench_storage_unavailable. */
   service: MemoryWorkbenchService | null;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string };
@@ -39,7 +41,8 @@ const ERROR_STATUS: Record<string, number> = {
   memory_workbench_item_not_found: 404,
   memory_workbench_conflict: 409,
   memory_workbench_storage_unavailable: 503,
-  memory_workbench_plugin_unavailable: 503
+  memory_workbench_plugin_unavailable: 503,
+  memory_workbench_unavailable: 503
 };
 
 /** Legacy writeServiceError messages. */
@@ -49,7 +52,8 @@ const ERROR_MESSAGE: Record<string, string> = {
   memory_workbench_conflict:
     '同一记忆标识已有不同内容，或同步状态已变化。请核对后使用新的导入标识。',
   memory_workbench_storage_unavailable: '记忆存储暂不可用，请重试并核对保存状态。',
-  memory_workbench_plugin_unavailable: 'Memory plugin is unavailable.'
+  memory_workbench_plugin_unavailable: 'Memory plugin is unavailable.',
+  memory_workbench_unavailable: 'Memory workbench service has been shut down.'
 };
 
 class PrincipalRequiredError extends Error {
@@ -283,19 +287,30 @@ export function registerMemoryWorkbenchRoutes(
 
   app.post('/api/v1/memory-workbench/plugin/health', async (request, reply) => {
     try {
-      actorOf(request);
+      const actor = actorOf(request);
       const result = await requireService().health();
+      const cordisPlugins = options.cordis
+        ? cordisSessionItems(
+            (await options.cordis(actor)).filter(
+              (document) =>
+                document.product.sourceNamespace === 'bundled' &&
+                ['memory', 'memory-workbench'].includes(document.product.packageKey)
+            )
+          )
+        : null;
+      const connections = result.plugins.map((plugin) => ({
+        id: plugin.id,
+        name: plugin.name,
+        baseUrl: plugin.baseUrl,
+        status: plugin.status,
+        error: plugin.error,
+        data: plugin.data ?? null
+      }));
       return reply.send({
         status: result.status,
         connected: result.connected,
-        plugins: result.plugins.map((plugin) => ({
-          id: plugin.id,
-          name: plugin.name,
-          baseUrl: plugin.baseUrl,
-          status: plugin.status,
-          error: plugin.error,
-          data: plugin.data ?? null
-        })),
+        plugins: cordisPlugins ? [] : connections,
+        ...(cordisPlugins ? { cordisPlugins, connections } : {}),
         adapters: result.adapters.map((adapter) => ({
           id: adapter.id,
           name: adapter.name,

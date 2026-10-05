@@ -157,7 +157,7 @@ describePg('ecosystem import handoff (PostgreSQL)', () => {
     expect(response.statusCode).toBe(200);
     const body = response.json() as { pluginPackageId?: string; status: string };
     expect(body.status).toBe('importable');
-    expect(body.pluginPackageId).toMatch(/^pp_/);
+    expect(body.pluginPackageId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
 
     const packages = await server.inject({
       url: '/api/v1/plugin-packages',

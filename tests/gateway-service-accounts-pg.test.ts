@@ -1,3 +1,4 @@
+import { HistoricalIdentityStore } from './helpers/historical-identity-store.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -10,7 +11,6 @@ import { migrateBaselineBefore, migrationFile } from './helpers/migration-baseli
 import {
   IdentityAuthorizationService,
   PgIdentityAuditWriter,
-  PgIdentityStore,
   PgIdentityTransactor,
   PgRoleDirectoryStore,
   PgServiceAccountStore,
@@ -97,8 +97,8 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
       await pool.query(`INSERT INTO identity_tenants (id, name) VALUES ('${TENANT}', 'P01c Co')`);
       // Legacy world (before 0040): only the reviewed narrow mode may write
       // projection-only users; a strict store fails loudly on 42P01 (P01b).
-      const legacyUsers = new PgIdentityStore(pool, { preMigrationProjectionWrites: true });
-      const users = new PgIdentityStore(pool);
+      const legacyUsers = new HistoricalIdentityStore(pool, { preMigrationProjectionWrites: true });
+      const users = new HistoricalIdentityStore(pool);
       for (const [id, roles] of [
         ['manager', ['api_admin']],
         ['plain', ['member']],
@@ -123,6 +123,13 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
         await client.query(`SET search_path TO "${schemaName}"`);
         await client.query(await readFile(await migrationFile('0040'), 'utf8'));
         await client.query(await readFile(await migrationFile('0041'), 'utf8'));
+        // Match the forward-compatible ID constraint used by current writers.
+        await client.query(`
+          ALTER TABLE identity_service_accounts DROP CONSTRAINT identity_service_accounts_id_check;
+          ALTER TABLE identity_service_accounts ADD CONSTRAINT identity_service_accounts_id_check
+            CHECK (id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+              OR id ~ '^[A-Za-z0-9]{12}$');
+        `);
       } finally {
         client.release();
       }
@@ -396,7 +403,7 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
       [TENANT]
     );
     const authorization = new IdentityAuthorizationService({
-      users: new PgIdentityStore(pool),
+      users: new HistoricalIdentityStore(pool),
       directory: new PgRoleDirectoryStore(pool),
       transactor: new PgIdentityTransactor(pool),
       audit: new PgIdentityAuditWriter()

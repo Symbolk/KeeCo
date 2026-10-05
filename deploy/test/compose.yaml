@@ -1,0 +1,59 @@
+name: keeco-test
+services:
+  api:
+    image: ${KEECO_IMAGE:?Set the immutable KeeCo image tag}
+    command: ['node', 'apps/api/dist/index.js', '--config', '/app/config/test.yaml']
+    restart: unless-stopped
+    init: true
+    ports:
+      - '127.0.0.1:4310:4310'
+    volumes:
+      - ${KEECO_SHARED:?Set the private shared directory}/config.yaml:/app/config/test.yaml:ro
+      - ${KEECO_SHARED}/artifacts:/app/.local/artifacts
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    stop_grace_period: 30s
+    networks:
+      platform:
+        aliases: [keeco-test-api]
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:4310/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+        ]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+  edge:
+    image: ${KEECO_EDGE_IMAGE:-caddy:2.10.2}
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [platform]
+    depends_on:
+      api:
+        condition: service_healthy
+networks:
+  platform:
+    external: true
+    name: tongminglaic
+volumes:
+  caddy-data:
+    external: true
+    name: tlaic_caddy_data
+  caddy-config:
+    external: true
+    name: tlaic_caddy_config

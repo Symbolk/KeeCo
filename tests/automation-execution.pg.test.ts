@@ -1,0 +1,558 @@
+import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
+import {
+  AutomationDispatcher,
+  PgAutomationStore,
+  createAutomationPlugin,
+  type AutomationExecutionPort
+} from '@keeco/automation';
+import { PgRunStore } from '@keeco/agent-runtime';
+import { NativeAutomationExecution } from '@keeco/execution-plane';
+import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import { resolve } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Pool } from 'pg';
+import { Context, type Fiber } from '@keeco/cordis';
+import type { ExecutionWorkerOptions } from '@keeco/execution-plane';
+import { configSchema, loadConfig, type AppConfig } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
+import {
+  AgentAuthoringService,
+  AgentLifecycleService,
+  PgAgentPlatformStore,
+  newCandidateConfigurationResolution
+} from '@keeco/agent-platform';
+import { composeExecutionWorker } from '@keeco/execution-plane';
+import { buildApp } from '../apps/api/src/app.js';
+
+const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const digest = `sha256:${'a'.repeat(64)}`;
+async function until(check: () => Promise<boolean>) {
+  for (let i = 0; i < 400; i++) {
+    if (await check()) return;
+    await new Promise((done) => setTimeout(done, 25));
+  }
+  throw new Error('Automation did not converge');
+}
+
+describePg('published automation through API and independent worker', () => {
+  let mountedExecution: AutomationExecutionPort;
+  const fibers: Fiber[] = [];
+  const mountAutomation: NonNullable<ExecutionWorkerOptions['mountAutomation']> = async (
+    execution,
+    pool
+  ) => {
+    mountedExecution = execution;
+    const context = new Context();
+    const fiber = context.plugin(createAutomationPlugin({ pool, execution, autoPoll: false }));
+    fibers.push(fiber);
+    await fiber;
+    return context.automation;
+  };
+  let pool: Pool;
+  let schema: string;
+  let config: AppConfig;
+  let built: Awaited<ReturnType<typeof buildApp>> | undefined;
+  let worker: Awaited<ReturnType<typeof composeExecutionWorker>> | undefined;
+  let provider: Server;
+  let requests: string[];
+  let headers: { cookie: string };
+  let tenantId: string;
+  let userId: string;
+  let agentId: string;
+  beforeEach(async () => {
+    const loaded = await loadConfig('.local/test-database.yaml');
+    if (!loaded.database) throw new Error('Test database required');
+    schema = `autoexec_${randomBytes(8).toString('hex')}`;
+    pool = createPool({ ...loaded.database, schema }, () => {});
+    await migrate(pool, resolve('migrations'), schema);
+    requests = [];
+    provider = createServer(async (req, res) => {
+      let body = '';
+      for await (const chunk of req) body += String(chunk);
+      requests.push(body);
+      res.setHeader('content-type', 'application/json');
+      res.end(
+        JSON.stringify({
+          id: 'automation-fixture',
+          object: 'chat.completion',
+          model: 'fixture',
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content: 'AUTOMATION_RESULT' },
+              finish_reason: 'stop'
+            }
+          ],
+          usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 }
+        })
+      );
+    });
+    await new Promise<void>((done) => provider.listen(0, '127.0.0.1', done));
+    const address = provider.address();
+    if (!address || typeof address === 'string') throw new Error('Provider socket missing');
+    config = configSchema.parse({
+      database: { ...loaded.database, schema },
+      logging: { level: 'silent' },
+      secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
+    });
+    built = await buildApp(config);
+    const registered = await built.app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/register',
+      payload: { email: 'automation@example.test', password: 'automation-password-123' }
+    });
+    expect(registered.statusCode, registered.body).toBe(201);
+    const cookieHeader = registered.headers['set-cookie'];
+    const cookie = (Array.isArray(cookieHeader) ? cookieHeader[0] : cookieHeader)?.split(';')[0];
+    if (!cookie) throw new Error('Cookie missing');
+    headers = { cookie };
+    tenantId = registered.json().tenantId;
+    userId = (await built.app.inject({ url: '/api/v1/me', headers })).json().id;
+    const connection = await built.app.inject({
+      method: 'POST',
+      url: '/api/v1/model-providers?scope=own',
+      headers,
+      payload: {
+        providerKey: 'automation',
+        name: 'Automation fixture',
+        baseUrl: `http://127.0.0.1:${address.port}/v1`,
+        apiKey: 'fixture'
+      }
+    });
+    expect(connection.statusCode, connection.body).toBe(201);
+    const model = await built.app.inject({
+      method: 'POST',
+      url: '/api/v1/models?scope=own',
+      headers,
+      payload: {
+        providerId: connection.json().data.id,
+        modelId: 'automation-model',
+        upstreamModelId: 'fixture',
+        displayName: 'Fixture'
+      }
+    });
+    expect(model.statusCode, model.body).toBe(201);
+    const preference = await built.app.inject({
+      method: 'POST',
+      url: '/api/v1/models/preference/update',
+      headers,
+      payload: { modelScope: 'personal', defaultModelId: 'automation-model' }
+    });
+    expect(preference.statusCode, preference.body).toBe(200);
+    const platform = new PgAgentPlatformStore(pool);
+    const lifecycle = new AgentLifecycleService(platform);
+    const { agent } = await new AgentAuthoringService(platform).createAgent({
+      tenantId,
+      actor: userId,
+      name: 'Scheduled agent',
+      spec: {
+        apiVersion: 'agent.tlaic.io/v1alpha1',
+        kind: 'Agent',
+        metadata: { key: 'scheduled', name: 'Scheduled' },
+        instructions: { system: 'FROZEN_AUTOMATION_SYSTEM' },
+        executionRequirements: {
+          networkPolicy: 'isolated',
+          deploymentTarget: 'platform',
+          sandboxProvider: ''
+        },
+        dependencyRequirements: [],
+        graph: { nodes: [], controlEdges: [] },
+        triggerContract: {
+          triggers: [
+            { id: 'schedule', kind: 'schedule', schedule: { cron: '0 9 * * *', timezone: 'UTC' } }
+          ]
+        }
+      }
+    });
+    agentId = agent.id;
+    const { candidate } = await lifecycle.createCandidate({
+      tenantId,
+      agentId,
+      requiredSuites: ['fixture'],
+      actor: userId
+    });
+    // Durable publication fixture: runtime authority and model requests are production adapters.
+    await platform.createOrGetCandidateConfigurationResolution(
+      newCandidateConfigurationResolution({
+        tenantId,
+        id: 'cfg_automation',
+        agentId,
+        candidateId: candidate.id,
+        candidateDigest: candidate.candidateDigest!,
+        artifactRevisionId: 'fixture-artifact',
+        artifactRevisionDigest: digest,
+        dependencies: [],
+        models: [],
+        plugins: [],
+        actor: userId,
+        now: new Date()
+      })
+    );
+    const { revision } = await recordApprovalFixture(platform, lifecycle, {
+      tenantId,
+      candidateId: candidate.id,
+      outcome: 'approved',
+      evidenceSetDigest: digest,
+      waiverSetDigest: `sha256:${'0'.repeat(64)}`,
+      policyRevision: 'fixture',
+      attestationKeyId: 'fixture',
+      attestation: 'fixture',
+      actor: userId
+    });
+    if (!revision) throw new Error('Revision missing');
+    const { release } = await lifecycle.publishRelease({
+      tenantId,
+      agentId,
+      revisionId: revision.id,
+      channel: 'stable',
+      releaseNotes: 'fixture',
+      actor: userId
+    });
+    await lifecycle.install({ tenantId, agentId, releaseId: release.id, actor: userId });
+  });
+  afterEach(async () => {
+    await worker?.close();
+    worker = undefined;
+    for (const fiber of fibers.splice(0)) await fiber.dispose();
+    await built?.app.close();
+    built = undefined;
+    if (provider)
+      await new Promise<void>((done, reject) =>
+        provider.close((error) => (error ? reject(error) : done()))
+      );
+    if (pool) {
+      try {
+        await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      } finally {
+        await pool.end();
+      }
+    }
+  });
+  const create = async (extra: Record<string, unknown> = {}) => {
+    const response = await built!.app.inject({
+      method: 'POST',
+      url: '/api/v1/automation-tasks',
+      headers,
+      payload: {
+        name: 'Scheduled work',
+        prompt: 'AUTOMATION_PROMPT',
+        agentId,
+        permission: 'request_approval',
+        enabled: true,
+        schedule: {
+          kind: 'once',
+          runAt: new Date(Date.now() + 1000).toISOString(),
+          timezone: 'UTC'
+        },
+        ...extra
+      }
+    });
+    expect(response.statusCode, response.body).toBe(200);
+    return response.json() as { id: string; version: number };
+  };
+
+  it('persists owner CRUD and drives real published execution, original observations and result', async () => {
+    const task = await create({ idempotencyKey: 'create-once' });
+    const write = await built!.app.inject({
+      url: '/api/v1/automation-tasks/write-result?idempotencyKey=create-once',
+      headers
+    });
+    expect(write.json().task.id).toBe(task.id);
+    const changed = await built!.app.inject({
+      method: 'POST',
+      url: '/api/v1/automation-tasks/update',
+      headers,
+      payload: { id: task.id, name: 'Renamed', patchFields: ['name'] }
+    });
+    expect(changed.json()).toMatchObject({
+      id: task.id,
+      name: 'Renamed',
+      prompt: 'AUTOMATION_PROMPT'
+    });
+    await until(
+      async () =>
+        (
+          await pool.query(
+            "SELECT 1 FROM automation_runs WHERE task_id=$1 AND status='succeeded'",
+            [task.id]
+          )
+        ).rowCount === 1
+    );
+    const history = await built!.app.inject({
+      url: `/api/v1/automation-runs?taskId=${task.id}`,
+      headers
+    });
+    const executionId = history.json().data[0].agentExecutionId as string;
+    expect(executionId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    );
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toContain('FROZEN_AUTOMATION_SYSTEM');
+    expect(requests[0]).toContain('AUTOMATION_PROMPT');
+    const detail = await built!.app.inject({
+      url: `/api/runtime/v1/agent-executions/detail?executionID=${executionId}`,
+      headers
+    });
+    expect(detail.json()).toMatchObject({
+      status: 'succeeded',
+      triggerKind: 'schedule',
+      runtimeSessionId: '',
+      conversationId: ''
+    });
+    const observation = await built!.app.inject({
+      url: `/api/v1/agent-executions/observation?executionID=${executionId}`,
+      headers
+    });
+    expect(observation.statusCode, observation.body).toBe(200);
+    expect(observation.json().operations).toMatchObject([
+      { kind: 'model_call', status: 'succeeded', hasResult: true }
+    ]);
+    const result = await built!.app.inject({
+      url: `/api/runtime/v1/agent-executions/result?executionID=${executionId}`,
+      headers
+    });
+    expect(result.json()).toEqual({ executionId, payload: 'AUTOMATION_RESULT' });
+    const native = (await pool.query('SELECT input,binding FROM agent_runs')).rows[0]!;
+    expect(native.input.approvalMode).toBe('always_ask');
+    expect(native.binding.principal).toMatchObject({
+      tenantId,
+      source: 'automation',
+      subject: { kind: 'user', id: userId }
+    });
+    expect(
+      (await pool.query('SELECT 1 FROM usage_events WHERE tenant_id=$1', [tenantId])).rowCount
+    ).toBe(1);
+    expect(
+      (await pool.query('SELECT 1 FROM request_traces WHERE tenant_id=$1', [tenantId])).rowCount
+    ).toBe(1);
+    const removed = await built!.app.inject({
+      method: 'POST',
+      url: '/api/v1/automation-tasks/delete',
+      headers,
+      payload: { id: task.id }
+    });
+    // B08 additive fact on the wire: how many in-flight admitted occurrences
+    // this delete durably stopped (none were live for this task → 0).
+    expect(removed.json()).toEqual({ deleted: true, id: task.id, canceledInFlight: 0 });
+    expect(
+      (await built!.app.inject({ url: `/api/v1/automation-tasks/detail?id=${task.id}`, headers }))
+        .statusCode
+    ).toBe(404);
+    expect(
+      (
+        await built!.app.inject({ url: `/api/v1/automation-runs?taskId=${task.id}`, headers })
+      ).json().data
+    ).toHaveLength(1);
+  });
+
+  it('recovers native admission after the mapping write fails and API closes, with one Run and one model call', async () => {
+    await pool.query(
+      "CREATE FUNCTION fail_execution_link() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test mapping failure'; END $$"
+    );
+    await pool.query(
+      'CREATE TRIGGER reject_execution_link BEFORE INSERT ON agent_executions FOR EACH ROW EXECUTE FUNCTION fail_execution_link()'
+    );
+    const task = await create();
+    await until(async () => (await pool.query('SELECT 1 FROM agent_runs')).rowCount === 1);
+    await built!.app.close();
+    built = undefined;
+    expect((await pool.query('SELECT 1 FROM agent_executions')).rowCount).toBe(0);
+    const before = (await pool.query('SELECT id,binding FROM agent_runs')).rows[0]!;
+    await new PgAutomationStore(pool).write(
+      { tenantId, userId },
+      { prompt: 'LATER_TASK_EDIT', patchFields: ['prompt'] },
+      task.id
+    );
+    await pool.query('DROP TRIGGER reject_execution_link ON agent_executions');
+    await pool.query(
+      "UPDATE automation_runs SET available_at=now()-interval '1 second',lease_until=NULL WHERE task_id=$1",
+      [task.id]
+    );
+    worker = await composeExecutionWorker({ context: new Context(), config, mountAutomation });
+    expect(worker.automation).toBeTruthy();
+    await worker.runOnce();
+    await pool.query(
+      "UPDATE automation_runs SET available_at=now()-interval '1 second',lease_until=NULL WHERE task_id=$1",
+      [task.id]
+    );
+    await worker.runOnce();
+    await until(async () => {
+      // A --once worker returns after dispatch, while the model call can still
+      // be settling. Drive another pass to reconcile that completed Run.
+      await worker!.runOnce();
+      const result = await pool.query(
+        "SELECT 1 FROM automation_runs WHERE task_id=$1 AND status='succeeded'",
+        [task.id]
+      );
+      return result.rowCount === 1;
+    });
+    const after = (await pool.query('SELECT id,binding FROM agent_runs')).rows[0]!;
+    expect(after).toEqual(before);
+    expect(requests).toHaveLength(1);
+    expect(
+      (await pool.query('SELECT status,agent_execution_id FROM automation_runs')).rows[0]
+    ).toMatchObject({
+      status: 'succeeded',
+      agent_execution_id: expect.stringMatching(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+      )
+    });
+    expect((await pool.query('SELECT 1 FROM agent_executions')).rowCount).toBe(1);
+  }, 30_000);
+
+  it.each(['prepare', 'start'] as const)(
+    'a missing local executor during %s leaves the occurrence for a capable worker instead of settling failure',
+    async (phase) => {
+      const task = await create();
+      await built!.app.close();
+      built = undefined;
+      worker = await composeExecutionWorker({ context: new Context(), config, mountAutomation });
+      const store = new PgAutomationStore(pool, () => new Date(Date.now() + 2000));
+      const unsupported = new NativeAutomationExecution({
+        pool,
+        ledger: new PgRunStore(pool),
+        runs: worker.service,
+        lifecycle: new AgentLifecycleService(new PgAgentPlatformStore(pool)),
+        workspaceId: config.runtime.workspaceId,
+        resolver: {
+          resolveForSubmission: async () => ({
+            ok: false,
+            reason: 'unknown_capability',
+            message: 'This test executor lacks the published capability'
+          })
+        }
+      });
+      if (phase === 'start')
+        vi.spyOn(worker.service, 'submit').mockResolvedValueOnce({
+          outcome: 'refused',
+          reason: 'unknown_capability',
+          message: 'This executor lost the capability after preparation'
+        });
+      const dispatcher = new AutomationDispatcher(
+        store,
+        phase === 'prepare' ? unsupported : mountedExecution
+      );
+      await expect(dispatcher.runOnce()).rejects.toThrow('remains recoverable');
+      expect(
+        (
+          await pool.query(
+            'SELECT status,agent_execution_id FROM automation_runs WHERE task_id=$1',
+            [task.id]
+          )
+        ).rows[0]
+      ).toMatchObject({ status: 'pending', agent_execution_id: null });
+      expect((await pool.query('SELECT 1 FROM agent_runs')).rowCount).toBe(0);
+      expect(requests).toHaveLength(0);
+      await dispatcher.close();
+      await pool.query(
+        "UPDATE automation_runs SET available_at=now()-interval '1 second',lease_until=NULL WHERE task_id=$1",
+        [task.id]
+      );
+      await worker.runOnce();
+      expect((await pool.query('SELECT status FROM agent_runs')).rows[0]?.status).toBe('succeeded');
+      expect(requests).toHaveLength(1);
+    }
+  );
+
+  it('reports an automation cleanup failure while still releasing the API database pool', async () => {
+    const application = built!;
+    const host = application.runtime.context.automation;
+    const close = host.close.bind(host);
+    const end = vi.spyOn(Pool.prototype, 'end');
+    const brokenClose = vi.spyOn(host, 'close').mockImplementation(async () => {
+      await close();
+      throw new Error('Injected automation cleanup failure');
+    });
+    try {
+      await expect(application.app.close()).rejects.toThrow('Resource cleanup failed');
+      expect(host.released).toBe(true);
+      expect(end).toHaveBeenCalledOnce();
+      expect(application.runtime.released).toBe(true);
+    } finally {
+      built = undefined;
+      brokenClose.mockRestore();
+      end.mockRestore();
+    }
+  });
+
+  it('the independent worker schedules due work after API shutdown and refuses a disabled owner', async () => {
+    const task = await create();
+    const due = (
+      await pool.query('SELECT next_due_at FROM automation_tasks WHERE id=$1', [task.id])
+    ).rows[0].next_due_at as Date;
+    await built!.app.close();
+    built = undefined;
+    await pool.query("UPDATE identity_users SET status='disabled' WHERE id=$1", [userId]);
+    await until(async () => Date.now() > due.getTime());
+    worker = await composeExecutionWorker({ context: new Context(), config, mountAutomation });
+    expect(worker.automation).toBeTruthy();
+    await worker.runOnce();
+    expect(
+      (await pool.query('SELECT status,reason FROM automation_runs WHERE task_id=$1', [task.id]))
+        .rows[0]
+    ).toMatchObject({ status: 'failed', reason: 'account_disabled' });
+    expect((await pool.query('SELECT 1 FROM agent_runs')).rowCount).toBe(0);
+    expect(requests).toHaveLength(0);
+  });
+
+  it('refuses another owner, forged actor fields and an unpublished model override without model effects', async () => {
+    const task = await create({ enabled: false });
+    const foreign = await built!.app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/register',
+      payload: { email: 'other@example.test', password: 'other-password-123' }
+    });
+    const cookieHeader = foreign.headers['set-cookie'];
+    const cookie = (Array.isArray(cookieHeader) ? cookieHeader[0] : cookieHeader)?.split(';')[0];
+    if (!cookie) throw new Error('Cookie missing');
+    const otherHeaders = { cookie };
+    expect(
+      (await built!.app.inject({ url: '/api/v1/automation-tasks', headers: otherHeaders })).json()
+        .data
+    ).toEqual([]);
+    expect(
+      (
+        await built!.app.inject({
+          url: `/api/v1/automation-tasks/detail?id=${task.id}`,
+          headers: otherHeaders
+        })
+      ).statusCode
+    ).toBe(404);
+    expect(
+      (
+        await built!.app.inject({
+          method: 'POST',
+          url: '/api/v1/automation-tasks/enablement',
+          headers: otherHeaders,
+          payload: { id: task.id, enabled: true }
+        })
+      ).statusCode
+    ).toBe(404);
+    expect(
+      (
+        await built!.app.inject({
+          method: 'POST',
+          url: '/api/v1/automation-tasks/update',
+          headers,
+          payload: { id: task.id, ownerUserId: 'forged', name: 'Forged', patchFields: ['name'] }
+        })
+      ).statusCode
+    ).toBe(400);
+    const refused = await create({ modelId: 'not-in-publication' });
+    await until(
+      async () =>
+        (
+          await pool.query("SELECT 1 FROM automation_runs WHERE task_id=$1 AND status='failed'", [
+            refused.id
+          ])
+        ).rowCount === 1
+    );
+    expect(requests).toHaveLength(0);
+    expect(
+      (await pool.query('SELECT reason FROM automation_runs WHERE task_id=$1', [refused.id]))
+        .rows[0].reason
+    ).toBe('automation_model_not_in_publication');
+  });
+});

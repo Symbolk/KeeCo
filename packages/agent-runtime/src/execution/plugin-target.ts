@@ -48,6 +48,18 @@ export interface PluginOperationContext {
     readonly packageKey: string;
     readonly packageVersion: string;
     readonly packageDigest: string;
+    readonly provider?: {
+      readonly definitionRevisionDigest: string;
+      readonly providerRevisionId: string;
+      readonly providerRevisionDigest: string;
+      readonly kind: 'platform' | 'package' | 'skill' | 'agent';
+      readonly protocol: 'builtin' | 'http' | 'mcp' | 'agent';
+      readonly sourceId: string;
+      readonly sourceRevisionId: string;
+      readonly sourceRevisionDigest: string;
+      readonly interfaceSchemaDigest: string;
+      readonly policyDigest: string;
+    };
   } | null;
 }
 
@@ -119,6 +131,108 @@ export interface PluginOperationExecutor {
    */
   readonly inputSchema?: Record<string, unknown>;
   readonly operations: readonly PluginOperation[];
+}
+
+/**
+ * Synchronous bootstrap-owned lookup for executors whose capability appears
+ * and disappears with a separately owned resource lifecycle. Resolving is a
+ * projection only: the resolver may not activate packages or acquire IO.
+ */
+export interface PluginOperationExecutorResolver {
+  resolve(pluginKey: string): PluginOperationExecutor | null;
+}
+
+/**
+ * Live executor authority (B03): one registry per composition root, consulted
+ * at CALL time — never copied into a target at startup. Registrations carry a
+ * monotonic epoch; bindings seal the epoch they were built against, and
+ * dispatch resolves the PINNED instance so canExecute, describeCapability and
+ * execute can never disagree about which version answers (I-03, I-07).
+ * Withdrawing a registration retires it: pinned calls keep the retired
+ * instance (old runs keep old implementations) until it is dropped —
+ * explicitly, after its owner's bound work settles — never silently.
+ */
+export class LiveExecutorRegistry implements PluginOperationExecutorResolver {
+  private readonly slots = new Map<
+    string,
+    {
+      current: { executor: PluginOperationExecutor; epoch: number } | null;
+      retired: { executor: PluginOperationExecutor; epoch: number }[];
+    }
+  >();
+  private epochCounter = 0;
+
+  /** The snapshot version callers seal into bindings. */
+  get snapshotEpoch(): number {
+    return this.epochCounter;
+  }
+
+  /**
+   * Register the single live owner for a plugin key; returns the withdraw
+   * handle. A second LIVE registration for the same key is an authority
+   * ambiguity and refuses; registering after a withdrawal replaces the
+   * retired slot cleanly.
+   */
+  register(executor: PluginOperationExecutor): () => void {
+    const existing = this.slots.get(executor.pluginKey);
+    if (existing?.current && existing.current.executor !== executor)
+      throw new Error(
+        `plugin executor ${executor.pluginKey} already registered at version ${existing.current.executor.version}; refusing a second live registration at ${executor.version}`
+      );
+    const epoch = ++this.epochCounter;
+    if (existing) {
+      existing.current = { executor, epoch };
+    } else {
+      this.slots.set(executor.pluginKey, { current: { executor, epoch }, retired: [] });
+    }
+    let withdrawn = false;
+    return () => {
+      if (withdrawn) return;
+      withdrawn = true;
+      const slot = this.slots.get(executor.pluginKey);
+      if (!slot?.current || slot.current.executor !== executor) return;
+      slot.retired.push(slot.current);
+      slot.current = null;
+    };
+  }
+
+  /** Current live executor for a key; null when withdrawn or never present. */
+  resolve(pluginKey: string): PluginOperationExecutor | null {
+    return this.slots.get(pluginKey)?.current?.executor ?? null;
+  }
+
+  /**
+   * The instance a binding sealed at `sealedEpoch` executes against: the
+   * registration whose epoch covers the seal — the current one when nothing
+   * changed, the retired instance when its owner withdrew after the seal.
+   * A dropped or never-known epoch is a binding mismatch, never a silent
+   * fall-forward to the newest registration (V36).
+   */
+  resolvePinned(pluginKey: string, sealedEpoch: number): PluginOperationExecutor | null {
+    const slot = this.slots.get(pluginKey);
+    if (!slot) return null;
+    if (slot.current && slot.current.epoch <= sealedEpoch) return slot.current.executor;
+    const retired = [...slot.retired]
+      .filter((entry) => entry.epoch <= sealedEpoch)
+      .sort((left, right) => right.epoch - left.epoch)[0];
+    return retired ? retired.executor : null;
+  }
+
+  /** Drop a retired instance once nothing bound to its epoch remains. */
+  drop(pluginKey: string, executor: PluginOperationExecutor): void {
+    const slot = this.slots.get(pluginKey);
+    if (!slot) return;
+    slot.retired = slot.retired.filter((entry) => entry.executor !== executor);
+  }
+
+  /** Live registrations, for projections and diagnostics. */
+  list(): readonly PluginOperationExecutor[] {
+    const live: PluginOperationExecutor[] = [];
+    for (const slot of this.slots.values()) {
+      if (slot.current !== null) live.push(slot.current.executor);
+    }
+    return live;
+  }
 }
 
 /**
@@ -214,16 +328,42 @@ export class PluginExecutionTarget implements ExecutionTarget {
   readonly kind = 'local-trusted' as const;
   readonly trusted = true;
   private readonly executors = new Map<string, PluginOperationExecutor>();
+  private readonly registry: LiveExecutorRegistry | null;
 
-  constructor(id = 'plugin-platform') {
+  constructor(
+    id = 'plugin-platform',
+    private readonly resolvers: readonly PluginOperationExecutorResolver[] = [],
+    registry?: LiveExecutorRegistry
+  ) {
     this.id = id;
+    this.registry = registry ?? null;
   }
 
-  /** Register a first-party executor (allow-list by construction: callers are
-   *  trusted bootstrap code — production registers nothing yet). */
+  /**
+   * The live registry this target resolves through, for binding authorities
+   * that seal the epoch new bindings pin (B03). Null when the target was
+   * built without one.
+   */
+  get executorRegistry(): LiveExecutorRegistry | null {
+    return this.registry;
+  }
+
+  private executorFor(pluginKey: string): PluginOperationExecutor | null {
+    const candidates = [
+      this.executors.get(pluginKey) ?? null,
+      ...(this.registry ? [this.registry.resolve(pluginKey)] : []),
+      ...this.resolvers.map((resolver) => resolver.resolve(pluginKey))
+    ].filter((executor): executor is PluginOperationExecutor => executor !== null);
+    // Two bootstrap owners answering the same key is an authority ambiguity,
+    // not precedence. Refuse the capability until composition is corrected.
+    if (candidates.length !== 1 || candidates[0]!.pluginKey !== pluginKey) return null;
+    return candidates[0]!;
+  }
+
+  /** Register one trusted bootstrap owner for this key. */
   register(executor: PluginOperationExecutor): void {
     const known = this.executors.get(executor.pluginKey);
-    if (known && known.version !== executor.version)
+    if (known)
       throw new Error(
         `plugin executor ${executor.pluginKey} already registered at version ${known.version}; refusing a second registration at ${executor.version}`
       );
@@ -233,19 +373,27 @@ export class PluginExecutionTarget implements ExecutionTarget {
   canExecute(capabilityId: string): boolean {
     return (
       capabilityId.startsWith(PLUGIN_CAPABILITY_PREFIX) &&
-      this.executors.has(capabilityId.slice(PLUGIN_CAPABILITY_PREFIX.length))
+      this.executorFor(capabilityId.slice(PLUGIN_CAPABILITY_PREFIX.length)) !== null
     );
   }
 
   describeCapability(capabilityId: string): ToolCapability | null {
     if (!capabilityId.startsWith(PLUGIN_CAPABILITY_PREFIX)) return null;
-    const executor = this.executors.get(capabilityId.slice(PLUGIN_CAPABILITY_PREFIX.length));
+    const executor = this.executorFor(capabilityId.slice(PLUGIN_CAPABILITY_PREFIX.length));
     if (!executor) return null;
     const operations = executor.operations.map((operation) => operation.name);
+    const sideEffect = strongestSideEffect(executor.operations);
     return {
       id: capabilityId,
       version: executor.version,
-      sideEffect: strongestSideEffect(executor.operations),
+      sideEffect,
+      sideEffectForInput(input) {
+        const operation = input['operation'];
+        return typeof operation === 'string'
+          ? (executor.operations.find((entry) => entry.name === operation)?.sideEffect ??
+              sideEffect)
+          : sideEffect;
+      },
       ...(executor.description ? { description: executor.description } : {}),
       inputSchema: mergedInputSchema(executor),
       async run(input) {
@@ -276,7 +424,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
         }
       });
     const pluginKey = command.capabilityId.slice(PLUGIN_CAPABILITY_PREFIX.length);
-    const executor = this.executors.get(pluginKey);
+    let executor = this.executorFor(pluginKey);
     if (!executor)
       return commandReceipt(command, 'failed', {
         error: {
@@ -308,6 +456,30 @@ export class PluginExecutionTarget implements ExecutionTarget {
           message: `the invocation context does not match the claimed attempt ${command.attemptId} (generation ${command.leaseGeneration}); call refused`
         }
       });
+    // B03 pinned dispatch: a binding sealed against a specific executor
+    // epoch executes THAT instance — the current registration only when
+    // nothing changed since the seal, the retired instance when its owner
+    // withdrew after sealing. A dropped epoch is a mismatch, never a silent
+    // fall-forward to a newer registration (V36).
+    const sealedEpoch = invocation['executorEpoch'];
+    if (typeof sealedEpoch === 'number') {
+      if (!this.registry || !Number.isInteger(sealedEpoch) || sealedEpoch < 0)
+        return commandReceipt(command, 'failed', {
+          error: {
+            code: 'invocation_mismatch',
+            message: `the sealed executor epoch cannot be resolved on ${this.id}; call refused`
+          }
+        });
+      const pinned = this.registry.resolvePinned(pluginKey, sealedEpoch);
+      if (!pinned)
+        return commandReceipt(command, 'failed', {
+          error: {
+            code: 'binding_version_revoked',
+            message: `the executor epoch sealed for ${command.capabilityId} is no longer retained; call refused`
+          }
+        });
+      executor = pinned;
+    }
     const sealedTool = invocation['tool'];
     const sealedOperations =
       isRecord(sealedTool) && Array.isArray(sealedTool['operations'])
@@ -325,14 +497,36 @@ export class PluginExecutionTarget implements ExecutionTarget {
         }
       });
     const installation = sealedTool['plugin'];
+    const provider = isRecord(installation) ? installation['provider'] : null;
+    const providerKinds = ['platform', 'package', 'skill', 'agent'] as const;
+    const providerProtocols = ['builtin', 'http', 'mcp', 'agent'] as const;
+    const providerOk =
+      provider === undefined ||
+      (isRecord(provider) &&
+        typeof provider['definitionRevisionDigest'] === 'string' &&
+        typeof provider['providerRevisionId'] === 'string' &&
+        typeof provider['providerRevisionDigest'] === 'string' &&
+        providerKinds.some((kind) => kind === provider['kind']) &&
+        providerProtocols.some((protocol) => protocol === provider['protocol']) &&
+        typeof provider['sourceId'] === 'string' &&
+        typeof provider['sourceRevisionId'] === 'string' &&
+        typeof provider['sourceRevisionDigest'] === 'string' &&
+        typeof provider['interfaceSchemaDigest'] === 'string' &&
+        typeof provider['policyDigest'] === 'string');
     const installationOk =
       isRecord(installation) &&
-      installation['packageKey'] === pluginKey &&
       typeof installation['installationId'] === 'string' &&
       typeof installation['installationControlVersion'] === 'number' &&
       typeof installation['packageVersion'] === 'string' &&
       typeof installation['packageDigest'] === 'string' &&
-      typeof sealedTool['capabilityVersion'] === 'string';
+      typeof sealedTool['capabilityVersion'] === 'string' &&
+      providerOk &&
+      (provider === undefined || !isRecord(provider)
+        ? installation['packageKey'] === pluginKey ||
+          pluginKey === `native-${installation['installationId']}`
+        : provider['kind'] === 'package'
+          ? provider['sourceId'] === installation['installationId']
+          : installation['packageKey'] === pluginKey);
     if (!installationOk)
       return commandReceipt(command, 'failed', {
         error: {
@@ -428,7 +622,17 @@ export class PluginExecutionTarget implements ExecutionTarget {
         source: source
       },
       modelIdentifier: stringOf(invocation['modelIdentifier']),
+      modelCatalogId: stringOf(invocation['modelCatalogId']),
       modelSemanticDigest: stringOf(invocation['modelSemanticDigest']),
+      // E01 final-wire parity: the sealed parameter profile digest rides with
+      // the model identity. Without it a governed in-tool llm call against a
+      // parameter-profiled model fails the dispatch drift guard (catalog
+      // digest vs undefined) and refuses with zero requests — a refusal the
+      // stream surfaces as a terminal failure chunk, invisible to consumers
+      // that only accumulate text blocks.
+      ...(typeof invocation['modelParameterProfileDigest'] === 'string'
+        ? { modelParameterProfileDigest: invocation['modelParameterProfileDigest'] }
+        : {}),
       agentReleaseId: stringOf(invocation['agentReleaseId']),
       tool: {
         capability: command.capabilityId,
@@ -441,9 +645,34 @@ export class PluginExecutionTarget implements ExecutionTarget {
               : 0,
           packageKey: stringOf(installation['packageKey']) ?? '',
           packageVersion: stringOf(installation['packageVersion']) ?? '',
-          packageDigest: stringOf(installation['packageDigest']) ?? ''
+          packageDigest: stringOf(installation['packageDigest']) ?? '',
+          ...(isRecord(provider)
+            ? {
+                provider: {
+                  definitionRevisionDigest: stringOf(provider['definitionRevisionDigest']) ?? '',
+                  providerRevisionId: stringOf(provider['providerRevisionId']) ?? '',
+                  providerRevisionDigest: stringOf(provider['providerRevisionDigest']) ?? '',
+                  kind: provider['kind'] as 'platform' | 'package' | 'skill' | 'agent',
+                  protocol: provider['protocol'] as 'builtin' | 'http' | 'mcp' | 'agent',
+                  sourceId: stringOf(provider['sourceId']) ?? '',
+                  sourceRevisionId: stringOf(provider['sourceRevisionId']) ?? '',
+                  sourceRevisionDigest: stringOf(provider['sourceRevisionDigest']) ?? '',
+                  interfaceSchemaDigest: stringOf(provider['interfaceSchemaDigest']) ?? '',
+                  policyDigest: stringOf(provider['policyDigest']) ?? ''
+                }
+              }
+            : {})
         },
-        operations: sealedOperations
+        operations: sealedOperations,
+        ...(typeof sealedTool['publicationId'] === 'string'
+          ? { publicationId: sealedTool['publicationId'] }
+          : {}),
+        ...(typeof sealedTool['schemaDigest'] === 'string'
+          ? { schemaDigest: sealedTool['schemaDigest'] }
+          : {}),
+        ...(typeof sealedTool['executorEpoch'] === 'number'
+          ? { executorEpoch: sealedTool['executorEpoch'] }
+          : {})
       }
     };
     const context: PluginOperationContext = {
@@ -501,9 +730,11 @@ export class PluginExecutionTarget implements ExecutionTarget {
 /** Assembly helper: a target pre-loaded with trusted first-party executors. */
 export function createPluginTarget(
   executors: readonly PluginOperationExecutor[],
-  id = 'plugin-platform'
+  id = 'plugin-platform',
+  resolvers: readonly PluginOperationExecutorResolver[] = [],
+  registry?: LiveExecutorRegistry
 ): PluginExecutionTarget {
-  const target = new PluginExecutionTarget(id);
+  const target = new PluginExecutionTarget(id, resolvers, registry);
   for (const executor of executors) target.register(executor);
   return target;
 }

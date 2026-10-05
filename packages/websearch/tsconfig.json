@@ -6,5 +6,18 @@
     "outDir": "dist"
   },
   "include": ["src/**/*.ts"],
-  "references": [{ "path": "../contracts" }, { "path": "../usage" }]
+  "references": [
+    {
+      "path": "../ids"
+    },
+    {
+      "path": "../contracts"
+    },
+    {
+      "path": "../usage"
+    },
+    {
+      "path": "../cordis"
+    }
+  ]
 }

@@ -276,6 +276,24 @@
   flex-direction: column;
 }
 
+.matter-board-cards.collaboration-catalog-list {
+  display: grid;
+}
+
+.matter-catalog-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.matter-board-cards .catalog-item__actions {
+  gap: 8px;
+}
+
+.matter-board-cards .catalog-item.is-current {
+  border-color: color-mix(in srgb, var(--app-primary) 34%, var(--app-border-soft));
+}
+
 /* 事项行：勾选 + 圆标 + 标题/说明 + 讨论/截止/头像，对齐原图。 */
 .matter-row {
   display: flex;

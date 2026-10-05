@@ -1129,6 +1129,24 @@
   white-space: pre-wrap;
 }
 
+.agent-workbench-debug-message-content table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.agent-workbench-debug-message-content th,
+.agent-workbench-debug-message-content td {
+  padding: 6px 10px;
+  border: 1px solid var(--ant-color-border-secondary);
+}
+
+.agent-workbench-debug-message-content pre {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 .agent-workbench-debug-message-loading {
   color: var(--ant-color-text-secondary);
   line-height: 24px;
@@ -4385,6 +4403,14 @@ html.theme-dark .agent-prompt-template-large-editor .cm-dropCursor {
   border-bottom: 0;
 }
 
+.agent-workbench-workflow-release-item {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.agent-workbench-workflow-release-item > section {
+  grid-column: 1 / -1;
+}
+
 .agent-workbench-release-item > div {
   display: grid;
   min-width: 0;
@@ -4429,17 +4455,17 @@ html.theme-dark .agent-prompt-template-large-editor .cm-dropCursor {
   gap: 10px;
 }
 
-.agent-workbench-assistant-body {
+.agent-workbench-draft-body {
   display: grid;
   gap: 12px;
   padding-block-start: 4px;
 }
 
-.agent-workbench-assistant-body .ant-alert-description p {
+.agent-workbench-draft-body .ant-alert-description p {
   margin-block-end: 6px;
 }
 
-.agent-workbench-assistant-body .ant-alert-description ul {
+.agent-workbench-draft-body .ant-alert-description ul {
   margin: 0;
   padding-inline-start: 20px;
 }

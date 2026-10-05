@@ -1,9 +1,10 @@
+import { isEntityId } from '@keeco/ids';
+
 /**
  * Notification domain (P15 batch 1), ported from the legacy Go
  * `notifications/domain` + `notifications/service`. Notifications are
  * tenant- and user-owned; every operation carries the owner scope explicitly.
- * IDs are 12-character alphanumeric, allocated by the application (the legacy
- * database `gen_short_id()` function is not recreated).
+ * New IDs are UUID v7; legacy 12-character IDs remain readable until cutover.
  */
 
 export type NotificationErrorCode =
@@ -53,7 +54,7 @@ export interface ListResult {
 }
 
 export function validNotificationId(value: string): boolean {
-  return /^[A-Za-z0-9]{12}$/.test(value);
+  return isEntityId(value) || /^[A-Za-z0-9]{12}$/.test(value);
 }
 
 function runeLength(value: string): number {

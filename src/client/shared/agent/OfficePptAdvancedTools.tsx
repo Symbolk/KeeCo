@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Grid2X2, LayoutTemplate, MessageSquareText, MoveHorizontal, Table2 } from 'lucide-react';
 import type { OfficeElement, OfficeSlide } from '../api/office';
-import { createClientRandomId } from '../api/idempotency';
+import { createClientCorrelationToken } from '../api/idempotency';
 import type { OfficeSession } from './useOfficeSession';
 
 export const officeSlideLayoutLabels: Record<string, string> = {
@@ -57,11 +57,11 @@ export function OfficePptAdvancedTools({
             disabled={locked}
             value=""
             onChange={(event) =>
-              session.apply(`slide:${createClientRandomId()}`, [
+              session.apply(`slide:${createClientCorrelationToken()}`, [
                 {
                   type: 'insertSlide',
                   afterSlideId: slide.slideId,
-                  clientRef: createClientRandomId(),
+                  clientRef: createClientCorrelationToken(),
                   title: '新幻灯片',
                   theme: theme || 'business',
                   layout: event.target.value,
@@ -83,11 +83,11 @@ export function OfficePptAdvancedTools({
             type="button"
             disabled={locked}
             onClick={() =>
-              session.apply(`table:${createClientRandomId()}`, [
+              session.apply(`table:${createClientCorrelationToken()}`, [
                 {
                   type: 'insertTable',
                   slideId: slide.slideId,
-                  clientRef: createClientRandomId(),
+                  clientRef: createClientCorrelationToken(),
                   rows: 3,
                   columns: 3,
                   xEmu: Math.round(pageWidth * 0.15),

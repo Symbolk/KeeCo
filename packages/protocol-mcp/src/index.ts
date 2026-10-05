@@ -7,3 +7,5 @@ export * from './plugin.js';
 export * from './installed-store.js';
 export * from './installed-types.js';
 export * from './installed.js';
+export * from './process-host.js';
+export * from './executor.js';

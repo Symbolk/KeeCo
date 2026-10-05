@@ -1,0 +1,43 @@
+export * from './adapters.js';
+export * from './agent-memory-context.js';
+export * from './agent-run-plugin.js';
+export * from './native-agent-tools.js';
+export * from './worker.js';
+export * from './model-governance.js';
+export * from './office.js';
+export * from './collaboration-office.js';
+export * from './session-approval-policy.js';
+export * from './document-attachments.js';
+export * from './candidate-resolution.js';
+export * from './automation.js';
+export { PgCollaborationObservations } from './collaboration-observations.js';
+export { PgCollaborationResources, DocumentResourceSources } from './collaboration-resources.js';
+export { PgCollaborationResourceProjection } from './collaboration-resource-projection.js';
+// US11 slice (c): frozen legacy-boundary vocabulary and the read-only
+// historical reader that replaced the retired aggregate's write authority.
+export * from './collaboration-legacy-vocabulary.js';
+export {
+  PgCollaborationLegacyReader,
+  type LegacyParticipantSubset
+} from './collaboration-legacy-reader.js';
+// US11 slice (d): the frozen catalog service class (the vocabulary module owns
+// the structural interface of the same original name).
+export { LegacyCollaborationResourceService } from './collaboration-legacy-resource-service.js';
+export * from './execution-plugin-scope.js';
+
+export * from './budget-plugin.js';
+
+// Unified session integration (US04): convergence pass + pump lane over the
+// existing ledgers — no new authority.
+export * from './session-advance.js';
+export * from './session-messages.js';
+export * from './session-resource-context.js';
+export * from './session-artifacts.js';
+export * from './session-scheduler.js';
+export * from './session-resource-authority.js';
+export * from './session-run-port.js';
+
+// Unified DSH harness bridges (C04-C10): governed LLM adapter, native tool
+// definitions, trusted invocation binding, prompt contributors, agent loop.
+export * from './harness/index.js';
+export { sanitizeSnapshot } from '@keeco/harness';

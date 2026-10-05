@@ -6,18 +6,17 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useResponsiveModalWidth } from '@tlaic/shared/ui';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
+import { agentMentionNavigationState } from '../agentLaunchNavigation';
 import {
-  useAaasDiscoverAgents,
-  useAaasMineAgents,
+  useAaasAgents,
   useCollaborationRuns,
   usePluginMarketOffers,
   useSelfSkills
 } from '@tlaic/shared/hooks';
 import {
-  appAgentSearchHref,
-  appPluginSearchHref,
   appSearchLimits,
   appCollaborationSearchHref,
+  appPluginSearchHref,
   appSkillSearchHref,
   groupAppSearchItems,
   selectAppSearchItems,
@@ -53,8 +52,7 @@ export function AppSearch({
   const marketplaceEnabled = signedIn && open && query.length > 0;
 
   const collaborationsQuery = useCollaborationRuns(20, undefined, { enabled: signedIn && open });
-  const mineAgentsQuery = useAaasMineAgents(query, { enabled: marketplaceEnabled });
-  const discoverAgentsQuery = useAaasDiscoverAgents(query, { enabled: marketplaceEnabled });
+  const agentsQuery = useAaasAgents(query, { enabled: marketplaceEnabled });
   const skillsQuery = useSelfSkills({ enabled: marketplaceEnabled });
   const pluginsQuery = usePluginMarketOffers({ pageSize: 200 }, { enabled: marketplaceEnabled });
 
@@ -95,14 +93,8 @@ export function AppSearch({
 
     if (!query) return collaborations;
 
-    const agentsById = new Map(
-      [...(mineAgentsQuery.data ?? []), ...(discoverAgentsQuery.data ?? [])].map((agent) => [
-        agent.id,
-        agent
-      ])
-    );
     const agents = selectAppSearchItems(
-      [...agentsById.values()],
+      agentsQuery.data ?? [],
       query,
       (agent) => [agent.name, agent.subtitle, agent.description, agent.key],
       (agent) => ({
@@ -110,7 +102,7 @@ export function AppSearch({
         id: agent.id,
         title: agent.name,
         description: agent.subtitle || agent.description,
-        href: appAgentSearchHref(agent.id)
+        href: '/'
       }),
       appSearchLimits.marketplace
     );
@@ -146,11 +138,9 @@ export function AppSearch({
       }),
       appSearchLimits.marketplace
     );
-
     return [...collaborations, ...agents, ...skills, ...plugins];
   }, [
-    discoverAgentsQuery.data,
-    mineAgentsQuery.data,
+    agentsQuery.data,
     pluginsQuery.data,
     query,
     searchParams,
@@ -162,14 +152,22 @@ export function AppSearch({
   const searching =
     collaborationsQuery.isLoading ||
     (marketplaceEnabled &&
-      (mineAgentsQuery.isLoading ||
-        discoverAgentsQuery.isLoading ||
-        skillsQuery.isLoading ||
-        pluginsQuery.isLoading));
+      (agentsQuery.isLoading || skillsQuery.isLoading || pluginsQuery.isLoading));
 
   function openItem(item: AppSearchItem) {
     onClose();
-    navigate(item.href);
+    navigate(
+      item.href,
+      item.kind === 'agent'
+        ? {
+            state: agentMentionNavigationState({
+              id: item.id,
+              name: item.title,
+              subtitle: item.description
+            })
+          }
+        : undefined
+    );
   }
 
   return (

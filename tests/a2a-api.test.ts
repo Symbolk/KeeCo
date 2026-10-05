@@ -1,7 +1,8 @@
+import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { Context, type Fiber } from 'cordis';
+import { Context, type Fiber } from '@keeco/cordis';
 import { AgentCard, Role, TaskState } from '@a2a-js/sdk';
 import type { Task } from '@a2a-js/sdk';
 import {
@@ -86,7 +87,12 @@ import {
  */
 
 const SCOPE = { tenantId: 'local', workspaceId: 'default' };
-const ADMIN: CatalogActor = { tenantId: SCOPE.tenantId, userId: 'admin-1', admin: true };
+const ADMIN: CatalogActor = {
+  tenantId: SCOPE.tenantId,
+  userId: 'admin-1',
+  admin: true,
+  managementScope: 'platform'
+};
 const COOKIE_NAME = 'a2a_test_session';
 
 // The spec is a REAL platform spec with an EMPTY graph (graph semantics are
@@ -412,7 +418,7 @@ async function startProductionHarness(
     requiredSuites: ['suite-smoke'],
     actor: 'author-1'
   });
-  const { revision } = await lifecycle.recordDecision({
+  const { revision } = await recordApprovalFixture(platformStore, lifecycle, {
     tenantId: SCOPE.tenantId,
     candidateId: candidate.id,
     outcome: 'approved',

@@ -1,3 +1,6 @@
+import { randomBytes } from 'node:crypto';
+import { createPool, migrate } from '@keeco/storage';
+import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -107,7 +110,7 @@ describe('candidate evidence route contract', () => {
     const values = response.json() as Record<string, unknown>[];
     expect(values).toHaveLength(1);
     const evidence = values[0]!;
-    expect(evidence['id']).toMatch(/^evd_/);
+    expect(evidence['id']).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect(evidence['agentId']).toBe(agentId);
     expect(evidence['candidateId']).toBe(candidateId);
     expect(evidence['suite']).toBe('suite-smoke');
@@ -139,6 +142,16 @@ describe('candidate evidence route contract', () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual([]);
   });
+
+  it('does not fall back to operator evidence when the server controller is absent', async () => {
+    const { app, agentId, candidateId } = await routeServer();
+    const url = `/api/v1/agents/candidates/validations?agentId=${agentId}&candidateId=${candidateId}`;
+    expect((await app.inject({ method: 'POST', url, payload: {} })).statusCode).toBe(503);
+    expect(
+      (await app.inject({ method: 'POST', url, payload: { suite: 'policy', result: 'passed' } }))
+        .statusCode
+    ).toBe(400);
+  });
 });
 
 const databaseConfig = resolve('.local/test-database.yaml');
@@ -151,8 +164,22 @@ describePg('candidate evidence wiring (PostgreSQL buildApp)', () => {
   }> {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
+    const database = {
+      ...fileConfig.database,
+      schema: `api_evidence_${randomBytes(8).toString('hex')}`
+    };
+    const setup = createPool(database, () => {});
+    cleanup.push(async () => {
+      try {
+        await setup.query(`DROP SCHEMA IF EXISTS "${database.schema}" CASCADE`);
+      } finally {
+        await setup.end();
+      }
+    });
+    await migrate(setup, resolve('migrations'), database.schema);
+    const participationStore = new InMemoryIdentityStore();
     const identity = new IdentityService({
-      store: new InMemoryIdentityStore(),
+      store: participationStore,
       tenantId: 'local',
       sessionTtlMs: 8 * 3_600_000,
       rememberMeTtlMs: 30 * 86_400_000,
@@ -165,8 +192,9 @@ describePg('candidate evidence wiring (PostgreSQL buildApp)', () => {
     });
     const config = configSchema.parse({
       logging: { level: 'silent' },
-      database: fileConfig.database
+      database
     });
+    await mirrorDirectorySubjects(database, participationStore, 'local');
     const built = await buildApp(config, { identity });
     cleanup.push(() => built.app.close());
     return {

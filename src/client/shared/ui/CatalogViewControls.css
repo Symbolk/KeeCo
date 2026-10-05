@@ -1,0 +1,27 @@
+.catalog-view-controls,
+.catalog-view-controls__layout {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.catalog-view-controls {
+  gap: 10px;
+}
+
+.catalog-view-controls select {
+  min-height: 40px;
+  padding: 6px 11px;
+  color: var(--app-heading, #202024);
+  font: inherit;
+  font-size: 13px;
+  background: var(--app-surface, #fff);
+  border: 1px solid var(--app-border-soft, #e9e9ed);
+  border-radius: 8px;
+}
+
+.catalog-view-controls button:focus-visible,
+.catalog-view-controls select:focus-visible {
+  outline: 2px solid var(--app-primary, #5145c9);
+  outline-offset: 2px;
+}

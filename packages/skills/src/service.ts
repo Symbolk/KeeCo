@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import {
   canonicalSkillManifest,
   digestPattern,
@@ -17,11 +17,16 @@ import type {
 } from './types.js';
 import type { SkillStore } from './store.js';
 
-const newId = (prefix: string) => `${prefix}_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+const newId = (_prefix: string) => newEntityId();
 
 const DRAFT_SOURCE_REF_PATTERN = /^(experience|conversion):/;
 const MAX_DRAFT_SOURCE_REF = 160;
 const MAX_DRAFT_CONTENT_BYTES = 64 * 1024;
+
+function requireDraftOwner(ownerUserId: string): void {
+  if (typeof ownerUserId !== 'string' || ownerUserId.trim() === '')
+    throw new SkillError('invalid_draft', 'draft author is required');
+}
 
 export class SkillService {
   constructor(
@@ -80,6 +85,84 @@ export class SkillService {
     return record;
   }
 
+  /** Plain instruction authoring uses the same manifest as instruction-only
+   * imports. A stable identity lets retries finish an interrupted publication
+   * without creating duplicate projects or overwriting a later revision. */
+  async createFromInstruction(input: {
+    tenantId: string;
+    actor: string;
+    key?: string;
+    name: string;
+    description?: string;
+    instruction: string;
+  }): Promise<SkillRecord> {
+    const canonical = canonicalSkillManifest({
+      instructionTemplate: input.instruction,
+      inputSchemaDigest: sha256Digest('{}'),
+      outputSchemaDigest: sha256Digest('{}'),
+      operations: ['execute']
+    });
+    const key =
+      input.key ??
+      `authored.${sha256Digest(
+        JSON.stringify([
+          input.actor,
+          input.name.trim(),
+          input.description?.trim() ?? '',
+          canonical.digest
+        ])
+      ).slice(7, 39)}`;
+    let skill: SkillRecord;
+    try {
+      skill = await this.createSkill({ ...input, key });
+    } catch (error) {
+      if (!(error instanceof SkillError) || error.code !== 'skill_key_conflict') throw error;
+      skill = await this.getSkill(input.tenantId, { key });
+      if (
+        skill.createdBy !== input.actor ||
+        skill.status !== 'active' ||
+        skill.name !== input.name.trim() ||
+        skill.description !== (input.description?.trim() ?? '')
+      )
+        throw new SkillError('skill_key_conflict', 'This skill key is already in use.');
+    }
+    if (skill.latestRevisionId) {
+      const revision = await this.getRevision(input.tenantId, skill.latestRevisionId);
+      if (
+        revision.manifestDigest !== canonical.digest ||
+        revision.revoked ||
+        revision.status !== 'ready'
+      )
+        throw new SkillError(
+          'skill_key_conflict',
+          'This skill already has another revision. Open it to edit.'
+        );
+      return skill;
+    }
+    try {
+      await this.publishRevision({
+        tenantId: input.tenantId,
+        skillId: skill.id,
+        actor: input.actor,
+        manifest: canonical.manifest,
+        sourceDigest: sha256Digest(input.instruction),
+        expectedLatestRevisionId: null
+      });
+    } catch (error) {
+      if (!(error instanceof SkillError) || error.code !== 'skill_conflict') throw error;
+      const current = await this.getSkill(input.tenantId, { id: skill.id });
+      if (
+        current.status !== 'active' ||
+        current.latestRevisionDigest !== canonical.digest ||
+        current.latestRevisionStatus !== 'ready' ||
+        current.latestRevisionRevoked
+      )
+        throw error;
+      return current;
+    }
+    return this.getSkill(input.tenantId, { id: skill.id });
+  }
+
   async updateProfile(input: {
     tenantId: string;
     skillId: string;
@@ -129,6 +212,7 @@ export class SkillService {
     sourceDigest: string;
     content: string;
   }): Promise<SkillDraftRecord> {
+    requireDraftOwner(input.ownerUserId);
     await this.mustSkill(input.tenantId, input.skillId);
     const sourceRef = input.sourceRef.trim();
     const sourceDigest = input.sourceDigest.trim();
@@ -162,12 +246,18 @@ export class SkillService {
     return record;
   }
 
-  getDraft(tenantId: string, skillId: string): Promise<SkillDraftRecord | null> {
-    return this.store.getDraft(tenantId, skillId);
+  getDraft(
+    tenantId: string,
+    skillId: string,
+    ownerUserId: string
+  ): Promise<SkillDraftRecord | null> {
+    requireDraftOwner(ownerUserId);
+    return this.store.getDraft(tenantId, skillId, ownerUserId);
   }
 
-  discardDraft(tenantId: string, skillId: string): Promise<boolean> {
-    return this.store.deleteDraft(tenantId, skillId);
+  discardDraft(tenantId: string, skillId: string, ownerUserId: string): Promise<boolean> {
+    requireDraftOwner(ownerUserId);
+    return this.store.deleteDraft(tenantId, skillId, ownerUserId);
   }
 
   /** Asset metadata registration; bytes are the caller's/P13's responsibility. */
@@ -212,6 +302,7 @@ export class SkillService {
     manifest: SkillManifest;
     sourceDigest?: string;
     actor: string;
+    expectedLatestRevisionId?: string | null;
   }): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }> {
     if (input.actor.trim() === '') throw new SkillError('invalid_revision', 'actor required');
     const canonical = canonicalSkillManifest(input.manifest);
@@ -242,6 +333,9 @@ export class SkillService {
       skillId: input.skillId,
       now: this.now(),
       skipIfLatestDigest: canonical.digest,
+      ...(input.expectedLatestRevisionId !== undefined
+        ? { expectedLatestRevisionId: input.expectedLatestRevisionId }
+        : {}),
       make: () => ({
         id: newId('srev'),
         status: 'ready',
@@ -334,7 +428,12 @@ export class SkillService {
   async readInstruction(
     tenantId: string,
     revisionId: string,
-    options: { signal?: AbortSignal; deadlineMs?: number } = {}
+    options: {
+      signal?: AbortSignal;
+      deadlineMs?: number;
+      /** B07/V92: sealed pin digests — serve a since-revoked revision's frozen bytes. */
+      pinned?: { manifestDigest: string; entryContentDigest: string };
+    } = {}
   ): Promise<ReturnType<typeof readInstructionDocument>> {
     const revision = await this.getRevision(tenantId, revisionId);
     return readInstructionDocument({
@@ -342,7 +441,8 @@ export class SkillService {
       revision,
       ...(this.artifacts ? { artifacts: this.artifacts } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
-      ...(options.deadlineMs !== undefined ? { deadlineMs: options.deadlineMs } : {})
+      ...(options.deadlineMs !== undefined ? { deadlineMs: options.deadlineMs } : {}),
+      ...(options.pinned ? { pinned: options.pinned } : {})
     });
   }
 

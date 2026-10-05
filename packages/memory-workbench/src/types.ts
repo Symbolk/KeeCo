@@ -11,6 +11,7 @@ export type MemoryWorkbenchErrorCode =
   | 'memory_workbench_conflict'
   | 'memory_workbench_storage_unavailable'
   | 'memory_workbench_plugin_unavailable'
+  | 'memory_workbench_unavailable'
   | 'memory_workbench_principal_required';
 
 export class MemoryWorkbenchError extends Error {

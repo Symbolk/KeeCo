@@ -1,0 +1,194 @@
+/**
+ * V90 — MCP tool schema dynamic change (handoff §21.3; §27 R11 item 8).
+ * WRITTEN, NOT RUN — the unified verification phase executes these.
+ *
+ * The real path, not a digest comparison: the installed MCP owner is live
+ * against an official-SDK loopback peer, the peer changes its tools/list
+ * catalog server-side, a real per-call list reconciles the owner's projection
+ * (R08.6 observeCatalog), and startMcpDshToolSync mirrors the change into the
+ * DSH ToolRuntime — a changed schema re-registers under a NEW capability
+ * identity while the OLD registration is disposed, so a sealed binding made
+ * against the old schema never points at the new one. Withdrawals drop
+ * registrations; reappearances register again. The mirrored tools refuse
+ * direct execution (sealed-dispatch rule, B06) and never touch the peer.
+ *
+ * The identity-digest determinism unit complement lives in
+ * tests/v35-v60-tools-models-context-agent.test.ts (V90 case).
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { ToolDefinition, ToolRuntime } from '@keeco/harness/runtime/tools';
+import { HarnessHost, ModuleResolver } from '@keeco/harness';
+import { mcpToolIdentity, startMcpDshToolSync } from '@keeco/execution-plane';
+import {
+  COMPONENT_ID,
+  PACKAGE_KEY,
+  activate,
+  harness,
+  invocationFor,
+  loopbackPeer,
+  type Harness,
+  type LoopbackPeer
+} from './fixtures/mcp-installed/helpers.js';
+
+const stubResolver: ModuleResolver = new Proxy(new ModuleResolver({ mode: 'release' }), {
+  get(t, p) {
+    if (p === 'import') return () => Promise.reject(new Error('no modules'));
+    if (p === 'add') return async () => undefined;
+    const v = Reflect.get(t, p);
+    return typeof v === 'function' ? v.bind(t) : v;
+  }
+}) as ModuleResolver;
+
+/** The fixture peer's approved catalog with an override for one tool. */
+const catalogWith = (echoOverride?: unknown): unknown[] => [
+  echoOverride ?? {
+    name: 'echo',
+    description: 'Echo the value',
+    inputSchema: {
+      type: 'object',
+      properties: { value: { type: 'string' } },
+      required: ['value'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'whoami',
+    description: 'Return the authorization header this server received',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  { name: 'hang', inputSchema: { type: 'object', properties: {} } },
+  { name: 'error', inputSchema: { type: 'object', properties: {} } }
+];
+
+describe('V90 — MCP 工具 schema 动态变化（真实 owner + 真实 sync）', () => {
+  let peer: LoopbackPeer;
+  let h: Harness;
+
+  beforeEach(async () => {
+    peer = await loopbackPeer();
+    h = harness({ limits: { timeoutMs: 2_000 } });
+  });
+  afterEach(async () => {
+    await h.owner.close().catch(() => undefined);
+    await peer.close();
+  });
+
+  it('a server-side schema change re-registers under a NEW identity; the old registration is disposed and never serves the new schema', async () => {
+    const { revision, row } = await activate(h, peer);
+    const registrations: { defs: readonly ToolDefinition[]; disposed: boolean }[] = [];
+    const sync = startMcpDshToolSync({
+      owner: h.owner,
+      // A recording register over the REAL owner view — disposal is observable.
+      register: (defs) => {
+        const record = { defs, disposed: false };
+        registrations.push(record);
+        return () => {
+          record.disposed = true;
+        };
+      },
+      // No interval: this test drives resync() at the honest trigger points.
+      pollMs: 0
+    });
+    try {
+      // Initial mirror: the four operator-approved tools of the live catalog.
+      expect(sync.registeredCount).toBe(4);
+      const echoName = `mcp.${PACKAGE_KEY}.${COMPONENT_ID}.echo`;
+      const readyTool = () =>
+        h.owner.readyComponents()[0]!.tools.find((tool) => tool.name === 'echo')!;
+      const firstIdentity = mcpToolIdentity(readyTool());
+      const firstEcho = registrations.find((r) => r.defs[0]!.name === echoName)!;
+      expect(firstEcho).toBeDefined();
+
+      // Server-side schema change: echo gains a required `tag` field and a new
+      // description. A REAL per-call list reconciles the owner's projection.
+      peer.catalog = catalogWith({
+        name: 'echo',
+        description: 'Echo the value, now strict',
+        inputSchema: {
+          type: 'object',
+          properties: { value: { type: 'string' }, tag: { type: 'string' } },
+          required: ['value', 'tag'],
+          additionalProperties: false
+        }
+      });
+      await h.owner.listTools(invocationFor(row, revision), COMPONENT_ID);
+      const changedTool = readyTool();
+      expect(mcpToolIdentity(changedTool)).not.toBe(firstIdentity);
+      sync.resync();
+      // Count is stable: the OLD identity was disposed, the NEW one registered.
+      expect(sync.registeredCount).toBe(4);
+      expect(firstEcho.disposed).toBe(true);
+      const liveEcho = registrations.filter((r) => !r.disposed && r.defs[0]!.name === echoName);
+      expect(liveEcho).toHaveLength(1);
+      const liveParams = liveEcho[0]!.defs[0]!.parameters as {
+        properties: Record<string, unknown>;
+      };
+      expect(liveParams.properties).toHaveProperty('tag');
+      // The identity the old sealed binding holds is gone from the registry:
+      // no registration serves it, and the new registration's identity differs.
+      expect(registrations.filter((r) => r.defs[0]!.name === echoName)).toHaveLength(2);
+
+      // Server-side withdrawal: echo disappears from the catalog entirely.
+      peer.catalog = catalogWith().slice(1);
+      await h.owner.listTools(invocationFor(row, revision), COMPONENT_ID);
+      sync.resync();
+      expect(sync.registeredCount).toBe(3);
+      expect(liveEcho[0]!.disposed).toBe(true);
+
+      // Reappearance: the default catalog serves echo again; it re-registers.
+      peer.catalog = null;
+      await h.owner.listTools(invocationFor(row, revision), COMPONENT_ID);
+      sync.resync();
+      expect(sync.registeredCount).toBe(4);
+      const reborn = registrations.filter((r) => !r.disposed && r.defs[0]!.name === echoName);
+      expect(reborn).toHaveLength(1);
+      // The original schema identity is back (deterministic identity).
+      expect(mcpToolIdentity(readyTool())).toBe(firstIdentity);
+    } finally {
+      sync.stop();
+    }
+  });
+
+  it('the mirrored registration is live in a REAL ToolRuntime, refuses direct execution, and stop() withdraws it', async () => {
+    await activate(h, peer);
+    const host = new HarnessHost();
+    const generation = await host.prepare({
+      publicationId: 'pub-v90',
+      entries: [],
+      moduleResolver: stubResolver
+    });
+    const tools = generation.internalContext().get('tools') as ToolRuntime;
+    const sync = startMcpDshToolSync({
+      owner: h.owner,
+      register: (defs) => tools.register(defs[0]!),
+      pollMs: 0
+    });
+    try {
+      const echoName = `mcp.${PACKAGE_KEY}.${COMPONENT_ID}.echo`;
+      // The mirror registered on the real runtime and is model-visible.
+      expect(tools.schemas().some((schema) => schema.name === echoName)).toBe(true);
+      // Direct execution refuses: MCP tools/call dispatches only through the
+      // sealed path — the native body is the fail-closed gate (B06).
+      const result = await tools.execute({
+        callId: 'c-v90-direct' as never,
+        name: echoName,
+        arguments: { value: 'x' },
+        signal: new AbortController().signal
+      });
+      expect(result.isError).toBe(true);
+      if (result.isError) {
+        expect(result.error.message).toMatch(/mcp_native_context_required/);
+      }
+      // The refusal never reached the peer.
+      expect(peer.calls).toEqual([]);
+      // stop() withdraws every mirrored registration from the real runtime.
+      sync.stop();
+      expect(tools.schemas().some((schema) => schema.name === echoName)).toBe(false);
+      expect(tools.schemas().some((schema) => schema.name.startsWith('mcp.'))).toBe(false);
+    } finally {
+      // stop() is idempotent; host teardown happens with the runtime alive.
+      sync.stop();
+      await host.close();
+    }
+  });
+});

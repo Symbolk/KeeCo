@@ -57,7 +57,15 @@ describe('KeeCo edge proxy', () => {
     expect(template).toContain('__OPTIONAL_LAN_LISTENERS__');
     expect(template).toContain('__OPTIONAL_SSL_CERTS__');
     expect(template).toContain('proxy_pass http://keeco');
-    expect(template).not.toMatch(/proxy_pass http:\/\/(?!keeco)/);
+    const upstreams = [...template.matchAll(/proxy_pass (https?:\/\/[^;]+);/g)].map(
+      (match) => match[1]
+    );
+    // The unified desktop app serves /ux/ from the SAME gateway (the prototype
+    // review server on 5188 retired with the prototype phase) — every proxy
+    // hop is the keeco upstream, and a stale review-server hop fails loudly.
+    expect(upstreams.every((url) => url === 'http://keeco')).toBe(true);
+    expect(template).not.toContain('5188');
+    expect(template).toMatch(/location \^~ \/ux\/ \{\s*proxy_pass http:\/\/keeco;/);
   });
 
   it('renders an optional LAN listener without restoring retired upstreams', () => {

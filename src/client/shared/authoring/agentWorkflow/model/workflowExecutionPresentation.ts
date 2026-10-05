@@ -148,6 +148,8 @@ const EXECUTION_STATUS_PRESENTATION: Record<string, WorkflowExecutionStatusPrese
   succeeded: { label: '已完成', color: 'success' },
   failed: { label: '运行失败', color: 'error' },
   cancelled: { label: '已取消', color: 'default' },
+  interrupted: { label: '执行已停止', color: 'default' },
+  unknown: { label: '结果待确认', color: 'warning' },
   dead_letter: { label: '需要人工处理', color: 'error' },
   blocked: { label: '已阻塞', color: 'warning' },
   degraded: { label: '部分可用', color: 'warning' },
@@ -191,8 +193,12 @@ const NODE_RUN_PRESENTATION: Record<string, WorkflowNodeRuntimePresentation> = {
   succeeded: { label: '已完成', color: 'success', tone: 'is-success' },
   skipped: { label: '未经过', color: 'default', tone: 'is-muted' },
   not_run: { label: '未运行', color: 'default', tone: 'is-muted' },
+  unrecorded: { label: '无节点执行记录', color: 'default', tone: 'is-muted' },
   failed: { label: '失败', color: 'error', tone: 'is-error' },
   cancelled: { label: '已取消', color: 'default', tone: 'is-muted' },
+  interrupted: { label: '执行已停止', color: 'default', tone: 'is-muted' },
+  unknown: { label: '结果待确认', color: 'warning', tone: 'is-waiting' },
+  timed_out: { label: '已超时', color: 'warning', tone: 'is-muted' },
   compensating: { label: '补偿中', color: 'warning', tone: 'is-waiting' },
   compensated: { label: '已补偿', color: 'success', tone: 'is-success' }
 };
@@ -586,7 +592,7 @@ export function buildWorkflowRuntimeSnapshot({
         status: terminalExecution
           ? skippedNodeIds.has(nodeId)
             ? 'skipped'
-            : 'not_run'
+            : 'unrecorded'
           : 'pending',
         attemptNumber: 0
       });

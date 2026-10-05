@@ -29,3 +29,11 @@ export {
   OpenVikingPushError,
   UnavailableMemoryPlugin
 } from './openviking.js';
+export {
+  KEECO_MEM_WORKBENCH_PLUGIN_NAME,
+  MemoryWorkbenchServiceHost,
+  createMemoryWorkbenchPlugin,
+  memoryWorkbenchConfigSchema,
+  type MemoryWorkbenchConfig,
+  type MemoryWorkbenchServicePluginDeps
+} from './plugin.js';

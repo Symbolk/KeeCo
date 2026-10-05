@@ -1,6 +1,12 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
+import { assertBoundGraph, modelForBoundCall, type BoundGraph } from './graph-binding.js';
 import type { RunBudget } from '@keeco/contracts';
-import { resourceIdsSchema, runBudgetSchema } from '@keeco/contracts';
+import {
+  resourceIdsSchema,
+  runBudgetSchema,
+  modelParameterSelectionsSchema
+} from '@keeco/contracts';
 
 /**
  * E01 execution binding domain: the server-derived principal and the immutable
@@ -21,19 +27,34 @@ import { resourceIdsSchema, runBudgetSchema } from '@keeco/contracts';
 
 export const BINDING_SCHEMA_VERSION = 'execution-binding/v1';
 export const BINDING_COMPILER_VERSION = 'execution-binding-compiler/v1';
+export const GRAPH_BINDING_SCHEMA_VERSION = 'execution-binding/v2';
+export const GRAPH_BINDING_COMPILER_VERSION = 'execution-binding-compiler/v2';
 
 /**
- * E01 round-9 (C3 / P01c §4) plus ACP stdio (P25c): the provenance
- * vocabulary. The three legacy literals keep their exact semantics; the two
- * machine literals carry a BoundMachineAuthorization on the principal (see
- * below). A2A inbound provenance reuses 'http-session' (user) /
- * 'http-api-key' (machine) per the P01c plan §4. `'acp-stdio'` is the
- * host-admitted ACP Agent-role channel — a local process is not itself a
- * principal; the host grant is. It is NOT a machine channel (service
- * subjects under a durable host grant use `'acp-host-grant'`).
+ * E01 round-9 (C3 / P01c §4) plus ACP stdio (P25c) plus messaging channels
+ * (P19 batch 45): the provenance vocabulary. The four legacy/user literals
+ * keep their exact semantics; the two machine literals carry a
+ * BoundMachineAuthorization on the principal (see below). A2A inbound
+ * provenance reuses 'http-session' (user) / 'http-api-key' (machine) per the
+ * P01c plan §4. `'acp-stdio'` is the host-admitted ACP Agent-role channel — a
+ * local process is not itself a principal; the host grant is. It is NOT a
+ * machine channel (service subjects under a durable host grant use
+ * `'acp-host-grant'`). `'channel'` is the messaging-channel provenance: a
+ * user resolved through the channel identity binding plane (feishu/wecom/
+ * dingtalk/wechat/telegram admission), driving runs where no browser
+ * connection exists — the server-side twin of the WebSocket run.start
+ * trigger. Like the session literals it is a user channel: no sealed machine
+ * authorization facts.
  */
 export type PrincipalSource =
-  'http-session' | 'ws-session' | 'trusted-local' | 'http-api-key' | 'acp-host-grant' | 'acp-stdio';
+  | 'http-session'
+  | 'ws-session'
+  | 'trusted-local'
+  | 'channel'
+  | 'http-api-key'
+  | 'acp-host-grant'
+  | 'acp-stdio'
+  | 'automation';
 
 /** The machine channels: a principal from one of these always carries machine facts. */
 export type MachinePrincipalSource = 'http-api-key' | 'acp-host-grant';
@@ -42,9 +63,11 @@ export const PRINCIPAL_SOURCES: readonly PrincipalSource[] = [
   'http-session',
   'ws-session',
   'trusted-local',
+  'channel',
   'http-api-key',
   'acp-host-grant',
-  'acp-stdio'
+  'acp-stdio',
+  'automation'
 ];
 
 const MACHINE_PRINCIPAL_SOURCES: readonly MachinePrincipalSource[] = [
@@ -323,6 +346,9 @@ export interface BoundAgent {
  * key must not look like semantic drift.
  */
 export interface BoundModel {
+  readonly parameterProfileDigest?: string;
+  readonly parameterProfileRevision?: string;
+  readonly parameters?: import('./providers/parameters.js').ModelParameterSelections;
   /** Catalog identifier as submitted/resolved (modelId or legacy alias). */
   readonly identifier: string;
   readonly modelCatalogId: string;
@@ -356,11 +382,30 @@ export interface BoundPlugin {
   readonly installationId: string;
   /** P10 installation control_version — the actual installed generation. */
   readonly installationControlVersion: number;
+  /** Exact candidate plugin resolution sealed by the published release. */
+  readonly resolutionDigest?: string;
   readonly packageKey: string;
-  /** Content-addressed package version (never 'latest'). */
+  /** Exact package revision label (legacy semver or standard content address; never 'latest'). */
   readonly packageVersion: string;
   /** P10 package content digest the installation resolves to. */
   readonly packageDigest: string;
+  /**
+   * Exact candidate provider closure. Optional only for historical bindings
+   * and first-party executors that predate provider revisions. Standard MCP
+   * candidate bindings always carry it.
+   */
+  readonly provider?: {
+    readonly definitionRevisionDigest: string;
+    readonly providerRevisionId: string;
+    readonly providerRevisionDigest: string;
+    readonly kind: 'platform' | 'package' | 'skill' | 'agent';
+    readonly protocol: 'builtin' | 'http' | 'mcp' | 'agent';
+    readonly sourceId: string;
+    readonly sourceRevisionId: string;
+    readonly sourceRevisionDigest: string;
+    readonly interfaceSchemaDigest: string;
+    readonly policyDigest: string;
+  };
 }
 
 export interface BoundTool {
@@ -371,6 +416,16 @@ export interface BoundTool {
   readonly plugin: BoundPlugin | null;
   /** Plugin operations the run may perform; skills never widen this set. */
   readonly operations: readonly string[];
+  /**
+   * B03: the live executor registry's epoch at seal time. Pinned dispatch
+   * resolves the exact instance; absence (historical bindings) dispatches
+   * against the current registration.
+   */
+  readonly executorEpoch?: number;
+  /** B03: digest over the capability's model-facing input schema. */
+  readonly schemaDigest?: string;
+  /** B03: publication identity of the harness generation backing the plugin. */
+  readonly publicationId?: string;
 }
 
 /**
@@ -397,12 +452,14 @@ export interface TargetRequirements {
 }
 
 export interface ExecutionBinding {
-  readonly schemaVersion: typeof BINDING_SCHEMA_VERSION;
+  readonly schemaVersion: typeof BINDING_SCHEMA_VERSION | typeof GRAPH_BINDING_SCHEMA_VERSION;
   readonly bindingId: string;
   readonly createdAt: string;
   readonly principal: ExecutionPrincipal;
   readonly agent: BoundAgent | null;
   readonly model: BoundModel | null;
+  /** Added only for graph executions; omission preserves historical digests. */
+  readonly graph?: BoundGraph;
   readonly tools: readonly BoundTool[];
   readonly skills: readonly BoundSkill[];
   readonly budget: RunBudget;
@@ -429,10 +486,16 @@ export type SubmissionRefusal =
   | 'agent_pin_drift'
   | 'model_unavailable'
   | 'model_not_authorized'
+  | 'model_parameters_invalid'
+  | 'model_parameter_profile_drift'
   | 'model_route_drift'
   | 'plugin_operation_revoked'
   | 'skill_revoked'
   | 'skill_bytes_missing'
+  /** Session input skill selection cannot apply: the run's skill surface is
+   *  owned elsewhere (installed-agent publication) or the selection itself
+   *  is not sealable. */
+  | 'skill_selection_unauthorized'
   | 'graph_semantics_unsupported'
   | 'binding_digest_drift'
   // E01 H1 — trusted multi-turn history admission (same vocabulary at submit
@@ -474,8 +537,8 @@ export type DispatchRevalidation =
  *    - subject id: identity-minted user id or config workerId (1..200);
  *    - model identifier: model-gateway modelId/legacyModelIds (1..256);
  *    - capability id: contracts capabilitySchema/runSubmit tools (1..120);
- *    - plugin packageKey (1..256) / packageVersion (1..64, 'latest' forbidden
- *      by the plugin domain's own assertValidVersion).
+ *    - plugin packageKey (1..256) / packageVersion (1..128, 'latest'
+ *      forbidden; standard packages use `content:sha256:<64 hex>` labels).
  */
 const ROW_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{5,127}$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
@@ -511,7 +574,7 @@ export function bindingClosureDigest(binding: Omit<ExecutionBinding, 'closureDig
 }
 
 export function newBindingId(): string {
-  return `bnd_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+  return newEntityId();
 }
 
 /**
@@ -591,17 +654,31 @@ export function buildExecutionBinding(
     for (const field of ['revisionDigest', 'candidateDigest', 'behaviorDigest'] as const)
       assertDigest(agent[field], `agent.${field}`);
   }
-  if (source.model !== null) {
-    const model = source.model;
+  const checkModel = (model: BoundModel) => {
     // model-gateway modelId/legacyModelIds rule: opaque 1..256 (path/variant
     // aliases like 'org/model.v1:variant' are legal values).
     assertOpaqueString(model.identifier, 'model.identifier', 1, 256);
     for (const field of ['modelCatalogId', 'routeId', 'providerId'] as const)
       assertRowId(model[field], `model.${field}`);
     assertDigest(model.semanticDigest, 'model.semanticDigest');
+    if (model.parameterProfileDigest !== undefined)
+      assertDigest(model.parameterProfileDigest, 'model.parameterProfileDigest');
+    if (model.parameterProfileRevision !== undefined)
+      assertOpaqueString(model.parameterProfileRevision, 'model.parameterProfileRevision', 1, 128);
+    if (model.parameters !== undefined) {
+      modelParameterSelectionsSchema.parse(model.parameters);
+      if (!model.parameterProfileDigest || !model.parameterProfileRevision)
+        throw new Error('execution binding: model parameters require a profile pin');
+    }
     const recomputed = modelSemanticDigest(model);
     if (recomputed !== model.semanticDigest)
       throw new Error('execution binding: model.semanticDigest does not cover the model facts');
+  };
+  if (source.model !== null) checkModel(source.model);
+  if (source.graph !== undefined) {
+    if (source.agent === null || source.model !== null)
+      throw new Error('execution binding: graph requires an agent and no implicit primary model');
+    assertBoundGraph(source.graph, checkModel);
   }
   const seen = new Set<string>();
   for (const tool of source.tools) {
@@ -613,6 +690,15 @@ export function buildExecutionBinding(
     seen.add(tool.capability);
     // contracts capabilitySchema version: opaque 1..40 ('unresolved' fits).
     assertOpaqueString(tool.capabilityVersion, 'tool.capabilityVersion', 1, 40);
+    // B03 sealed executor facts: epoch is the live registry's snapshot
+    // counter (positive integer); digests/ids follow the shared bounds.
+    if (tool.executorEpoch !== undefined) {
+      if (!Number.isInteger(tool.executorEpoch) || tool.executorEpoch < 1)
+        throw new Error('execution binding: tool.executorEpoch must be a positive integer');
+    }
+    if (tool.schemaDigest !== undefined) assertDigest(tool.schemaDigest, 'tool.schemaDigest');
+    if (tool.publicationId !== undefined)
+      assertOpaqueString(tool.publicationId, 'tool.publicationId', 1, 128);
     if (tool.plugin !== null) {
       assertRowId(tool.plugin.installationId, 'tool.plugin.installationId');
       if (
@@ -622,12 +708,46 @@ export function buildExecutionBinding(
         throw new Error('execution binding: plugin.installationControlVersion must be ≥ 1');
       // plugin-platform packageKey schema: opaque 1..256.
       assertOpaqueString(tool.plugin.packageKey, 'tool.plugin.packageKey', 1, 256);
-      // plugin-platform version schema: 1..64; the domain's assertValidVersion
-      // additionally forbids 'latest' — mirrored here, not reinvented.
-      assertOpaqueString(tool.plugin.packageVersion, 'tool.plugin.packageVersion', 1, 64);
+      // Legacy packages use semver while the standard platform uses a full
+      // content-address label (`content:sha256:<64 hex>`), hence the shared
+      // binding bound is 128 rather than the legacy domain's 64.
+      assertOpaqueString(tool.plugin.packageVersion, 'tool.plugin.packageVersion', 1, 128);
       if (tool.plugin.packageVersion === 'latest')
         throw new Error('execution binding: plugin.packageVersion must be explicit, never latest');
       assertDigest(tool.plugin.packageDigest, 'plugin.packageDigest');
+      if (tool.plugin.resolutionDigest !== undefined)
+        assertDigest(tool.plugin.resolutionDigest, 'plugin.resolutionDigest');
+      const provider = tool.plugin.provider;
+      if (provider) {
+        assertDigest(
+          provider.definitionRevisionDigest,
+          'tool.plugin.provider.definitionRevisionDigest'
+        );
+        assertOpaqueString(
+          provider.providerRevisionId,
+          'tool.plugin.provider.providerRevisionId',
+          1,
+          256
+        );
+        assertDigest(
+          provider.providerRevisionDigest,
+          'tool.plugin.provider.providerRevisionDigest'
+        );
+        if (!['platform', 'package', 'skill', 'agent'].includes(provider.kind))
+          throw new Error('execution binding: plugin.provider.kind is invalid');
+        if (!['builtin', 'http', 'mcp', 'agent'].includes(provider.protocol))
+          throw new Error('execution binding: plugin.provider.protocol is invalid');
+        assertOpaqueString(provider.sourceId, 'tool.plugin.provider.sourceId', 1, 256);
+        assertOpaqueString(
+          provider.sourceRevisionId,
+          'tool.plugin.provider.sourceRevisionId',
+          1,
+          256
+        );
+        assertDigest(provider.sourceRevisionDigest, 'tool.plugin.provider.sourceRevisionDigest');
+        assertDigest(provider.interfaceSchemaDigest, 'tool.plugin.provider.interfaceSchemaDigest');
+        assertDigest(provider.policyDigest, 'tool.plugin.provider.policyDigest');
+      }
     }
   }
   for (const skill of source.skills) {
@@ -640,24 +760,35 @@ export function buildExecutionBinding(
   }
   const budget = runBudgetSchema.parse(source.budget);
   const base: Omit<ExecutionBinding, 'closureDigest'> = {
-    schemaVersion: BINDING_SCHEMA_VERSION,
+    schemaVersion: source.graph ? GRAPH_BINDING_SCHEMA_VERSION : BINDING_SCHEMA_VERSION,
     bindingId: source.bindingId ?? newBindingId(),
     createdAt: source.createdAt ?? new Date().toISOString(),
     principal,
     agent: source.agent,
     model: source.model,
+    ...(source.graph !== undefined ? { graph: source.graph } : {}),
     tools: source.tools,
     skills: source.skills,
     budget,
     targetRequirements: source.targetRequirements,
-    compilerVersion: BINDING_COMPILER_VERSION
+    compilerVersion: source.graph ? GRAPH_BINDING_COMPILER_VERSION : BINDING_COMPILER_VERSION
   };
   return { ...base, closureDigest: bindingClosureDigest(base) };
 }
 
 /** Re-computes the closure digest of a persisted binding to detect drift. */
 export function isBindingIntact(binding: ExecutionBinding): boolean {
-  if (binding.schemaVersion !== BINDING_SCHEMA_VERSION) return false;
+  if (binding.schemaVersion === BINDING_SCHEMA_VERSION) {
+    if (Object.hasOwn(binding, 'graph')) return false;
+  } else if (binding.schemaVersion === GRAPH_BINDING_SCHEMA_VERSION) {
+    if (
+      !binding.graph ||
+      binding.model !== null ||
+      binding.agent === null ||
+      binding.compilerVersion !== GRAPH_BINDING_COMPILER_VERSION
+    )
+      return false;
+  } else return false;
   const { closureDigest, ...rest } = binding;
   return closureDigest === bindingClosureDigest(rest);
 }
@@ -686,6 +817,8 @@ export interface InvocationContext {
     readonly source: PrincipalSource;
   };
   readonly modelIdentifier: string | null;
+  /** Exact catalog identity from the durable binding, including on recovery. */
+  readonly modelCatalogId: string | null;
   /**
    * Sealed model semantics (E01 round-4): the binding's model semanticDigest,
    * so the model client can verify — at its OWN resolution, the last one
@@ -693,7 +826,17 @@ export interface InvocationContext {
    * the window between dispatch revalidation and the final call.
    */
   readonly modelSemanticDigest: string | null;
+  readonly modelParameterProfileDigest?: string;
+  readonly modelParameters?: import('./providers/parameters.js').ModelParameterSelections;
+  /** Only the verified graph node's persisted generation settings. */
+  readonly modelGenerationParameters?: import('@keeco/contracts/graph-definition').ModelParameters;
   readonly agentReleaseId: string | null;
+  /**
+   * B03: the executor registry epoch sealed in the binding for the claimed
+   * capability; PluginExecutionTarget uses it for pinned dispatch. Absent on
+   * historical bindings (current-registration dispatch).
+   */
+  readonly executorEpoch?: number;
   /**
    * The sealed tool fact for the CLAIMED capability (E01 round-6): derived
    * from the persisted binding at dispatch time so a business execution
@@ -710,20 +853,33 @@ export interface InvocationContext {
       readonly packageKey: string;
       readonly packageVersion: string;
       readonly packageDigest: string;
+      readonly provider?: NonNullable<BoundPlugin['provider']>;
     } | null;
     readonly operations: readonly string[];
+    /** B03: executor registry epoch at seal time; pinned dispatch resolves it. */
+    readonly executorEpoch?: number;
+    /** B03: digest over the capability's model-facing input schema. */
+    readonly schemaDigest?: string;
+    /** B03: publication identity of the generation backing the plugin. */
+    readonly publicationId?: string;
   } | null;
 }
 
 export function invocationOf(
   claim: {
     run: { binding: ExecutionBinding | null; id: string; tenantId: string; workspaceId: string };
-    call: { id: string };
+    call: {
+      id: string;
+      input?: Record<string, unknown>;
+      idempotencyKey?: string;
+      generation?: number;
+    };
     command: { capabilityId: string };
   },
   attempt: { id: string; generation: number }
 ): InvocationContext {
   const binding = claim.run.binding;
+  const model = modelForBoundCall(binding, claim.call, claim.command.capabilityId, claim.run.id);
   const sealedTool = binding?.tools.find((tool) => tool.capability === claim.command.capabilityId);
   return {
     runId: claim.run.id,
@@ -738,15 +894,36 @@ export function invocationOf(
       subjectKind: binding?.principal.subject.kind ?? 'service',
       source: binding?.principal.source ?? 'trusted-local'
     },
-    modelIdentifier: binding?.model?.identifier ?? null,
-    modelSemanticDigest: binding?.model?.semanticDigest ?? null,
+    modelIdentifier: model?.identifier ?? null,
+    modelCatalogId: model?.modelCatalogId ?? null,
+    modelSemanticDigest: model?.semanticDigest ?? null,
+    ...(model?.parameterProfileDigest
+      ? { modelParameterProfileDigest: model.parameterProfileDigest }
+      : {}),
+    ...(model?.parameters ? { modelParameters: model.parameters } : {}),
+    ...(model?.generationParameters
+      ? { modelGenerationParameters: model.generationParameters }
+      : {}),
     agentReleaseId: binding?.agent?.releaseId ?? null,
+    // B03: the sealed epoch rides at invocation top level so the pinned
+    // dispatch in PluginExecutionTarget resolves it without re-reading the
+    // tool fact (and stays null-safe for historical bindings).
+    ...(sealedTool?.executorEpoch !== undefined ? { executorEpoch: sealedTool.executorEpoch } : {}),
     tool: sealedTool
       ? {
           capability: sealedTool.capability,
           capabilityVersion: sealedTool.capabilityVersion,
           plugin: sealedTool.plugin,
-          operations: [...sealedTool.operations]
+          operations: [...sealedTool.operations],
+          ...(sealedTool.executorEpoch !== undefined
+            ? { executorEpoch: sealedTool.executorEpoch }
+            : {}),
+          ...(sealedTool.schemaDigest !== undefined
+            ? { schemaDigest: sealedTool.schemaDigest }
+            : {}),
+          ...(sealedTool.publicationId !== undefined
+            ? { publicationId: sealedTool.publicationId }
+            : {})
         }
       : null
   };

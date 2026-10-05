@@ -9,7 +9,8 @@ import MarketSkillDetailPage from './MarketSkillDetailPage';
 const sharedMock = vi.hoisted(() => ({
   useSelfSkill: vi.fn(),
   useSelfSkillRevision: vi.fn(),
-  useSelfSkillAsset: vi.fn()
+  useSelfSkillAsset: vi.fn(),
+  recordDiscovery: vi.fn()
 }));
 
 vi.mock('@tlaic/shared/auth', async (importOriginal) => {
@@ -34,7 +35,8 @@ vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
     ...actual,
     useSelfSkill: sharedMock.useSelfSkill,
     useSelfSkillRevision: sharedMock.useSelfSkillRevision,
-    useSelfSkillAsset: sharedMock.useSelfSkillAsset
+    useSelfSkillAsset: sharedMock.useSelfSkillAsset,
+    useRecordSkillDiscovery: () => ({ mutate: sharedMock.recordDiscovery })
   };
 });
 
@@ -109,11 +111,17 @@ function renderDetail(path: string) {
 
 function LocationProbe() {
   const location = useLocation();
-  return <output data-testid="location">{location.pathname}</output>;
+  return (
+    <>
+      <output data-testid="location">{location.pathname}</output>
+      <output data-testid="selection">{JSON.stringify(location.state)}</output>
+    </>
+  );
 }
 
 describe('MarketSkillDetailPage', () => {
   beforeEach(() => {
+    sharedMock.recordDiscovery.mockClear();
     sharedMock.useSelfSkill.mockReturnValue({
       data: skill(),
       isLoading: false,
@@ -154,7 +162,7 @@ describe('MarketSkillDetailPage', () => {
     expect(screen.getByText('报销审核')).toBeTruthy();
     expect(screen.getByText('检查发票是否齐全。')).toBeTruthy();
     expect(screen.getByRole('button', { name: '复制 prompt' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '复制标识' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '复制标识' })).toBeNull();
     expect(screen.queryByLabelText('技能快速开始')).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: '文件' }));
     expect(screen.queryByText('资源管理器')).toBeNull();
@@ -168,10 +176,14 @@ describe('MarketSkillDetailPage', () => {
     expect(screen.getByTestId('location').textContent).toBe('/market/skills');
   });
 
-  it('opens a collaboration with a prefilled skill request and disables unavailable skills', () => {
+  it('selects the exact skill revision in Session and disables revoked skills', () => {
     renderDetail('/market/skill?id=skill-1');
-    fireEvent.click(screen.getByRole('button', { name: '去协作中使用' }));
-    expect(screen.getByTestId('location').textContent).toBe('/');
+    fireEvent.click(screen.getByRole('button', { name: '在会话中使用' }));
+    expect(screen.getByTestId('location').textContent).toBe('/session');
+    expect(JSON.parse(screen.getByTestId('selection').textContent!)).toEqual({
+      launchSkill: { skillId: 'skill-1', revisionId: 'revision-1', name: '费用报销材料初审' }
+    });
+    expect(sharedMock.recordDiscovery).not.toHaveBeenCalled();
     cleanup();
     sharedMock.useSelfSkill.mockReturnValue({
       data: { ...skill(), latestRevisionRevoked: true },
@@ -181,8 +193,22 @@ describe('MarketSkillDetailPage', () => {
     });
     renderDetail('/market/skill?id=skill-1');
     expect(
-      (screen.getByRole('button', { name: '去协作中使用' }) as HTMLButtonElement).disabled
+      (screen.getByRole('button', { name: '在会话中使用' }) as HTMLButtonElement).disabled
     ).toBe(true);
+  });
+
+  it('records only discovery when launching a Hub skill and never claims it was applied', () => {
+    sharedMock.useSelfSkill.mockReturnValue({
+      data: { ...skill(), key: 'linkee.community.0196e5f0-9abc-7abc-8def-0123456789ab' },
+      isLoading: false
+    });
+    renderDetail('/market/skill?id=skill-1');
+    fireEvent.click(screen.getByRole('button', { name: '在会话中使用' }));
+    expect(sharedMock.recordDiscovery).toHaveBeenCalledExactlyOnceWith({
+      skillId: 'skill-1',
+      revisionId: 'revision-1'
+    });
+    expect(screen.getByTestId('location').textContent).toBe('/session');
   });
 
   it('reads usage and provenance from the matching revision reference asset', () => {

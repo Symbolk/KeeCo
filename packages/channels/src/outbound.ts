@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import {
   ChannelError,
   stableChannelId,
@@ -94,9 +95,8 @@ function sha256Hex(value: Buffer): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
-/** Legacy newOutboundID: `channel-outbound-` + 12 random bytes hex. */
 function newOutboundId(): string {
-  return `channel-outbound-${randomBytes(12).toString('hex')}`;
+  return newEntityId();
 }
 
 /** Legacy outboundAAD: the nine-field row identity joined by NUL. */
@@ -230,7 +230,7 @@ export class OutboundDispatcher {
   constructor(
     private readonly store: OutboundStore,
     private readonly cipher: OutboundCipher,
-    private readonly senders: ReadonlyMap<ChannelProvider, OutboundSender>,
+    private readonly senders: Pick<ReadonlyMap<ChannelProvider, OutboundSender>, 'get'>,
     options: OutboundOptions = {}
   ) {
     this.options = normalizeOptions(options);

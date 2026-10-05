@@ -1,0 +1,834 @@
+{
+  "declaration": {
+    "candidate": {
+      "id": "cnd_307fb4601ad64adcab55a3c3",
+      "tenantId": "historical-person",
+      "agentId": "historical-agent",
+      "canonicalSpec": {
+        "apiVersion": "agent.tlaic.io/v1alpha1",
+        "kind": "Agent",
+        "metadata": {
+          "key": "historical-build",
+          "name": "Historical build",
+          "description": "",
+          "tags": []
+        },
+        "interface": {
+          "inputSchemaRef": "",
+          "outputSchemaRef": ""
+        },
+        "graph": {
+          "nodes": [],
+          "controlEdges": [],
+          "schemas": []
+        },
+        "instructions": {
+          "system": "Preserve this native declaration.",
+          "guardrails": []
+        },
+        "conversation": null,
+        "pluginBindings": [],
+        "stateContract": {
+          "slots": []
+        },
+        "triggerContract": {
+          "triggers": [
+            {
+              "id": "chat",
+              "kind": "conversation",
+              "inputSchemaRef": "",
+              "http": null,
+              "schedule": null,
+              "event": null,
+              "queue": null,
+              "webhook": null
+            }
+          ]
+        },
+        "executionRequirements": {
+          "networkPolicy": "isolated",
+          "deploymentTarget": "platform",
+          "sandboxProvider": ""
+        },
+        "experience": {
+          "surfaces": []
+        },
+        "evaluationPolicy": {
+          "requiredSuites": []
+        },
+        "observabilityPolicy": {
+          "traceLevel": "execution",
+          "logRetentionDays": 30,
+          "metrics": []
+        },
+        "dependencyRequirements": [
+          {
+            "id": "keeco-native-bundle",
+            "kind": "artifact",
+            "revisionDigest": "sha256:ca3f36fab4eb1f3b620c20d98594a10efaba9252112bb0c20ae083f1584024ce"
+          }
+        ]
+      },
+      "behaviorDigest": "sha256:2d14f45415bb5097c5d5470e27a19b7580ff606d63c9a1bd6c85c11fa1584edd",
+      "candidateDigest": "sha256:06ca749c773525e984e478d9240f029505b344b117e2249f4f86561ca3b38290",
+      "compilerVersion": "agent-spec-canonicalizer/v1",
+      "requiredSuites": [
+        "artifact-supply-chain",
+        "dependency-resolution",
+        "policy",
+        "sandbox-conformance",
+        "workflow-static"
+      ],
+      "createdBy": "historical-author",
+      "createdAt": "2026-09-22T00:00:00.000Z"
+    },
+    "artifact": {
+      "id": "arev_8b416b5ba401422e8f163d7",
+      "tenantId": "historical-person",
+      "agentId": "historical-agent",
+      "sourceKind": "native",
+      "sourceRevision": "sha256:281afc44b217f06898e0665712c672c2edae4cab6c4a539b0c0cb86d6a07dfe5",
+      "sourceDigest": "sha256:281afc44b217f06898e0665712c672c2edae4cab6c4a539b0c0cb86d6a07dfe5",
+      "buildRequestDigest": "sha256:a2793893dd5035161ef5f2ff09893a8cca5b2f493008555c744ce185917f418f",
+      "buildPlanDigest": "sha256:0e9eff1dc905c47c1a8931de3f8e0ad6e8a8a958c013efabd299f0df5d65d1be",
+      "artifactReference": "keeco-native-declaration@sha256:c2e620e14b896fd69774439b8bd96664f59a2c7375bc6a528f23793c95b8e318",
+      "artifactDigest": "sha256:c2e620e14b896fd69774439b8bd96664f59a2c7375bc6a528f23793c95b8e318",
+      "nativeBundle": "{\"schema\":\"keeco-native-declaration/v1\",\"spec\":{\"apiVersion\":\"agent.tlaic.io/v1alpha1\",\"conversation\":null,\"dependencyRequirements\":[],\"evaluationPolicy\":{\"requiredSuites\":[]},\"executionRequirements\":{\"deploymentTarget\":\"platform\",\"networkPolicy\":\"isolated\",\"sandboxProvider\":\"\"},\"experience\":{\"surfaces\":[]},\"graph\":{\"controlEdges\":[],\"nodes\":[],\"schemas\":[]},\"instructions\":{\"guardrails\":[],\"system\":\"Preserve this native declaration.\"},\"interface\":{\"inputSchemaRef\":\"\",\"outputSchemaRef\":\"\"},\"kind\":\"Agent\",\"metadata\":{\"description\":\"\",\"key\":\"historical-build\",\"name\":\"Historical build\",\"tags\":[]},\"observabilityPolicy\":{\"logRetentionDays\":30,\"metrics\":[],\"traceLevel\":\"execution\"},\"pluginBindings\":[],\"stateContract\":{\"slots\":[]},\"triggerContract\":{\"triggers\":[{\"event\":null,\"http\":null,\"id\":\"chat\",\"inputSchemaRef\":\"\",\"kind\":\"conversation\",\"queue\":null,\"schedule\":null,\"webhook\":null}]}},\"reports\":{\"sbom\":{\"schema\":\"keeco-native-declaration/v1\",\"check\":\"declared-dependencies\",\"scope\":\"native-declaration-only\",\"result\":\"recorded\",\"details\":{\"dependencies\":[],\"transitiveInventory\":false}},\"provenance\":{\"schema\":\"keeco-native-declaration/v1\",\"check\":\"source\",\"scope\":\"native-declaration-only\",\"result\":\"recorded\",\"details\":{\"tenantId\":\"historical-person\",\"agentId\":\"historical-agent\",\"sourceDigest\":\"sha256:281afc44b217f06898e0665712c672c2edae4cab6c4a539b0c0cb86d6a07dfe5\",\"compilerVersion\":\"agent-spec-canonicalizer/v1\"}},\"signature\":{\"schema\":\"keeco-native-declaration/v1\",\"check\":\"package-signature\",\"scope\":\"native-declaration-only\",\"result\":\"not-applicable\",\"details\":{\"reason\":\"No executable package is embedded. This declaration is unsigned; authorship is recorded by the authenticated build operation.\"}},\"vulnerability\":{\"schema\":\"keeco-native-declaration/v1\",\"check\":\"package-vulnerability-scan\",\"scope\":\"native-declaration-only\",\"result\":\"not-applicable\",\"details\":{\"reason\":\"No executable package is embedded. Referenced dependencies require independent authorization and validation; no external scan was performed.\"}},\"license\":{\"schema\":\"keeco-native-declaration/v1\",\"check\":\"package-license-scan\",\"scope\":\"native-declaration-only\",\"result\":\"not-applicable\",\"details\":{\"reason\":\"No executable package is embedded. No external license scan was performed.\"}},\"conformance\":{\"schema\":\"keeco-native-declaration/v1\",\"check\":\"native-runtime-semantics\",\"scope\":\"native-declaration-only\",\"result\":\"passed\",\"details\":{\"reasonCodes\":[]}}}}",
+      "runtimeManifest": "{\"schema\":\"keeco-native-declaration/v1\",\"runtime\":\"platform-agent-loop\",\"sourceDigest\":\"sha256:281afc44b217f06898e0665712c672c2edae4cab6c4a539b0c0cb86d6a07dfe5\"}",
+      "manifestDigest": "sha256:eb2c1a066a8b0845ed55ef271f50c94688f1460cd511004233d263a792598d92",
+      "evidence": {
+        "sbom": "sha256:a722f6554c993f2fbb5e643caa29539263e68dcd608295b6a5c9675c657cbf1a",
+        "provenance": "sha256:dbf6f507b8c6e3cffd291ffa5c1898a170daff99fb8c1ec7ae584af445436bd9",
+        "signature": "sha256:d6d2538bb07f7781ae870a42f9d0af3be58a78bc3a9e30f7bbdf4f9cd8129d05",
+        "vulnerability": "sha256:6daecc1cd45ff1a0d1f9b9315510b852516434f67634e226abae3cf64481c9e7",
+        "license": "sha256:d811469479f85fcb21a484c6478e9eb750d722b3890d6c13195644f84f0f32cc",
+        "conformance": "sha256:80ba2483ed3b139d2abfab1cafd2390aebdbc53995ded1d216a21ddc7885a5c0"
+      },
+      "inspectionChecks": [
+        {
+          "key": "sbom",
+          "result": "recorded",
+          "outcome": "recorded",
+          "reasonCode": "",
+          "executor": "keeco-native-declaration/v1",
+          "evidenceDigest": "sha256:a722f6554c993f2fbb5e643caa29539263e68dcd608295b6a5c9675c657cbf1a",
+          "findingCount": 0,
+          "metricKind": "",
+          "metricValue": 0,
+          "summary": "native-declaration-only"
+        },
+        {
+          "key": "provenance",
+          "result": "recorded",
+          "outcome": "recorded",
+          "reasonCode": "",
+          "executor": "keeco-native-declaration/v1",
+          "evidenceDigest": "sha256:dbf6f507b8c6e3cffd291ffa5c1898a170daff99fb8c1ec7ae584af445436bd9",
+          "findingCount": 0,
+          "metricKind": "",
+          "metricValue": 0,
+          "summary": "native-declaration-only"
+        },
+        {
+          "key": "signature",
+          "result": "not-applicable",
+          "outcome": "not-applicable",
+          "reasonCode": "",
+          "executor": "keeco-native-declaration/v1",
+          "evidenceDigest": "sha256:d6d2538bb07f7781ae870a42f9d0af3be58a78bc3a9e30f7bbdf4f9cd8129d05",
+          "findingCount": 0,
+          "metricKind": "",
+          "metricValue": 0,
+          "summary": "native-declaration-only"
+        },
+        {
+          "key": "vulnerability",
+          "result": "not-applicable",
+          "outcome": "not-applicable",
+          "reasonCode": "",
+          "executor": "keeco-native-declaration/v1",
+          "evidenceDigest": "sha256:6daecc1cd45ff1a0d1f9b9315510b852516434f67634e226abae3cf64481c9e7",
+          "findingCount": 0,
+          "metricKind": "",
+          "metricValue": 0,
+          "summary": "native-declaration-only"
+        },
+        {
+          "key": "license",
+          "result": "not-applicable",
+          "outcome": "not-applicable",
+          "reasonCode": "",
+          "executor": "keeco-native-declaration/v1",
+          "evidenceDigest": "sha256:d811469479f85fcb21a484c6478e9eb750d722b3890d6c13195644f84f0f32cc",
+          "findingCount": 0,
+          "metricKind": "",
+          "metricValue": 0,
+          "summary": "native-declaration-only"
+        },
+        {
+          "key": "conformance",
+          "result": "passed",
+          "outcome": "passed",
+          "reasonCode": "",
+          "executor": "keeco-native-declaration/v1",
+          "evidenceDigest": "sha256:80ba2483ed3b139d2abfab1cafd2390aebdbc53995ded1d216a21ddc7885a5c0",
+          "findingCount": 0,
+          "metricKind": "",
+          "metricValue": 0,
+          "summary": "native-declaration-only"
+        }
+      ],
+      "policyRevision": "keeco-native-declaration/v1",
+      "environmentFingerprint": "sha256:0e9eff1dc905c47c1a8931de3f8e0ad6e8a8a958c013efabd299f0df5d65d1be",
+      "builderIdentity": "keeco-native-declaration/v1",
+      "createdBy": "historical-author",
+      "createdAt": "2026-09-22T00:00:00.000Z",
+      "revisionDigest": "sha256:ca3f36fab4eb1f3b620c20d98594a10efaba9252112bb0c20ae083f1584024ce"
+    },
+    "replayed": false
+  },
+  "graph": {
+    "candidate": {
+      "id": "cnd_d655b63fb7d443568a6f1da3",
+      "tenantId": "historical-person",
+      "agentId": "historical-agent",
+      "canonicalSpec": {
+        "apiVersion": "agent.tlaic.io/v1alpha1",
+        "dependencyRequirements": [
+          {
+            "id": "keeco-native-bundle",
+            "kind": "artifact",
+            "revisionDigest": "sha256:74f41ccd33a3825dd23a1890906c87846997f4f93586694483b029cb8c758dfd"
+          }
+        ],
+        "evaluationPolicy": {
+          "requiredSuites": ["safety"]
+        },
+        "executionRequirements": {
+          "maxNodeRuns": 0,
+          "maxWallTimeSeconds": 300,
+          "networkPolicy": "denied",
+          "sandbox": false
+        },
+        "experience": {
+          "surfaces": [
+            {
+              "id": "chat",
+              "kind": "chat",
+              "title": "Definition contract"
+            }
+          ]
+        },
+        "graph": {
+          "controlEdges": [
+            {
+              "from": {
+                "nodeId": "start",
+                "port": "success"
+              },
+              "to": {
+                "nodeId": "end",
+                "port": "control"
+              }
+            }
+          ],
+          "entryNodeId": "start",
+          "limits": {
+            "maxNodeRuns": 0,
+            "maxWallTimeSeconds": 300
+          },
+          "nodes": [
+            {
+              "config": {},
+              "failurePolicy": {
+                "mode": "fail"
+              },
+              "id": "start",
+              "inputs": [],
+              "kind": "Start",
+              "kindVersion": "v1",
+              "outputs": [
+                {
+                  "name": "request",
+                  "schemaRef": "#/schemas/Request"
+                }
+              ]
+            },
+            {
+              "config": {},
+              "failurePolicy": {
+                "mode": "fail"
+              },
+              "id": "end",
+              "inputs": [
+                {
+                  "expression": {
+                    "kind": "object",
+                    "object": {
+                      "fields": [
+                        {
+                          "name": "answer",
+                          "value": {
+                            "kind": "literal",
+                            "literal": {
+                              "value": {
+                                "kind": "string",
+                                "string": ""
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "name": "result",
+                  "schemaRef": "#/schemas/Response"
+                }
+              ],
+              "kind": "End",
+              "kindVersion": "v1",
+              "outputs": []
+            }
+          ],
+          "schemaVersion": "agent-graph.tlaic.io/v1alpha1",
+          "schemas": [
+            {
+              "name": "Request",
+              "schema": {
+                "enum": [],
+                "properties": [
+                  {
+                    "name": "question",
+                    "schema": {
+                      "enum": [],
+                      "properties": [],
+                      "required": [],
+                      "type": "string"
+                    }
+                  }
+                ],
+                "required": ["question"],
+                "type": "object"
+              }
+            },
+            {
+              "name": "Response",
+              "schema": {
+                "enum": [],
+                "properties": [
+                  {
+                    "name": "answer",
+                    "schema": {
+                      "enum": [],
+                      "properties": [],
+                      "required": [],
+                      "type": "string"
+                    }
+                  }
+                ],
+                "required": ["answer"],
+                "type": "object"
+              }
+            },
+            {
+              "name": "Text",
+              "schema": {
+                "enum": [],
+                "properties": [],
+                "required": [],
+                "type": "string"
+              }
+            },
+            {
+              "name": "ModelRequest",
+              "schema": {
+                "enum": [],
+                "properties": [
+                  {
+                    "name": "model",
+                    "schema": {
+                      "enum": [],
+                      "properties": [],
+                      "required": [],
+                      "type": "string"
+                    }
+                  },
+                  {
+                    "name": "messages",
+                    "schema": {
+                      "enum": [],
+                      "items": {
+                        "enum": [],
+                        "properties": [
+                          {
+                            "name": "role",
+                            "schema": {
+                              "enum": [],
+                              "properties": [],
+                              "required": [],
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "name": "content",
+                            "schema": {
+                              "enum": [],
+                              "properties": [],
+                              "required": [],
+                              "type": "string"
+                            }
+                          }
+                        ],
+                        "required": ["role", "content"],
+                        "type": "object"
+                      },
+                      "properties": [],
+                      "required": [],
+                      "type": "array"
+                    }
+                  },
+                  {
+                    "name": "stream",
+                    "schema": {
+                      "enum": [],
+                      "properties": [],
+                      "required": [],
+                      "type": "boolean"
+                    }
+                  }
+                ],
+                "required": ["model", "messages", "stream"],
+                "type": "object"
+              }
+            },
+            {
+              "name": "ModelResponse",
+              "schema": {
+                "enum": [],
+                "properties": [
+                  {
+                    "name": "text",
+                    "schema": {
+                      "enum": [],
+                      "properties": [],
+                      "required": [],
+                      "type": "string"
+                    }
+                  },
+                  {
+                    "name": "tool_calls",
+                    "schema": {
+                      "enum": [],
+                      "items": {
+                        "enum": [],
+                        "properties": [
+                          {
+                            "name": "id",
+                            "schema": {
+                              "enum": [],
+                              "properties": [],
+                              "required": [],
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "name": "name",
+                            "schema": {
+                              "enum": [],
+                              "properties": [],
+                              "required": [],
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "name": "arguments",
+                            "schema": {
+                              "enum": [],
+                              "properties": [],
+                              "required": [],
+                              "type": "string"
+                            }
+                          }
+                        ],
+                        "required": ["id", "name", "arguments"],
+                        "type": "object"
+                      },
+                      "properties": [],
+                      "required": [],
+                      "type": "array"
+                    }
+                  }
+                ],
+                "required": ["text"],
+                "type": "object"
+              }
+            },
+            {
+              "name": "ModelToolCalls",
+              "schema": {
+                "enum": [],
+                "items": {
+                  "enum": [],
+                  "properties": [
+                    {
+                      "name": "id",
+                      "schema": {
+                        "enum": [],
+                        "properties": [],
+                        "required": [],
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "name": "name",
+                      "schema": {
+                        "enum": [],
+                        "properties": [],
+                        "required": [],
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "name": "arguments",
+                      "schema": {
+                        "enum": [],
+                        "properties": [],
+                        "required": [],
+                        "type": "string"
+                      }
+                    }
+                  ],
+                  "required": ["id", "name", "arguments"],
+                  "type": "object"
+                },
+                "properties": [],
+                "required": [],
+                "type": "array"
+              }
+            },
+            {
+              "name": "MemoryRecallRequest",
+              "schema": {
+                "enum": [],
+                "properties": [
+                  {
+                    "name": "query",
+                    "schema": {
+                      "enum": [],
+                      "properties": [],
+                      "required": [],
+                      "type": "string"
+                    }
+                  },
+                  {
+                    "name": "top_k",
+                    "schema": {
+                      "enum": [],
+                      "properties": [],
+                      "required": [],
+                      "type": "integer"
+                    }
+                  }
+                ],
+                "required": ["query", "top_k"],
+                "type": "object"
+              }
+            },
+            {
+              "name": "MemoryRecallResult",
+              "schema": {
+                "enum": [],
+                "properties": [
+                  {
+                    "name": "recall_id",
+                    "schema": {
+                      "enum": [],
+                      "properties": [],
+                      "required": [],
+                      "type": "string"
+                    }
+                  },
+                  {
+                    "name": "blocks",
+                    "schema": {
+                      "enum": [],
+                      "items": {
+                        "enum": [],
+                        "properties": [
+                          {
+                            "name": "memory_id",
+                            "schema": {
+                              "enum": [],
+                              "properties": [],
+                              "required": [],
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "name": "layer",
+                            "schema": {
+                              "enum": [],
+                              "properties": [],
+                              "required": [],
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "name": "summary",
+                            "schema": {
+                              "enum": [],
+                              "properties": [],
+                              "required": [],
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "name": "contributor_user_id",
+                            "schema": {
+                              "enum": [],
+                              "properties": [],
+                              "required": [],
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "name": "score",
+                            "schema": {
+                              "enum": [],
+                              "properties": [],
+                              "required": [],
+                              "type": "number"
+                            }
+                          }
+                        ],
+                        "required": [
+                          "memory_id",
+                          "layer",
+                          "summary",
+                          "contributor_user_id",
+                          "score"
+                        ],
+                        "type": "object"
+                      },
+                      "properties": [],
+                      "required": [],
+                      "type": "array"
+                    }
+                  }
+                ],
+                "required": ["recall_id", "blocks"],
+                "type": "object"
+              }
+            },
+            {
+              "name": "MemoryAppendRequest",
+              "schema": {
+                "enum": [],
+                "properties": [
+                  {
+                    "name": "role",
+                    "schema": {
+                      "enum": [
+                        {
+                          "kind": "string",
+                          "string": "user"
+                        },
+                        {
+                          "kind": "string",
+                          "string": "assistant"
+                        },
+                        {
+                          "kind": "string",
+                          "string": "system"
+                        },
+                        {
+                          "kind": "string",
+                          "string": "tool"
+                        }
+                      ],
+                      "properties": [],
+                      "required": [],
+                      "type": "string"
+                    }
+                  },
+                  {
+                    "name": "content",
+                    "schema": {
+                      "enum": [],
+                      "properties": [],
+                      "required": [],
+                      "type": "string"
+                    }
+                  }
+                ],
+                "required": ["role", "content"],
+                "type": "object"
+              }
+            }
+          ]
+        },
+        "instructions": {
+          "guardrails": ["只能使用当前版本已确认可用的依赖。", "不得输出秘密或越权数据。"],
+          "system": "Write a report."
+        },
+        "interface": {
+          "inputSchemaRef": "#/schemas/Request",
+          "outputSchemaRef": "#/schemas/Response"
+        },
+        "kind": "Agent",
+        "metadata": {
+          "description": "Write a report.",
+          "key": "definition-contract",
+          "name": "Definition contract",
+          "tags": []
+        },
+        "observabilityPolicy": {
+          "logRetentionDays": 30,
+          "metrics": ["latency", "tokens", "cost"],
+          "traceLevel": "node"
+        },
+        "pluginBindings": [],
+        "stateContract": {
+          "slots": [
+            {
+              "id": "session-memory-recall",
+              "persistence": "session",
+              "schemaRef": "#/schemas/MemoryRecallResult"
+            },
+            {
+              "id": "session-memory-append",
+              "persistence": "session",
+              "schemaRef": "#/schemas/MemoryAppendRequest"
+            }
+          ]
+        },
+        "triggerContract": {
+          "triggers": [
+            {
+              "id": "manual",
+              "inputSchemaRef": "#/schemas/Request",
+              "kind": "manual"
+            }
+          ]
+        }
+      },
+      "behaviorDigest": "sha256:0eec3c075ac956231716833fb44c6b2854026489c794c070ddb875ed04cfd4ed",
+      "candidateDigest": "sha256:4c1d7eb768ad5a6bfc5ed56d1b0c34fd7558524537fd012b26c74355abb93e15",
+      "compilerVersion": "keeco-agent-graph-canonicalizer/v1",
+      "requiredSuites": [
+        "artifact-supply-chain",
+        "dependency-resolution",
+        "policy",
+        "safety",
+        "sandbox-conformance",
+        "workflow-static"
+      ],
+      "createdBy": "historical-author",
+      "createdAt": "2026-09-22T00:00:00.000Z"
+    },
+    "artifact": {
+      "id": "arev_ad13a440ab524c93b7c18aa",
+      "tenantId": "historical-person",
+      "agentId": "historical-agent",
+      "sourceKind": "native",
+      "sourceRevision": "sha256:2cb6aeb4a0daf594bcafa2036ea5aaf77bb358242dca0b5bd9ddaf752108e031",
+      "sourceDigest": "sha256:2cb6aeb4a0daf594bcafa2036ea5aaf77bb358242dca0b5bd9ddaf752108e031",
+      "buildRequestDigest": "sha256:3b38a2e4995c755cb316fa51deec14646f77443b4296481dd016d5683f02ae87",
+      "buildPlanDigest": "sha256:0e9eff1dc905c47c1a8931de3f8e0ad6e8a8a958c013efabd299f0df5d65d1be",
+      "artifactReference": "keeco-native-declaration@sha256:1ce31542ce1c219cbcb3541986524f7777e0813967945b14dbc8b326eb5d9c70",
+      "artifactDigest": "sha256:1ce31542ce1c219cbcb3541986524f7777e0813967945b14dbc8b326eb5d9c70",
+      "nativeBundle": "{\"schema\":\"keeco-native-declaration/v1\",\"spec\":{\"apiVersion\":\"agent.tlaic.io/v1alpha1\",\"dependencyRequirements\":[],\"evaluationPolicy\":{\"requiredSuites\":[\"safety\"]},\"executionRequirements\":{\"maxNodeRuns\":0,\"maxWallTimeSeconds\":300,\"networkPolicy\":\"denied\",\"sandbox\":false},\"experience\":{\"surfaces\":[{\"id\":\"chat\",\"kind\":\"chat\",\"title\":\"Definition contract\"}]},\"graph\":{\"controlEdges\":[{\"from\":{\"nodeId\":\"start\",\"port\":\"success\"},\"to\":{\"nodeId\":\"end\",\"port\":\"control\"}}],\"entryNodeId\":\"start\",\"limits\":{\"maxNodeRuns\":0,\"maxWallTimeSeconds\":300},\"nodes\":[{\"config\":{},\"failurePolicy\":{\"mode\":\"fail\"},\"id\":\"start\",\"inputs\":[],\"kind\":\"Start\",\"kindVersion\":\"v1\",\"outputs\":[{\"name\":\"request\",\"schemaRef\":\"#/schemas/Request\"}]},{\"config\":{},\"failurePolicy\":{\"mode\":\"fail\"},\"id\":\"end\",\"inputs\":[{\"expression\":{\"kind\":\"object\",\"object\":{\"fields\":[{\"name\":\"answer\",\"value\":{\"kind\":\"literal\",\"literal\":{\"value\":{\"kind\":\"string\",\"string\":\"\"}}}}]}},\"name\":\"result\",\"schemaRef\":\"#/schemas/Response\"}],\"kind\":\"End\",\"kindVersion\":\"v1\",\"outputs\":[]}],\"schemaVersion\":\"agent-graph.tlaic.io/v1alpha1\",\"schemas\":[{\"name\":\"Request\",\"schema\":{\"enum\":[],\"properties\":[{\"name\":\"question\",\"schema\":{\"enum\":[],\"properties\":[],\"required\":[],\"type\":\"string\"}}],\"required\":[\"question\"],\"type\":\"object\"}},{\"name\":\"Response\",\"schema\":{\"enum\":[],\"properties\":[{\"name\":\"answer\",\"schema\":{\"enum\":[],\"properties\":[],\"required\":[],\"type\":\"string\"}}],\"required\":[\"answer\"],\"type\":\"object\"}},{\"name\":\"Text\",\"schema\":{\"enum\":[],\"properties\":[],\"required\":[],\"type\":\"string\"}},{\"name\":\"ModelRequest\",\"schema\":{\"enum\":[],\"properties\":[{\"name\":\"model\",\"schema\":{\"enum\":[],\"properties\":[],\"required\":[],\"type\":\"string\"}},{\"name\":\"messages\",\"schema\":{\"enum\":[],\"items\":{\"enum\":[],\"properties\":[{\"name\":\"role\",\"schema\":{\"enum\":[],\"properties\":[],\"required\":[],\"type\":\"string\"}},{\"name\":\"content\",\"schema\":{\"enum\":[],\"properties\":[],\"required\":[],\"type\":\"string\"}}],\"required\":[\"role\",\"content\"],\"type\":\"object\"},\"properties\":[],\"required\":[],\"type\":\"array\"}},{\"name\":\"stream\",\"schema\":{\"enum\":[],\"properties\":[],\"required\":[],\"type\":\"boolean\"}}],\"required\":[\"model\",\"messages\",\"stream\"],\"type\":\"object\"}},{\"name\":\"ModelResponse\",\"schema\":{\"enum\":[],\"properties\":[{\"name\":\"text\",\"schema\":{\"enum\":[],\"properties\":[],\"required\":[],\"type\":\"string\"}},{\"name\":\"tool_calls\",\"schema\":{\"enum\":[],\"items\":{\"enum\":[],\"properties\":[{\"name\":\"id\",\"schema\":{\"enum\":[],\"properties\":[],\"required\":[],\"type\":\"string\"}},{\"name\":\"name\",\"schema\":{\"enum\":[],\"properties\":[],\"required\":[],\"type\":\"string\"}},{\"name\":\"arguments\",\"schema\":{\"enum\":[],\"properties\":[],\"required\":[],\"type\":\"string\"}}],\"required\":[\"id\",\"name\",\"arguments\"],\"type\":\"object\"},\"properties\":[],\"required\":[],\"type\":\"array\"}}],\"required\":[\"text\"],\"type\":\"object\"}},{\"name\":\"ModelToolCalls\",\"schema\":{\"enum\":[],\"items\":{\"enum\":[],\"properties\":[{\"name\":\"id\",\"schema\":{\"enum\":[],\"properties\":[],\"required\":[],\"type\":\"string\"}},{\"name\":\"name\",\"schema\":{\"enum\":[],\"properties\":[],\"required\":[],\"type\":\"string\"}},{\"name\":\"arguments\",\"schema\":{\"enum\":[],\"properties\":[],\"required\":[],\"type\":\"string\"}}],\"required\":[\"id\",\"name\",\"arguments\"],\"type\":\"object\"},\"properties\":[],\"required\":[],\"type\":\"array\"}},{\"name\":\"MemoryRecallRequest\",\"schema\":{\"enum\":[],\"properties\":[{\"name\":\"query\",\"schema\":{\"enum\":[],\"properties\":[],\"required\":[],\"type\":\"string\"}},{\"name\":\"top_k\",\"schema\":{\"enum\":[],\"properties\":[],\"required\":[],\"type\":\"integer\"}}],\"required\":[\"query\",\"top_k\"],\"type\":\"object\"}},{\"name\":\"MemoryRecallResult\",\"schema\":{\"enum\":[],\"properties\":[{\"name\":\"recall_id\",\"schema\":{\"enum\":[],\"properties\":[],\"required\":[],\"type\":\"string\"}},{\"name\":\"blocks\",\"schema\":{\"enum\":[],\"items\":{\"enum\":[],\"properties\":[{\"name\":\"memory_id\",\"schema\":{\"enum\":[],\"properties\":[],\"required\":[],\"type\":\"string\"}},{\"name\":\"layer\",\"schema\":{\"enum\":[],\"properties\":[],\"required\":[],\"type\":\"string\"}},{\"name\":\"summary\",\"schema\":{\"enum\":[],\"properties\":[],\"required\":[],\"type\":\"string\"}},{\"name\":\"contributor_user_id\",\"schema\":{\"enum\":[],\"properties\":[],\"required\":[],\"type\":\"string\"}},{\"name\":\"score\",\"schema\":{\"enum\":[],\"properties\":[],\"required\":[],\"type\":\"number\"}}],\"required\":[\"memory_id\",\"layer\",\"summary\",\"contributor_user_id\",\"score\"],\"type\":\"object\"},\"properties\":[],\"required\":[],\"type\":\"array\"}}],\"required\":[\"recall_id\",\"blocks\"],\"type\":\"object\"}},{\"name\":\"MemoryAppendRequest\",\"schema\":{\"enum\":[],\"properties\":[{\"name\":\"role\",\"schema\":{\"enum\":[{\"kind\":\"string\",\"string\":\"user\"},{\"kind\":\"string\",\"string\":\"assistant\"},{\"kind\":\"string\",\"string\":\"system\"},{\"kind\":\"string\",\"string\":\"tool\"}],\"properties\":[],\"required\":[],\"type\":\"string\"}},{\"name\":\"content\",\"schema\":{\"enum\":[],\"properties\":[],\"required\":[],\"type\":\"string\"}}],\"required\":[\"role\",\"content\"],\"type\":\"object\"}}]},\"instructions\":{\"guardrails\":[\"只能使用当前版本已确认可用的依赖。\",\"不得输出秘密或越权数据。\"],\"system\":\"Write a report.\"},\"interface\":{\"inputSchemaRef\":\"#/schemas/Request\",\"outputSchemaRef\":\"#/schemas/Response\"},\"kind\":\"Agent\",\"metadata\":{\"description\":\"Write a report.\",\"key\":\"definition-contract\",\"name\":\"Definition contract\",\"tags\":[]},\"observabilityPolicy\":{\"logRetentionDays\":30,\"metrics\":[\"latency\",\"tokens\",\"cost\"],\"traceLevel\":\"node\"},\"pluginBindings\":[],\"stateContract\":{\"slots\":[{\"id\":\"session-memory-recall\",\"persistence\":\"session\",\"schemaRef\":\"#/schemas/MemoryRecallResult\"},{\"id\":\"session-memory-append\",\"persistence\":\"session\",\"schemaRef\":\"#/schemas/MemoryAppendRequest\"}]},\"triggerContract\":{\"triggers\":[{\"id\":\"manual\",\"inputSchemaRef\":\"#/schemas/Request\",\"kind\":\"manual\"}]}},\"reports\":{\"sbom\":{\"schema\":\"keeco-native-declaration/v1\",\"check\":\"declared-dependencies\",\"scope\":\"native-declaration-only\",\"result\":\"recorded\",\"details\":{\"dependencies\":[],\"transitiveInventory\":false}},\"provenance\":{\"schema\":\"keeco-native-declaration/v1\",\"check\":\"source\",\"scope\":\"native-declaration-only\",\"result\":\"recorded\",\"details\":{\"tenantId\":\"historical-person\",\"agentId\":\"historical-agent\",\"sourceDigest\":\"sha256:2cb6aeb4a0daf594bcafa2036ea5aaf77bb358242dca0b5bd9ddaf752108e031\",\"compilerVersion\":\"keeco-agent-graph-canonicalizer/v1\"}},\"signature\":{\"schema\":\"keeco-native-declaration/v1\",\"check\":\"package-signature\",\"scope\":\"native-declaration-only\",\"result\":\"not-applicable\",\"details\":{\"reason\":\"No executable package is embedded. This declaration is unsigned; authorship is recorded by the authenticated build operation.\"}},\"vulnerability\":{\"schema\":\"keeco-native-declaration/v1\",\"check\":\"package-vulnerability-scan\",\"scope\":\"native-declaration-only\",\"result\":\"not-applicable\",\"details\":{\"reason\":\"No executable package is embedded. Referenced dependencies require independent authorization and validation; no external scan was performed.\"}},\"license\":{\"schema\":\"keeco-native-declaration/v1\",\"check\":\"package-license-scan\",\"scope\":\"native-declaration-only\",\"result\":\"not-applicable\",\"details\":{\"reason\":\"No executable package is embedded. No external license scan was performed.\"}},\"conformance\":{\"schema\":\"keeco-native-declaration/v1\",\"check\":\"native-runtime-semantics\",\"scope\":\"native-declaration-only\",\"result\":\"failed\",\"details\":{\"reasonCodes\":[\"agent_graph_unsupported\",\"native_execution_target_unsupported\",\"native_state_contract_unsupported\",\"native_experience_unsupported\"]}}}}",
+      "runtimeManifest": "{\"schema\":\"keeco-native-declaration/v1\",\"runtime\":\"platform-agent-loop\",\"sourceDigest\":\"sha256:2cb6aeb4a0daf594bcafa2036ea5aaf77bb358242dca0b5bd9ddaf752108e031\"}",
+      "manifestDigest": "sha256:29caba2a6c42b0b3b947888fac04a817e9301440276e976303226284c3841470",
+      "evidence": {
+        "sbom": "sha256:a722f6554c993f2fbb5e643caa29539263e68dcd608295b6a5c9675c657cbf1a",
+        "provenance": "sha256:8639582e01e812a95d2f2bf0adde2f6e23ceb1f771056f46f696c012423e2c27",
+        "signature": "sha256:d6d2538bb07f7781ae870a42f9d0af3be58a78bc3a9e30f7bbdf4f9cd8129d05",
+        "vulnerability": "sha256:6daecc1cd45ff1a0d1f9b9315510b852516434f67634e226abae3cf64481c9e7",
+        "license": "sha256:d811469479f85fcb21a484c6478e9eb750d722b3890d6c13195644f84f0f32cc",
+        "conformance": "sha256:aca1037f7a0c01d7e7f687dd6c6fb2b883cb1e866eca35b610e90027020ff86e"
+      },
+      "inspectionChecks": [
+        {
+          "key": "sbom",
+          "result": "recorded",
+          "outcome": "recorded",
+          "reasonCode": "",
+          "executor": "keeco-native-declaration/v1",
+          "evidenceDigest": "sha256:a722f6554c993f2fbb5e643caa29539263e68dcd608295b6a5c9675c657cbf1a",
+          "findingCount": 0,
+          "metricKind": "",
+          "metricValue": 0,
+          "summary": "native-declaration-only"
+        },
+        {
+          "key": "provenance",
+          "result": "recorded",
+          "outcome": "recorded",
+          "reasonCode": "",
+          "executor": "keeco-native-declaration/v1",
+          "evidenceDigest": "sha256:8639582e01e812a95d2f2bf0adde2f6e23ceb1f771056f46f696c012423e2c27",
+          "findingCount": 0,
+          "metricKind": "",
+          "metricValue": 0,
+          "summary": "native-declaration-only"
+        },
+        {
+          "key": "signature",
+          "result": "not-applicable",
+          "outcome": "not-applicable",
+          "reasonCode": "",
+          "executor": "keeco-native-declaration/v1",
+          "evidenceDigest": "sha256:d6d2538bb07f7781ae870a42f9d0af3be58a78bc3a9e30f7bbdf4f9cd8129d05",
+          "findingCount": 0,
+          "metricKind": "",
+          "metricValue": 0,
+          "summary": "native-declaration-only"
+        },
+        {
+          "key": "vulnerability",
+          "result": "not-applicable",
+          "outcome": "not-applicable",
+          "reasonCode": "",
+          "executor": "keeco-native-declaration/v1",
+          "evidenceDigest": "sha256:6daecc1cd45ff1a0d1f9b9315510b852516434f67634e226abae3cf64481c9e7",
+          "findingCount": 0,
+          "metricKind": "",
+          "metricValue": 0,
+          "summary": "native-declaration-only"
+        },
+        {
+          "key": "license",
+          "result": "not-applicable",
+          "outcome": "not-applicable",
+          "reasonCode": "",
+          "executor": "keeco-native-declaration/v1",
+          "evidenceDigest": "sha256:d811469479f85fcb21a484c6478e9eb750d722b3890d6c13195644f84f0f32cc",
+          "findingCount": 0,
+          "metricKind": "",
+          "metricValue": 0,
+          "summary": "native-declaration-only"
+        },
+        {
+          "key": "conformance",
+          "result": "failed",
+          "outcome": "failed",
+          "reasonCode": "agent_graph_unsupported",
+          "executor": "keeco-native-declaration/v1",
+          "evidenceDigest": "sha256:aca1037f7a0c01d7e7f687dd6c6fb2b883cb1e866eca35b610e90027020ff86e",
+          "findingCount": 4,
+          "metricKind": "",
+          "metricValue": 0,
+          "summary": "native-declaration-only"
+        }
+      ],
+      "policyRevision": "keeco-native-declaration/v1",
+      "environmentFingerprint": "sha256:0e9eff1dc905c47c1a8931de3f8e0ad6e8a8a958c013efabd299f0df5d65d1be",
+      "builderIdentity": "keeco-native-declaration/v1",
+      "createdBy": "historical-author",
+      "createdAt": "2026-09-22T00:00:00.000Z",
+      "revisionDigest": "sha256:74f41ccd33a3825dd23a1890906c87846997f4f93586694483b029cb8c758dfd"
+    },
+    "replayed": false
+  }
+}

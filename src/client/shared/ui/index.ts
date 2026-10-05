@@ -3,6 +3,8 @@ export { RoleTag } from './RoleTag';
 export { ModelTags } from './ModelTags';
 export { GlobalTag, GlobalTagList, GlobalTagSelect, type TagLike } from './GlobalTags';
 export { QueryState } from './QueryState';
+export { CatalogBrowseControls, type CatalogBrowseOption } from './CatalogBrowseControls';
+export { CatalogViewControls, type CatalogLayout } from './CatalogViewControls';
 export { RouteErrorBoundary } from './RouteErrorBoundary';
 export { PageErrorBoundary } from './PageErrorBoundary';
 export { UnifiedSearchInput, type UnifiedSearchInputProps } from './UnifiedSearchInput';
@@ -264,3 +266,6 @@ export {
   ModelInferencePricingFields,
   normalizeInferencePricing
 } from './ModelInferencePricingFields';
+export { CatalogItem } from './CatalogItem';
+export type { CatalogItemData } from './CatalogItem';
+export { SystemCard, type SystemCardProps } from './SystemCard';

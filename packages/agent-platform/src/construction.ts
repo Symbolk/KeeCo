@@ -1,6 +1,8 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { z } from 'zod';
 import { AgentPlatformError } from './types.js';
+import { nativeArtifactByteLimit } from './native-artifact-format.js';
 import {
   CANONICAL_COMPILER_VERSION,
   DIGEST_PATTERN,
@@ -30,13 +32,13 @@ export type { ConversionDiagnostic };
  *   container tooling is executed here.
  */
 
-export const newConstructionRunId = () => `crn_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-export const newConstructionInputId = () => `cin_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-export const newConstructionOutputId = () => `cout_${randomUUID().replace(/-/g, '').slice(0, 22)}`;
-export const newConstructionStepId = () => `cst_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-export const newResolutionItemId = () => `cri_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
-export const newSourceSnapshotId = () => `snap_${randomUUID().replace(/-/g, '').slice(0, 23)}`;
-export const newArtifactRevisionId = () => `arev_${randomUUID().replace(/-/g, '').slice(0, 23)}`;
+export const newConstructionRunId = () => newEntityId();
+export const newConstructionInputId = () => newEntityId();
+export const newConstructionOutputId = () => newEntityId();
+export const newConstructionStepId = () => newEntityId();
+export const newResolutionItemId = () => newEntityId();
+export const newSourceSnapshotId = () => newEntityId();
+export const newArtifactRevisionId = () => newEntityId();
 
 export const MAX_CONSTRUCTION_INPUT_BYTES = 1048576;
 const MAX_RESOLUTION_CODE_BYTES = 128;
@@ -1008,7 +1010,8 @@ export interface ArtifactRevision {
   readonly id: string;
   readonly tenantId: string;
   readonly agentId: string;
-  readonly sourceKind: 'git' | 'oci';
+  readonly sourceKind: 'native' | 'git' | 'oci';
+  readonly nativeBundle?: string;
   readonly sourceRevision: string;
   readonly sourceDigest: string;
   readonly buildRequestDigest: string;
@@ -1069,15 +1072,32 @@ export function validateArtifactRevision(revision: ArtifactRevision): void {
   ) {
     invalid('artifact revision identity fields are required');
   }
-  if (revision.sourceKind !== 'git' && revision.sourceKind !== 'oci') {
+  if (
+    revision.sourceKind !== 'native' &&
+    revision.sourceKind !== 'git' &&
+    revision.sourceKind !== 'oci'
+  ) {
     invalid('artifact source kind');
   }
   if (revision.sourceKind === 'git' && !GIT_COMMIT_PATTERN.test(revision.sourceRevision)) {
     invalid('artifact git source revision');
   }
-  if (revision.sourceKind === 'oci' && !isValidDigest(revision.sourceRevision)) {
+  if (
+    (revision.sourceKind === 'oci' || revision.sourceKind === 'native') &&
+    !isValidDigest(revision.sourceRevision)
+  ) {
     invalid('artifact OCI source revision');
   }
+  if (revision.sourceKind === 'native') {
+    if (
+      !revision.nativeBundle ||
+      Buffer.byteLength(revision.nativeBundle, 'utf8') >
+        nativeArtifactByteLimit(revision.builderIdentity) ||
+      sha256(revision.nativeBundle) !== revision.artifactDigest
+    )
+      invalid('native artifact bytes');
+  } else if (revision.nativeBundle !== undefined)
+    invalid('external artifact contains native bytes');
   if (
     !isValidDigest(revision.sourceDigest) ||
     !isValidDigest(revision.buildRequestDigest) ||

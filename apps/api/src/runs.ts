@@ -1,7 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import type { MonitorService } from '@keeco/monitor';
 import type { RunEventsPage, RunEvent, RunPublic } from '@keeco/contracts';
-import { runEventsPageSchema, runPublicSchema, runSubmitSchema } from '@keeco/contracts';
+import {
+  runEventsPageSchema,
+  runPublicSchema,
+  runSubmitSchema,
+  toolApprovalDecisionSchema
+} from '@keeco/contracts';
 import type {
   AgentRunService,
   EventsPage,
@@ -12,7 +17,7 @@ import type {
   RunStore,
   SubmissionRefusal
 } from '@keeco/agent-runtime';
-import { isDriverState } from '@keeco/agent-runtime';
+import { isDriverState, toolUserArguments, approvalDigest } from '@keeco/agent-runtime';
 
 export interface RunRoutesOptions {
   service: AgentRunService;
@@ -31,6 +36,72 @@ export interface RunRoutesOptions {
    * trusted-local profile (no identity) — runs stay binding-free there.
    */
   principalOf?: (request: import('fastify').FastifyRequest) => ExecutionPrincipal | null;
+  /**
+   * B08 single-loop routing: called after a durable accept. 'bridge' → the
+   * orchestrator's DSH loop advances this run (the ledger dispatch loop
+   * excludes it); 'legacy' → the ledger loop as before (I-12 either/or);
+   * 'unrouted' → a sealed run this process cannot legitimately serve was
+   * refused or left pending for a matching execution owner — never handed
+   * to the legacy loop (R09.2).
+   */
+  routeRun?: (run: {
+    readonly id: string;
+    readonly tenantId: string;
+  }) => Promise<'bridge' | 'legacy' | 'unrouted'>;
+  /**
+   * P11/V94 cancel convergence: the API's orchestrator-side hook for a run
+   * the DSH bridge loop serves in THIS process. The ledger cancel above
+   * flips the run row terminal; without this the bridged loop would keep
+   * dispatching until its next model-call boundary — and its settlement
+   * callback would retry forever against a row that can no longer settle.
+   * Monitored and non-blocking: the HTTP verdict is the durable row, this
+   * only converges the in-process side. Runs held by another process
+   * converge through the beginDispatch `run-not-running` refusal.
+   */
+  cancelBridgedRun?: (runId: string) => Promise<boolean>;
+  /**
+   * P11/V94 (审批继续): the durable bridged-approvals port — the
+   * agent_run_tool_approvals rows behind the DSH loop's `ask` decisions —
+   * merged into this surface beside the legacy run_calls approvals. The two
+   * stores are disjoint by loop (I-12): reads merge both, and a decision
+   * routes by which store carries the call. Structurally typed: the API
+   * needs only the surface operations, not the port's in-loop waiter.
+   */
+  bridgedApprovals?: {
+    listApprovals(runId: string): Promise<readonly BridgedApprovalRecordView[]>;
+    decideApproval(input: {
+      readonly runId: string;
+      readonly callId: string;
+      readonly decision: 'approved' | 'rejected';
+      readonly requestDigest: string;
+      readonly decidedBy: string;
+      readonly now: Date;
+    }): Promise<
+      | { readonly outcome: 'decided'; readonly record: BridgedApprovalRecordView }
+      | {
+          readonly outcome: 'refused';
+          readonly reason: 'not-found' | 'not-pending' | 'expired' | 'digest-mismatch';
+        }
+    >;
+  };
+}
+
+/**
+ * Read-side projection of one durable bridged approval row (P11). Mirrors
+ * the harness record's surface fields; `cancelled` covers expiry and
+ * terminal-run convergence, which the legacy pending/approved/rejected
+ * vocabulary has no word for.
+ */
+export interface BridgedApprovalRecordView {
+  readonly callId: string;
+  readonly toolName: string;
+  readonly argumentsDigest: string;
+  readonly argumentsJson: string | null;
+  readonly status: 'pending' | 'approved' | 'rejected' | 'cancelled';
+  readonly requestedAt: string;
+  readonly expiresAt: string;
+  readonly decidedAt: string | null;
+  readonly decidedBy: string | null;
 }
 
 /**
@@ -47,9 +118,12 @@ function refusalStatus(reason: SubmissionRefusal): number {
     case 'history_unavailable':
       return 503;
     case 'unknown_capability':
+    case 'model_parameters_invalid':
     case 'graph_semantics_unsupported':
     case 'history_invalid':
       return 400;
+    case 'model_parameter_profile_drift':
+      return 409;
     default:
       return 403;
   }
@@ -99,6 +173,22 @@ function toEventPage(page: EventsPage): RunEventsPage {
 export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOptions): void {
   const { service, store, scope, monitor, kickExecution, principalOf } = options;
 
+  const scopeOf = (request: import('fastify').FastifyRequest): RunScope => {
+    const principal = principalOf?.(request);
+    return principal ? { tenantId: principal.tenantId, workspaceId: principal.workspaceId } : scope;
+  };
+  const visible = (request: import('fastify').FastifyRequest, run: RunRecord): boolean => {
+    const current = scopeOf(request);
+    const principal = principalOf?.(request);
+    return (
+      run.tenantId === current.tenantId &&
+      run.workspaceId === current.workspaceId &&
+      (!principal ||
+        (run.input.principal?.subject.kind === principal.subject.kind &&
+          run.input.principal.subject.id === principal.subject.id))
+    );
+  };
+
   app.post('/api/v1/runs', async (request, reply) => {
     const parsed = runSubmitSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -134,6 +224,8 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
         }
       });
     }
+    if (options.routeRun)
+      await options.routeRun({ id: submitted.run.id, tenantId: submitted.run.tenantId });
     // Durable accept only: execution is kicked without awaiting it, so a slow
     // model call never blocks the submission response (R09). The response
     // reflects the accepted ledger state; progress arrives via run polling
@@ -154,7 +246,8 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
         ? new Date(query['afterCreatedAt'])
         : undefined;
     const afterRunId = query['afterRunId'];
-    const runs = await store.listRuns(scope, {
+    const runs = await store.listRuns(scopeOf(request), {
+      ...(principalOf?.(request) ? { ownerId: principalOf(request)!.subject.id } : {}),
       limit,
       ...(afterCreatedAt && afterRunId ? { afterCreatedAt, afterRunId } : {})
     });
@@ -164,7 +257,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
   app.get('/api/v1/runs/:runId', async (request, reply) => {
     const { runId } = request.params as { runId: string };
     const run = await store.getRun(runId);
-    if (!run || run.tenantId !== scope.tenantId || run.workspaceId !== scope.workspaceId) {
+    if (!run || !visible(request, run)) {
       return reply.code(404).send({
         error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
       });
@@ -179,7 +272,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     const after = Number.isInteger(afterRaw) && afterRaw >= 0 ? afterRaw : 0;
     const limit = Math.min(Math.max(Number(query['limit'] ?? 100) || 100, 1), 500);
     const run = await store.getRun(runId);
-    if (!run || run.tenantId !== scope.tenantId || run.workspaceId !== scope.workspaceId) {
+    if (!run || !visible(request, run)) {
       return reply.code(404).send({
         error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
       });
@@ -192,7 +285,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
   app.get('/api/v1/runs/:runId/checkpoints', async (request, reply) => {
     const { runId } = request.params as { runId: string };
     const run = await store.getRun(runId);
-    if (!run || run.tenantId !== scope.tenantId || run.workspaceId !== scope.workspaceId) {
+    if (!run || !visible(request, run)) {
       return reply.code(404).send({
         error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
       });
@@ -211,6 +304,137 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     };
   });
 
+  app.get('/api/v1/runs/:runId/approvals', async (request, reply) => {
+    const { runId } = request.params as { runId: string };
+    const run = await store.getRun(runId);
+    const principal = principalOf?.(request);
+    if (!run || !principal || principal.subject.kind !== 'user' || !visible(request, run)) {
+      return reply.code(404).send({
+        error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
+      });
+    }
+    const calls = await store.listCalls(runId);
+    // P11/V94: bridged (DSH-loop) asks merge beside the legacy run_calls
+    // surface — same item shape, from the durable agent_run_tool_approvals
+    // rows. The two stores are disjoint by loop (I-12): a bridged run has no
+    // legacy calls, a legacy run records no bridged asks. Bridged items carry
+    // exactly the fields the durable row truthfully owns — no fabricated
+    // capability version or side-effect classification — and the generation
+    // is the run's lease generation (the sealed loop that would execute).
+    const bridged = options.bridgedApprovals
+      ? await options.bridgedApprovals.listApprovals(runId)
+      : [];
+    return {
+      approvals: [
+        ...calls
+          .filter((call) => call.approval)
+          .map((call) => ({
+            callId: call.id,
+            generation: call.generation,
+            capabilityId: call.capabilityId,
+            capabilityVersion: call.capabilityVersion,
+            arguments: toolUserArguments(call.input),
+            sideEffect: call.sideEffect,
+            ...call.approval,
+            actionable:
+              call.approval?.status === 'pending' &&
+              call.status === 'intended' &&
+              run.status === 'running' &&
+              !run.barrier.active &&
+              call.generation === run.leaseGeneration &&
+              Date.now() - run.createdAt.getTime() <= run.budget.runDeadlineMs &&
+              call.approval.requestDigest === approvalDigest(run, call)
+          })),
+        ...bridged.map((record) => ({
+          callId: record.callId,
+          generation: run.leaseGeneration,
+          capabilityId: record.toolName,
+          arguments:
+            record.argumentsJson === null
+              ? {}
+              : (JSON.parse(record.argumentsJson) as Record<string, unknown>),
+          requestDigest: record.argumentsDigest,
+          status: record.status,
+          requestedAt: record.requestedAt,
+          decidedAt: record.decidedAt,
+          decidedBy: record.decidedBy,
+          actionable:
+            record.status === 'pending' &&
+            run.status === 'running' &&
+            !run.barrier.active &&
+            Date.parse(record.expiresAt) > Date.now()
+        }))
+      ]
+    };
+  });
+
+  app.post('/api/v1/runs/:runId/approvals/:callId', async (request, reply) => {
+    const { runId, callId } = request.params as { runId: string; callId: string };
+    const run = await store.getRun(runId);
+    const principal = principalOf?.(request);
+    if (!run || !principal || principal.subject.kind !== 'user' || !visible(request, run)) {
+      return reply.code(404).send({
+        error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
+      });
+    }
+    const parsed = toolApprovalDecisionSchema.safeParse(request.body);
+    if (!parsed.success)
+      return reply.code(400).send({
+        error: {
+          code: 'INVALID_APPROVAL',
+          message: 'A decision and exact request digest are required',
+          requestId: request.id
+        }
+      });
+    // P11/V94: a bridged ask decides through the durable approvals port —
+    // the digest guard, pending-status CAS, and DB-clock expiry live there
+    // (a digest mismatch refuses exactly like the legacy stale-digest guard).
+    // No kickExecution on this branch: the bridge's waiter polls the row and
+    // the ledger pump does not own bridged runs.
+    if (options.bridgedApprovals) {
+      const bridged = (await options.bridgedApprovals.listApprovals(runId)).find(
+        (row) => row.callId === callId
+      );
+      if (bridged) {
+        const decided = await options.bridgedApprovals.decideApproval({
+          runId,
+          callId,
+          decision: parsed.data.decision,
+          requestDigest: parsed.data.requestDigest,
+          decidedBy: principal.subject.id,
+          now: new Date()
+        });
+        if (decided.outcome === 'refused')
+          return reply.code(decided.reason === 'not-found' ? 404 : 409).send({
+            error: { code: 'APPROVAL_REFUSED', message: decided.reason, requestId: request.id }
+          });
+        return {
+          outcome: decided.outcome,
+          approval: {
+            requestDigest: decided.record.argumentsDigest,
+            status: decided.record.status,
+            requestedAt: decided.record.requestedAt,
+            decidedAt: decided.record.decidedAt,
+            decidedBy: decided.record.decidedBy
+          }
+        };
+      }
+    }
+    const result = await store.decideApproval({
+      ...parsed.data,
+      runId,
+      callId,
+      principal,
+      now: new Date()
+    });
+    if (result.outcome === 'rejected')
+      return reply.code(result.reason === 'not-found' ? 404 : 409).send({
+        error: { code: 'APPROVAL_REFUSED', message: result.reason, requestId: request.id }
+      });
+    kickExecution();
+    return result;
+  });
+
   app.post('/api/v1/runs/:runId/cancel', async (request, reply) => {
     const { runId } = request.params as { runId: string };
     // Resource scope (same rule as the read routes): the tenant/workspace of
@@ -218,7 +442,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     // service call — a foreign run is indistinguishable from a missing one
     // and cancel must leave zero ledger side effects.
     const run = await store.getRun(runId);
-    if (!run || run.tenantId !== scope.tenantId || run.workspaceId !== scope.workspaceId) {
+    if (!run || !visible(request, run)) {
       return reply.code(404).send({
         error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
       });
@@ -232,6 +456,23 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
           message: `Cancel rejected: ${canceled.reason}`,
           requestId: request.id
         }
+      });
+    }
+    // P11/V94: converge the in-process bridge loop after the durable cancel.
+    // Monitored and never blocking the response — the row is already the
+    // authority; a failure here is recorded, not surfaced as an HTTP error.
+    if (options.cancelBridgedRun) {
+      void options.cancelBridgedRun(runId).catch((error: unknown) => {
+        monitor.record({
+          layer: 'L1',
+          level: 'error',
+          component: 'api',
+          name: 'run.bridged_cancel_convergence_failed',
+          message: `Bridged cancel convergence failed for ${runId}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+          requestId: request.id
+        });
       });
     }
     return { outcome: canceled.outcome, run: toPublic(canceled.run) };
@@ -253,7 +494,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     // must 404 without recording a rewind request or touching the ledger
     // (no generation bump, no barrier, no checkpoint side effects).
     const scoped = await store.getRun(runId);
-    if (!scoped || scoped.tenantId !== scope.tenantId || scoped.workspaceId !== scope.workspaceId) {
+    if (!scoped || !visible(request, scoped)) {
       return reply.code(404).send({
         error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
       });

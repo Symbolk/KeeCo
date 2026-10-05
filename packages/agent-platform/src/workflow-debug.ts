@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { AgentPlatformError } from './types.js';
 import { DIGEST_PATTERN } from './spec.js';
 import type { WorkflowSpec } from './workflow-spec.js';
@@ -17,8 +18,7 @@ export const WORKFLOW_DEBUG_TTL_MS = 24 * 3_600_000;
 export const WORKFLOW_DEBUG_MANUAL_TRIGGER_ID = 'workflow-debug-manual';
 export const WORKFLOW_DEBUG_REVISION_SCHEMA = 'workflow-debug-runtime-revision.tlaic.io/v1';
 
-export const newWorkflowDebugRevisionId = () =>
-  `wdbg_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+export const newWorkflowDebugRevisionId = () => newEntityId();
 
 export interface WorkflowDebugTrigger {
   readonly triggerId: string;
@@ -35,6 +35,8 @@ export interface WorkflowDebugRuntimeRevisionRecord {
   readonly planDigest: string;
   readonly triggers: readonly WorkflowDebugTrigger[];
   readonly environmentId: string;
+  readonly candidateId?: string;
+  readonly pluginResolutionDigests?: readonly string[];
   readonly createdBy: string;
   readonly createdAt: Date;
   readonly expiresAt: Date;
@@ -93,6 +95,8 @@ export function debugRevisionDigest(input: {
   behaviorDigest: string;
   planDigest: string;
   environmentId: string;
+  candidateId?: string;
+  pluginResolutionDigests?: readonly string[];
 }): string {
   return sha256(
     stableStringify({
@@ -102,7 +106,13 @@ export function debugRevisionDigest(input: {
       snapshotId: input.snapshotId,
       behaviorDigest: input.behaviorDigest,
       planDigest: input.planDigest,
-      environmentId: input.environmentId
+      environmentId: input.environmentId,
+      ...(input.candidateId
+        ? {
+            candidateId: input.candidateId,
+            pluginResolutionDigests: [...(input.pluginResolutionDigests ?? [])].sort()
+          }
+        : {})
     })
   );
 }

@@ -1,3 +1,4 @@
+import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -54,7 +55,7 @@ describePg('agent authoring wiring (PostgreSQL)', () => {
     try {
       await migrate(setup, resolve('migrations'), fileConfig.database.schema);
       await setup.query(
-        `TRUNCATE agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions, plugin_resolutions, plugin_provider_revisions, plugin_definitions,
+        `TRUNCATE workflow_plugin_resolutions, agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions, plugin_resolutions, plugin_provider_revisions, plugin_definitions,
        agent_candidate_artifacts, agent_construction_artifacts,
        agent_artifact_revisions, agent_candidate_sources,
        agent_construction_step_evidence, agent_construction_resolution_items,
@@ -66,8 +67,9 @@ describePg('agent authoring wiring (PostgreSQL)', () => {
     } finally {
       await setup.end();
     }
+    const participationStore = new InMemoryIdentityStore();
     const identity = new IdentityService({
-      store: new InMemoryIdentityStore(),
+      store: participationStore,
       tenantId: 'local',
       sessionTtlMs: 8 * 3_600_000,
       rememberMeTtlMs: 30 * 86_400_000,
@@ -82,6 +84,7 @@ describePg('agent authoring wiring (PostgreSQL)', () => {
       logging: { level: 'silent' },
       database: fileConfig.database
     });
+    await mirrorDirectorySubjects(fileConfig.database, participationStore, 'local');
     const built = await buildApp(config, { identity });
     cleanup.push(() => built.app.close());
     const cookie = async (): Promise<string> => {

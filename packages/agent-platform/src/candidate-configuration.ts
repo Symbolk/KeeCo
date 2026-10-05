@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { AgentPlatformError } from './types.js';
 import { DEPENDENCY_KINDS } from './spec.js';
 import {
@@ -26,8 +27,7 @@ import {
 
 export const CANDIDATE_CONFIGURATION_SCHEMA_V1 = 'candidate-configuration.tlaic.io/v1';
 
-export const newCandidateConfigurationId = () =>
-  `ccfg_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
+export const newCandidateConfigurationId = () => newEntityId();
 
 export type CandidateConfigurationDependencyKind = (typeof DEPENDENCY_KINDS)[number];
 

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
@@ -16,6 +17,8 @@ import {
   isDriverState,
   type ExecutionTarget,
   type ModelClient,
+  type ModelGenerateRequest,
+  type ModelResponse,
   type RunStore,
   type ServiceObservation,
   type ToolCapability
@@ -97,7 +100,7 @@ function serviceContract(
   cleanup?: () => Promise<void>
 ) {
   describe(`${name} service contract`, () => {
-    beforeEach(async () => {
+    afterEach(async () => {
       await cleanup?.();
     });
 
@@ -491,6 +494,15 @@ function serviceContract(
       const run = await handle.store.getRun(runOf(submitted).id);
       expect(run?.status).toBe('succeeded');
       expect(run?.output).toBe('done after schema refusals');
+      expect(
+        run &&
+          isDriverState(run.driverState) &&
+          run.driverState.transcript.some(
+            (entry) =>
+              entry.role === 'tool' &&
+              entry.content.includes('arguments.text must be string (got integer)')
+          )
+      ).toBe(true);
     });
 
     it('refuses dispatch when the registry capability version moved since the call was recorded', async () => {
@@ -951,6 +963,138 @@ function serviceContract(
       const events = await handle.store.listEvents(runId, 0, 100);
       expect(events.events.some((e) => e.type === 'attempt.receipt-archived')).toBe(true);
     });
+
+    // US08/P1-01: the legacy driver loop's mid-run input seam. A steer
+    // landing while a model call is in flight must CAS-append to the
+    // persisted transcript (never touch the in-flight call) and reach the
+    // NEXT model call's input — proving the supplementary requirement
+    // actually influences the live task, not just its rejection handling.
+    it('steers a live legacy run: supplementary input reaches the next model call', async () => {
+      const handle = await make();
+      const STEER_TEXT = '补充要求：把结果翻倍';
+      const requests: ModelGenerateRequest[] = [];
+      let enteredFirst!: () => void;
+      const firstEntered = new Promise<void>((resolve) => {
+        enteredFirst = resolve;
+      });
+      let releaseFirst!: (response: ModelResponse) => void;
+      const firstCall = new Promise<ModelResponse>((resolve) => {
+        releaseFirst = resolve;
+      });
+      let calls = 0;
+      const gated: ModelClient = {
+        id: 'gated-steer',
+        generate: async (request) => {
+          calls += 1;
+          requests.push(request);
+          if (calls === 1) {
+            enteredFirst();
+            return await firstCall;
+          }
+          const steered = request.transcript.some(
+            (entry) => entry.role === 'user' && entry.content === STEER_TEXT
+          );
+          return { content: `second-round-steered:${steered}`, toolCalls: [] };
+        }
+      };
+      const { service } = await makeService(handle, gated);
+      const submitted = await service.submit({
+        idempotencyKey: 'steer-0001',
+        prompt: 'initial task',
+        tools: ['test.echo']
+      });
+      const runId = runOf(submitted).id;
+      // Drain in the background: the first model call parks on the deferred.
+      const drained = service.dispatchAll();
+      await firstEntered;
+      const steered = await Promise.all([
+        service.steerInput(runId, { inputId: 'steer-input-1', text: STEER_TEXT }),
+        service.steerInput(runId, { inputId: 'steer-input-1', text: STEER_TEXT })
+      ]);
+      expect(steered).toEqual([
+        { outcome: 'appended', runId },
+        { outcome: 'appended', runId }
+      ]);
+      // Reconstruct the service after the run CAS but before the Session ACK.
+      // Concurrent delivery retries must reuse that durable adoption receipt.
+      const recovered = (await makeService(handle, gated, { workerId: 'steer-recovery' })).service;
+      const retries = await Promise.all([
+        recovered.steerInput(runId, { inputId: 'steer-input-1', text: STEER_TEXT }),
+        service.steerInput(runId, { inputId: 'steer-input-1', text: STEER_TEXT })
+      ]);
+      expect(retries).toEqual([
+        { outcome: 'appended', runId },
+        { outcome: 'appended', runId }
+      ]);
+      expect(
+        await recovered.steerInput(runId, { inputId: 'steer-input-1', text: 'different payload' })
+      ).toEqual({ outcome: 'steer_conflict' });
+      // The first call already built its input: it must NOT see the steer.
+      expect(
+        requests[0]!.transcript.some(
+          (entry) => entry.role === 'user' && entry.content === STEER_TEXT
+        )
+      ).toBe(false);
+      // Complete the in-flight call with a tool call; the loop then builds
+      // model call #2 from the ADVANCED persisted state.
+      releaseFirst({
+        content: null,
+        toolCalls: [{ id: 'tc1', name: 'test.echo', arguments: '{"text":"base"}' }]
+      });
+      await drained;
+      await service.drain();
+      const run = await handle.store.getRun(runId);
+      expect(run?.status).toBe('succeeded');
+      expect(run?.output).toBe('second-round-steered:true');
+      // The persisted transcript carries the supplementary user entry.
+      expect(
+        run &&
+          isDriverState(run.driverState) &&
+          run.driverState.transcript.some(
+            (entry) => entry.role === 'user' && entry.content === STEER_TEXT
+          )
+      ).toBe(true);
+      // And the second model call's input was built from that state.
+      expect(calls).toBe(2);
+      expect(
+        requests[1]!.transcript.filter(
+          (entry) => entry.role === 'user' && entry.content === STEER_TEXT
+        )
+      ).toHaveLength(1);
+      expect(
+        requests[1]!.transcript.some(
+          (entry) => entry.role === 'user' && entry.content === STEER_TEXT
+        )
+      ).toBe(true);
+      // Durable evidence: the input.steered event is on the run's log.
+      const log = await handle.store.listEvents(runId, 0, 100);
+      expect(log.events.filter((event) => event.type === 'input.steered')).toHaveLength(1);
+      expect(
+        await recovered.steerInput(runId, { inputId: 'steer-input-1', text: STEER_TEXT })
+      ).toEqual({ outcome: 'appended', runId });
+    });
+
+    it('steerInput reports honest outcomes for missing, settled and drained runs', async () => {
+      const handle = await make();
+      const { service } = await makeService(handle, new EchoModelAdapter());
+      const missing = await service.steerInput('run_missing', { inputId: 'i1', text: 'x' });
+      expect(missing).toEqual({ outcome: 'run_not_found' });
+      const submitted = await service.submit({
+        idempotencyKey: 'steer-0002',
+        prompt: 'plain'
+      });
+      const runId = runOf(submitted).id;
+      await service.dispatchAll();
+      let run = await handle.store.getRun(runId);
+      expect(run?.status).toBe('succeeded');
+      const settled = await service.steerInput(runId, { inputId: 'i2', text: 'too late' });
+      expect(settled).toEqual({ outcome: 'run_not_live', status: 'succeeded' });
+      // Empty text carries nothing to influence: consumed as an honest no-op.
+      const empty = await service.steerInput(runId, { inputId: 'i3', text: '   ' });
+      expect(empty).toEqual({ outcome: 'appended', runId });
+      run = await handle.store.getRun(runId);
+      expect(run?.status).toBe('succeeded');
+    });
   });
 }
 
@@ -958,25 +1102,25 @@ serviceContract('in-memory', async () => ({ store: new InMemoryRunStore() }));
 
 const databaseConfig = resolve('.local/test-database.yaml');
 if (existsSync(databaseConfig)) {
+  let pool: Pool | null = null;
+  let schema = '';
   serviceContract(
     'PostgreSQL',
     async () => {
       const config = await loadConfig(databaseConfig);
       if (!config.database) throw new Error('Integration database is not configured');
-      const pool = createPool(config.database, () => {});
-      await migrate(pool, resolve('migrations'));
+      schema = `runtime_service_${randomBytes(8).toString('hex')}`;
+      pool = createPool({ ...config.database, schema }, () => {});
+      await migrate(pool, resolve('migrations'), schema);
       return { store: new PgRunStore(pool), pool };
     },
     async () => {
-      const config = await loadConfig(databaseConfig);
-      if (!config.database) return;
-      const pool = createPool(config.database, () => {});
+      if (!pool) return;
       try {
-        await pool.query(
-          'TRUNCATE agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, agent_import_records'
-        );
+        await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
       } finally {
         await pool.end();
+        pool = null;
       }
     }
   );

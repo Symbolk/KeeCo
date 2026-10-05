@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { isProviderHttpError } from '@keeco/agent-runtime';
 import type { ModelClient, ModelGenerateRequest } from '@keeco/agent-runtime';
 
@@ -160,7 +160,7 @@ export function createTracedModelClient(
       const startedAtMs = Date.now();
       const startedAt = new Date(startedAtMs);
       const startedIso = startedAt.toISOString();
-      const traceId = randomUUID();
+      const traceId = newEntityId();
       const rootSpanId = `${traceId}:root`;
       const streaming = request.stream === true;
       // Time-to-first-delta when the driver consumes the stream: wrap the

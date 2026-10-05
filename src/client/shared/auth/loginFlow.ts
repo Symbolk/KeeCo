@@ -11,6 +11,7 @@ import type { RoleCode } from '../domain';
 export const LOGIN_CONTINUE_PATH = '/login/continue';
 export const UNIFIED_LOGIN_PATH = '/login';
 export const LOGIN_INTENT_QUERY = 'login';
+// The app home opens the existing small-window desktop.
 export const APP_HOME_PATH = '/';
 
 /** Open the employee home with the login dialog requested. */

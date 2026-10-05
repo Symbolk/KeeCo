@@ -498,7 +498,7 @@ describe('collaborationPrimaryItems', () => {
   });
 
   it('keeps every published reply present in the searchable and copyable projection', async () => {
-    const { collaborationAssistantReferences, collaborationAssistantSearchItems } =
+    const { collaborationAgentReferences, collaborationAgentSearchItems } =
       await import('./CollaborationRunMessages');
     const value = run();
     value.steps = [
@@ -527,8 +527,8 @@ describe('collaborationPrimaryItems', () => {
       (item) => item.kind === 'published_reply'
     );
     expect(replies).toHaveLength(2);
-    const searchable = collaborationAssistantSearchItems(value).map((item) => item.content);
-    const reference = collaborationAssistantReferences(value)[0]!;
+    const searchable = collaborationAgentSearchItems(value).map((item) => item.content);
+    const reference = collaborationAgentReferences(value)[0]!;
     for (const reply of replies) {
       expect(searchable.some((content) => content.includes(reply.content))).toBe(true);
       expect(reference.content).toContain(reply.content);

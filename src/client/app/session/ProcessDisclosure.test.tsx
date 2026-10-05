@@ -1,0 +1,41 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it } from 'vitest';
+import ProcessDisclosure from './ProcessDisclosure';
+import type { ProcessEntry } from './timelinePresentation';
+afterEach(cleanup);
+const process: ProcessEntry = {
+  kind: 'process',
+  key: 'c1',
+  entries: [],
+  settled: false,
+  running: true,
+  attention: false
+};
+it('automatically folds at settlement, and respects subsequent manual expansion', () => {
+  const { rerender } = render(<ProcessDisclosure process={process}>进度说明</ProcessDisclosure>);
+  expect(screen.getByText('进度说明')).toBeTruthy();
+  const done = { ...process, settled: true, running: false, duration: '12 秒' };
+  rerender(<ProcessDisclosure process={done}>进度说明</ProcessDisclosure>);
+  expect(screen.queryByText('进度说明')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /用时 12 秒/ }));
+  expect(screen.getByText('进度说明')).toBeTruthy();
+  rerender(<ProcessDisclosure process={{ ...done, duration: '13 秒' }}>进度说明</ProcessDisclosure>);
+  expect(screen.getByText('进度说明')).toBeTruthy();
+});
+it('keeps the running header quiet; the live state belongs at the bottom of the turn', () => {
+  const { container } = render(<ProcessDisclosure process={process}>步骤</ProcessDisclosure>);
+  expect(screen.getByRole('button').textContent).toBe('处理过程');
+  expect(container.querySelector('.sess-spinner')).toBeNull();
+  expect(screen.getByText('步骤')).toBeTruthy();
+});
+it('reveals approval when it arrives even after a user has folded the process', () => {
+  const { rerender } = render(<ProcessDisclosure process={process}>批准操作</ProcessDisclosure>);
+  fireEvent.click(screen.getByRole('button'));
+  expect(screen.queryByText('批准操作')).toBeNull();
+  rerender(
+    <ProcessDisclosure process={{ ...process, attention: true }}>批准操作</ProcessDisclosure>
+  );
+  expect(screen.getByText('批准操作')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button'));
+  expect(screen.getByText('批准操作')).toBeTruthy();
+});

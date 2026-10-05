@@ -32,7 +32,8 @@ import {
 
 const TEST_DATABASE = resolve('.local/test-database.yaml');
 const configured = existsSync(TEST_DATABASE);
-const describeP21e = configured ? describe : describe.skip;
+const p21eMirrorPresent = existsSync(resolve('docs/verification/P21e-schema.sql'));
+const describeP21e = configured && p21eMirrorPresent ? describe : describe.skip;
 
 const FIXED_NOW = new Date('2026-01-01T00:00:00Z');
 const ACTOR: ConversionActor = { tenantId: 'tenant-1', userId: 'user-1' };

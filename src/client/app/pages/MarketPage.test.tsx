@@ -1,6 +1,6 @@
 import { App as AntdApp } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import MarketPage from './MarketPage';
@@ -20,10 +20,8 @@ const authMock = vi.hoisted(() => ({
 }));
 
 const sharedMock = vi.hoisted(() => ({
-  useAaasMineAgents: vi.fn(),
-  useAaasDiscoverAgents: vi.fn(),
+  useAaasAgents: vi.fn(),
   useLaunchAgent: vi.fn(),
-  useSetAgentFavorite: vi.fn(),
   useSelfSkills: vi.fn(),
   useSelfSkillRevision: vi.fn(),
   useSelfWorkflows: vi.fn(),
@@ -63,10 +61,8 @@ vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tlaic/shared/hooks')>();
   return {
     ...actual,
-    useAaasMineAgents: sharedMock.useAaasMineAgents,
-    useAaasDiscoverAgents: sharedMock.useAaasDiscoverAgents,
+    useAaasAgents: sharedMock.useAaasAgents,
     useLaunchAgent: sharedMock.useLaunchAgent,
-    useSetAgentFavorite: sharedMock.useSetAgentFavorite,
     useSelfSkills: sharedMock.useSelfSkills,
     useSelfSkillRevision: sharedMock.useSelfSkillRevision,
     useSelfWorkflows: sharedMock.useSelfWorkflows,
@@ -130,7 +126,6 @@ const baseAgent = agentView({
 
 describe('MarketPage', () => {
   const launchMutate = vi.fn<() => Promise<AgentLaunchResult>>();
-  const favoriteMutate = vi.fn();
 
   beforeEach(() => {
     const getComputedStyle = window.getComputedStyle.bind(window);
@@ -162,33 +157,13 @@ describe('MarketPage', () => {
       }
     );
 
-    const mineData = [baseAgent];
-    const discoverData = [tlClawAgent, customAgent];
-    sharedMock.useAaasMineAgents.mockImplementation((search?: string) => {
+    const agents = [baseAgent, tlClawAgent, customAgent];
+    sharedMock.useAaasAgents.mockImplementation((search?: string) => {
       const keyword = (search ?? '').trim().toLowerCase();
       const filtered =
         keyword.length === 0
-          ? mineData
-          : mineData.filter((agent) =>
-              [agent.name, agent.subtitle, agent.description, ...(agent.tags ?? [])]
-                .join(' ')
-                .toLowerCase()
-                .includes(keyword)
-            );
-      return {
-        data: filtered,
-        isLoading: false,
-        isFetching: false,
-        error: null,
-        refetch: vi.fn().mockResolvedValue({ data: filtered })
-      };
-    });
-    sharedMock.useAaasDiscoverAgents.mockImplementation((search?: string) => {
-      const keyword = (search ?? '').trim().toLowerCase();
-      const filtered =
-        keyword.length === 0
-          ? discoverData
-          : discoverData.filter((agent) =>
+          ? agents
+          : agents.filter((agent) =>
               [agent.name, agent.subtitle, agent.description, ...(agent.tags ?? [])]
                 .join(' ')
                 .toLowerCase()
@@ -219,11 +194,6 @@ describe('MarketPage', () => {
     });
     sharedMock.useLaunchAgent.mockReturnValue({
       mutateAsync: launchMutate,
-      isPending: false
-    });
-    favoriteMutate.mockResolvedValue({ id: 'ta-custom', favorite: true });
-    sharedMock.useSetAgentFavorite.mockReturnValue({
-      mutateAsync: favoriteMutate,
       isPending: false
     });
     sharedMock.useSelfSkills.mockReturnValue({
@@ -265,12 +235,24 @@ describe('MarketPage', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders a flat catalog with filters and the unified create entry', () => {
+  it('expands the desktop exploration design and switches catalogs', () => {
+    renderPage('/market?view=explore');
+    expect(screen.getByRole('heading', { name: '为你的工作，添一种能力' })).toBeTruthy();
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: '应用商店分类' })).getByRole('button', {
+        name: '插件'
+      })
+    );
+    expect(screen.getByLabelText('插件目录')).toBeTruthy();
+    expect(screen.getByTestId('location').textContent).toBe('/market/plugins');
+  });
+
+  it('keeps the agent directory as a full-width list with shared search and filters', () => {
     const { container } = renderPage();
 
-    expect(screen.queryByLabelText('搜索智能体')).toBeNull();
+    expect(screen.getByRole('searchbox', { name: '搜索智能体' })).toBeTruthy();
     expect(
-      container.querySelector('.aaas-page')?.classList.contains('app-page-container-scrollable')
+      container.querySelector('.aaas-page')?.classList.contains('workspace-market-shell')
     ).toBe(true);
     expect(screen.queryByText('我的')).toBeNull();
     expect(screen.queryByRole('heading', { name: '我创建的' })).toBeNull();
@@ -279,55 +261,75 @@ describe('MarketPage', () => {
     expect(screen.queryByRole('button', { name: '能力需求反馈' })).toBeNull();
     expect(screen.getByRole('button', { name: '创建' })).toBeTruthy();
     expect(screen.getByLabelText('智能体标签')).toBeTruthy();
+    expect(container.querySelector('.workspace-market-page .resource-content')).toBeTruthy();
     expect(screen.getByRole('option', { name: '全部' })).toBeTruthy();
     expect(screen.getByRole('option', { name: '热门' })).toBeTruthy();
     expect(screen.queryByRole('option', { name: '我的' })).toBeNull();
     expect(screen.getAllByText('BaseAgent').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Custom Worker').length).toBeGreaterThan(0);
     expect(screen.getAllByText('TL-Claw').length).toBeGreaterThan(0);
-    expect(screen.getByRole('tab', { name: '智能体' }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      '智能体',
-      '模型',
-      '插件',
-      '技能',
-      '工作流'
-    ]);
-    expect(screen.getByRole('tab', { name: '模型' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '技能' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '工作流' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '插件' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '智能体' }).getAttribute('aria-current')).toBe(
+      'page'
+    );
+  });
+
+  it('sorts agents and switches the shared catalog layout', () => {
+    const { container } = renderPage();
+    const grid = container.querySelector('.aaas-agent-grid');
+
+    expect(grid?.getAttribute('data-layout')).toBe('list');
+    fireEvent.change(screen.getByRole('combobox', { name: '智能体目录排序' }), {
+      target: { value: 'name' }
+    });
+    expect(
+      Array.from(grid?.querySelectorAll('.catalog-item__title') ?? []).map(
+        (item) => item.textContent
+      )
+    ).toEqual(['BaseAgent', 'Custom Worker', 'TL-Claw']);
+
+    fireEvent.click(screen.getByRole('button', { name: '网格' }));
+    expect(grid?.getAttribute('data-layout')).toBe('grid');
+    expect(screen.getByRole('button', { name: '网格' }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('opens the catalog that matches the market path', () => {
     const { container } = renderPage('/market/skills');
 
-    expect(screen.getByRole('tab', { name: '技能' }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.queryByText('技能目录')).toBeNull();
-    expect(screen.getByLabelText('技能目录')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '技能' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('radio', { name: '技能目录' })).toBeTruthy();
+    expect(screen.getByPlaceholderText('搜索技能名称或用途')).toBeTruthy();
     expect(container.querySelector('.core-module-catalog')).toBeNull();
     expect(container.querySelector('.panel')).toBeNull();
     expect(screen.queryByPlaceholderText('搜索名称、激活键或操作')).toBeNull();
     expect(screen.queryByText('我的')).toBeNull();
   });
 
-  it('opens the user plugin library', () => {
+  it('renders the plugin library at its own market path', () => {
     renderPage('/market/plugins');
 
-    expect(screen.getByRole('tab', { name: '插件' }).getAttribute('aria-selected')).toBe('true');
-    const library = screen.getByLabelText('插件目录');
-    expect(library.getAttribute('data-tenant-id')).toBe('tenant-a');
-    expect(library.getAttribute('data-mode')).toBe('library');
+    expect(screen.getByRole('button', { name: '插件' }).getAttribute('aria-current')).toBe('page');
+    expect(
+      within(screen.getByRole('navigation', { name: '应用商店分类' }))
+        .getAllByRole('button')
+        .map((tab) => tab.textContent)
+    ).toEqual(['探索能力', '插件', '技能', '智能体', '模型', '工作流']);
+    expect(screen.getByLabelText('插件目录')).toBeTruthy();
+    expect(screen.queryByText('BaseAgent')).toBeNull();
   });
 
-  it('renders the workflow catalog under the workflows tab', () => {
-    renderPage('/market/workflows');
+  it('shows workflow catalog in its market tab', () => {
+    const { container } = renderPage('/market/workflows');
 
-    expect(screen.getByRole('tab', { name: '工作流' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('button', { name: '工作流' }).getAttribute('aria-current')).toBe(
+      'page'
+    );
     expect(screen.getByLabelText('工作流目录')).toBeTruthy();
     expect(screen.getByText('报销审批流')).toBeTruthy();
     expect(screen.getByText('4 个节点')).toBeTruthy();
     expect(screen.getByText('已发布')).toBeTruthy();
+    expect(container.querySelector('.aaas-plugin-grid')?.getAttribute('data-layout')).toBe('list');
+    fireEvent.click(screen.getByRole('button', { name: '网格' }));
+    expect(container.querySelector('.aaas-plugin-grid')?.getAttribute('data-layout')).toBe('grid');
     expect(sharedMock.useSelfWorkflows).toHaveBeenCalledWith({ enabled: true });
   });
 
@@ -346,28 +348,17 @@ describe('MarketPage', () => {
   });
 
   it('switches marketplace catalogs through tabs', async () => {
-    renderPage();
+    renderPage('/market/plugins');
 
-    fireEvent.click(screen.getByRole('tab', { name: '模型' }));
-    const modelCatalog = await screen.findByLabelText('模型目录');
-    expect(modelCatalog.getAttribute('data-embedded')).toBe('true');
-    expect(screen.getByTestId('location').textContent).toBe('/market/models');
-
-    fireEvent.click(screen.getByRole('tab', { name: '技能' }));
-    expect(await screen.findByLabelText('技能目录')).toBeTruthy();
-    expect(screen.queryByText('技能目录')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '技能' }));
+    expect(await screen.findByRole('radio', { name: '技能目录' })).toBeTruthy();
+    expect(screen.getByPlaceholderText('搜索技能名称或用途')).toBeTruthy();
     expect(screen.queryByText('我的')).toBeNull();
     expect(screen.getByTestId('location').textContent).toBe('/market/skills');
 
-    fireEvent.click(screen.getByRole('tab', { name: '插件' }));
+    fireEvent.click(screen.getByRole('button', { name: '插件' }));
     expect(await screen.findByLabelText('插件目录')).toBeTruthy();
-    expect(screen.queryByText('插件目录')).toBeNull();
-    expect(screen.queryByText('技能目录')).toBeNull();
     expect(screen.getByTestId('location').textContent).toBe('/market/plugins');
-
-    fireEvent.click(screen.getByRole('tab', { name: '智能体' }));
-    expect(await screen.findByText('BaseAgent')).toBeTruthy();
-    expect(screen.getByTestId('location').textContent).toBe('/market/agents');
   });
 
   it('keeps enabled agents visible when plugin or department is unknown', () => {
@@ -386,11 +377,10 @@ describe('MarketPage', () => {
     expect(screen.queryByText('TL-Claw')).toBeNull();
   });
 
-  it('applies the marketplace search query to both agent lists', () => {
+  it('applies the marketplace search query to the agent list', () => {
     renderPage('/market/agents?keyword=Custom');
 
-    expect(sharedMock.useAaasMineAgents).toHaveBeenCalledWith('Custom', { enabled: true });
-    expect(sharedMock.useAaasDiscoverAgents).toHaveBeenCalledWith('Custom', { enabled: true });
+    expect(sharedMock.useAaasAgents).toHaveBeenCalledWith('Custom', { enabled: true });
     expect(screen.getAllByText('Custom Worker').length).toBeGreaterThan(0);
     expect(screen.queryByText('TL-Claw')).toBeNull();
     expect(screen.queryByText('BaseAgent')).toBeNull();
@@ -399,14 +389,7 @@ describe('MarketPage', () => {
 
   it('shows a guest empty state instead of a load failure when unsigned', () => {
     authMock.status = 'unauthenticated';
-    sharedMock.useAaasMineAgents.mockReturnValue({
-      data: undefined,
-      isLoading: false,
-      isFetching: false,
-      error: { message: 'not found', status: 404 },
-      refetch: vi.fn()
-    });
-    sharedMock.useAaasDiscoverAgents.mockReturnValue({
+    sharedMock.useAaasAgents.mockReturnValue({
       data: undefined,
       isLoading: false,
       isFetching: false,
@@ -421,8 +404,7 @@ describe('MarketPage', () => {
     expect(screen.getByText('登录后查看智能体')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '去登录' })).toBeNull();
     expect(screen.queryByRole('button', { name: '创建' })).toBeNull();
-    expect(sharedMock.useAaasMineAgents).toHaveBeenCalledWith('', { enabled: false });
-    expect(sharedMock.useAaasDiscoverAgents).toHaveBeenCalledWith('', { enabled: false });
+    expect(sharedMock.useAaasAgents).toHaveBeenCalledWith('', { enabled: false });
   });
 
   it('does not load skill or plugin catalogs while unsigned', () => {
@@ -431,40 +413,25 @@ describe('MarketPage', () => {
 
     expect(screen.getByText('登录后查看技能')).toBeTruthy();
     expect(sharedMock.useSelfSkills).toHaveBeenCalledWith({ enabled: false });
-
+    expect(screen.queryByText('登录后查看并组合当前租户开放的插件')).toBeNull();
     cleanup();
     renderPage('/market/plugins');
-
     expect(screen.getByText('登录后查看并组合当前租户开放的插件')).toBeTruthy();
   });
 
-  it('offers per-section create actions from the unified create menu', async () => {
-    renderPage();
+  it('keeps the original market create actions', async () => {
+    renderPage('/market/skills');
 
     fireEvent.click(screen.getByRole('button', { name: '创建' }));
 
-    expect(await screen.findByRole('menuitem', { name: '新建智能体' })).toBeTruthy();
+    expect(await screen.findByRole('menuitem', { name: '导入开源技能' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: '新建智能体' })).toBeTruthy();
     expect(screen.getByRole('menuitem', { name: '新建模型' })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: '导入开源技能' })).toBeTruthy();
     expect(screen.getByRole('menuitem', { name: '新建工作流' })).toBeTruthy();
   });
 
-  it('keeps intelligent-agent creation inside the marketplace authoring route', async () => {
-    renderPage();
-
-    fireEvent.click(screen.getByRole('button', { name: '创建' }));
-    const agentItem = await screen.findByRole('menuitem', { name: '新建智能体' });
-    expect(agentItem.querySelector('a')).toBeNull();
-    fireEvent.click(agentItem);
-
-    expect(screen.getByTestId('location').textContent).toBe('/market/agent');
-  });
-
   it('opens workflow creation as a modal with name, description and tags', async () => {
-    renderPage();
-
-    fireEvent.click(screen.getByRole('button', { name: '创建' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: '新建工作流' }));
+    renderPage('/market/workflows?create=workflow');
 
     const dialog = await screen.findByRole('dialog', { name: '新建工作流' });
     expect(within(dialog).getByLabelText('名称')).toBeTruthy();
@@ -485,7 +452,7 @@ describe('MarketPage', () => {
     expect(actions).toBeTruthy();
     expect(
       [...(actions?.querySelectorAll('button') ?? [])].map((button) => button.textContent)
-    ).toEqual(['编辑', '立即体验']);
+    ).toEqual(['编辑']);
     fireEvent.click(within(card).getByRole('button', { name: '编辑' }));
 
     expect(screen.getByTestId('location').textContent).toBe('/market/agent?id=authoring-agent-1');
@@ -502,63 +469,24 @@ describe('MarketPage', () => {
     expect(await screen.findByLabelText('导入开源技能抽屉')).toBeTruthy();
   });
 
-  it('jumps to the personal model access page when creating a model', () => {
-    renderPage();
-
-    fireEvent.click(screen.getByRole('button', { name: '创建' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: '新建模型' }));
-
-    expect(screen.getByTestId('location').textContent).toBe('/profile/model-access');
-  });
-
-  it('limits authoring actions to the member permissions', async () => {
+  it('does not show skill import to members without permission', () => {
     authMock.roles = ['member'];
-    renderPage();
-
+    renderPage('/market/skills');
     fireEvent.click(screen.getByRole('button', { name: '创建' }));
-
-    expect(await screen.findByRole('menuitem', { name: '新建模型' })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: '新建工作流' })).toBeTruthy();
-    expect(screen.queryByRole('menuitem', { name: '新建智能体' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: '导入开源技能' })).toBeNull();
-    expect(screen.queryByRole('menuitem', { name: '安装插件' })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: '新建模型' })).toBeTruthy();
   });
 
-  it('keeps only permission-backed actions in the create menu', async () => {
+  it('keeps model creation available when no skill import permission exists', () => {
     authMock.permissions = [];
     authMock.roles = ['member'];
-    renderPage();
-
+    renderPage('/market/skills');
     fireEvent.click(screen.getByRole('button', { name: '创建' }));
-
-    expect(await screen.findByRole('menuitem', { name: '新建模型' })).toBeTruthy();
-    expect(screen.queryByRole('menuitem', { name: '新建智能体' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: '导入开源技能' })).toBeNull();
-    expect(screen.queryByRole('menuitem', { name: '新建工作流' })).toBeNull();
-    expect(screen.queryByRole('menuitem', { name: '对话创建工作流' })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: '新建模型' })).toBeTruthy();
   });
 
-  it('toggles favorite through the agent-center favorite API', async () => {
-    launchMutate.mockClear();
-    renderPage();
-
-    const card = screen
-      .getAllByText('Custom Worker')
-      .map((element) => element.closest('.aaas-agent-card'))
-      .find((element): element is HTMLElement => element instanceof HTMLElement);
-    if (!card) throw new Error('Custom Worker card not found');
-    fireEvent.click(within(card).getByRole('button', { name: '收藏智能体' }));
-
-    await waitFor(() =>
-      expect(favoriteMutate).toHaveBeenCalledWith({
-        id: 'ta-custom',
-        body: { favorite: true }
-      })
-    );
-    expect(launchMutate).not.toHaveBeenCalled();
-  });
-
-  it('enters the launch transition immediately when the agent card body is clicked', () => {
+  it('opens collaboration with the selected agent when the card is clicked', () => {
     renderPage();
 
     const card = screen
@@ -568,30 +496,24 @@ describe('MarketPage', () => {
     if (!card) throw new Error('Custom Worker card not found');
     fireEvent.click(card);
 
-    expect(screen.getByTestId('location').textContent).toBe('/market/agents/launch?id=ta-custom');
+    expect(screen.getByTestId('location').textContent).toBe('/session');
+    expect(screen.getByTestId('location-state').textContent).toContain('mentionAgent');
     expect(screen.getByTestId('location-state').textContent).toContain('Custom Worker');
     expect(launchMutate).not.toHaveBeenCalled();
   });
 
-  it('shows filled heart when agent is already favorited', () => {
-    sharedMock.useAaasDiscoverAgents.mockImplementation(() => ({
-      data: [{ ...customAgent, favorite: true }],
-      isLoading: false,
-      isFetching: false,
-      error: null,
-      refetch: vi.fn()
-    }));
+  it('shows only agent actions on the catalog card', () => {
     renderPage();
-
     const card = screen
       .getAllByText('Custom Worker')
       .map((element) => element.closest('.aaas-agent-card'))
       .find((element): element is HTMLElement => element instanceof HTMLElement);
     if (!card) throw new Error('Custom Worker card not found');
-    expect(within(card).queryByText('收藏')).toBeNull();
-    expect(within(card).getByRole('button', { name: '取消收藏' })).toBeTruthy();
+    expect(within(card).queryByRole('button', { name: /收藏/ })).toBeNull();
+    expect(within(card).queryByRole('button', { name: '立即体验' })).toBeNull();
+    expect(card.getAttribute('role')).toBe('link');
+    expect(card.getAttribute('aria-label')).toBe('在写作中使用 Custom Worker');
   });
-
   it('renders real usage counts on agent cards', () => {
     renderPage();
 
@@ -606,9 +528,9 @@ describe('MarketPage', () => {
       .map((element) => element.closest('.aaas-agent-card'))
       .find((element): element is HTMLElement => element instanceof HTMLElement);
     if (!card) throw new Error('BaseAgent card not found');
-    fireEvent.click(within(card).getByRole('button', { name: '立即体验' }));
+    fireEvent.click(card);
 
-    expect(screen.getByTestId('location').textContent).toBe('/');
+    expect(screen.getByTestId('location').textContent).toBe('/session');
     expect(screen.getByTestId('location-state').textContent).toContain('mentionAgent');
     expect(screen.getByTestId('location-state').textContent).toContain('8739e4ffd940');
     expect(screen.getByTestId('location-state').textContent).toContain('BaseAgent');
@@ -648,6 +570,13 @@ describe('MarketPage', () => {
     expect(container.querySelectorAll('.aaas-plugin-card')).toHaveLength(1);
     expect(screen.getByText('周报摘要技能')).toBeTruthy();
     expect(screen.queryByText('多语翻译技能')).toBeNull();
+
+    fireEvent.click(within(filter).getByRole('option', { name: '全部' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索技能' }), {
+      target: { value: '多语' }
+    });
+    expect(screen.getByText('多语翻译技能')).toBeTruthy();
+    expect(screen.queryByText('周报摘要技能')).toBeNull();
   });
 
   it('filters workflows by node labels and renders compact card tags', () => {
@@ -695,6 +624,13 @@ describe('MarketPage', () => {
     expect(container.querySelectorAll('.aaas-plugin-card')).toHaveLength(1);
     expect(screen.getByText('人工审批工作流')).toBeTruthy();
     expect(screen.queryByText('内容生成工作流')).toBeNull();
+
+    fireEvent.click(within(filter).getByRole('option', { name: '全部' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索工作流' }), {
+      target: { value: '内容生成' }
+    });
+    expect(screen.getByText('内容生成工作流')).toBeTruthy();
+    expect(screen.queryByText('人工审批工作流')).toBeNull();
   });
 });
 
@@ -763,7 +699,6 @@ function agentView(overrides: Partial<AaasAgentView>): AaasAgentView {
     tags: ['办公'],
     listTags: [],
     usageCount: 12,
-    favorite: false,
     launchMode: 'internal_route',
     launchRoute: '/agent-runtime',
     launchQuery: {},

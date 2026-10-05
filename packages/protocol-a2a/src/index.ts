@@ -55,7 +55,7 @@ export type {
 export { InMemoryA2AProtocolStore } from './store.js';
 export type { A2AProtocolStore } from './store.js';
 
-export type { A2AInboundConfig, A2AInboundDeps } from './server.js';
+export type { A2AInboundConfig, A2AInboundDeps, A2ASessionProjection } from './server.js';
 export {
   A2AInboundService,
   A2A_PRINCIPAL_STATE_KEY,

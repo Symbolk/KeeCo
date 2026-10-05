@@ -1,0 +1,682 @@
+/**
+ * US06 context snapshots: what one Run's model request is ALLOWED to see and
+ * actually PAID for, derived from authorized Product Session facts (contract
+ * §6/§7.2). Inputs come from the admission ledger with their adoption
+ * evidence; agent turns come from COMMITTED items whose text is read from
+ * the run ledger (events record outputLength, never the payload — the ledger
+ * stays the only execution authority). Per-section budgets make the cost
+ * accounting explicit, and compression RECORDS summaries instead of deleting
+ * facts: a compacted range is substituted inside the snapshot only, while the
+ * event log and items stay complete for replay and audit.
+ */
+
+import { createHash } from 'node:crypto';
+import { effectiveRole, SessionError } from './domain.js';
+import {
+  inheritAudience,
+  contentVisible,
+  contentSourceInputSeq,
+  readingPositionOf,
+  type ReadingPosition
+} from './policy.js';
+import type { SessionItemView } from '@keeco/contracts';
+import type { SessionStore, SessionTenantScope } from './ports.js';
+import type { SessionAdmissionStore, SessionInputRecord } from './admission.js';
+import { SessionItemProjection, type SessionProjectionStore } from './projection.js';
+
+/** Read-only run text from the execution ledger (no second authority). */
+export interface ContextRunPort {
+  getRun(tenantId: string, runId: string): Promise<{ runId: string; output: string | null } | null>;
+  /** Exact committed model reply, never the final output of another call. */
+  getMessage?(
+    tenantId: string,
+    sessionId: string,
+    runId: string,
+    callId: string
+  ): Promise<string | null>;
+  /** Tool result read from the existing owner; preview/model records excluded. */
+  getCall?(
+    tenantId: string,
+    sessionId: string,
+    runId: string,
+    callId: string
+  ): Promise<unknown | null>;
+}
+
+export type ContextSectionRole = 'input' | 'agent' | 'summary' | 'notice';
+
+export interface ContextSection {
+  readonly role: ContextSectionRole;
+  readonly sourceItemId: string | null;
+  readonly inputId: string | null;
+  readonly runId: string | null;
+  /** The ledger request/step that adopted this input, when one was recorded. */
+  readonly adoptedByRequest: string | null;
+  readonly text: string;
+  /** Session event seq the section derives from (0 for ledger-derived text). */
+  readonly seq: number;
+}
+
+export interface ContextBudgets {
+  /** Characters of input history to keep (oldest dropped first). */
+  readonly inputChars: number;
+  /** Characters of committed agent turns to keep (newest first). */
+  readonly agentChars: number;
+  /** Notice items included verbatim (latest first). */
+  readonly noticeCount: number;
+}
+
+export const DEFAULT_CONTEXT_BUDGETS: ContextBudgets = {
+  inputChars: 60_000,
+  agentChars: 60_000,
+  noticeCount: 20
+};
+
+export interface ContextAccounting {
+  readonly inherited?: {
+    readonly included: number;
+    readonly droppedByBudget: number;
+    readonly characters: number;
+  };
+  readonly inputs: { readonly included: number; readonly droppedByBudget: number };
+  readonly agent: { readonly included: number; readonly droppedByBudget: number };
+  readonly notices: number;
+  readonly summaries: number;
+  /** Input seqs whose facts a summary now stands in for inside this snapshot. */
+  readonly compactedThroughSeq: number;
+}
+
+export interface ContextSnapshot {
+  readonly sections: readonly ContextSection[];
+  readonly digest: string;
+  readonly accounting: ContextAccounting;
+}
+
+export interface BuildContextOptions {
+  readonly position?: ReadingPosition;
+  /** Exclude the current prompt and any inputs accepted after it. */
+  readonly beforeInputSeq?: number;
+  /** History visibility of the requesting reader (default: full). */
+  readonly historyFromInputSeq?: number;
+  readonly budgets?: Partial<ContextBudgets>;
+  /**
+   * Record the snapshot as a durable `context.snapshot` fact for one run.
+   * Idempotent by source event id, so re-deriving a run's context appends
+   * nothing new.
+   */
+  readonly record?: { readonly runId: string };
+}
+
+export interface CompactContextInput {
+  /** The summary stands in for everything at or below this event seq. */
+  readonly throughSeq: number;
+  readonly summaryText: string;
+  readonly actor: { type: 'human' | 'agent' | 'service'; id: string };
+  readonly now: Date;
+}
+
+const INCLUDED_INPUT_STATUSES = new Set([
+  'accepted',
+  'queued',
+  'attached',
+  'runtime_received',
+  'applied',
+  'processed'
+]);
+
+const textOf = (content: unknown): string => {
+  if (typeof content === 'string') return content;
+  if (content !== null && typeof content === 'object') {
+    const record = content as { text?: unknown };
+    if (typeof record.text === 'string') return record.text;
+  }
+  return '';
+};
+
+const canonical = (value: unknown): string => {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+};
+
+const CONTEXT_ACTOR = { type: 'service' as const, id: 'context-builder' };
+
+export class SessionContextService {
+  private readonly store: SessionStore & SessionProjectionStore;
+  private readonly admission: SessionAdmissionStore;
+  private readonly runs: ContextRunPort;
+
+  constructor(deps: {
+    store: SessionStore & SessionProjectionStore;
+    admission: SessionAdmissionStore;
+    runs: ContextRunPort;
+  }) {
+    this.store = deps.store;
+    this.admission = deps.admission;
+    this.runs = deps.runs;
+  }
+
+  /**
+   * Derive one snapshot from authorized facts. Sections are ordered input →
+   * agent turn → later inputs (conversation order by seq); summaries
+   * substitute the ranges they cover WITHOUT deleting anything durable.
+   */
+  async buildSnapshot(
+    scope: SessionTenantScope,
+    sessionId: string,
+    options: BuildContextOptions = {}
+  ): Promise<ContextSnapshot> {
+    const budgets: ContextBudgets = { ...DEFAULT_CONTEXT_BUDGETS, ...options.budgets };
+    const historyFrom = options.historyFromInputSeq ?? 0;
+    const inputs: SessionInputRecord[] = [];
+    const allItems: SessionItemView[] = [];
+    let afterInput = 0;
+    for (;;) {
+      const page = await this.admission.listInputs(scope, sessionId, {
+        afterSeq: afterInput,
+        limit: 1000
+      });
+      inputs.push(...page);
+      if (page.length < 1000) break;
+      afterInput = page[page.length - 1]!.inputSeq;
+    }
+    // -1 is the store's from-the-start sentinel (both twins filter
+    // through_seq > afterSeq): starting at 0 would drop an item folded from
+    // event seq 0 — a bare-fixture session's first item.
+    let afterItem = -1;
+    for (;;) {
+      const page = await this.store.listItems(scope, sessionId, {
+        afterSeq: afterItem,
+        limit: 1000
+      });
+      allItems.push(...page);
+      if (page.length < 1000) break;
+      afterItem = this.throughOf(page[page.length - 1]!);
+    }
+    const position = options.position ?? {
+      audience: 'members' as const,
+      historyFromInputSeq: historyFrom
+    };
+    const items = allItems.filter((item) => {
+      const sourceInputSeq = contentSourceInputSeq(item.payload);
+      return (
+        contentVisible(position, item.audience, sourceInputSeq) &&
+        (options.beforeInputSeq === undefined ||
+          sourceInputSeq === null ||
+          sourceInputSeq < options.beforeInputSeq)
+      );
+    });
+    const historicalTime = (item: SessionItemView): string | null => {
+      const payload = this.payloadOf(item);
+      return payload.historical === true && typeof payload.historicalAt === 'string'
+        ? payload.historicalAt
+        : null;
+    };
+    const conversationOrder = (a: SessionItemView, b: SessionItemView): number => {
+      const aTime = historicalTime(a),
+        bTime = historicalTime(b);
+      if (aTime && bTime)
+        return aTime.localeCompare(bTime) || this.seqOfItem(a) - this.seqOfItem(b);
+      if (aTime || bTime) return aTime ? -1 : 1;
+      const startA = this.payloadOf(a).timelineAt,
+        startB = this.payloadOf(b).timelineAt;
+      return (
+        (typeof startA === 'string' && typeof startB === 'string'
+          ? startA.localeCompare(startB)
+          : 0) || this.seqOfItem(a) - this.seqOfItem(b)
+      );
+    };
+    // Summaries first: the newest compaction bounds what raw history the
+    // snapshot still spells out. Older facts remain in the log untouched.
+    const compactions = items
+      .filter((item) => this.payloadOf(item).compacted === true)
+      .filter(
+        (item) =>
+          options.beforeInputSeq === undefined ||
+          typeof this.payloadOf(item).createdAtInputSeq !== 'number' ||
+          Number(this.payloadOf(item).createdAtInputSeq) < options.beforeInputSeq
+      )
+      .sort((a, b) => this.throughOf(b) - this.throughOf(a));
+    const activeSummary = compactions[0];
+    const compactedThroughSeq = activeSummary
+      ? Number(this.payloadOf(activeSummary).throughSeq)
+      : -1;
+
+    const summarySections: ContextSection[] = activeSummary
+      ? [
+          {
+            role: 'summary' as const,
+            sourceItemId: activeSummary.itemId,
+            inputId: null,
+            runId: null,
+            adoptedByRequest: null,
+            text: String(this.payloadOf(activeSummary).summary ?? ''),
+            seq: compactedThroughSeq
+          }
+        ]
+      : [];
+
+    // Event-seq position of every item — the ordering key that puts inputs and
+    // agent turns in true conversation order (inputSeq is an admission
+    // counter, NOT an event seq; compaction bounds are event seqs).
+    const itemSeq = new Map<string, number>();
+    for (const item of items) itemSeq.set(item.itemId, this.seqOfItem(item));
+
+    // Inputs: conversation order, grant-filtered, budget keeps the NEWEST
+    // (oldest dropped first — recent questions outrank old ones). Steers enter
+    // only when a run demonstrably adopted them — claim evidence, not intent.
+    const visibleInputs = inputs.filter(
+      (input) =>
+        input.inputSeq >= position.historyFromInputSeq &&
+        (options.beforeInputSeq === undefined ||
+          (input.inputSeq < options.beforeInputSeq &&
+            ['runtime_received', 'applied', 'processed'].includes(input.status))) &&
+        INCLUDED_INPUT_STATUSES.has(input.status) &&
+        (input.kind === 'advance' ||
+          input.kind === 'queue' ||
+          (input.kind === 'steer' &&
+            (input.claim as { adoptedByRun?: unknown } | null)?.adoptedByRun != null))
+    );
+    const eligibleInputs = visibleInputs
+      .map((input) => ({ input, seq: itemSeq.get(`input:${input.id}`) ?? 0 }))
+      .filter((entry) => entry.seq > compactedThroughSeq)
+      .sort((a, b) => a.seq - b.seq);
+    const keptEntries: { input: SessionInputRecord; seq: number }[] = [];
+    let inputChars = 0;
+    for (let index = eligibleInputs.length - 1; index >= 0; index--) {
+      const entry = eligibleInputs[index];
+      if (entry === undefined) continue;
+      const cost = textOf(entry.input.content).length;
+      if (keptEntries.length > 0 && inputChars + cost > budgets.inputChars) continue;
+      keptEntries.push(entry);
+      inputChars += cost;
+    }
+    keptEntries.reverse();
+    const inputSections: ContextSection[] = keptEntries.map(({ input, seq }) => {
+      const claim = input.claim as { requestRef?: string } | null;
+      return {
+        role: 'input' as const,
+        sourceItemId: `input:${input.id}`,
+        inputId: input.id,
+        runId: input.targetRunId,
+        adoptedByRequest: claim?.requestRef ?? null,
+        text: textOf(input.content),
+        seq
+      };
+    });
+    // Imported records are immutable facts, never revived queued inputs.
+    // They still supply real conversation context to authorized readers.
+    const historicalInputs = items
+      .filter(
+        (item) =>
+          item.kind === 'user_message' &&
+          historicalTime(item) &&
+          this.seqOfItem(item) > compactedThroughSeq
+      )
+      .sort(conversationOrder);
+    let historicalInputsDropped = 0;
+    for (let index = historicalInputs.length - 1; index >= 0; index--) {
+      const item = historicalInputs[index]!;
+      const payload = this.payloadOf(item);
+      const text = typeof payload.text === 'string' ? payload.text : '';
+      if (!text) continue;
+      if (inputChars + text.length > budgets.inputChars) {
+        historicalInputsDropped += 1;
+        continue;
+      }
+      inputSections.unshift({
+        role: 'input',
+        sourceItemId: item.itemId,
+        inputId: null,
+        runId: null,
+        adoptedByRequest: null,
+        text,
+        seq: this.seqOfItem(item)
+      });
+      inputChars += text.length;
+    }
+
+    // Agent turns: committed items only, text from the ledger, budget
+    // keeps the NEWEST turns (old conclusions compact away first).
+    const agentRunHasMessages = new Set(
+      items
+        .filter(
+          (item) => item.kind === 'agent_message' && typeof this.payloadOf(item).callId === 'string'
+        )
+        .map((item) => String(this.payloadOf(item).runId))
+    );
+    const agentItems = items
+      .filter((item) => item.kind === 'agent_message')
+      .filter((item) => this.payloadOf(item).interrupted !== true)
+      .filter((item) => {
+        const payload = this.payloadOf(item);
+        return (
+          typeof payload.callId === 'string' || !agentRunHasMessages.has(String(payload.runId))
+        );
+      })
+      .filter((item) => this.seqOfItem(item) > compactedThroughSeq)
+      .sort(conversationOrder);
+    const agentSections: ContextSection[] = [];
+    let agentDropped = 0;
+    let agentChars = 0;
+    for (let index = agentItems.length - 1; index >= 0; index--) {
+      const item = agentItems[index];
+      if (item === undefined) continue;
+      const runId =
+        typeof this.payloadOf(item).runId === 'string'
+          ? (this.payloadOf(item).runId as string)
+          : null;
+      const payload = this.payloadOf(item);
+      const run =
+        runId !== null && typeof payload.callId !== 'string'
+          ? await this.runs.getRun(scope.tenantId, runId)
+          : null;
+      const text =
+        typeof payload.callId === 'string' && runId !== null
+          ? ((await this.runs.getMessage?.(scope.tenantId, sessionId, runId, payload.callId)) ?? '')
+          : historicalTime(item) && typeof payload.text === 'string'
+            ? payload.text
+            : (run?.output ?? '');
+      if (!text) continue;
+      if (agentSections.length > 0 && agentChars + text.length > budgets.agentChars) {
+        agentDropped += 1;
+        continue;
+      }
+      agentSections.unshift({
+        role: 'agent' as const,
+        sourceItemId: item.itemId,
+        inputId: null,
+        runId,
+        adoptedByRequest: null,
+        text,
+        seq: this.seqOfItem(item)
+      });
+      agentChars += text.length;
+    }
+
+    // Notices: latest first, bounded count, summaries excluded (they are
+    // already first-class sections above).
+    const noticeItems = items
+      .filter((item) => item.kind === 'notice' && this.payloadOf(item).compacted !== true)
+      .sort((a, b) => this.throughOf(b) - this.throughOf(a))
+      .slice(0, budgets.noticeCount);
+    const noticeSections: ContextSection[] = noticeItems.map((item) => ({
+      role: 'notice' as const,
+      sourceItemId: item.itemId,
+      inputId: null,
+      runId: null,
+      adoptedByRequest: null,
+      text: canonical(this.payloadOf(item)).slice(0, 2000),
+      seq: this.throughOf(item)
+    }));
+    // A question yields its Run. The next Run still needs the completed tool
+    // evidence from before that question, rather than starting from messages
+    // alone. These bounded excerpts remain explicitly trace data, not new
+    // instructions or new execution grants.
+    const callItems =
+      budgets.noticeCount > 0
+        ? items
+            .filter(
+              (item) =>
+                item.kind === 'call' &&
+                !item.parentItemId &&
+                this.payloadOf(item).kind !== 'model' &&
+                // Plans and result paging belong to the run that wrote them;
+                // replaying an old plan makes the next request continue it.
+                !String(this.payloadOf(item).tool).startsWith('agent.') &&
+                this.seqOfItem(item) > compactedThroughSeq
+            )
+            .sort(conversationOrder)
+            .slice(-budgets.noticeCount)
+        : [];
+    for (const item of callItems) {
+      const payload = this.payloadOf(item);
+      if (typeof payload.runId !== 'string' || typeof payload.callId !== 'string') continue;
+      const trace = await this.runs.getCall?.(
+        scope.tenantId,
+        sessionId,
+        payload.runId,
+        payload.callId
+      );
+      if (trace == null) continue;
+      const text = canonical(trace);
+      // Preserve the actual saved file locator and filename together even
+      // when a large inspect body exhausts the bounded trace excerpt. This
+      // is tool receipt data, never an assistant claim or an access grant.
+      const facts = trace as { tool?: unknown; outcome?: unknown; result?: unknown };
+      const result =
+        facts && typeof facts.result === 'object' && facts.result !== null
+          ? (facts.result as Record<string, unknown>)
+          : null;
+      const documentReference =
+        facts?.outcome === 'succeeded' &&
+        ['session.office', 'plugin.keeco-office'].includes(String(facts.tool)) &&
+        typeof result?.documentId === 'string' &&
+        result.documentId.length <= 256 &&
+        typeof result?.sourceName === 'string' &&
+        result.sourceName.length <= 255
+          ? {
+              documentId: result.documentId,
+              sourceName: result.sourceName,
+              ...(typeof result.format === 'string' && result.format.length <= 16
+                ? { format: result.format }
+                : {}),
+              ...(typeof result.version === 'number' && Number.isFinite(result.version)
+                ? { version: result.version }
+                : {}),
+              ...(typeof result.digest === 'string' && result.digest.length <= 128
+                ? { digest: result.digest }
+                : {})
+            }
+          : undefined;
+      const excerptBudget = Math.max(
+        0,
+        1800 - (documentReference ? canonical(documentReference).length : 0)
+      );
+      noticeSections.push({
+        role: 'notice',
+        sourceItemId: item.itemId,
+        inputId: null,
+        runId: payload.runId,
+        adoptedByRequest: null,
+        seq: this.seqOfItem(item),
+        text: canonical({
+          traceReference: item.itemId,
+          ...(documentReference ? { documentReference } : {}),
+          trace: text.slice(0, excerptBudget),
+          truncated: text.length > excerptBudget
+        })
+      });
+    }
+    noticeSections.sort((a, b) => a.seq - b.seq);
+    if (noticeSections.length > budgets.noticeCount)
+      noticeSections.splice(0, noticeSections.length - Math.max(0, budgets.noticeCount));
+
+    // A fork owns an explicit snapshot at its origin (event 0 / input floor
+    // 1). Restricted later members never inherit it; compaction substitutes
+    // it just like any other old fact. Keep newest whole sections in budget.
+    const inherited =
+      compactedThroughSeq < 0 && contentVisible(position, 'members', 1)
+        ? ((await this.store.getSession(scope, sessionId))?.forkOrigin?.context ?? [])
+        : [];
+    const inheritedSections: ContextSection[] = [];
+    let inheritedChars = 0;
+    for (let index = inherited.length - 1; index >= 0; index--) {
+      const section = inherited[index]!;
+      if (inheritedChars + section.text.length > budgets.inputChars) continue;
+      inheritedSections.unshift({
+        ...section,
+        sourceItemId: null,
+        runId: null,
+        adoptedByRequest: null,
+        seq: 0
+      });
+      inheritedChars += section.text.length;
+    }
+    const itemById = new Map(items.map((item) => [item.itemId, item]));
+    const sections = [
+      ...inheritedSections,
+      ...summarySections,
+      ...inputSections,
+      ...agentSections,
+      ...noticeSections
+    ].sort((a, b) => {
+      const aItem = a.sourceItemId ? itemById.get(a.sourceItemId) : undefined;
+      const bItem = b.sourceItemId ? itemById.get(b.sourceItemId) : undefined;
+      const aTime = aItem ? historicalTime(aItem) : null;
+      const bTime = bItem ? historicalTime(bItem) : null;
+      const aRank = a.sourceItemId === null || a.role === 'summary' ? 0 : aTime ? 1 : 2;
+      const bRank = b.sourceItemId === null || b.role === 'summary' ? 0 : bTime ? 1 : 2;
+      if (aRank !== bRank) return aRank - bRank;
+      if (aTime && bTime) return aTime.localeCompare(bTime) || a.seq - b.seq;
+      return aItem && bItem ? conversationOrder(aItem, bItem) : a.seq - b.seq;
+    });
+    const snapshot: ContextSnapshot = {
+      sections,
+      digest: createHash('sha256').update(canonical(sections)).digest('hex'),
+      accounting: {
+        inherited: {
+          included: inheritedSections.length,
+          droppedByBudget: inherited.length - inheritedSections.length,
+          characters: inheritedChars
+        },
+        inputs: {
+          included: inputSections.length,
+          droppedByBudget: eligibleInputs.length - keptEntries.length + historicalInputsDropped
+        },
+        agent: {
+          included: agentSections.length,
+          droppedByBudget: agentDropped
+        },
+        notices: noticeSections.length,
+        summaries: summarySections.length,
+        compactedThroughSeq
+      }
+    };
+    if (options.record !== undefined) {
+      await this.store.appendEvents(scope, sessionId, [
+        {
+          eventId: `context:${options.record.runId}:snapshot`,
+          type: 'context.snapshot',
+          source: {
+            kind: 'session',
+            id: sessionId,
+            eventId: `context:${options.record.runId}:snapshot`
+          },
+          actor: CONTEXT_ACTOR,
+          cause: { runId: options.record.runId },
+          payload: {
+            runId: options.record.runId,
+            digest: snapshot.digest,
+            accounting: snapshot.accounting
+          },
+          occurredAt: new Date()
+        }
+      ]);
+    }
+    return snapshot;
+  }
+
+  /**
+   * Record a compaction: the summary becomes a durable fact (event + notice
+   * item via the item projection) covering everything through `throughSeq`.
+   * Nothing is deleted — the log, the items and every grant keep working;
+   * only future snapshots substitute the summary for the covered range.
+   */
+  async compact(
+    scope: SessionTenantScope,
+    sessionId: string,
+    input: CompactContextInput
+  ): Promise<{ eventId: string }> {
+    const session = await this.store.getSession(scope, sessionId);
+    const members = await this.store.listMemberships(scope, sessionId);
+    if (!session || session.lifecycle !== 'open')
+      throw new SessionError('session_not_writable', '会话不可写入。');
+    if (
+      input.actor.type !== 'human' ||
+      effectiveRole(members, input.actor.type, input.actor.id) !== 'owner'
+    )
+      throw new SessionError('permission_denied', '只有会话所有者可以确认会话摘要。');
+    if (
+      (readingPositionOf(session, members, input.actor.type, input.actor.id)?.historyFromInputSeq ??
+        1) > 1
+    )
+      throw new SessionError('permission_denied', '保存完整会话摘要需要完整历史访问权限。');
+    const summaryText = input.summaryText.trim();
+    if (!summaryText || summaryText.length > 20_000)
+      throw new SessionError('invalid_request', '摘要不能为空且不能超过 20000 字符。');
+    const head = await this.store.eventHead(scope, sessionId);
+    if (
+      !Number.isSafeInteger(input.throughSeq) ||
+      input.throughSeq < 0 ||
+      input.throughSeq > head
+    ) {
+      throw new Error('context compaction throughSeq is outside the event log');
+    }
+    // Compression inherits the strictest covered source audience. Otherwise
+    // an owner's private facts could become shared model context via a summary.
+    const audiences: Array<'members' | 'editors' | 'owner'> = [];
+    let after = -1;
+    for (;;) {
+      const page = await this.store.listEvents(scope, sessionId, { afterSeq: after, limit: 500 });
+      for (const event of page.events) {
+        if (event.seq > input.throughSeq) break;
+        audiences.push(event.audience ?? 'members');
+      }
+      if (!page.events.length || page.lastSeq >= input.throughSeq || page.events.length < 500)
+        break;
+      after = page.lastSeq;
+    }
+    const audience = inheritAudience(audiences);
+    const digest = createHash('sha256').update(summaryText).digest('hex').slice(0, 16);
+    const eventId = `context:compaction:${input.throughSeq}:${digest}`;
+    await this.store.appendEvents(scope, sessionId, [
+      {
+        eventId,
+        type: 'context.compacted',
+        audience,
+        source: { kind: 'session', id: sessionId, eventId },
+        actor: input.actor,
+        itemId: `compaction:${input.throughSeq}`,
+        payload: {
+          summary: summaryText,
+          throughSeq: input.throughSeq,
+          compacted: true,
+          sourceInputSeq: 1,
+          createdAtInputSeq: Math.max(1, session.nextInputSeq - 1)
+        },
+        occurredAt: input.now
+      }
+    ]);
+    // Confirmation is complete only when the next submission can read the
+    // summary, even if the background scheduler has not run yet.
+    await new SessionItemProjection({ store: this.store }).advance(scope, sessionId);
+    return { eventId };
+  }
+
+  // ---- small accessors keeping the record shapes out of the algorithm ----
+
+  private payloadOf(item: SessionItemView): Record<string, unknown> {
+    const payload = item.payload;
+    return payload !== null && typeof payload === 'object'
+      ? (payload as Record<string, unknown>)
+      : {};
+  }
+
+  /** The event seq an item was last folded through (its ordering key). */
+  private throughOf(item: SessionItemView): number {
+    const cursor = item.throughCursor;
+    const seq = Number.parseInt(cursor, 10);
+    return Number.isFinite(seq) ? seq : 0;
+  }
+
+  private seqOfItem(item: SessionItemView): number {
+    const first = Number(this.payloadOf(item).firstSeq);
+    return Number.isFinite(first) ? first : this.throughOf(item);
+  }
+}

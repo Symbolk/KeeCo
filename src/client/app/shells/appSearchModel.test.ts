@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  appAgentSearchHref,
   appPluginSearchHref,
   appCollaborationSearchHref,
   appSkillSearchHref,
@@ -17,14 +16,13 @@ describe('appSearchModel', () => {
     expect(matchesAppSearch(['周报助手'], '插件')).toBe(false);
   });
 
-  it('builds collaboration, agent, skill, and plugin destinations', () => {
+  it('builds collaboration, skill, and plugin destinations', () => {
     expect(appCollaborationSearchHref('collaboration-1', new URLSearchParams())).toBe(
       '/?cid=collaboration-1'
     );
     expect(appCollaborationSearchHref('collaboration-1', new URLSearchParams('id=agent-9'))).toBe(
       '/agent?id=agent-9&cid=collaboration-1'
     );
-    expect(appAgentSearchHref('agent-1')).toBe('/market/agents/launch?id=agent-1');
     expect(appSkillSearchHref('skill-1')).toBe('/market/skill?id=skill-1');
     expect(appPluginSearchHref('plugin-1')).toBe('/market/plugin?id=plugin-1');
   });

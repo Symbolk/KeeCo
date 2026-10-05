@@ -1,0 +1,293 @@
+/* ZCode ToolSummaryRow/ToolLayout/mcp renderer utility styles, scoped to KeeCo. */
+.sess-zcode-activity {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sess-zcode-call {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+.sess-zcode-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  max-width: 100%;
+  min-height: 24px;
+  font-size: 14px;
+  text-align: left;
+  color: #898b8e;
+  cursor: pointer;
+}
+.sess-zcode-summary > svg {
+  flex-shrink: 0;
+}
+.sess-zcode-kind {
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.sess-zcode-primary {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sess-zcode-separator,
+.sess-zcode-status {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.sess-zcode-status {
+  font-size: 12px;
+}
+.sess-zcode-chevron {
+  opacity: 0;
+  transition:
+    transform 200ms ease-out,
+    opacity 200ms ease-out;
+}
+.sess-zcode-summary:hover .sess-zcode-chevron,
+.sess-zcode-summary:focus-visible .sess-zcode-chevron,
+.sess-zcode-summary[aria-expanded='true'] .sess-zcode-chevron {
+  opacity: 1;
+}
+.sess-zcode-summary[aria-expanded='true'] .sess-zcode-chevron {
+  transform: rotate(90deg);
+}
+.sess-zcode-summary:focus-visible {
+  outline: 2px solid #abb8d4;
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+.sess-zcode-content {
+  padding-top: 8px;
+  margin-bottom: 8px;
+  display: grid;
+  gap: 12px;
+}
+.sess-zcode-result,
+.sess-zcode-compact {
+  margin: 0;
+  border: 1px solid var(--sess-border);
+  border-radius: 12px;
+  background: white;
+  color: #55585e;
+}
+.sess-zcode-result {
+  max-height: 288px;
+  overflow: auto;
+}
+.sess-zcode-compact {
+  padding: 8px 12px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.sess-zcode-result-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 8px 8px 0 12px;
+  gap: 12px;
+}
+.sess-zcode-content h3 {
+  font-size: 14px;
+  font-weight: 500;
+  margin: 0;
+}
+.sess-zcode-result-head button {
+  border: 0;
+  background: transparent;
+  color: #85878b;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 3px 6px;
+}
+.sess-zcode-result pre,
+.sess-zcode-details pre {
+  margin: 0;
+  padding: 12px;
+  font:
+    12px/1.6 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  overflow: auto;
+}
+.sess-zcode-result pre[data-wrap='true'] {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sess-zcode-details-trigger {
+  display: inline-flex;
+  justify-self: start;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: #898b8e;
+  font-size: 14px;
+  cursor: pointer;
+}
+.sess-zcode-details-trigger:hover {
+  color: var(--sess-text);
+}
+.sess-zcode-details {
+  display: grid;
+  gap: 12px;
+}
+.sess-zcode-details section > pre {
+  margin-top: 6px;
+  border: 1px solid var(--sess-border);
+  border-radius: 12px;
+  max-height: 288px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sess-zcode-error {
+  color: #b43b45;
+}
+.sess-zcode-error p {
+  background: #fff0f1;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 6px 0 0;
+}
+.sess-zcode-call[data-status='failed'] > .sess-zcode-summary .sess-zcode-status {
+  color: #b43b45;
+}
+.sess-zcode-empty {
+  color: #898b8e;
+  font-size: 14px;
+  margin: 0;
+}
+/* A sub-task's steps continue the sequence; only parallel sub-tasks branch. */
+.sess-zcode-children {
+  margin: 8px 0 0;
+  display: grid;
+  gap: 8px;
+}
+.sess-zcode-children[data-branch] {
+  margin-left: 7px;
+  padding-left: 16px;
+  border-left: 1px solid var(--sess-border);
+}
+.sess-zcode-primary[data-running] {
+  animation: sess-zcode-sweep 1.5s ease-in-out infinite;
+}
+@keyframes sess-zcode-sweep {
+  50% {
+    opacity: 0.4;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sess-zcode-primary[data-running] {
+    animation: none;
+  }
+  .sess-zcode-chevron {
+    transition: none;
+  }
+}
+
+.sess-process {
+  width: 100%;
+  min-width: 0;
+}
+.sess-process-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 28px;
+  margin-left: -8px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--sess-muted);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+.sess-process-toggle:hover {
+  background: var(--sess-subtle);
+  color: var(--sess-text);
+}
+.sess-process-toggle[aria-disabled='true'] {
+  cursor: default;
+}
+.sess-process-toggle > svg {
+  flex-shrink: 0;
+}
+.sess-process-label {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sess-process-chevron {
+  opacity: 0.7;
+  transition: transform 180ms ease-out;
+}
+.sess-process-toggle[aria-expanded='true'] > .sess-process-chevron {
+  transform: rotate(90deg);
+}
+.sess-process-toggle:focus-visible {
+  outline: 2px solid #abb8d4;
+  outline-offset: 2px;
+}
+/* Sequential work shares the turn's baseline; nothing indents it. */
+.sess-process-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 0 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sess-process-toggle,
+  .sess-process-chevron {
+    transition: none;
+  }
+}
+.sess-process-body .sess-message-role {
+  display: none;
+}
+.sess-zcode-identity {
+  margin: 0;
+  color: var(--sess-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.sess-tool-subject {
+  color: var(--sess-text);
+}
+.sess-tool-outcome {
+  color: var(--sess-muted);
+}
+.sess-zcode-primary {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.sess-document-facts > div {
+  display: flex;
+  gap: 12px;
+  margin-block: 6px;
+}
+.sess-document-facts dt {
+  min-width: 4em;
+  color: var(--ant-color-text-secondary);
+}
+.sess-document-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

@@ -1,5 +1,6 @@
 import { request as httpRequest } from 'node:http';
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
+import type { ClientRequest } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { Readable } from 'node:stream';
 import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
@@ -99,10 +100,28 @@ export function registerDevUiProxy(app: FastifyInstance, upstream: URL): void {
  * bridge, so a bridged handshake can never race the websocket router for the
  * same socket.
  */
-export function createUpgradeBridge(
-  upstream: URL
-): (request: IncomingMessage, socket: Duplex, head: Buffer) => void {
-  return (request, socket, head) => {
+export interface DevUiUpgradeBridge {
+  handle(request: IncomingMessage, socket: Duplex, head: Buffer): void;
+  /** Destroy and confirm every pending handshake and upgraded socket closed. */
+  close(): Promise<void>;
+}
+
+export function createUpgradeBridge(upstream: URL): DevUiUpgradeBridge {
+  const clients = new Set<Duplex>();
+  const peers = new Set<Duplex>();
+  const requests = new Set<ClientRequest>();
+  let closed = false;
+  const waitClosed = (resource: Duplex | ClientRequest): Promise<void> => {
+    if (resource.destroyed) return Promise.resolve();
+    return new Promise((resolve) => resource.once('close', resolve));
+  };
+  const handle = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
+    if (closed) {
+      socket.destroy();
+      return;
+    }
+    clients.add(socket);
+    socket.once('close', () => clients.delete(socket));
     const target = new URL(request.url ?? '/', upstream);
     const headers = forwardHeaders(request.headers);
     // The hop-by-hop filter strips these for ordinary request forwarding
@@ -115,7 +134,16 @@ export function createUpgradeBridge(
       path: `${target.pathname}${target.search}`,
       headers
     });
+    requests.add(proxyRequest);
+    proxyRequest.once('close', () => requests.delete(proxyRequest));
     proxyRequest.on('upgrade', (response, proxySocket, proxyHead) => {
+      if (closed) {
+        proxySocket.destroy();
+        socket.destroy();
+        return;
+      }
+      peers.add(proxySocket);
+      proxySocket.once('close', () => peers.delete(proxySocket));
       const statusLine = `HTTP/1.1 ${response.statusCode ?? 101} ${
         response.statusMessage ?? 'Switching Protocols'
       }`;
@@ -140,5 +168,17 @@ export function createUpgradeBridge(
     proxyRequest.on('response', () => socket.destroy());
     proxyRequest.on('error', () => socket.destroy());
     proxyRequest.end();
+  };
+  return {
+    handle,
+    async close() {
+      closed = true;
+      const owned = [...requests, ...clients, ...peers];
+      const receipts = owned.map(waitClosed);
+      for (const request of requests) request.destroy();
+      for (const socket of clients) socket.destroy();
+      for (const socket of peers) socket.destroy();
+      await Promise.all(receipts);
+    }
   };
 }

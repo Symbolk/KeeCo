@@ -138,7 +138,7 @@ export async function executeAgentPublishFlow({
 }
 
 export function buildPublishPluginProviderSelections(
-  spec: AgentSpec,
+  spec: Pick<AgentSpec, 'pluginBindings'>,
   catalogs: {
     plugins: readonly AgentPluginView[];
     skills: readonly TenantSkillView[];

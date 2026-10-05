@@ -1,4 +1,10 @@
 import { AgentPlatformError } from './types.js';
+import {
+  nativeConstructionRecords,
+  replayNativeConstruction,
+  type NativeConstructionCommand,
+  type NativeConstructionResult
+} from './native-construction.js';
 import type {
   AgentDraftRecord,
   AgentRecord,
@@ -46,13 +52,30 @@ import { isTerminalConstructionStatus, validConstructionTransition } from './con
 import type {
   PluginDefinitionRecord,
   PluginProviderRevisionRecord,
-  PluginResolutionRecord
+  PluginResolutionRecord,
+  WorkflowPluginResolutionRecord
 } from './plugin-resolution.js';
 import type { CandidateConfigurationResolutionRecord } from './candidate-configuration.js';
 import type { ValidationEvidenceRecord } from './validation-evidence.js';
 import type { InstallationDesiredConfigurationRecord } from './installation-configuration.js';
+import type {
+  AgentAuthoringSnapshotRecord,
+  AgentDebugRuntimeRevisionRecord
+} from './agent-debug.js';
 import type { WorkflowDebugRuntimeRevisionRecord } from './workflow-debug.js';
 import type { AgentPlatformStore } from './store.js';
+import {
+  compileNativeBuild,
+  verifyNativeCandidate,
+  type NativeBuildCommand,
+  type NativeBuildResult
+} from './native-build.js';
+import { newCandidateArtifactBinding } from './construction.js';
+import {
+  existingAdmissionRevision,
+  prepareAdmissionCommit,
+  type AdmissionCommit
+} from './admission-commit.js';
 
 /**
  * In-memory store: single-process/dev adapter honoring the same contract as
@@ -179,6 +202,109 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
   private readonly revocations = new Map<string, AgentReleaseRevocationRecord>();
   private readonly installations = new Map<string, AgentInstallationRecord>();
 
+  async commitNativeBuild(command: NativeBuildCommand): Promise<NativeBuildResult> {
+    const prepared = this.prepareNativeBuild(command);
+    this.saveNativeBuild(command, prepared);
+    return structuredClone(prepared.result);
+  }
+
+  private prepareNativeBuild(command: NativeBuildCommand) {
+    const draft = this.drafts.get(this.key(command.tenantId, command.agentId));
+    if (!draft) throw new AgentPlatformError('agent_draft_not_found', 'draft not found');
+    const built = compileNativeBuild(draft, command);
+    const artifact =
+      [...this.artifactRevisions.values()].find(
+        (row) =>
+          row.tenantId === command.tenantId && row.revisionDigest === built.artifact.revisionDigest
+      ) ?? built.artifact;
+    const existing = [...this.candidates.values()].find(
+      (row) =>
+        row.tenantId === command.tenantId &&
+        row.agentId === command.agentId &&
+        row.candidateDigest === built.candidate.candidateDigest
+    );
+    const candidate = existing ?? built.candidate;
+    verifyNativeCandidate(candidate, artifact);
+    const binding = newCandidateArtifactBinding(candidate, artifact, command.now);
+    const oldBinding = this.candidateArtifacts.get(this.key(command.tenantId, candidate.id));
+    if (
+      oldBinding &&
+      (oldBinding.artifactRevisionId !== artifact.id ||
+        oldBinding.artifactRevisionDigest !== artifact.revisionDigest)
+    )
+      throw new AgentPlatformError(
+        'native_artifact_invalid',
+        'candidate artifact binding conflicts'
+      );
+    const result = structuredClone({ candidate, artifact, replayed: existing !== undefined });
+    const savedBinding = structuredClone(oldBinding ?? binding);
+    return { result, binding: savedBinding, draft };
+  }
+
+  private saveNativeBuild(
+    command: NativeBuildCommand,
+    prepared: ReturnType<InMemoryAgentPlatformStore['prepareNativeBuild']>
+  ): void {
+    const { artifact, candidate } = prepared.result;
+    this.artifactRevisions.set(this.key(command.tenantId, artifact.id), artifact);
+    this.candidates.set(this.key(command.tenantId, candidate.id), candidate);
+    this.candidateArtifacts.set(this.key(command.tenantId, candidate.id), prepared.binding);
+  }
+
+  async commitNativeConstruction(
+    command: NativeConstructionCommand
+  ): Promise<NativeConstructionResult> {
+    const prior = [...this.constructionRuns.values()].find(
+      (row) => row.tenantId === command.tenantId && row.idempotencyKey === command.idempotencyKey
+    );
+    if (prior) return structuredClone(replayNativeConstruction(prior, command));
+    const prepared = this.prepareNativeBuild(command);
+    const records = nativeConstructionRecords(prepared.draft, prepared.result, command);
+    const snapshot =
+      [...this.sourceSnapshots.values()].find(
+        (row) =>
+          row.tenantId === command.tenantId &&
+          row.agentId === command.agentId &&
+          row.provenanceDigest === records.snapshot.provenanceDigest &&
+          row.contentDigest === records.snapshot.contentDigest
+      ) ?? records.snapshot;
+    const run = { ...records.run, sourceSnapshotId: snapshot.id };
+    const { candidate, artifact } = prepared.result;
+    const saved = structuredClone({
+      run,
+      snapshot,
+      input: records.input,
+      step: records.step,
+      sourceBinding: {
+        tenantId: command.tenantId,
+        agentId: command.agentId,
+        runId: run.id,
+        candidateId: candidate.id,
+        sourceSnapshotId: snapshot.id,
+        createdAt: command.now
+      },
+      artifactBinding: {
+        tenantId: command.tenantId,
+        agentId: command.agentId,
+        runId: run.id,
+        buildRequestDigest: artifact.buildRequestDigest,
+        artifactRevisionId: artifact.id,
+        artifactRevisionDigest: artifact.revisionDigest,
+        createdAt: command.now
+      }
+    });
+    // All checks/clones precede mutations; there are no awaits in this commit.
+    this.saveNativeBuild(command, prepared);
+    const key = this.key(command.tenantId, run.id);
+    this.constructionRuns.set(key, saved.run);
+    this.constructionInputs.set(key, saved.input);
+    this.sourceSnapshots.set(this.key(command.tenantId, snapshot.id), saved.snapshot);
+    this.candidateSources.set(key, saved.sourceBinding);
+    this.constructionArtifacts.set(key, saved.artifactBinding);
+    this.constructionSteps.set(this.key(command.tenantId, saved.step.id), saved.step);
+    return { run, replayed: false };
+  }
+
   insertCandidate(candidate: AgentCandidateRecord): Promise<void> {
     this.candidates.set(this.key(candidate.tenantId, candidate.id), structuredClone(candidate));
     return Promise.resolve();
@@ -209,6 +335,42 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
       .filter((candidate) => candidate.tenantId === tenantId && candidate.agentId === agentId)
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     return Promise.resolve(structuredClone(rows));
+  }
+
+  async commitAdmissionDecision(
+    input: AdmissionDecisionRecord,
+    revisionId: string
+  ): Promise<AdmissionCommit> {
+    const candidate = this.candidates.get(this.key(input.tenantId, input.candidateId));
+    if (!candidate)
+      throw new AgentPlatformError('agent_candidate_not_found', 'candidate not found');
+    const prior = [...this.decisions.values()].filter(
+      (row) => row.tenantId === input.tenantId && row.candidateId === input.candidateId
+    );
+    const prepared = prepareAdmissionCommit(candidate, input, prior, revisionId);
+    const { decision } = prepared;
+    let revision = prepared.revision;
+    if (
+      prepared.insertDecision &&
+      [...this.decisions.values()].some((row) => row.id === decision.id)
+    )
+      throw new AgentPlatformError('agent_invalid', 'decision id already exists');
+    if (revision) {
+      const existing = [...this.revisions.values()].find(
+        (row) => row.tenantId === input.tenantId && row.decisionId === decision.id
+      );
+      if (existing) revision = existingAdmissionRevision(revision, existing);
+      else if ([...this.revisions.values()].some((row) => row.id === revision!.id))
+        throw new AgentPlatformError('agent_invalid', 'revision id already exists');
+    }
+    // No awaits or overridable insert calls: validate and clone everything
+    // before publishing either map mutation to another operation.
+    const result = structuredClone({ decision, revision });
+    const saved = structuredClone(result);
+    this.decisions.set(this.key(decision.tenantId, decision.id), saved.decision);
+    if (saved.revision)
+      this.revisions.set(this.key(saved.revision.tenantId, saved.revision.id), saved.revision);
+    return result;
   }
 
   insertDecision(decision: AdmissionDecisionRecord): Promise<void> {
@@ -534,6 +696,73 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     );
   }
 
+  // P19 batch 26: agent debug compile records.
+
+  private readonly agentSnapshots = new Map<string, AgentAuthoringSnapshotRecord>();
+  private readonly agentDebugRevisions = new Map<string, AgentDebugRuntimeRevisionRecord>();
+
+  insertAgentSnapshot(snapshot: AgentAuthoringSnapshotRecord): Promise<void> {
+    this.agentSnapshots.set(this.key(snapshot.tenantId, snapshot.id), structuredClone(snapshot));
+    return Promise.resolve();
+  }
+
+  findAgentSnapshot(
+    tenantId: string,
+    agentId: string,
+    purpose: string,
+    behaviorDigest: string,
+    viewDigest: string
+  ): Promise<AgentAuthoringSnapshotRecord | null> {
+    const found = [...this.agentSnapshots.values()].find(
+      (row) =>
+        row.tenantId === tenantId &&
+        row.agentId === agentId &&
+        row.purpose === purpose &&
+        row.behaviorDigest === behaviorDigest &&
+        row.viewDigest === viewDigest
+    );
+    return Promise.resolve(structuredClone(found ?? null));
+  }
+
+  getAgentSnapshot(tenantId: string, id: string): Promise<AgentAuthoringSnapshotRecord | null> {
+    return Promise.resolve(
+      structuredClone(this.agentSnapshots.get(this.key(tenantId, id)) ?? null)
+    );
+  }
+
+  insertAgentDebugRevision(
+    revision: AgentDebugRuntimeRevisionRecord
+  ): Promise<AgentDebugRuntimeRevisionRecord | null> {
+    const duplicate = [...this.agentDebugRevisions.values()].find(
+      (row) => row.tenantId === revision.tenantId && row.revisionDigest === revision.revisionDigest
+    );
+    if (duplicate) return Promise.resolve(null);
+    this.agentDebugRevisions.set(
+      this.key(revision.tenantId, revision.id),
+      structuredClone(revision)
+    );
+    return Promise.resolve(structuredClone(revision));
+  }
+
+  getAgentDebugRevision(
+    tenantId: string,
+    id: string
+  ): Promise<AgentDebugRuntimeRevisionRecord | null> {
+    return Promise.resolve(
+      structuredClone(this.agentDebugRevisions.get(this.key(tenantId, id)) ?? null)
+    );
+  }
+
+  findAgentDebugRevisionByDigest(
+    tenantId: string,
+    revisionDigest: string
+  ): Promise<AgentDebugRuntimeRevisionRecord | null> {
+    const found = [...this.agentDebugRevisions.values()].find(
+      (row) => row.tenantId === tenantId && row.revisionDigest === revisionDigest
+    );
+    return Promise.resolve(structuredClone(found ?? null));
+  }
+
   insertWorkflowCandidate(candidate: WorkflowCandidateRecord): Promise<void> {
     const key = this.key(candidate.tenantId, candidate.id);
     if (this.workflowCandidates.has(key))
@@ -623,9 +852,22 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     return Promise.resolve(structuredClone(rows));
   }
 
-  insertWorkflowRelease(
-    release: WorkflowProductionReleaseRecord
-  ): Promise<WorkflowProductionReleaseRecord | null> {
+  commitWorkflowPublication(
+    release: WorkflowProductionReleaseRecord,
+    runtimeRevision: WorkflowRuntimeRevisionRecord
+  ): Promise<{
+    release: WorkflowProductionReleaseRecord;
+    runtimeRevision: WorkflowRuntimeRevisionRecord;
+    replayed: boolean;
+  }> {
+    if (
+      runtimeRevision.tenantId !== release.tenantId ||
+      runtimeRevision.workflowId !== release.workflowId ||
+      runtimeRevision.releaseId !== release.id ||
+      runtimeRevision.revisionId !== release.revisionId ||
+      runtimeRevision.revisionDigest !== release.revisionDigest
+    )
+      return Promise.reject(new AgentPlatformError('agent_invalid', 'publication pins mismatch'));
     const duplicate = [...this.workflowReleases.values()].find(
       (row) =>
         row.tenantId === release.tenantId &&
@@ -633,9 +875,40 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
         row.revisionId === release.revisionId &&
         row.channel === release.channel
     );
-    if (duplicate) return Promise.resolve(null);
+    if (duplicate) {
+      const prior = [...this.workflowRuntimeRevisions.values()].find(
+        (row) => row.tenantId === release.tenantId && row.releaseId === duplicate.id
+      );
+      if (!prior)
+        return Promise.reject(
+          new AgentPlatformError(
+            'workflow_runtime_revision_not_found',
+            'runtime revision missing for replayed release'
+          )
+        );
+      return Promise.resolve({
+        release: structuredClone(duplicate),
+        runtimeRevision: structuredClone(prior),
+        replayed: true
+      });
+    }
+    const key = this.key(runtimeRevision.tenantId, runtimeRevision.id);
+    if (
+      this.workflowRuntimeRevisions.has(key) ||
+      [...this.workflowRuntimeRevisions.values()].some(
+        (row) => row.tenantId === release.tenantId && row.releaseId === release.id
+      )
+    )
+      return Promise.reject(
+        new AgentPlatformError('agent_invalid', 'workflow runtime revision already exists')
+      );
     this.workflowReleases.set(this.key(release.tenantId, release.id), structuredClone(release));
-    return Promise.resolve(structuredClone(release));
+    this.workflowRuntimeRevisions.set(key, structuredClone(runtimeRevision));
+    return Promise.resolve({
+      release: structuredClone(release),
+      runtimeRevision: structuredClone(runtimeRevision),
+      replayed: false
+    });
   }
 
   getWorkflowRelease(
@@ -679,16 +952,6 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
       (row) => row.tenantId === tenantId && row.releaseId === releaseId
     );
     return Promise.resolve(structuredClone(found ?? null));
-  }
-
-  insertWorkflowRuntimeRevision(revision: WorkflowRuntimeRevisionRecord): Promise<void> {
-    const key = this.key(revision.tenantId, revision.id);
-    if (this.workflowRuntimeRevisions.has(key))
-      return Promise.reject(
-        new AgentPlatformError('agent_invalid', 'workflow runtime revision id already exists')
-      );
-    this.workflowRuntimeRevisions.set(key, structuredClone(revision));
-    return Promise.resolve();
   }
 
   getWorkflowRuntimeRevision(
@@ -1068,6 +1331,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
   private readonly pluginDefinitions = new Map<string, PluginDefinitionRecord>();
   private readonly pluginProviders = new Map<string, PluginProviderRevisionRecord>();
   private readonly pluginResolutions = new Map<string, PluginResolutionRecord>();
+  private readonly workflowPluginResolutions = new Map<string, WorkflowPluginResolutionRecord>();
 
   createOrGetPluginDefinition(
     definition: PluginDefinitionRecord
@@ -1128,6 +1392,65 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     return Promise.resolve({ resolution: structuredClone(resolution), created: true });
   }
 
+  async createOrGetPluginResolutionsBatch(
+    resolutions: readonly PluginResolutionRecord[]
+  ): Promise<PluginResolutionRecord[]> {
+    if (resolutions.length === 0) return Promise.resolve([]);
+    const { tenantId, candidateId } = resolutions[0]!;
+    const requested = new Map<string, PluginResolutionRecord>();
+    const ids = new Set<string>();
+    for (const resolution of resolutions) {
+      if (
+        resolution.tenantId !== tenantId ||
+        resolution.candidateId !== candidateId ||
+        requested.has(resolution.bindingId) ||
+        ids.has(resolution.id)
+      )
+        throw new AgentPlatformError(
+          'plugin_resolution_binding_conflict',
+          'Candidate plugin resolution set is inconsistent.'
+        );
+      requested.set(resolution.bindingId, resolution);
+      ids.add(resolution.id);
+    }
+    const existing = [...this.pluginResolutions.values()].filter(
+      (resolution) => resolution.tenantId === tenantId && resolution.candidateId === candidateId
+    );
+    if (existing.length > 0) {
+      if (
+        existing.length !== requested.size ||
+        existing.some(
+          (resolution) =>
+            requested.get(resolution.bindingId)?.resolutionDigest !== resolution.resolutionDigest
+        )
+      )
+        throw new AgentPlatformError(
+          'plugin_resolution_binding_conflict',
+          'Candidate plugin resolution set conflicts with stored content.'
+        );
+      return Promise.resolve(
+        structuredClone(existing.sort((a, b) => a.bindingId.localeCompare(b.bindingId)))
+      );
+    }
+    if (
+      resolutions.some((resolution) =>
+        this.pluginResolutions.has(this.key(tenantId, resolution.id))
+      )
+    )
+      throw new AgentPlatformError(
+        'plugin_resolution_binding_conflict',
+        'Candidate plugin resolution ID conflicts with stored content.'
+      );
+    for (const resolution of resolutions)
+      this.pluginResolutions.set(
+        this.key(resolution.tenantId, resolution.id),
+        structuredClone(resolution)
+      );
+    return Promise.resolve(
+      structuredClone([...resolutions].sort((a, b) => a.bindingId.localeCompare(b.bindingId)))
+    );
+  }
+
   listPluginResolutions(tenantId: string, candidateId: string): Promise<PluginResolutionRecord[]> {
     const rows = [...this.pluginResolutions.values()]
       .filter(
@@ -1139,6 +1462,89 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
           return a.providerRevisionId < b.providerRevisionId ? -1 : 1;
         return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
       });
+    return Promise.resolve(structuredClone(rows));
+  }
+
+  async createOrGetWorkflowPluginResolutionsBatch(
+    resolutions: readonly WorkflowPluginResolutionRecord[]
+  ): Promise<WorkflowPluginResolutionRecord[]> {
+    if (resolutions.length === 0) return Promise.resolve([]);
+    const { tenantId, candidateId, workflowId, candidateDigest } = resolutions[0]!;
+    const requested = new Map<string, WorkflowPluginResolutionRecord>();
+    const ids = new Set<string>();
+    for (const resolution of resolutions) {
+      if (
+        resolution.tenantId !== tenantId ||
+        resolution.candidateId !== candidateId ||
+        resolution.workflowId !== workflowId ||
+        resolution.candidateDigest !== candidateDigest ||
+        requested.has(resolution.bindingId) ||
+        ids.has(resolution.id)
+      )
+        throw new AgentPlatformError(
+          'plugin_resolution_binding_conflict',
+          'Workflow candidate plugin resolution set is inconsistent.'
+        );
+      requested.set(resolution.bindingId, resolution);
+      ids.add(resolution.id);
+    }
+    const candidate = this.workflowCandidates.get(this.key(tenantId, candidateId));
+    if (
+      !candidate ||
+      candidate.workflowId !== workflowId ||
+      candidate.candidateDigest !== candidateDigest
+    )
+      throw new AgentPlatformError(
+        'plugin_resolution_binding_conflict',
+        'Workflow plugin resolution candidate identity is invalid.'
+      );
+    const existing = [...this.workflowPluginResolutions.values()].filter(
+      (resolution) => resolution.tenantId === tenantId && resolution.candidateId === candidateId
+    );
+    if (existing.length > 0) {
+      if (
+        existing.length !== requested.size ||
+        existing.some(
+          (resolution) =>
+            requested.get(resolution.bindingId)?.resolutionDigest !== resolution.resolutionDigest
+        )
+      )
+        throw new AgentPlatformError(
+          'plugin_resolution_binding_conflict',
+          'Workflow candidate plugin resolution set conflicts with stored content.'
+        );
+      return Promise.resolve(
+        structuredClone(existing.sort((a, b) => a.bindingId.localeCompare(b.bindingId)))
+      );
+    }
+    if (
+      resolutions.some((resolution) =>
+        this.workflowPluginResolutions.has(this.key(tenantId, resolution.id))
+      )
+    )
+      throw new AgentPlatformError(
+        'plugin_resolution_binding_conflict',
+        'Workflow candidate plugin resolution ID conflicts with stored content.'
+      );
+    for (const resolution of resolutions)
+      this.workflowPluginResolutions.set(
+        this.key(resolution.tenantId, resolution.id),
+        structuredClone(resolution)
+      );
+    return Promise.resolve(
+      structuredClone([...resolutions].sort((a, b) => a.bindingId.localeCompare(b.bindingId)))
+    );
+  }
+
+  listWorkflowPluginResolutions(
+    tenantId: string,
+    candidateId: string
+  ): Promise<WorkflowPluginResolutionRecord[]> {
+    const rows = [...this.workflowPluginResolutions.values()]
+      .filter(
+        (resolution) => resolution.tenantId === tenantId && resolution.candidateId === candidateId
+      )
+      .sort((a, b) => a.bindingId.localeCompare(b.bindingId));
     return Promise.resolve(structuredClone(rows));
   }
 
@@ -1262,6 +1668,26 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
         return Promise.resolve(structuredClone(existing));
     }
     return Promise.resolve(null);
+  }
+
+  listEvidenceForEvaluation(
+    tenantId: string,
+    candidateId: string,
+    environmentFingerprint: string
+  ): Promise<ValidationEvidenceRecord[]> {
+    return Promise.resolve(
+      structuredClone(
+        [...this.evidence.values()]
+          .filter(
+            (row) =>
+              row.tenantId === tenantId &&
+              row.candidateId === candidateId &&
+              row.environmentFingerprint === environmentFingerprint
+          )
+          .sort((a, b) => a.suite.localeCompare(b.suite) || a.id.localeCompare(b.id))
+          .slice(0, 65)
+      )
+    );
   }
 
   listEvidence(

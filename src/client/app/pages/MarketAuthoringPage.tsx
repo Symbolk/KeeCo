@@ -10,7 +10,6 @@ import {
   marketAgentEditorHref,
   marketAgentsPath,
   marketModelsPath,
-  marketPluginsPath,
   marketSkillsPath,
   marketWorkflowCreateHref,
   marketWorkflowEditorHref,
@@ -32,7 +31,7 @@ export function marketplaceAuthoringNavigation(): AgentWorkflowAuthoringNavigati
       models: marketModelsPath,
       agents: marketAgentsPath,
       workflows: marketWorkflowsPath,
-      plugins: marketPluginsPath,
+      plugins: marketAgentsPath,
       skills: marketSkillsPath
     }
   };

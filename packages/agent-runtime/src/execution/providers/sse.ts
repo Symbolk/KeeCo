@@ -30,7 +30,9 @@ export async function* iterateSse(
   response: Response,
   maxBytes: number,
   timeoutMs: number,
-  caller?: AbortSignal
+  caller?: AbortSignal,
+  /** Called on every received chunk, before it is parsed. */
+  onChunk?: () => void
 ): AsyncGenerator<SseFrame> {
   const reader = response.body?.getReader();
   if (!reader) {
@@ -46,6 +48,7 @@ export async function* iterateSse(
       if (caller?.aborted) throw classifyAbort(caller, timeoutMs);
       const { done, value } = await reader.read();
       if (done) break;
+      onChunk?.();
       total += value.byteLength;
       if (total > maxBytes) {
         await reader.cancel();

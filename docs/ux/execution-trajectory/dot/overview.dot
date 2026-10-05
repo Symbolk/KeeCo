@@ -1,0 +1,44 @@
+digraph overview { graph [rankdir=TB, bgcolor="transparent", pad="0.22", nodesep="0.34", ranksep="0.57", splines=polyline, outputorder=edgesfirst, fontname="sans-serif"];
+node [shape=box, style="rounded,filled", color="#8da5bc", fillcolor="#f1f6fb", fontcolor="#182f43", fontname="sans-serif", fontsize=19, margin="0.2,0.15", penwidth=1.25];
+edge [fontname="sans-serif", fontsize=15, color="#687d8f", fontcolor="#42586a", arrowsize=0.75, penwidth=1.3];
+node [fontsize=22, margin="0.25,0.18"];
+start [label="用户发起任务", shape=oval, fillcolor="#fff", color="#536d7d", width=2.39];
+A [label="A  输入与一次发送\nAgentInputComposer", URL="#group-A", target="_self", fillcolor="#fff8ec", color="#c98326", width=3.80];
+B [label="B  鉴权与幂等接纳\nSessionService", URL="#group-B", width=3.24];
+C [label="C  固定能力与上下文\n模型 · 技能 · 工具权限", URL="#group-C", width=4.08];
+D [label="D  认领并装配 Harness\n账本 · 租约 · 围栏", URL="#group-D", fillcolor="#fff8ec", color="#c98326", width=4.07];
+resume [label="①", shape=circle, width=.44, fixedsize=true, fillcolor="#fff", URL="#group-E", fillcolor="#fff8ec", color="#c98326"];
+E [label="E  请求组装与模型循环\n真实流式输出 · 预算", URL="#group-E", fillcolor="#fff8ec", color="#c98326", width=3.85];
+decision [label="下一步？", shape=diamond, style=filled, fillcolor="#fff", width=1.6, height=.9, width=2.57];
+F [label="F  准备工具调用\n参数 · 授权 · 审批", URL="#group-F", fillcolor="#fff8ec", color="#c98326", width=3.47];
+G [label="G  按目标执行\n内置 · 插件 · 隔离", URL="#group-G", fillcolor="#fff8ec", color="#c98326", width=3.47];
+receipt [label="持久化真实回执\n结果进入下一步上下文", URL="#node-F11", width=3.61];
+again [label="①  回到模型循环", shape=oval, fillcolor="#fff", URL="#group-E", fillcolor="#fff8ec", color="#c98326", width=3.05];
+J [label="J  持久等待用户\n审批 · 问题 · 控制", URL="#group-J", fillcolor="#fff8ec", color="#c98326", width=3.47];
+answer [label="重新校验权限\n恢复原调用或合法续行", URL="#group-J", fillcolor="#fff8ec", color="#c98326", width=3.61];
+back [label="①  合法续行", shape=oval, fillcolor="#fff", URL="#group-E", fillcolor="#fff8ec", color="#c98326", width=2.44];
+L [label="L  依据真实回执结算\n成功 / 失败 / 取消 / 未知", URL="#group-L", fillcolor="#fff8ec", color="#c98326", width=4.62];
+end [label="本轮结束\n同一 Session 可继续", shape=oval, fillcolor="#fff", color="#536d7d", width=3.71];
+I [label="I  技能数据与版本\n获取 → 固定 → 采用", URL="#group-I", fillcolor="#fff8ec", color="#c98326", fillcolor="#fff8ec", color="#c98326", width=3.72];
+H [label="H  按需使用长程能力\nDSL · 子任务 · 目标", URL="#group-H", fillcolor="#fff8ec", color="#c98326", fillcolor="#fff8ec", color="#c98326", width=3.71];
+K [label="K  资源与交付\nGenUI · 版本 · 验证", URL="#group-K", fillcolor="#fff8ec", color="#c98326", fillcolor="#fff8ec", color="#c98326", width=3.76];
+start -> A -> B;
+B -> C [label="受理后；忙时先排队"];
+C -> D -> resume -> E -> decision;
+decision -> F [label="工具意图"];
+F -> G [label="通过 / 已批准"];
+G -> receipt -> again;
+decision -> J [label="需要用户回应"];
+J -> answer [label="收到有效回应"];
+answer -> back;
+decision -> L [label="最终输出 / 执行终止"];
+L -> end;
+I -> C [label="授权版本", style=dashed];
+H -> D [label="同一账本", style=dashed];
+G -> K [label="资源 / 界面工具", style=dashed];
+{ rank=same; I; C; }
+{ rank=same; H; D; }
+{ rank=same; F; J; L; }
+{ rank=same; G; answer; end; }
+K -> receipt [style=invis];
+}

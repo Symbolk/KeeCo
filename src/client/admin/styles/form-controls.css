@@ -64,7 +64,7 @@ html
   .ant-select-selector,
 html .data-pro-table .ant-pro-table-search .ant-picker {
   min-height: unset;
-  border-radius: 6px !important;
+  border-radius: var(--system-control-radius, 6px) !important;
 }
 
 .self-theme .ant-input-affix-wrapper > input.ant-input,
@@ -100,8 +100,8 @@ html .ant-modal .ant-input-group > .ant-input:first-child,
 html .ant-modal .ant-input-group > .ant-input-affix-wrapper:first-child,
 html .ant-drawer .ant-input-group > .ant-input:first-child,
 html .ant-drawer .ant-input-group > .ant-input-affix-wrapper:first-child {
-  border-start-start-radius: 6px !important;
-  border-end-start-radius: 6px !important;
+  border-start-start-radius: var(--system-control-radius, 6px) !important;
+  border-end-start-radius: var(--system-control-radius, 6px) !important;
 }
 
 .self-theme .admin-console-shell .ant-input-group > .ant-input:last-child,
@@ -110,8 +110,8 @@ html .ant-modal .ant-input-group > .ant-input:last-child,
 html .ant-modal .ant-input-group > .ant-input-affix-wrapper:last-child,
 html .ant-drawer .ant-input-group > .ant-input:last-child,
 html .ant-drawer .ant-input-group > .ant-input-affix-wrapper:last-child {
-  border-start-end-radius: 6px !important;
-  border-end-end-radius: 6px !important;
+  border-start-end-radius: var(--system-control-radius, 6px) !important;
+  border-end-end-radius: var(--system-control-radius, 6px) !important;
 }
 
 /* Query / toolbar / form actions: one size down from the previous 38px controls.
@@ -139,12 +139,12 @@ html .ant-modal-footer .ant-btn:not(.ant-btn-sm):not(.ant-btn-icon-only),
 html .ant-drawer-footer .ant-btn:not(.ant-btn-sm):not(.ant-btn-icon-only),
 html .data-pro-table .ant-pro-table-search .ant-btn,
 html .data-pro-table .ant-pro-table-list-toolbar .ant-btn:not(.ant-btn-icon-only) {
-  height: 32px;
+  height: var(--system-control-height, 32px);
   min-width: 0;
   padding-block: 0;
   padding-inline: 15px;
   font-size: 14px;
-  border-radius: 8px;
+  border-radius: var(--system-control-radius, 8px);
 }
 
 .self-theme .admin-console-shell .ant-btn-lg:not(.ant-btn-icon-only):not(.ant-btn-circle),
@@ -152,8 +152,8 @@ html .ant-modal-footer .ant-btn-lg:not(.ant-btn-icon-only),
 html .ant-drawer-footer .ant-btn-lg:not(.ant-btn-icon-only),
 html .data-pro-table .ant-pro-table-search .ant-btn-lg,
 html .data-pro-table .ant-pro-table-list-toolbar .ant-btn-lg:not(.ant-btn-icon-only) {
-  height: 32px;
+  height: var(--system-control-height, 32px);
   padding-inline: 15px;
   font-size: 14px;
-  border-radius: 8px;
+  border-radius: var(--system-control-radius, 8px);
 }

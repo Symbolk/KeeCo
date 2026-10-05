@@ -1,4 +1,5 @@
 import type { WorkflowHumanTaskView, WorkflowWaitSubscriptionView } from '@tlaic/shared/api';
+import { sha256Hex as digestBytes } from '../../../crypto/sha256';
 
 export interface WorkflowRuntimeActionEvidence {
   key: string;
@@ -25,10 +26,8 @@ export async function createEventSignalEvidence(
     subscriptionKey: wait.subscriptionKey,
     expectedVersion: wait.version
   });
-  return {
-    key: `manual-signal:${hex.slice(0, 32)}`,
-    digest: `sha256:${hex}`
-  };
+  const key = `manual-signal:${hex.slice(0, 32)}`;
+  return { key, digest: `sha256:${await sha256Hex({ signalKey: key })}` };
 }
 
 export async function createHumanTaskDecisionEvidence(
@@ -46,20 +45,13 @@ export async function createHumanTaskDecisionEvidence(
   });
   return {
     key: `human-decision:${decision}:${hex.slice(0, 24)}`,
-    digest: `sha256:${hex}`
+    digest: `sha256:${await sha256Hex({ approved })}`
   };
 }
 
 async function sha256Hex(values: Record<string, string | number | boolean>): Promise<string> {
-  if (!globalThis.crypto?.subtle) {
-    throw new Error('当前浏览器不支持安全摘要，无法提交这次操作');
-  }
   const canonical = JSON.stringify(
     Object.fromEntries(Object.entries(values).sort(([left], [right]) => left.localeCompare(right)))
   );
-  const digest = await globalThis.crypto.subtle.digest(
-    'SHA-256',
-    new TextEncoder().encode(canonical)
-  );
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return digestBytes(new TextEncoder().encode(canonical));
 }

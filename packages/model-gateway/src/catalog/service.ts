@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { ProviderProbe, DiscoveredModel } from '../discovery.js';
 import type { ProviderCredentialResolver, CredentialStatus } from '../credentials.js';
 import type { ModelAccessPolicy, ModelPrincipal } from '../resolver.js';
@@ -26,6 +26,8 @@ export interface ProviderInput {
   readonly apiKey: string | null;
   readonly rpmLimit?: number | null;
   readonly tpmLimit?: number | null;
+  /** P12/B04: daily spend ceiling in micro-units; null = no cap. */
+  readonly spendLimitMicros?: number | null;
   readonly status?: 'active' | 'disabled';
 }
 
@@ -36,6 +38,7 @@ export interface ProviderUpdateInput {
   readonly apiKey?: string | null;
   readonly rpmLimit?: number | null;
   readonly tpmLimit?: number | null;
+  readonly spendLimitMicros?: number | null;
   readonly status?: 'active' | 'disabled';
 }
 
@@ -100,6 +103,7 @@ export interface ProviderView {
   readonly baseUrl: string;
   readonly rpmLimit: number | null;
   readonly tpmLimit: number | null;
+  readonly spendLimitMicros: number | null;
   readonly status: string;
   readonly ownerUserId: string | null;
   readonly hasCredential: boolean;
@@ -160,15 +164,18 @@ export interface GrantView {
 /**
  * Catalog application service: CRUD with actor scoping, credential masking,
  * discovery/protocol probes, grants and runtime preferences. Authorization is
- * scope-driven: admin actors manage platform rows, self actors manage their own;
- * nothing here trusts client-supplied tenant or owner ids.
+ * scope-driven: the operation chooses own or shared rows; admin capability
+ * authorizes shared management and never chooses ownership. Nothing here
+ * trusts client-supplied tenant or owner ids.
  */
 export class ModelCatalogService {
   constructor(
     private readonly store: ModelCatalogStore,
     private readonly credentials: ProviderCredentialResolver,
     private readonly probe: ProviderProbe,
-    private readonly policy: ModelAccessPolicy
+    private readonly policy: ModelAccessPolicy,
+    /** B04: fired after provider rows change so governed LLM routes refresh. */
+    private readonly onProvidersChanged?: () => void
   ) {}
 
   // ---- providers ----
@@ -180,9 +187,9 @@ export class ModelCatalogService {
         400,
         'providerKey and baseUrl are required'
       );
-    const scope = requiredScope(actor);
+    const ownerUserId = scopeOwner(actor, requiredScope(actor));
     const created = await this.store.createProvider({
-      id: randomUUID(),
+      id: newEntityId(),
       tenantId: actor.tenantId,
       providerKey: input.providerKey,
       name: input.name,
@@ -190,8 +197,9 @@ export class ModelCatalogService {
       credentialRef: input.apiKey ? this.credentials.seal(input.apiKey) : '',
       rpmLimit: input.rpmLimit ?? null,
       tpmLimit: input.tpmLimit ?? null,
+      spendLimitMicros: input.spendLimitMicros ?? null,
       status: input.status ?? 'active',
-      ownerUserId: scope === 'platform' ? null : requireUserId(actor)
+      ownerUserId
     });
     if (created.outcome === 'conflict')
       throw new CatalogError(
@@ -199,6 +207,7 @@ export class ModelCatalogService {
         409,
         `provider ${input.providerKey} already exists in this scope`
       );
+    this.onProvidersChanged?.();
     return this.providerView(created.provider);
   }
 
@@ -232,6 +241,7 @@ export class ModelCatalogService {
       ...(input.baseUrl !== undefined ? { baseUrl: input.baseUrl } : {}),
       ...(input.rpmLimit !== undefined ? { rpmLimit: input.rpmLimit } : {}),
       ...(input.tpmLimit !== undefined ? { tpmLimit: input.tpmLimit } : {}),
+      ...(input.spendLimitMicros !== undefined ? { spendLimitMicros: input.spendLimitMicros } : {}),
       ...(input.status !== undefined ? { status: input.status } : {}),
       // apiKey is write-only: present → re-seal; absent → leave the stored one.
       ...(input.apiKey !== undefined && input.apiKey !== null
@@ -246,6 +256,7 @@ export class ModelCatalogService {
     );
     if (!updated) throw new CatalogError('modelhub_not_found', 404, `provider ${id} not found`);
     return this.providerView(updated);
+    this.onProvidersChanged?.();
   }
 
   async deleteProvider(actor: CatalogActor, id: string): Promise<void> {
@@ -256,6 +267,7 @@ export class ModelCatalogService {
     );
     if (outcome === 'missing')
       throw new CatalogError('modelhub_not_found', 404, `provider ${id} not found`);
+    this.onProvidersChanged?.();
   }
 
   async discoverModels(actor: CatalogActor, providerId: string): Promise<DiscoveredModel[]> {
@@ -291,8 +303,7 @@ export class ModelCatalogService {
         400,
         'modelId and upstreamModelId are required'
       );
-    const scope = requiredScope(actor);
-    const ownerUserId = scope === 'platform' ? null : requireUserId(actor);
+    const ownerUserId = scopeOwner(actor, requiredScope(actor));
     const provider = await this.store.getProvider(actor.tenantId, input.providerId);
     if (!provider || !this.maySee(actor, provider.ownerUserId))
       throw new CatalogError(
@@ -301,7 +312,7 @@ export class ModelCatalogService {
         `provider ${input.providerId} not found in this scope`
       );
     const created = await this.store.createModel({
-      id: randomUUID(),
+      id: newEntityId(),
       tenantId: actor.tenantId,
       providerId: input.providerId,
       ownerUserId,
@@ -362,6 +373,16 @@ export class ModelCatalogService {
     return this.modelView(row);
   }
 
+  /** Reading a usable model never grants management access to its credentials. */
+  async getAvailableModel(actor: CatalogActor, id: string): Promise<ModelView> {
+    const userId = requireUserId(actor);
+    const row = await this.store.getModel(actor.tenantId, id);
+    if (!row || !(await this.policy.canUse({ tenantId: actor.tenantId, userId }, row))) {
+      throw new CatalogError('modelhub_not_found', 404, `model ${id} not found`);
+    }
+    return this.modelView(row);
+  }
+
   /**
    * Self-facing view filter: 'authoring' shows the user's own models;
    * 'execution' shows every enabled model this user is authorized to run
@@ -388,6 +409,8 @@ export class ModelCatalogService {
   }
 
   async updateModel(actor: CatalogActor, id: string, input: ModelUpdateInput): Promise<ModelView> {
+    await this.mustSeeModel(actor, id);
+    if (input.providerId !== undefined) await this.mustSeeProvider(actor, input.providerId);
     const { protocol, ...patch } = input;
     const updated = await this.store.updateModel(
       actor.tenantId,
@@ -454,6 +477,7 @@ export class ModelCatalogService {
     }
   ): Promise<RouteView> {
     const model = await this.mustSeeModel(actor, input.modelCatalogId);
+    await this.mustSeeProvider(actor, input.providerId);
     const created = await this.store.createManualRoute({
       tenantId: actor.tenantId,
       modelCatalogId: model.id,
@@ -476,12 +500,15 @@ export class ModelCatalogService {
   }
 
   async updateRoute(actor: CatalogActor, routeId: string, patch: RoutePatch): Promise<RouteView> {
+    await this.mustManageRoute(actor, routeId);
+    if (patch.providerId !== undefined) await this.mustSeeProvider(actor, patch.providerId);
     const updated = await this.store.updateRoute(actor.tenantId, routeId, patch);
     if (!updated) throw new CatalogError('modelhub_not_found', 404, `route ${routeId} not found`);
     return routeView(updated);
   }
 
   async deleteRoute(actor: CatalogActor, routeId: string): Promise<void> {
+    await this.mustManageRoute(actor, routeId);
     const outcome = await this.store.deleteRoute(actor.tenantId, routeId);
     if (outcome === 'missing')
       throw new CatalogError('modelhub_not_found', 404, `route ${routeId} not found`);
@@ -491,11 +518,17 @@ export class ModelCatalogService {
 
   async createGrant(actor: CatalogActor, input: GrantInput): Promise<GrantView> {
     requireAdmin(actor);
+    if (input.scope === 'tenant' && input.subjectId !== actor.tenantId)
+      throw new CatalogError(
+        'modelhub_invalid_request',
+        400,
+        'Tenant grant subject must match the actor tenant'
+      );
     const model = await this.store.getModel(actor.tenantId, input.modelCatalogId);
     if (!model)
       throw new CatalogError('modelhub_not_found', 404, `model ${input.modelCatalogId} not found`);
     const created = await this.store.createGrant({
-      id: randomUUID(),
+      id: newEntityId(),
       tenantId: actor.tenantId,
       modelCatalogId: input.modelCatalogId,
       scope: input.scope,
@@ -561,6 +594,7 @@ export class ModelCatalogService {
       baseUrl: provider.baseUrl,
       rpmLimit: provider.rpmLimit,
       tpmLimit: provider.tpmLimit,
+      spendLimitMicros: provider.spendLimitMicros,
       status: provider.status,
       ownerUserId: provider.ownerUserId,
       hasCredential: described.hasCredential,
@@ -598,8 +632,7 @@ export class ModelCatalogService {
   }
 
   private maySee(actor: CatalogActor, ownerUserId: string | null): boolean {
-    if (actor.admin) return true;
-    return ownerUserId !== null && ownerUserId === actor.userId;
+    return ownerUserId === scopeOwner(actor, requiredScope(actor));
   }
 
   private async mustSeeProvider(actor: CatalogActor, id: string): Promise<ProviderRecord> {
@@ -615,6 +648,12 @@ export class ModelCatalogService {
       throw new CatalogError('modelhub_not_found', 404, `model ${id} not found`);
     return row;
   }
+
+  private async mustManageRoute(actor: CatalogActor, id: string): Promise<void> {
+    const route = await this.store.getRoute(actor.tenantId, id);
+    if (!route) throw new CatalogError('modelhub_not_found', 404, `route ${id} not found`);
+    await this.mustSeeModel(actor, route.modelCatalogId);
+  }
 }
 
 function requireAdmin(actor: CatalogActor): void {
@@ -628,9 +667,9 @@ function requireUserId(actor: CatalogActor): string {
   return actor.userId;
 }
 
-/** Admin actors default to the platform scope; self actors to their own rows. */
+/** Management permission cannot silently change an operation's ownership. */
 function requiredScope(actor: CatalogActor): CatalogScope {
-  return actor.admin ? 'platform' : 'own';
+  return actor.managementScope ?? 'own';
 }
 
 function scopeOwner(actor: CatalogActor, scope: CatalogScope): string | null {

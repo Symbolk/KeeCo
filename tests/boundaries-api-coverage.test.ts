@@ -108,6 +108,43 @@ const first = (entries: LedgerEntry[]): LedgerEntry => {
   return found;
 };
 
+describe('original helper shorthand request options', () => {
+  it('keeps reads and shorthand-body writes distinct, including raw bodies and quoted method keys', async () => {
+    const root = await ledgerFixture();
+    await writeFile(
+      join(root, 'src/client/shared/api/resources.ts'),
+      `
+      const body = { title: 'saved' };
+      const rawBody = new Uint8Array([1]);
+      apiQuery('/api/v1/resources');
+      apiRequest('/api/v1/resources', { body });
+      apiResponse('/api/v1/bytes', { rawBody });
+      apiRequest('/api/v1/explicit-read', { 'method': 'GET', body });
+      apiRequest('/api/v1/quoted-body', { 'body': body });
+    `
+    );
+    const frontend = await discoverFrontend(root);
+    const fresh = buildLedger({
+      frontend,
+      node: await discoverNodeRoutes(root),
+      evidenceIndex: new Map()
+    });
+    expect(fresh.entries.map((entry) => entry.key)).toEqual(
+      expect.arrayContaining([
+        'GET /api/v1/resources',
+        'POST /api/v1/resources',
+        'POST /api/v1/bytes',
+        'GET /api/v1/explicit-read',
+        'POST /api/v1/quoted-body'
+      ])
+    );
+    expect(fresh.entries.map((entry) => entry.key)).not.toContain('GET /api/v1/bytes');
+    expect(entryByKey(fresh.entries, 'POST /api/v1/bytes').needsReview).toContain(
+      'multipart-upload'
+    );
+  });
+});
+
 describe('api coverage ledger', () => {
   it('discovers frontend contracts, node routes and test-evidence locators', async () => {
     const s = await setup();
@@ -260,6 +297,35 @@ describe('api coverage ledger', () => {
     );
   });
 
+  it('recomputes method mismatches when the missing route is implemented', async () => {
+    const s = await setup();
+    await appendFile(
+      join(s.root, 'apps/api/src/auth.ts'),
+      "app.delete('/api/public/v1/logout', async () => ({}));\n"
+    );
+    const frontend = await discoverFrontend(s.root);
+    const priorNode = await discoverNodeRoutes(s.root);
+    const previous = mergeLedger({
+      fresh: buildLedger({ frontend, node: priorNode, evidenceIndex: s.evidenceIndex })
+    });
+    const logout = entryByKey(previous.entries, 'GET /api/public/v1/logout');
+    expect(logout.needsReview).toContain('node-method-mismatch');
+    expect(logout.gaps).toContain('node registers DELETE but frontend uses GET');
+    logout.gaps.push('manual: response behavior remains unverified');
+    await appendFile(
+      join(s.root, 'apps/api/src/auth.ts'),
+      "app.get('/api/public/v1/logout', async () => ({}));\n"
+    );
+    const node = await discoverNodeRoutes(s.root);
+    const fresh = buildLedger({ frontend, node, evidenceIndex: s.evidenceIndex });
+    const merged = mergeLedger({ fresh, previous });
+    const repaired = entryByKey(merged.entries, 'GET /api/public/v1/logout');
+    expect(repaired.node?.route).toBe('GET /api/public/v1/logout');
+    expect(repaired.needsReview).not.toContain('node-method-mismatch');
+    expect(repaired.gaps).not.toContain('node registers DELETE but frontend uses GET');
+    expect(repaired.gaps).toContain('manual: response behavior remains unverified');
+  });
+
   it('seeds carry cited status opinions and the summary forbids auto-close', async () => {
     const s = await setup();
     const merged = mergeLedger({
@@ -341,6 +407,11 @@ describe('api coverage ledger', () => {
     login.evidence = [
       {
         kind: 'acceptance',
+        businessEffect: {
+          kind: 'readback',
+          assertion: 'Fixture observes the persisted result',
+          statusCodes: [200]
+        },
         ref: 'apps/api/src/auth.ts',
         command: 'npx vitest run tests/login-acceptance.test.ts',
         result: {
@@ -358,6 +429,29 @@ describe('api coverage ledger', () => {
     const s = await setup();
     const { errors } = await validate(s, await acceptLogin(s));
     expect(errors).toEqual([]);
+  });
+
+  it('rejects error-only acceptance and reopens historical placeholder completion', async () => {
+    const s = await setup();
+    const ledger = await acceptLogin(s);
+    const entry = entryByKey(ledger.entries, 'POST /api/public/v1/login');
+    entry.evidence[0]!.businessEffect = {
+      kind: 'observable-effect',
+      assertion: 'Expected not implemented',
+      statusCodes: [501]
+    };
+    expect(
+      (await validate(s, ledger)).errors.some((error) =>
+        error.startsWith('acceptance-business-effect-missing:')
+      )
+    ).toBe(true);
+    const merged = mergeLedger({ fresh: s.fresh, previous: ledger });
+    const reopened = entryByKey(merged.entries, entry.key);
+    expect(reopened.status).toBe('partial');
+    expect(reopened.gaps).toContain('business-effect-acceptance-required');
+    expect(
+      reopened.evidence.some((evidence) => evidence.businessEffect?.statusCodes.includes(501))
+    ).toBe(true);
   });
 
   // [codex-repro-r2] replacing a route registration with a plain string const
@@ -418,6 +512,11 @@ describe('api coverage ledger', () => {
     login.evidence = [
       {
         kind: 'acceptance',
+        businessEffect: {
+          kind: 'readback',
+          assertion: 'Fixture observes the persisted result',
+          statusCodes: [200]
+        },
         ref: 'apps/api/src/auth.ts',
         command: 'npx vitest run tests/login.test.ts'
       }
@@ -497,6 +596,11 @@ describe('api coverage ledger', () => {
       evidence: [
         {
           kind: 'acceptance',
+          businessEffect: {
+            kind: 'readback',
+            assertion: 'Fixture observes the persisted result',
+            statusCodes: [200]
+          },
           ref: 'docs/verification/DOES-NOT-EXIST.md',
           command: 'never executed',
           // the repro passed a truthy string — not a structured success record
@@ -573,6 +677,11 @@ describe('api coverage ledger', () => {
         [
           {
             kind: 'acceptance',
+            businessEffect: {
+              kind: 'readback',
+              assertion: 'Fixture observes the persisted result',
+              statusCodes: [200]
+            },
             ref: 'deploy/edge.yaml',
             command: 'curl -fsS https://edge.example/robots.txt',
             result: { outcome: 'pass', exitCode: 0 },
@@ -590,6 +699,11 @@ describe('api coverage ledger', () => {
         [
           {
             kind: 'acceptance',
+            businessEffect: {
+              kind: 'readback',
+              assertion: 'Fixture observes the persisted result',
+              statusCodes: [200]
+            },
             ref: 'deploy/edge.yaml',
             command: 'curl -fsS https://edge.example/robots.txt',
             result: { outcome: 'pass', exitCode: 0 },
@@ -611,6 +725,11 @@ describe('api coverage ledger', () => {
         [
           {
             kind: 'acceptance',
+            businessEffect: {
+              kind: 'readback',
+              assertion: 'Fixture observes the persisted result',
+              statusCodes: [200]
+            },
             ref: 'deploy/edge.yaml',
             command: 'curl -fsS https://edge.example/robots.txt',
             result: { outcome: 'pass', exitCode: 0 },
@@ -638,6 +757,11 @@ describe('api coverage ledger', () => {
     login.evidence = [
       {
         kind: 'acceptance',
+        businessEffect: {
+          kind: 'readback',
+          assertion: 'Fixture observes the persisted result',
+          statusCodes: [200]
+        },
         ref: 'apps/api/src/auth.ts',
         command: 'npx vitest run tests/login.test.ts',
         result: { outcome: 'fail', exitCode: 1 },
@@ -710,6 +834,11 @@ describe('api coverage ledger', () => {
       evidence: [
         {
           kind: 'acceptance',
+          businessEffect: {
+            kind: 'readback',
+            assertion: 'Fixture observes the persisted result',
+            statusCodes: [200]
+          },
           ref: 'tests/auth.test.ts',
           command: 'npx vitest run tests/auth.test.ts',
           result: { outcome: 'pass', exitCode: 0 },
@@ -883,6 +1012,11 @@ describe('api coverage ledger', () => {
       evidence: [
         {
           kind: 'acceptance',
+          businessEffect: {
+            kind: 'readback',
+            assertion: 'Fixture observes the persisted result',
+            statusCodes: [200]
+          },
           ref: 'apps/api/src/ws-channel.ts',
           command: 'npx vitest run tests/ws-channel.test.ts',
           result: { outcome: 'pass', exitCode: 0 },
@@ -989,6 +1123,11 @@ describe('api coverage ledger', () => {
       evidence: [
         {
           kind: 'acceptance',
+          businessEffect: {
+            kind: 'readback',
+            assertion: 'Fixture observes the persisted result',
+            statusCodes: [200]
+          },
           ref: 'tests/auth.test.ts',
           command: 'npx vitest run tests/auth.test.ts',
           result: { outcome: 'pass', exitCode: 0 },
@@ -1068,6 +1207,11 @@ describe('api coverage ledger', () => {
       evidence: [
         {
           kind: 'acceptance',
+          businessEffect: {
+            kind: 'readback',
+            assertion: 'Fixture observes the persisted result',
+            statusCodes: [200]
+          },
           ref: 'tests/auth.test.ts',
           command: 'npx vitest run tests/auth.test.ts',
           result: { outcome: 'pass', exitCode: 0 },
@@ -1106,10 +1250,15 @@ describe('api coverage ledger', () => {
     expect(await run(upgrade('WS', 'WS /api/public/v1/phantom'))).toEqual([]);
   });
 
-  it('the committed real-repo ledger validates against fresh discovery', async () => {
-    const ledger = JSON.parse(
-      await readFile(join(repoRoot, 'docs/migration/api-coverage.json'), 'utf8')
-    ) as Ledger;
+  // §20.4 (R11): the committed ledger (docs/migration/api-coverage.json) was
+  // restored from git history and resynced with --write after the R-series
+  // edits moved route locators. There is no pending branch anymore: a missing
+  // or drifting ledger fails this test outright — coverage evidence must be
+  // real or absent-and-loud, never "PENDING but green".
+  it('the real-repo ledger validates against live discovery', async () => {
+    const ledgerPath = join(repoRoot, 'docs/migration/api-coverage.json');
+    const ledgerText = await readFile(ledgerPath, 'utf8');
+    const ledger = JSON.parse(ledgerText) as Ledger;
     const frontend = await discoverFrontend(repoRoot);
     const node = await discoverNodeRoutes(repoRoot);
     const evidenceIndex = await discoverTestEvidence(repoRoot);
@@ -1121,6 +1270,13 @@ describe('api coverage ledger', () => {
       root: repoRoot
     });
     expect(errors).toEqual([]);
+    // a degenerate ledger (empty or fabricated-closed) must not be green:
+    // the restored ledger carries the real discovery surface and no entry
+    // may claim accepted without structured evidence.
+    expect(ledger.entries.length).toBeGreaterThan(400);
+    expect(ledger.entries.some((entry) => entry.status === 'accepted')).toBe(false);
+    const summary = summarizeLedger(ledger);
+    expect(summary.total).toBe(ledger.entries.length);
   });
 });
 

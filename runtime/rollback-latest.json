@@ -1,0 +1,46 @@
+{
+  "backup": "/Users/zhpeng/workspace/projects/code/company/KeeCo/.local/backups/runtime-route-rollback-20260928-111302",
+  "removedFromWorkspace": [
+    "packages/runtime-agent",
+    "packages/runtime-agent-loop",
+    "packages/runtime-brand",
+    "packages/runtime-invariants",
+    "packages/runtime-llm",
+    "packages/runtime-ptc-runtime",
+    "packages/runtime-sandbox",
+    "packages/runtime-sandbox-policy",
+    "packages/runtime-scope",
+    "packages/runtime-session",
+    "packages/runtime-session-persistence",
+    "packages/runtime-session-projection",
+    "packages/runtime-system-prompt",
+    "packages/runtime-timeout",
+    "packages/runtime-tools",
+    "packages/runtime-typert-protocol",
+    "packages/runtime-user-approval",
+    "packages/runtime-util-crypto",
+    "packages/runtime-util-values",
+    "packages/runtime-workspace",
+    "packages/runtime-attachment",
+    "packages/runtime-storage-domain",
+    "packages/runtime-storage"
+  ],
+  "retainedKernel": [
+    "packages/cordis",
+    "packages/cordis-plugin-include",
+    "packages/cordis-plugin-loader",
+    "packages/cosmokit",
+    "packages/schemastery"
+  ],
+  "protectedFileCount": 287,
+  "protectedFilesChanged": [],
+  "processesSuspended": [],
+  "testsRun": false,
+  "oldProcessesStopped": [12019, 42852],
+  "correctiveMessage": {
+    "sessionId": "56ca1868-08b6-439e-867f-8ebea30b3700",
+    "acknowledged": true,
+    "evidenceTimestamp": "2026-09-28T03:14:38.393Z",
+    "nextStep": "K01: KeeCo-owned contracts, preserve required F/C/B behavior; no old M02 wiring"
+  }
+}

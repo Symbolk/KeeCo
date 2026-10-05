@@ -1,4 +1,5 @@
-import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 /**
@@ -129,7 +130,7 @@ function sortValue(value: unknown): unknown {
 }
 
 export const digestOf = (value: unknown): string => `sha256:${sha256Hex(canonicalJson(value))}`;
-export const newId = (prefix: string): string => `${prefix}-${randomUUID()}`;
+export const newId = (_prefix: string): string => newEntityId();
 export const isDigest = (value: string): boolean => /^sha256:[0-9a-f]{64}$/.test(value);
 
 // ---------------------------------------------------------------------------
@@ -208,12 +209,18 @@ export function allowedQuery(
   const raw = request.query as Record<string, string | string[] | undefined>;
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(raw)) {
-    if (!allowed.includes(key) || Array.isArray(value)) {
+    if ((!allowed.includes(key) && key !== 'tenantId') || Array.isArray(value)) {
       throw marketFail.invalid('Query parameters are invalid.');
     }
     if (value !== undefined) out[key] = value;
   }
   return out;
+}
+
+/** The unchanged client sends a tenant hint; it cannot widen the session's data scope. */
+export function assertTenantContext(request: FastifyRequest, tenantId: string): void {
+  const supplied = (request.query as Record<string, unknown>)['tenantId'];
+  if (supplied !== undefined && supplied !== tenantId) throw marketFail.denied();
 }
 
 export function parsePageSize(raw: string | undefined, fallback: number, max = 200): number {

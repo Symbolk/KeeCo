@@ -1,0 +1,51 @@
+.os-header-runtime {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 12px;
+  margin-left: auto;
+}
+.system-overview {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--os-line, #e4e8ef);
+  border-radius: 12px;
+  background: var(--os-surface, #fff);
+  color: var(--os-ink, #16214a);
+  box-shadow: 0 2px 8px #26395406;
+  white-space: nowrap;
+}
+.system-overview-label {
+  padding-right: 12px;
+  color: var(--os-muted, #68789d);
+  font-size: 12px;
+  line-height: 1;
+}
+.system-overview-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding-left: 12px;
+  border-left: 1px solid var(--os-divider, #e4e8ef);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 20px;
+}
+.system-overview-status i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--os-muted, #68789d);
+}
+.system-overview-status[data-tone='ready'] i {
+  background: #229568;
+}
+.system-overview-status[data-tone='pending'] i {
+  background: #d89527;
+}
+.system-overview-status[data-tone='warning'] i {
+  background: #dc7046;
+}

@@ -30,8 +30,9 @@
   overflow: hidden;
 }
 .app-site-shell:has(.agent-home-page.collaboration-experience-active) {
-  --collaboration-scene-glow: color-mix(in srgb, var(--app-primary) 5%, transparent);
-  --collaboration-scene-line-opacity: 0.07;
+  --collaboration-scene-glow: transparent;
+  --collaboration-scene-line-opacity: 0;
+  background: var(--app-bg) !important;
 }
 /* A vector mask keeps the sculpted light ribbons recolorable at any resolution.
    Paint below all content; decoration cannot cover text or intercept a click. */
@@ -55,7 +56,7 @@
   .app-site-body {
   overflow: hidden;
 }
-/* Keep the scene continuous across the home and collaboration workspace. */
+/* Let the shell provide the work surface background. */
 .app-site-shell:has(
     .collaboration-experience-home:not(.agent-home-page-experience),
     .collaboration-experience-active
@@ -100,7 +101,7 @@
     .agent-home-continuous-workspace,
     .agent-home-run-shell,
     .collaboration-run-stream,
-    .agent-home-assistant-reply,
+    .agent-home-agent-reply,
     .agent-home-user-reply,
     .agent-message-content
   ) {
@@ -146,42 +147,12 @@
   grid-column: 1 / 2;
 }
 .collaboration-experience-active .agent-home-collaboration-header {
-  background:
-    radial-gradient(
-      ellipse at 100% 100%,
-      color-mix(in srgb, var(--app-primary) 10%, transparent),
-      transparent 65%
-    ),
-    var(--app-bg);
+  background: var(--app-bg);
 }
 .collaboration-experience-active .agent-home-main {
   position: relative;
   isolation: isolate;
-  background:
-    radial-gradient(
-      ellipse at 100% 0%,
-      color-mix(in srgb, var(--app-primary) 12%, transparent),
-      transparent 58%
-    ),
-    radial-gradient(
-      ellipse at 0% 100%,
-      color-mix(in srgb, var(--app-primary) 8%, transparent),
-      transparent 50%
-    ),
-    var(--app-bg);
-}
-/* Anchor the ribbons to the conversation so the open overview cannot hide them.
-   The isolated background stays behind every message and interactive control.
-   Intensity follows the shell's scene variable so the two layers never double up. */
-.collaboration-experience-active .agent-home-main::before {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  content: '';
-  pointer-events: none;
-  background: var(--app-primary);
-  opacity: calc(var(--collaboration-scene-line-opacity, 0.07) * 2);
-  mask: url('/collaboration/theme-flow.svg') right top / cover no-repeat;
+  background: var(--app-bg);
 }
 .collaboration-experience-active .agent-home-collaboration-header-title-row strong {
   font-size: 19px;

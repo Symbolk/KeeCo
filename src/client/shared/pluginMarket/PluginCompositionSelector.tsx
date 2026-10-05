@@ -399,7 +399,13 @@ export function PluginCompositionSelector({
       <div className="plugin-composer__footer">
         <Space size={8} wrap>
           <PreviewState pending={previewing} preview={preview} failure={previewFailure} />
-          {composition ? <Tag color="success">运行方案已生成</Tag> : null}
+          {composition ? (
+            composition.runtime.state === 'ready' ? (
+              <Tag color="success">运行方案已就绪</Tag>
+            ) : (
+              <Tag color="warning">装配已保存，运行方案待生成</Tag>
+            )
+          ) : null}
         </Space>
         <Button
           type="primary"

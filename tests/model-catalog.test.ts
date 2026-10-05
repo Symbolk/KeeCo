@@ -35,10 +35,20 @@ const GO_LEGACY_PROVIDER_KEY = {
 };
 const CANARY = 'sk-live-do-not-leak-1234';
 
-const ADMIN_T1: CatalogActor = { tenantId: 't1', userId: 'admin-1', admin: true };
+const ADMIN_T1: CatalogActor = {
+  tenantId: 't1',
+  userId: 'admin-1',
+  admin: true,
+  managementScope: 'platform'
+};
 const USER_A: CatalogActor = { tenantId: 't1', userId: 'user-a', admin: false };
 const USER_B: CatalogActor = { tenantId: 't1', userId: 'user-b', admin: false };
-const ADMIN_T2: CatalogActor = { tenantId: 't2', userId: 'admin-2', admin: true };
+const ADMIN_T2: CatalogActor = {
+  tenantId: 't2',
+  userId: 'admin-2',
+  admin: true,
+  managementScope: 'platform'
+};
 
 interface Harness {
   store: ModelCatalogStore;
@@ -202,10 +212,61 @@ function catalogContract(
       await expect(h.service.deleteProvider(USER_B, own.id)).rejects.toMatchObject({
         code: 'modelhub_not_found'
       });
-      // Platform scope (admin default) addresses owner IS NULL rows only.
+      // Explicit platform scope addresses owner IS NULL rows only.
       await expect(
         h.service.updateProvider(ADMIN_T1, own.id, { name: 'Nope' })
       ).rejects.toMatchObject({ code: 'modelhub_not_found' });
+    });
+
+    it('defaults to personal ownership even for administrators and confines route mutations', async () => {
+      const person: CatalogActor = { tenantId: 't1', userId: 'admin-1', admin: true };
+      const own = await h.service.createProvider(person, {
+        providerKey: 'own-admin',
+        name: 'Own',
+        baseUrl: 'https://example.invalid/v1',
+        apiKey: 'fixture'
+      });
+      expect(own.ownerUserId).toBe(person.userId);
+      const model = await h.service.createModel(person, {
+        providerId: own.id,
+        modelId: 'own-admin',
+        upstreamModelId: 'upstream',
+        displayName: 'Own'
+      });
+      const route = (await h.service.listRoutes(person, model.id))[0]!;
+      await expect(
+        h.service.updateRoute(ADMIN_T1, route.id, { priority: 200 })
+      ).rejects.toMatchObject({ code: 'modelhub_not_found' });
+      await expect(h.service.deleteRoute(ADMIN_T1, route.id)).rejects.toMatchObject({
+        code: 'modelhub_not_found'
+      });
+      const shared = await seedPlatformModel(h.service);
+      await expect(
+        h.service.createManualRoute(ADMIN_T1, {
+          modelCatalogId: shared.modelId,
+          providerId: own.id,
+          upstreamModelId: 'stolen'
+        })
+      ).rejects.toMatchObject({ code: 'modelhub_not_found' });
+      await expect(
+        h.service.updateRoute(person, route.id, { providerId: shared.providerId })
+      ).rejects.toMatchObject({ code: 'modelhub_not_found' });
+      expect((await h.service.listRoutes(person, model.id))[0]).toMatchObject({
+        id: route.id,
+        priority: 100,
+        providerId: own.id
+      });
+      // Role changes leave the personal resource and its access intact.
+      const member = { ...person, admin: false };
+      expect(
+        (await h.service.updateProvider(member, own.id, { name: 'Still mine' })).ownerUserId
+      ).toBe(person.userId);
+      await expect(h.service.getAvailableModel(USER_B, shared.modelId)).resolves.toMatchObject({
+        id: shared.modelId
+      });
+      await expect(h.service.getAvailableModel(USER_B, model.id)).rejects.toMatchObject({
+        code: 'modelhub_not_found'
+      });
     });
 
     it('resolves identifiers case-insensitively through model_id and legacy ids', async () => {
@@ -225,11 +286,26 @@ function catalogContract(
         'gpt-4-legacy'
       );
       expect(byLegacy.model.id).toBe(seeded.modelId);
+      const byCatalogId = await resolveAuthorizedModel(
+        h.store,
+        policy,
+        { tenantId: 't1', userId: 'user-a' },
+        seeded.modelId
+      );
+      expect(byCatalogId.model.id).toBe(seeded.modelId);
       await expect(
         resolveAuthorizedModel(h.store, policy, { tenantId: 't1', userId: 'user-a' }, 'missing')
       ).rejects.toMatchObject({ code: 'modelhub_not_found' });
       await expect(
         resolveAuthorizedModel(h.store, policy, { tenantId: 't2', userId: 'user-a' }, 'gpt-pro')
+      ).rejects.toMatchObject({ code: 'modelhub_not_found' });
+      await expect(
+        resolveAuthorizedModel(
+          h.store,
+          policy,
+          { tenantId: 't2', userId: 'user-a' },
+          seeded.modelId
+        )
       ).rejects.toMatchObject({ code: 'modelhub_not_found' });
     });
 
@@ -314,6 +390,9 @@ function catalogContract(
       await expect(
         resolveAuthorizedModel(h.store, policy, principalB, 'private-pro')
       ).rejects.toMatchObject({ code: 'model_not_authorized' });
+      await expect(
+        resolveAuthorizedModel(h.store, policy, principalB, ownModel.id)
+      ).rejects.toMatchObject({ code: 'model_not_authorized' });
       const grant = await h.service.createGrant(ADMIN_T1, {
         modelCatalogId: ownModel.id,
         scope: 'user',
@@ -328,6 +407,53 @@ function catalogContract(
       await expect(
         resolveAuthorizedModel(h.store, policy, principalB, 'private-pro')
       ).rejects.toMatchObject({ code: 'model_not_authorized' });
+    });
+
+    it('does not treat a mismatched tenant grant subject as tenant-wide authority', async () => {
+      const provider = await h.service.createProvider(USER_A, {
+        providerKey: 'private-grant',
+        name: 'Private grant',
+        baseUrl: 'https://private-grant.example.com/v1',
+        apiKey: 'sk-private-grant',
+        rpmLimit: null,
+        tpmLimit: null
+      });
+      const model = await h.service.createModel(USER_A, {
+        providerId: provider.id,
+        modelId: 'private-tenant-grant',
+        legacyModelIds: [],
+        upstreamModelId: 'private-tenant-grant',
+        displayName: 'Private tenant grant',
+        protocol: 'openai.chat'
+      });
+      const storedModel = await h.store.getModel('t1', model.id);
+      expect(storedModel).not.toBeNull();
+      const policy = new TenantScopeModelAccessPolicy(h.store);
+      const principal = { tenantId: 't1', userId: 'user-b' };
+      await expect(
+        h.service.createGrant(ADMIN_T1, {
+          modelCatalogId: model.id,
+          scope: 'tenant',
+          subjectId: 'old-tenant-id'
+        })
+      ).rejects.toMatchObject({ code: 'modelhub_invalid_request' });
+      await h.store.createGrant({
+        id: 'legacy-mismatched-tenant-grant',
+        tenantId: 't1',
+        modelCatalogId: model.id,
+        scope: 'tenant',
+        subjectId: 'old-tenant-id',
+        status: 'active'
+      });
+      expect(await policy.canUse(principal, storedModel!)).toBe(false);
+      const valid = await h.service.createGrant(ADMIN_T1, {
+        modelCatalogId: model.id,
+        scope: 'tenant',
+        subjectId: 't1'
+      });
+      expect(await policy.canUse(principal, storedModel!)).toBe(true);
+      await h.service.deleteGrant(ADMIN_T1, valid.id);
+      expect(await policy.canUse(principal, storedModel!)).toBe(false);
     });
 
     it('filters the self-facing views: authoring own, execution authorized', async () => {

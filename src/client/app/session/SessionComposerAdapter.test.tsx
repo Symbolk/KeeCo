@@ -1,0 +1,1000 @@
+/**
+ * 统一 Session — SessionComposerAdapter 迁入 test (US10).
+ *
+ * WRITTEN, NOT RUN — executed in the unified verification phase (US14).
+ * What is asserted: one send goes through the view hook's one-shot admission
+ * (server-issued token), a refused admission keeps the text for retry, and
+ * the draft persists per scope without ever becoming a "sent" fact.
+ *
+ * 本轮技能 (US11): only admission-sealable revisions are offered, the
+ * selection rides the submit payload verbatim, drift is surfaced (the server
+ * re-verifies anyway), a Skill Hub「使用」prefill selects the pinned revision,
+ * agent publications refuse appended skills, and steering preserves capability
+ * selections for the next turn without resubmitting them to the active run.
+ *
+ * 2026-10-01 G1/G5: the in-session runtime mode rides the submit as an exact
+ * {id, revision} pin with the same drift discipline; capability selections
+ * (model/knowledge/plugins/execution options/runtime mode) and uploaded
+ * attachment refs survive a reload — attachments restore by re-fetching the
+ * REAL server views, never by reconstructing them.
+ */
+
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useEffect, useState } from 'react';
+import {
+  OfficePreviewProvider,
+  OfficePreviewDock,
+  useOfficePreview
+} from '../../shared/agent/OfficePreview';
+import type { OfficeSelection } from '../../shared/api/office';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import SessionComposerAdapter from './SessionComposerAdapter';
+import type { SessionDraftScope } from './sessionDraft';
+import { queryKeys } from '@tlaic/shared/hooks/queryKeys';
+import { initialSessionViewState } from './sessionReducer';
+import type { UseSessionViewResult } from './useSessionView';
+
+const documentSelection: OfficeSelection = {
+  documentId: 'doc',
+  version: 2,
+  digest: 'a'.repeat(64),
+  format: 'docx',
+  name: '报告.docx',
+  label: '第一段',
+  blockId: 'p1'
+};
+vi.mock('../../shared/agent/OfficeDocumentEditor', () => ({
+  officeProposalSummary: () => '修改第一段',
+  OfficeDocumentEditor: ({
+    onSelection,
+    onRequestAgentEdit,
+    onClose
+  }: {
+    onSelection?: (selection: OfficeSelection) => void;
+    onRequestAgentEdit?: (selection: OfficeSelection) => void;
+    onClose: () => void;
+  }) => {
+    useEffect(() => {
+      onSelection?.(documentSelection);
+    }, [onSelection]);
+    return (
+      <>
+        <button onClick={() => onRequestAgentEdit?.(documentSelection)}>引用第一段</button>
+        <button onClick={onClose}>关闭协作文档</button>
+      </>
+    );
+  }
+}));
+
+const get = vi.hoisted(() => vi.fn());
+/** Mutable skills catalog behind the useSelfSkills mock. */
+const skills = vi.hoisted(() => ({ current: [] as unknown[] }));
+/** Mutable runtime-mode catalog behind the useRuntimeModes mock. */
+const runtimeModes = vi.hoisted(() => ({ current: undefined as unknown }));
+const modelCatalog = vi.hoisted(() => ({ current: [] as unknown[] }));
+/** Attachment endpoint handles for restore tests. */
+const attachmentsApi = vi.hoisted(() => ({ get: vi.fn(), upload: vi.fn() }));
+vi.mock('@tlaic/shared/api/client', () => ({ apiGet: get }));
+vi.mock('@tlaic/shared/auth', () => ({
+  useAuth: () => ({ user: { id: 'user' }, status: 'authenticated' }),
+  useAuthChallenge: () => ({ requestLogin: vi.fn() })
+}));
+vi.mock('@tlaic/shared/hooks', () => ({
+  useAaasAgents: () => ({
+    data: [{ id: 'published-agent', name: '已发布智能体' }],
+    isLoading: false
+  }),
+  useSelfExecutionModels: () => ({ data: modelCatalog.current }),
+  useSelfSkills: () => ({ data: skills.current, isLoading: false, error: null }),
+  useRuntimeModes: () => ({ data: runtimeModes.current, isLoading: false, error: null })
+}));
+vi.mock('@tlaic/shared/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tlaic/shared/api')>();
+  return {
+    ...actual,
+    getAgentAttachment: attachmentsApi.get,
+    uploadAgentAttachment: attachmentsApi.upload
+  };
+});
+vi.mock('@tlaic/shared/ui', () => ({
+  AgentInputComposer: ({
+    value,
+    onValueChange,
+    onSubmit,
+    extensionActions,
+    runtimeModes: runtimeModeControl,
+    attachments,
+    onFilesSelected,
+    agents,
+    selectedParticipants = [],
+    onSelectedParticipantsChange
+  }: {
+    value: string;
+    onValueChange: (value: string) => void;
+    onSubmit: () => void;
+    extensionActions?: readonly { id: string; label: string; onSelect: () => void }[];
+    runtimeModes?: {
+      selected?: { name?: string };
+      catalog?: { items?: { id: string; revision: string; name?: string }[] };
+      onSelect: (mode: unknown) => void;
+      onReset?: () => void;
+    };
+    attachments?: { localId: string; name: string; state: string }[];
+    onFilesSelected?: (files: File[]) => void;
+    agents?: { id: string; name: string }[];
+    selectedParticipants?: { id: string; name: string; kind: 'agent' }[];
+    onSelectedParticipantsChange?: (agents: { id: string; name: string; kind: 'agent' }[]) => void;
+  }) => (
+    <>
+      <input aria-label="message" value={value} onChange={(e) => onValueChange(e.target.value)} />
+      <button onClick={onSubmit}>send</button>
+      {(agents ?? []).map((agent) => (
+        <button
+          key={agent.id}
+          onClick={() =>
+            onSelectedParticipantsChange?.([...selectedParticipants, { ...agent, kind: 'agent' }])
+          }
+        >
+          {agent.name}
+        </button>
+      ))}
+      <button onClick={() => onSelectedParticipantsChange?.([])}>clear-agent</button>
+      <input
+        aria-label="upload"
+        type="file"
+        onChange={(event) => onFilesSelected?.(Array.from(event.target.files ?? []))}
+      />
+      {(extensionActions ?? []).map((action) => (
+        <button key={action.id} type="button" onClick={action.onSelect}>
+          {action.label}
+        </button>
+      ))}
+      {runtimeModeControl ? (
+        <>
+          <output data-testid="runtime-mode-name">{runtimeModeControl.selected?.name ?? ''}</output>
+          <button
+            type="button"
+            onClick={() => {
+              const item = runtimeModeControl.catalog?.items?.[0];
+              if (item) runtimeModeControl.onSelect(item);
+            }}
+          >
+            pick-mode
+          </button>
+          <button type="button" onClick={() => runtimeModeControl.onReset?.()}>
+            clear-mode
+          </button>
+        </>
+      ) : null}
+      {(attachments ?? []).map((item) => (
+        <span key={item.localId}>{`${item.name}:${item.state}`}</span>
+      ))}
+    </>
+  )
+}));
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  skills.current = [];
+  runtimeModes.current = undefined;
+  modelCatalog.current = [];
+  localStorage.clear();
+});
+
+const hookWith = (
+  submit: ReturnType<typeof vi.fn>,
+  state: Partial<Record<string, unknown>> = {}
+): UseSessionViewResult =>
+  ({
+    state: { ...initialSessionViewState, status: 'ready', ...state },
+    submitting: false,
+    submit,
+    stop: vi.fn(),
+    withdraw: vi.fn(),
+    rename: vi.fn(),
+    archive: vi.fn(),
+    refresh: vi.fn()
+  }) as unknown as UseSessionViewResult;
+
+it('submits the catalog-selected agent and removes its binding after deselection', async () => {
+  const submit = vi.fn().mockResolvedValue({ ok: true });
+  function Composer() {
+    const [agent, setAgent] = useState<{ id: string; name: string }>();
+    return (
+      <SessionComposerAdapter
+        scope="new"
+        session={hookWith(submit)}
+        agentId={agent?.id}
+        agentName={agent?.name}
+        onAgentChange={setAgent}
+      />
+    );
+  }
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <Composer />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  fireEvent.click(screen.getByRole('button', { name: '已发布智能体' }));
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '使用所选智能体' } });
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() =>
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'published-agent' }))
+  );
+  fireEvent.click(screen.getByText('clear-agent'));
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '恢复普通会话' } });
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+  expect(submit.mock.calls[1]?.[0]).not.toHaveProperty('agentId');
+});
+
+function renderComposer(session: UseSessionViewResult): QueryClient {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <SessionComposerAdapter scope="new" session={session} />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  return client;
+}
+
+/** Props-exposing render for prefill / agentId transitions. */
+function renderWithProps(
+  session: UseSessionViewResult,
+  props: {
+    scope?: SessionDraftScope;
+    agentId?: string;
+    prefill?: {
+      text: string;
+      key: string | number;
+      resourceReference?: { resourceId: string; versionRef: string };
+      skillReference?: { skillId: string; revisionId: string; name: string };
+    };
+  }
+) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const scope = props.scope ?? 'new';
+  const result = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <SessionComposerAdapter
+          scope={scope}
+          session={session}
+          {...(props.agentId ? { agentId: props.agentId } : {})}
+          {...(props.prefill ? { prefill: props.prefill } : {})}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  return {
+    ...result,
+    rerenderWith: (next: typeof props) => {
+      void result.rerender(
+        <QueryClientProvider client={client}>
+          <MemoryRouter>
+            <SessionComposerAdapter
+              scope={next.scope ?? scope}
+              session={session}
+              {...(next.agentId ? { agentId: next.agentId } : {})}
+              {...(next.prefill ? { prefill: next.prefill } : {})}
+            />
+          </MemoryRouter>
+        </QueryClientProvider>
+      );
+    }
+  };
+}
+
+const okSubmit = () => vi.fn().mockResolvedValue({ ok: true, sessionId: 's1' });
+
+/** One active ready skill plus two unsealable ones (never offered). */
+const sealableSkill = {
+  id: 'skl_hub01',
+  name: 'Word processor',
+  key: 'linkee.community.0196e5f0',
+  status: 'active',
+  latestRevisionId: 'srev_a',
+  latestRevisionStatus: 'ready',
+  latestRevisionRevoked: false
+};
+const unsealableSkills = [
+  {
+    id: 'skl_archived',
+    name: 'Archived skill',
+    status: 'archived',
+    latestRevisionId: 'srev_x',
+    latestRevisionStatus: 'ready',
+    latestRevisionRevoked: false
+  },
+  {
+    id: 'skl_unready',
+    name: 'Unresolved skill',
+    status: 'active',
+    latestRevisionId: 'srev_y',
+    latestRevisionStatus: 'needs_resolution',
+    latestRevisionRevoked: false
+  },
+  {
+    id: 'skl_revoked',
+    name: 'Revoked skill',
+    status: 'active',
+    latestRevisionId: 'srev_z',
+    latestRevisionStatus: 'ready',
+    latestRevisionRevoked: true
+  }
+];
+
+async function selectFirstSkill() {
+  fireEvent.click(screen.getByRole('button', { name: '技能' }));
+  fireEvent.mouseDown(await screen.findByRole('combobox', { name: '选择本轮技能' }));
+  fireEvent.click(await screen.findByText('Word processor'));
+}
+
+function runtimeModeItem(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'mode-fast',
+    revision: 'r1',
+    name: '快速模式',
+    summary: '低延迟执行机制',
+    mechanism: { name: 'fast', idea: '以速度优先' },
+    packageName: 'runtime-fast',
+    group: 'standard',
+    available: true,
+    reasonCode: '',
+    reason: '',
+    ...overrides
+  };
+}
+
+function runtimeModeCatalog(items: unknown[]) {
+  return { revision: 'cat1', defaultId: 'mode-fast', items };
+}
+
+describe('unified session composer', () => {
+  it('sends once through the one-shot admission and clears only on acceptance', async () => {
+    get.mockResolvedValue({ items: [] });
+    const submit = vi.fn().mockResolvedValue({ ok: true, sessionId: 's1' });
+    renderComposer(hookWith(submit));
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '开始整理' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit.mock.calls[0]![0]).toMatchObject({ text: '开始整理' });
+    await waitFor(() =>
+      expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe('')
+    );
+  });
+
+  it('keeps the text for editing when admission refuses', async () => {
+    get.mockResolvedValue({ items: [] });
+    const submit = vi.fn().mockResolvedValue({ ok: false, error: '模型暂不可用' });
+    renderComposer(hookWith(submit));
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '稍后重试的内容' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
+    expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe('稍后重试的内容');
+  });
+
+  it('keeps newly typed text when an older send is accepted', async () => {
+    get.mockResolvedValue({ items: [] });
+    let accept!: (value: { ok: boolean; sessionId: string }) => void;
+    const submit = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          accept = resolve;
+        })
+    );
+    renderComposer(hookWith(submit));
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '先处理这个' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '接下来补充的内容' } });
+    await act(async () => {
+      accept({ ok: true, sessionId: 's1' });
+    });
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe('接下来补充的内容');
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        executionOptions: {
+          approvalMode: 'on_demand',
+          modelParameters: {}
+        }
+      })
+    );
+  });
+
+  it('refreshes the mounted session catalog after shared plugin configuration invalidation', async () => {
+    const plugin = {
+      id: 'cordis-native-test',
+      name: 'Text tools',
+      selectable: true,
+      installationHandle: 'installed-text-tools',
+      installationControlVersion: 1,
+      abilities: [{ id: 'uppercase', pendingTitle: '转换为大写' }]
+    };
+    get.mockResolvedValue({ items: [plugin] });
+    const submit = vi.fn().mockResolvedValue({ ok: true, sessionId: 's1' });
+    const client = renderComposer(hookWith(submit));
+    // The catalog is fetched on demand: opening the round-tools modal starts it.
+    fireEvent.click(screen.getByRole('button', { name: '工具' }));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: '选择本轮工具' }));
+    fireEvent.click(await screen.findByText('Text tools · 转换为大写'));
+    expect(screen.queryByText('Text tools · uppercase')).toBeNull();
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '转换内容' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          plugins: [
+            { installationId: 'installed-text-tools', controlVersion: 1, operations: ['uppercase'] }
+          ]
+        })
+      )
+    );
+    get.mockResolvedValue({ items: [{ ...plugin, installationControlVersion: 2 }] });
+    await client.invalidateQueries({ queryKey: queryKeys.sessionPluginCatalog.current });
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('所选工具已变更，请重新选择')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '下一次转换' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() =>
+      expect(submit).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          plugins: [
+            { installationId: 'installed-text-tools', controlVersion: 1, operations: ['uppercase'] }
+          ]
+        })
+      )
+    );
+    client.clear();
+  });
+
+  it('offers only sealable skill revisions and sends the selection verbatim', async () => {
+    skills.current = [sealableSkill, ...unsealableSkills];
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    renderComposer(hookWith(submit));
+    await selectFirstSkill();
+    // Only the active, ready, non-revoked skill is offered.
+    expect(screen.queryByText('Archived skill')).toBeNull();
+    expect(screen.queryByText('Unresolved skill')).toBeNull();
+    expect(screen.queryByText('Revoked skill')).toBeNull();
+    expect(screen.queryByText('已选 1 项技能')).toBeNull();
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '用技能处理文档' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit.mock.calls[0]![0]).toMatchObject({
+      text: '用技能处理文档',
+      kind: 'advance',
+      skills: [{ skillId: 'skl_hub01', revisionId: 'srev_a' }]
+    });
+  });
+
+  it('offers a newer skill version without treating the saved pin as invalid', async () => {
+    skills.current = [sealableSkill];
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    renderComposer(hookWith(submit));
+    await selectFirstSkill();
+    // The revision moves underneath the saved selection.
+    skills.current = [{ ...sealableSkill, latestRevisionId: 'srev_b' }];
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '触发重渲染' } });
+    expect(
+      await screen.findByText('技能有新版本；本轮保留已选版本，发送时检查是否可用。')
+    ).toBeTruthy();
+    expect(screen.queryByText('所选技能已变更，请重新选择')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit.mock.calls[0]![0]).toMatchObject({
+      skills: [{ skillId: 'skl_hub01', revisionId: 'srev_a' }]
+    });
+  });
+
+  it.each([
+    { latestRevisionRevoked: true },
+    { latestRevisionStatus: 'needs_resolution' },
+    { status: 'archived' }
+  ])('warns when the selected skill becomes unavailable: %j', async (change) => {
+    skills.current = [sealableSkill];
+    get.mockResolvedValue({ items: [] });
+    renderComposer(hookWith(okSubmit()));
+    await selectFirstSkill();
+    skills.current = [{ ...sealableSkill, ...change }];
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '保留输入' } });
+    expect(await screen.findByText('所选技能已变更，请重新选择')).toBeTruthy();
+    expect(screen.queryByText('技能有新版本；本轮保留已选版本，发送时检查是否可用。')).toBeNull();
+    expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('保留输入');
+  });
+
+  it('a Skill Hub 使用 prefill selects the pinned revision without opening the modal', async () => {
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    const view = renderWithProps(hookWith(submit), {
+      prefill: {
+        key: 1,
+        text: '使用该技能整理这份文档',
+        skillReference: { skillId: 'skl_hub01', revisionId: 'srev_a', name: 'Word processor' }
+      }
+    });
+    // The selection landed without any catalog interaction…
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem('keeco.session.skills.user.new') ?? 'null')).toEqual([
+        { skillId: 'skl_hub01', revisionId: 'srev_a' }
+      ])
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: '移除所选技能 Word processor' })).toBeTruthy();
+    expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe(
+      '使用该技能整理这份文档'
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit.mock.calls[0]![0]).toMatchObject({
+      skills: [{ skillId: 'skl_hub01', revisionId: 'srev_a' }]
+    });
+    // …and re-launching the same skill switches to the newer revision: one
+    // entry per skill, pinned to the revision the hub page selected.
+    view.rerenderWith({
+      prefill: {
+        key: 2,
+        text: '',
+        skillReference: { skillId: 'skl_hub01', revisionId: 'srev_b', name: 'Word processor' }
+      }
+    });
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem('keeco.session.skills.user.new') ?? 'null')).toEqual([
+        { skillId: 'skl_hub01', revisionId: 'srev_b' }
+      ])
+    );
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '换新版再跑一次' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+    expect(submit.mock.calls[1]![0]).toMatchObject({
+      skills: [{ skillId: 'skl_hub01', revisionId: 'srev_b' }]
+    });
+    fireEvent.click(screen.getByRole('button', { name: '移除所选技能 Word processor' }));
+    expect(screen.queryByLabelText('本轮选择的技能')).toBeNull();
+    await waitFor(() => expect(localStorage.getItem('keeco.session.skills.user.new')).toBeNull());
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '移除技能后再发' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(3));
+    expect(submit.mock.calls[2]![0]).not.toHaveProperty('skills');
+  });
+
+  it('keeps the skill selection per scope and restores it on remount', async () => {
+    skills.current = [sealableSkill];
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    renderComposer(hookWith(submit));
+    await selectFirstSkill();
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem('keeco.session.skills.user.new') ?? 'null')).toEqual([
+        { skillId: 'skl_hub01', revisionId: 'srev_a' }
+      ])
+    );
+    // A different scope never sees it.
+    cleanup();
+    const otherSubmit = okSubmit();
+    renderWithProps(hookWith(otherSubmit), { scope: 'session:other-1' });
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '独立会话' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(otherSubmit).toHaveBeenCalledOnce());
+    expect(otherSubmit.mock.calls[0]![0]).not.toHaveProperty('skills');
+    expect(localStorage.getItem('keeco.session.skills.user.new')).toBeTruthy();
+    // Remounting the original scope restores the saved selection.
+    cleanup();
+    const restoredSubmit = okSubmit();
+    renderComposer(hookWith(restoredSubmit));
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '恢复技能' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(restoredSubmit).toHaveBeenCalledOnce());
+    expect(restoredSubmit.mock.calls[0]![0]).toMatchObject({
+      skills: [{ skillId: 'skl_hub01', revisionId: 'srev_a' }]
+    });
+  });
+
+  it('refuses appended skills on an agent publication and blocks the send', async () => {
+    skills.current = [sealableSkill];
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    const view = renderWithProps(hookWith(submit), {});
+    await selectFirstSkill();
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '处理' } });
+    // The same session view switches to an installed-agent publication.
+    view.rerenderWith({ agentId: 'ag-installed1' });
+    fireEvent.click(screen.getByRole('button', { name: '技能' }));
+    // The refusal appears (modal copy and/or the composer notice).
+    await waitFor(() =>
+      expect(screen.getAllByText('智能体发布自带技能，不能追加技能选择。').length).toBeGreaterThan(
+        0
+      )
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() =>
+      expect(screen.getAllByText('智能体发布自带技能，不能追加技能选择。').length).toBeGreaterThan(
+        0
+      )
+    );
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('steers plain text while preserving the selected skill for the next turn', async () => {
+    skills.current = [sealableSkill];
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    renderComposer(hookWith(submit, { liveRun: { id: 'run-live-1' } }));
+    expect(screen.queryByText('发送后排入下一轮')).toBeNull();
+    await selectFirstSkill();
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '补充当前任务' } });
+    // Switch the busy composer into steer mode…
+    fireEvent.click(screen.getByRole('button', { name: '补充当前任务' }));
+    expect(screen.queryByText(/补充沿用当前任务的配置/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit.mock.calls[0]![0]).toEqual({
+      text: '补充当前任务',
+      attachments: [],
+      kind: 'steer'
+    });
+    // Successful steering returns to next-turn composition without clearing preferences.
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '下一轮使用技能' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+    expect(submit.mock.calls[1]![0]).toMatchObject({
+      kind: 'advance',
+      skills: [{ skillId: 'skl_hub01', revisionId: 'srev_a' }]
+    });
+  });
+
+  it('pins the in-session runtime mode, persists it, and clears it on reset', async () => {
+    runtimeModes.current = runtimeModeCatalog([
+      runtimeModeItem(),
+      runtimeModeItem({ id: 'mode-slow', name: '稳定模式', available: false, reason: '未安装' })
+    ]);
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    renderComposer(hookWith(submit));
+    fireEvent.click(screen.getByRole('button', { name: 'pick-mode' }));
+    expect(screen.getByTestId('runtime-mode-name').textContent).toBe('快速模式');
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '跑起来' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit.mock.calls[0]![0]).toMatchObject({
+      runtimeMode: { id: 'mode-fast', revision: 'r1' }
+    });
+    await waitFor(() =>
+      expect(
+        JSON.parse(localStorage.getItem('keeco.session.capabilities.user.new') ?? 'null')
+      ).toMatchObject({ runtimeMode: { id: 'mode-fast', revision: 'r1' } })
+    );
+    // The pin survives a remount… (same submit mock: the reset send is its
+    // second call)
+    cleanup();
+    renderComposer(hookWith(submit));
+    await waitFor(() =>
+      expect(screen.getByTestId('runtime-mode-name').textContent).toBe('快速模式')
+    );
+    // …and a reset sends without a runtimeMode key at all.
+    fireEvent.click(screen.getByRole('button', { name: 'clear-mode' }));
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '再来一次' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+    expect('runtimeMode' in submit.mock.calls[1]![0]).toBe(false);
+  });
+
+  it('does not attach next-turn model, tool, knowledge, mode or agent preferences to a steer', async () => {
+    const preferences = {
+      modelId: 'model-x',
+      knowledgeBaseIds: ['knowledge-next'],
+      plugins: [
+        { installationId: 'installed-text-tools', controlVersion: 1, operations: ['uppercase'] }
+      ],
+      executionOptions: {
+        approvalMode: 'on_demand',
+        modelParameters: { temperature: 0.3 },
+        thinkingEffort: 'high'
+      },
+      runtimeMode: { id: 'mode-fast', revision: 'r1' }
+    };
+    localStorage.setItem('keeco.session.capabilities.user.new', JSON.stringify(preferences));
+    runtimeModes.current = runtimeModeCatalog([runtimeModeItem()]);
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    renderWithProps(hookWith(submit, { liveRun: { id: 'run-live-1' } }), { agentId: 'agent-next' });
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '仅补充文字' } });
+    fireEvent.click(screen.getByRole('button', { name: '补充当前任务' }));
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit.mock.calls[0]![0]).toEqual({
+      text: '仅补充文字',
+      attachments: [],
+      kind: 'steer'
+    });
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '下一轮任务' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+    expect(submit.mock.calls[1]![0]).toMatchObject({
+      plugins: preferences.plugins,
+      knowledgeBaseIds: preferences.knowledgeBaseIds,
+      runtimeMode: preferences.runtimeMode,
+      executionOptions: { approvalMode: 'on_demand' },
+      kind: 'advance',
+      agentId: 'agent-next'
+    });
+    expect(submit.mock.calls[1]![0]).not.toHaveProperty('modelId');
+    expect(submit.mock.calls[1]![0].executionOptions).toEqual({ approvalMode: 'on_demand' });
+  });
+
+  it('keeps explicit resource references when a steer must instead be sent next turn', async () => {
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    const resourceReference = { resourceId: 'resource-one', versionRef: 'v2' };
+    renderWithProps(hookWith(submit, { liveRun: { id: 'run-live-1' } }), {
+      prefill: { text: '查看这个版本', key: 'reference', resourceReference }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '补充当前任务' }));
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    expect(await screen.findByText('带附件或产物引用的内容请排入下一轮。')).toBeTruthy();
+    expect(submit).not.toHaveBeenCalled();
+    expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe('查看这个版本');
+    fireEvent.click(screen.getByRole('button', { name: '改为下一轮' }));
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect(submit.mock.calls[0]![0]).toMatchObject({
+      kind: 'advance',
+      resourceReferences: [resourceReference]
+    });
+  });
+
+  it('surfaces runtime mode drift but keeps sending the pinned revision', async () => {
+    runtimeModes.current = runtimeModeCatalog([runtimeModeItem()]);
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    renderComposer(hookWith(submit));
+    fireEvent.click(screen.getByRole('button', { name: 'pick-mode' }));
+    // The catalog moves to a new revision underneath the saved pin.
+    runtimeModes.current = runtimeModeCatalog([runtimeModeItem({ revision: 'r2' })]);
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '触发重渲染' } });
+    expect(await screen.findByText('所选执行机制已变更，请重新选择')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit.mock.calls[0]![0]).toMatchObject({
+      runtimeMode: { id: 'mode-fast', revision: 'r1' }
+    });
+  });
+
+  it('submits only current catalog controls from a restored provider draft', async () => {
+    modelCatalog.current = [
+      {
+        modelId: 'model-x',
+        nativeProtocols: ['openai.chat'],
+        protocolCapabilities: {
+          'openai.chat': {
+            parameterProfile: {
+              revision: 'r1',
+              controls: [{ id: 'reasoning.effort' }]
+            }
+          }
+        }
+      }
+    ];
+    localStorage.setItem(
+      'keeco.session.capabilities.user.new',
+      JSON.stringify({
+        modelId: 'model-x',
+        knowledgeBaseIds: [],
+        plugins: [],
+        runtimeMode: null,
+        executionOptions: {
+          approvalMode: 'on_demand',
+          thinkingEffort: 'high',
+          speedPreference: 'fast',
+          modelParameters: { 'reasoning.effort': 'low', 'execution.speed': 'fast' }
+        }
+      })
+    );
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    renderComposer(hookWith(submit));
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '使用当前模型' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect(submit.mock.calls[0]![0].executionOptions).toEqual({
+      approvalMode: 'on_demand',
+      thinkingEffort: 'high',
+      modelParameters: { 'reasoning.effort': 'low' }
+    });
+  });
+
+  it('restores capability drafts after a reload without inventing state', async () => {
+    localStorage.setItem(
+      'keeco.session.capabilities.user.new',
+      JSON.stringify({
+        modelId: 'model-x',
+        knowledgeBaseIds: [],
+        plugins: [
+          { installationId: 'installed-text-tools', controlVersion: 1, operations: ['uppercase'] }
+        ],
+        executionOptions: { approvalMode: 'full_access' },
+        runtimeMode: { id: 'mode-fast', revision: 'r1' }
+      })
+    );
+    runtimeModes.current = runtimeModeCatalog([runtimeModeItem()]);
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    renderComposer(hookWith(submit));
+    await waitFor(() =>
+      expect(screen.getByTestId('runtime-mode-name').textContent).toBe('快速模式')
+    );
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '恢复后继续' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit.mock.calls[0]![0]).toMatchObject({
+      modelId: 'model-x',
+      plugins: [
+        { installationId: 'installed-text-tools', controlVersion: 1, operations: ['uppercase'] }
+      ],
+      executionOptions: expect.objectContaining({ approvalMode: 'full_access' }),
+      runtimeMode: { id: 'mode-fast', revision: 'r1' }
+    });
+  });
+
+  it('restores uploaded attachments by re-fetching the real server views', async () => {
+    localStorage.setItem(
+      'keeco.session.attachments.user.new',
+      JSON.stringify([
+        { fileId: 'att_00000001', name: 'a.pdf', mimeType: 'application/pdf', sizeBytes: 12 }
+      ])
+    );
+    attachmentsApi.get.mockResolvedValue({
+      id: 'att_00000001',
+      name: 'a.pdf',
+      mediaType: 'application/pdf',
+      sizeBytes: 12,
+      status: 'ready'
+    });
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    renderComposer(hookWith(submit));
+    expect(await screen.findByText('a.pdf:ready')).toBeTruthy();
+    expect(attachmentsApi.get).toHaveBeenCalledWith('att_00000001');
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '带上附件' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit.mock.calls[0]![0].attachments).toEqual([
+      { fileId: 'att_00000001', name: 'a.pdf', mimeType: 'application/pdf', sizeBytes: 12 }
+    ]);
+  });
+
+  it('persists an uploaded pending file before parsing completes and restores it after reload', async () => {
+    const attachment = {
+      id: 'att_pending01',
+      name: 'pending.pdf',
+      mediaType: 'application/pdf',
+      sizeBytes: 12,
+      status: 'pending'
+    };
+    attachmentsApi.upload.mockResolvedValue(attachment);
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    renderComposer(hookWith(submit));
+    fireEvent.change(screen.getByLabelText('upload'), {
+      target: { files: [new File(['test'], 'pending.pdf', { type: 'application/pdf' })] }
+    });
+    await waitFor(() =>
+      expect(
+        JSON.parse(localStorage.getItem('keeco.session.attachments.user.new') ?? '[]')
+      ).toEqual([
+        { fileId: 'att_pending01', name: 'pending.pdf', mimeType: 'application/pdf', sizeBytes: 12 }
+      ])
+    );
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '等待解析' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    expect(submit).not.toHaveBeenCalled();
+    cleanup();
+    attachmentsApi.get.mockResolvedValue({ ...attachment, status: 'ready' });
+    renderComposer(hookWith(submit));
+    expect(await screen.findByText('pending.pdf:ready')).toBeTruthy();
+    expect(attachmentsApi.get).toHaveBeenCalledWith('att_pending01');
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit.mock.calls[0]![0].attachments).toEqual([
+      { fileId: 'att_pending01', name: 'pending.pdf', mimeType: 'application/pdf', sizeBytes: 12 }
+    ]);
+  });
+
+  it('marks unrestorable attachments as errors and blocks the send', async () => {
+    localStorage.setItem(
+      'keeco.session.attachments.user.new',
+      JSON.stringify([
+        { fileId: 'att_gone01', name: 'gone.txt', mimeType: 'text/plain', sizeBytes: 3 }
+      ])
+    );
+    attachmentsApi.get.mockRejectedValue(new Error('404'));
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    renderComposer(hookWith(submit));
+    expect(await screen.findByText('gone.txt:error')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '附件没了' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    expect(await screen.findByText('请先处理未就绪的附件。')).toBeTruthy();
+    expect(submit).not.toHaveBeenCalled();
+  });
+});
+
+function DocumentLauncher() {
+  const { openOfficePreview, setOfficeCollaborationId } = useOfficePreview();
+  useEffect(() => {
+    setOfficeCollaborationId('user:document:doc');
+  }, [setOfficeCollaborationId]);
+  return (
+    <button onClick={() => openOfficePreview({ documentId: 'doc', name: '报告.docx' })}>
+      打开协作文档
+    </button>
+  );
+}
+function renderDocumentComposer(session: UseSessionViewResult) {
+  return render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <MemoryRouter>
+        <OfficePreviewProvider>
+          <DocumentLauncher />
+          <OfficePreviewDock />
+          <SessionComposerAdapter scope="new" session={session} />
+        </OfficePreviewProvider>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+}
+it('submits the actual selected document baseline and preserves it on refused admission', async () => {
+  const submit = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: false, error: '文档版本已更新' })
+    .mockResolvedValue({ ok: true });
+  renderDocumentComposer(hookWith(submit));
+  fireEvent.click(screen.getByText('打开协作文档'));
+  fireEvent.click(await screen.findByText('引用第一段'));
+  await screen.findByLabelText('引用的文档范围');
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '缩短第一段' } });
+  fireEvent.click(screen.getByText('send'));
+  await screen.findByText('文档版本已更新');
+  expect(submit.mock.calls[0]?.[0]).toMatchObject({
+    text: '缩短第一段',
+    plugins: [],
+    documentReferences: [{ selection: documentSelection, annotations: [] }]
+  });
+  expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe('缩短第一段');
+  expect(screen.getByLabelText('引用的文档范围')).toBeTruthy();
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+  await waitFor(() =>
+    expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe('')
+  );
+});
+it('keeps subsequent document requests scoped, and ordinary conversation resumes after closing it', async () => {
+  const submit = vi.fn().mockResolvedValue({ ok: true });
+  renderDocumentComposer(hookWith(submit));
+  fireEvent.click(screen.getByText('打开协作文档'));
+  await screen.findByLabelText('引用的文档范围');
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '再精简一些' } });
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() =>
+    expect(submit.mock.calls[0]?.[0].documentReferences[0].selection).toEqual(documentSelection)
+  );
+  await waitFor(() =>
+    expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe('')
+  );
+  fireEvent.click(screen.getByText('关闭协作文档'));
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '普通问题' } });
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+  expect(submit.mock.calls[1]?.[0]).not.toHaveProperty('documentReferences');
+});

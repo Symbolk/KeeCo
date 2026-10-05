@@ -91,7 +91,9 @@ describe('collaboration memory layers', () => {
     expect(screen.queryByText('首页改版采用方案 B')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '使用记录' }));
     expect(await screen.findByText('首页改版采用方案 B')).toBeTruthy();
-    expect(screen.getByText('已召回')).toBeTruthy();
+    expect(screen.getByText('首页改版采用方案 B').closest('.catalog-item')?.textContent).toContain(
+      '已召回'
+    );
     expect(screen.queryByRole('button', { name: '编辑记忆' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '返回记忆' }));
     expect(await screen.findByText('协作约定')).toBeTruthy();

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { App as AntApp } from 'antd';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkflowPendingActions } from './WorkflowPendingActions';
+import { ApiError } from '@tlaic/shared/api';
 
 const decideHumanTask = vi.fn().mockResolvedValue(undefined);
 const signalEvent = vi.fn().mockResolvedValue(undefined);
@@ -85,6 +86,8 @@ describe('WorkflowPendingActions', () => {
               kind: 'event',
               status: 'pending',
               requiresAnswer: true,
+              question: '请输入本轮标记',
+              options: ['继续', '停止'],
               notBefore: '2026-07-30T12:00:00.000Z',
               deadline: '2099-07-31T13:00:00.000Z',
               version: 1,
@@ -98,6 +101,8 @@ describe('WorkflowPendingActions', () => {
     );
 
     expect(screen.getByRole('textbox', { name: '问答回答' })).toBeTruthy();
+    expect(screen.getByText('请输入本轮标记')).toBeTruthy();
+    expect(screen.getByText('可选回答：继续、停止')).toBeTruthy();
   });
 
   it.each([
@@ -155,4 +160,42 @@ describe('WorkflowPendingActions', () => {
       expect(onActionSettled).toHaveBeenCalledTimes(1);
     }
   );
+
+  it('keeps a submission failure visible and does not refresh as if it succeeded', async () => {
+    decideHumanTask.mockRejectedValueOnce(new ApiError(422, 'Decision digest mismatch'));
+    const settled = vi.fn();
+    render(
+      <AntApp>
+        <WorkflowPendingActions
+          executionId="execution"
+          nodeRuns={[]}
+          waits={[]}
+          humanTasks={[
+            {
+              id: 'task',
+              executionId: 'execution',
+              nodeRunId: 'node',
+              pathId: 'path',
+              policyRef: 'policy://internal',
+              approverUserIds: ['user'],
+              approvalMode: 'any',
+              decisionCount: 0,
+              status: 'pending',
+              decidedBy: '',
+              deadline: '2099-01-01T00:00:00Z',
+              version: 1,
+              createdAt: '',
+              updatedAt: ''
+            }
+          ]}
+          onActionSettled={settled}
+        />
+      </AntApp>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '通过' }));
+    fireEvent.click(await screen.findByRole('button', { name: '确认通过' }));
+    expect(await screen.findByText('提交内容未通过校验，请刷新待办后重试')).toBeTruthy();
+    expect(screen.queryByText(/Decision digest|policy:\/\/internal/)).toBeNull();
+    expect(settled).not.toHaveBeenCalled();
+  });
 });

@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { StandardResourceOwner } from '@keeco/plugin-platform';
-import { InstalledMcpOwner, McpBoundaryError } from '@keeco/protocol-mcp';
+import {
+  InMemoryInstalledMcpStore,
+  InstalledMcpOwner,
+  McpBoundaryError,
+  type InstalledMcpStore
+} from '@keeco/protocol-mcp';
 import {
   BUNDLE_SECRET,
   COMPONENT_ID,
@@ -171,7 +176,11 @@ describe('installed MCP owner: standard install → approval → real SDK activa
     await expect(
       approveConnection(h, row, revision, peer.url, { packageDigest: 'sha256:stale' })
     ).rejects.toMatchObject({ code: 'installation_changed' });
-    // A declared stdio server is refused explicitly (no isolated host accepted), never downgraded.
+    // A stdio declaration (B06/V89) approves an operator-vouched executable
+    // identity, never an endpoint: endpoint fields on the approval are
+    // refused outright — and this harness composes no process host, so the
+    // full stdio chain (host, sealed env, revocation) lives in
+    // tests/p13-mcp-stdio-approval.test.ts.
     const stdio = await installPackage(
       h,
       buildSupply(peer.url, { transport: 'stdio', marker: 'stdio' }),
@@ -184,7 +193,7 @@ describe('installed MCP owner: standard install → approval → real SDK activa
       }
     );
     await expect(approveConnection(h, stdio.row, stdio.revision, peer.url)).rejects.toMatchObject({
-      code: 'transport_not_enabled'
+      code: 'endpoint_not_approved'
     });
     // Enabling without any approval fails closed and leaves no executable half-state.
     const enabled = h.service.enable(actor, row.id, row.controlVersion);
@@ -294,9 +303,10 @@ describe('installed MCP owner: standard install → approval → real SDK activa
     const activating = await h.service.inspect(actor, row.id);
     expect(activating.control.phase).toBe('activating');
     const disabled = await h.service.disable(actor, row.id, activating.installation.controlVersion);
-    expect(disabled.observedState).toBe('installed_disabled');
+    expect(disabled.observedState).toBe('releasing');
     open();
     await expect(enabling).rejects.toBeInstanceOf(Error);
+    expect(await h.service.reconcileTransitions()).toMatchObject({ completed: 1, failed: [] });
     const binding = snapshotOf(h).bindings[0]!;
     expect(binding.state).toBe('released');
     expect(h.owner.readyComponents()).toEqual([]);
@@ -546,6 +556,73 @@ describe('installed MCP owner: standard install → approval → real SDK activa
     await d.owner.close();
   });
 
+  it('self-fences on lease loss and lets a new owner recover only after the durable boundary', async () => {
+    await h.owner.close();
+    const durable = new InMemoryInstalledMcpStore();
+    let storeUnavailable = false;
+    const store: InstalledMcpStore = {
+      durability: 'memory',
+      transact: (tenantId, mutate) => {
+        if (storeUnavailable) return Promise.reject(new Error('database unavailable'));
+        return durable.transact(tenantId, mutate);
+      },
+      listRecoverable: (at) => {
+        if (storeUnavailable) return Promise.reject(new Error('database unavailable'));
+        return durable.listRecoverable(at);
+      }
+    };
+    const diagnostics: string[] = [];
+    h = harness({
+      installedStore: store,
+      limits: { timeoutMs: 500, closeTimeoutMs: 30 },
+      ownerLeaseTtlMs: 120,
+      ownerLeaseRenewMs: 20,
+      onOwnerDiagnostic: (event) => diagnostics.push(event.name)
+    });
+    const { revision, row } = await activate(h, peer);
+    const crashedOwner = h.owner;
+    storeUnavailable = true;
+
+    await until(() => crashedOwner.readyComponents().length === 0);
+    await until(() => diagnostics.includes('lease_lost'));
+    await until(async () => (await peer.connections()) === 0);
+    expect(diagnostics).toContain('lease_renew_failed');
+    expect(durable.snapshot(actor.tenantId).bindings[0]!.state).toBe('ready');
+
+    storeUnavailable = false;
+    await until(() =>
+      durable.listRecoverable(new Date().toISOString()).then((rows) => rows.length > 0)
+    );
+    const recovered = harness({
+      platformStore: h.platformStore,
+      installedStore: store,
+      intents: h.intents,
+      secrets: h.secrets,
+      artifacts: h.artifacts,
+      limits: { timeoutMs: 500, closeTimeoutMs: 30 },
+      ownerLeaseTtlMs: 120,
+      ownerLeaseRenewMs: 20
+    });
+    const resumed = await recovered.owner.resumeRecoverable();
+    expect(resumed.failed).toEqual([]);
+    expect(resumed.resumed).toHaveLength(1);
+    const binding = durable.snapshot(actor.tenantId).bindings[0]!;
+    expect(binding.ownerId).toBe(recovered.owner.ownerId);
+    expect(binding.ownerId).not.toBe(crashedOwner.ownerId);
+    expect(
+      (
+        await recovered.owner.call(
+          invocationFor(row, revision, { callId: 'lease-recovered' }),
+          COMPONENT_ID,
+          'echo',
+          { value: 'recovered' }
+        )
+      ).record.state
+    ).toBe('succeeded');
+    await crashedOwner.close();
+    h = recovered;
+  });
+
   it('upgrade releases the old revision and requires a fresh approval before the new one executes', async () => {
     const { revision, row } = await activate(h, peer);
     const next = await h.service.importPackage(
@@ -656,5 +733,29 @@ describe('installed MCP owner: standard install → approval → real SDK activa
     await h.owner.release(ctx);
     expect(snapshotOf(h).bindings[0]!.state).toBe('released');
     await tick();
+  });
+
+  it('does not treat an expired cleanup-unconfirmed failure as an IO release receipt', async () => {
+    const { row } = await activate(h, peer);
+    const ctx = await contextOf(h, row);
+    await h.installedStore.transact(actor.tenantId, (state) => {
+      const binding = state.bindings[0]!;
+      binding.ownerId = 'remote-owner';
+      binding.ownerLeaseUntil = new Date(Date.now() - 60_000).toISOString();
+      binding.state = 'failed';
+      binding.failure = 'cleanup_unconfirmed';
+    });
+
+    expect(await code(h.owner.release(ctx))).toBe('owner_cleanup_unconfirmed');
+
+    await h.installedStore.transact(actor.tenantId, (state) => {
+      const binding = state.bindings[0]!;
+      binding.ownerId = h.owner.ownerId;
+      binding.ownerLeaseUntil = new Date(Date.now() + 60_000).toISOString();
+      binding.state = 'ready';
+      binding.failure = null;
+    });
+    await h.owner.release(ctx);
+    expect(snapshotOf(h).bindings[0]!.state).toBe('released');
   });
 });

@@ -84,7 +84,12 @@ afterEach(async () => {
   );
 });
 
-const ADMIN: CatalogActor = { tenantId: 't1', userId: 'admin-1', admin: true };
+const ADMIN: CatalogActor = {
+  tenantId: 't1',
+  userId: 'admin-1',
+  admin: true,
+  managementScope: 'platform'
+};
 const USER_A: CatalogActor = { tenantId: 't1', userId: 'user-a', admin: false };
 
 async function makeCatalog(): Promise<{

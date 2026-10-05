@@ -145,4 +145,46 @@ describe('PluginConfigurationForm', () => {
     await waitFor(() => expect(screen.getAllByText('此配置项为必填项')).toHaveLength(2));
     expect(save).not.toHaveBeenCalled();
   });
+  it.each(['pending', 'restart-required'] as const)(
+    'shows %s instead of claiming the new profile is serving',
+    async (applyOutcome) => {
+      const configuration = configurationView();
+      configuration.configurationScope = 'tenant';
+      configuration.schema = {
+        type: 'object',
+        properties: {
+          configurationAsset: { type: 'string', title: 'Profile YAML', format: 'multiline' }
+        }
+      };
+      configuration.configuration.values = { configurationAsset: '[]' };
+      configuration.configuration.configuredFields = ['configurationAsset'];
+      const save = vi.fn().mockResolvedValue({ applyOutcome });
+      render(
+        <PluginConfigurationForm
+          configuration={configuration}
+          scope="tenant"
+          onSave={save}
+          onValidate={vi.fn()}
+          onDisable={vi.fn()}
+          onDelete={vi.fn()}
+        />
+      );
+      const input = screen.getByLabelText('Profile YAML');
+      expect(input.tagName).toBe('TEXTAREA');
+      fireEvent.change(input, { target: { value: '- id: math\n  config: {factor: 4}' } });
+      fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
+      await waitFor(() =>
+        expect(save).toHaveBeenCalledWith({
+          configurationAsset: '- id: math\n  config: {factor: 4}'
+        })
+      );
+      expect(
+        await screen.findByText(
+          applyOutcome === 'pending'
+            ? '配置已保存，启用插件后生效。'
+            : '配置已保存，需要重启；当前仍使用原配置。'
+        )
+      ).toBeTruthy();
+    }
+  );
 });

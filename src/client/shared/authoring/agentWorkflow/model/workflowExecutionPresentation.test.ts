@@ -394,11 +394,11 @@ describe('workflow execution presentation', () => {
     });
 
     expect(failed.nodes.get('output')).toEqual({
-      status: 'not_run',
+      status: 'unrecorded',
       attemptNumber: 0
     });
     expect(failed.nodes.get('end')).toEqual({
-      status: 'not_run',
+      status: 'unrecorded',
       attemptNumber: 0
     });
     expect(failed.nodes.get('model')).toMatchObject({
@@ -406,11 +406,11 @@ describe('workflow execution presentation', () => {
       childExecutionId: 'child-execution-1',
       childFailureCode: 'processor_failed'
     });
-    expect(workflowNodeRuntimePresentation('not_run')).toMatchObject({
-      label: '未运行',
+    expect(workflowNodeRuntimePresentation('unrecorded')).toMatchObject({
+      label: '无节点执行记录',
       tone: 'is-muted'
     });
-    expect(terminalWorkflowNodeCount(failed.nodes)).toBe(4);
+    expect(terminalWorkflowNodeCount(failed.nodes)).toBe(2);
   });
 
   it('uses a stable, non-technical fallback for a newly introduced runtime status', () => {

@@ -69,6 +69,7 @@ export interface LedgerEvidence {
   result?: { outcome: string; exitCode?: number; detail?: string };
   /** acceptance evidence only: sha256 of the verified implementation file */
   sourceDigest?: string;
+  businessEffect?: { kind: string; assertion: string; statusCodes: number[] };
 }
 
 export interface UnsupportedDecision {

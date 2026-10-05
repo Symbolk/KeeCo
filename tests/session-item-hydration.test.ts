@@ -1,0 +1,123 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { RunRecord } from '@keeco/agent-runtime';
+import type { SessionItemView } from '@keeco/contracts';
+import type { CallCorrelationRecord } from '@keeco/harness';
+import { hydrateSessionItems } from '../apps/api/src/session-item-hydration.js';
+
+const scope = { tenantId: 'tenant' };
+const run = (id = 'run', tenantId = 'tenant', sessionId = 'session') =>
+  ({
+    id,
+    tenantId,
+    input: { sessionContext: { sessionId } },
+    output: 'final',
+    status: 'succeeded'
+  }) as RunRecord;
+const item = (callId: string, runId = 'run'): SessionItemView => ({
+  itemId: `message:${runId}:${callId}`,
+  sessionId: 'session',
+  kind: 'agent_message',
+  parentItemId: null,
+  revision: 1,
+  throughCursor: 'cursor',
+  audience: 'members',
+  payload: { runId, callId }
+});
+const call = (callId: string, text: string): CallCorrelationRecord => ({
+  runId: 'run',
+  callId,
+  attemptId: 'attempt',
+  kind: 'model',
+  providerOrTool: 'provider',
+  dispatchState: 'completed',
+  intentRecordedAt: '2026-10-03T00:00:00Z',
+  receipt: {
+    outcome: 'succeeded',
+    blocks: [
+      { type: 'text', text },
+      { type: 'reasoning', text: 'actual summary' }
+    ]
+  }
+});
+function sources() {
+  return {
+    runs: { getRun: vi.fn(async (id: string) => run(id)), listCalls: vi.fn(async () => []) },
+    ledger: {
+      loadCorrelations: vi.fn(async (_id: string): Promise<readonly CallCorrelationRecord[]> => [])
+    },
+    admission: { getInput: vi.fn(async () => null) },
+    resources: { getSurface: vi.fn(async () => null) },
+    runBelongsToSession: vi.fn(async () => false)
+  };
+}
+
+describe('Session item fact hydration', () => {
+  it('reads each run and modern ledger once per page, retaining every distinct reply in order', async () => {
+    const s = sources();
+    const items = Array.from({ length: 200 }, (_, i) => item(`call-${i}`));
+    s.ledger.loadCorrelations.mockResolvedValue(
+      items.map((_, i) => call(`call-${i}`, `reply ${i}`))
+    );
+    const result = await hydrateSessionItems(scope, items, s);
+    expect(result.map((value) => (value.payload as { text: string }).text)).toEqual(
+      items.map((_, i) => `reply ${i}`)
+    );
+    expect(result[0]?.payload).toMatchObject({ reasoning: 'actual summary' });
+    expect(s.runs.getRun).toHaveBeenCalledTimes(1);
+    expect(s.ledger.loadCorrelations).toHaveBeenCalledTimes(1);
+    expect(s.runs.listCalls).not.toHaveBeenCalled();
+    s.ledger.loadCorrelations.mockResolvedValue([call('call-0', 'new receipt')]);
+    expect((await hydrateSessionItems(scope, [items[0]!], s))[0]?.payload).toMatchObject({
+      text: 'new receipt'
+    });
+    expect(s.ledger.loadCorrelations).toHaveBeenCalledTimes(2);
+  });
+
+  it('bounds outstanding reads and preserves order even when reads complete out of order', async () => {
+    const s = sources();
+    let active = 0;
+    let peak = 0;
+    s.runs.getRun.mockImplementation(async (id) => {
+      peak = Math.max(peak, ++active);
+      await new Promise((resolve) => setTimeout(resolve, id === 'r0' ? 10 : 1));
+      active--;
+      return run(id);
+    });
+    const items = Array.from({ length: 12 }, (_, i) => ({
+      ...item('call', `r${i}`),
+      payload: { runId: `r${i}` }
+    }));
+    const result = await hydrateSessionItems(scope, items, s);
+    expect(peak).toBe(2);
+    expect(result.map((value) => value.itemId)).toEqual(items.map((value) => value.itemId));
+  });
+
+  it('keeps tenant/session and exact message identity checks ahead of receipt reads', async () => {
+    const s = sources();
+    s.runs.getRun.mockResolvedValue(run('run', 'other-tenant'));
+    expect(await hydrateSessionItems(scope, [item('call')], s)).toEqual([item('call')]);
+    expect(s.ledger.loadCorrelations).not.toHaveBeenCalled();
+    s.runs.getRun.mockResolvedValue(run('run', 'tenant', 'other-session'));
+    expect(await hydrateSessionItems(scope, [item('call')], s)).toEqual([item('call')]);
+    expect(s.runBelongsToSession).toHaveBeenCalledWith('run', 'session');
+    expect(s.ledger.loadCorrelations).not.toHaveBeenCalled();
+    s.runBelongsToSession.mockResolvedValue(true);
+    const mismatched = { ...item('call'), itemId: 'message:other:call' };
+    expect((await hydrateSessionItems(scope, [mismatched], s))[0]?.payload).toMatchObject({
+      text: '',
+      status: 'unknown'
+    });
+    expect(s.ledger.loadCorrelations).not.toHaveBeenCalled();
+    expect(s.runs.listCalls).not.toHaveBeenCalled();
+  });
+
+  it('queries legacy records only for missing modern receipts and propagates read failures', async () => {
+    const s = sources();
+    await hydrateSessionItems(scope, [item('a'), item('b')], s);
+    expect(s.runs.listCalls).toHaveBeenCalledTimes(1);
+    s.ledger.loadCorrelations.mockRejectedValue(new Error('database unavailable'));
+    await expect(hydrateSessionItems(scope, [item('a')], s)).rejects.toThrow(
+      'database unavailable'
+    );
+  });
+});

@@ -1,0 +1,48 @@
+import { act, cleanup, render } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { useMobileViewport } from './useMobileViewport';
+
+function Probe({ mobile = true }: { mobile?: boolean }) {
+  useMobileViewport(mobile);
+  return null;
+}
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+it('fits the keyboard viewport, ignores pinch zoom, and restores document styles', () => {
+  const viewport = Object.assign(new EventTarget(), { height: 800, offsetTop: 0, scale: 1 });
+  vi.stubGlobal('visualViewport', viewport);
+  vi.stubGlobal('innerHeight', 800);
+  const { rerender } = render(<Probe />);
+  const style = document.documentElement.style;
+  expect(style.getPropertyValue('--mobile-viewport-height')).toBe('800px');
+  act(() => {
+    viewport.height = 440;
+    viewport.offsetTop = 20;
+    viewport.dispatchEvent(new Event('resize'));
+  });
+  expect(style.getPropertyValue('--mobile-viewport-height')).toBe('440px');
+  expect(style.getPropertyValue('--mobile-keyboard-inset')).toBe('340px');
+  act(() => {
+    viewport.scale = 2;
+    viewport.height = 220;
+    viewport.dispatchEvent(new Event('scroll'));
+  });
+  expect(style.getPropertyValue('--mobile-viewport-height')).toBe('440px');
+  rerender(<Probe mobile={false} />);
+  expect(style.getPropertyValue('--mobile-viewport-height')).toBe('');
+  expect(style.getPropertyValue('--mobile-keyboard-inset')).toBe('');
+  act(() => {
+    viewport.scale = 1;
+    viewport.dispatchEvent(new Event('resize'));
+  });
+  expect(style.getPropertyValue('--mobile-viewport-height')).toBe('');
+});
+
+it('uses CSS viewport units when VisualViewport is unavailable', () => {
+  vi.stubGlobal('visualViewport', undefined);
+  render(<Probe />);
+  expect(document.documentElement.style.getPropertyValue('--mobile-viewport-height')).toBe('');
+});

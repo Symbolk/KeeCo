@@ -335,17 +335,26 @@ describe('CoreModulePage feedback cards', () => {
     expect(container.querySelectorAll('.maas-model-card').length).toBeGreaterThan(0);
   });
 
-  it('embeds the MaaS catalog in marketplace without model search', () => {
+  it('embeds the MaaS catalog with the shared search and author filters', () => {
     sharedMock.useSelfModels.mockReturnValue({
       data: [authorizedModelFixture()],
       isLoading: false
     });
     const { container } = renderMaasPage('/market/models', undefined, 'catalog', true);
 
-    expect(screen.queryByLabelText('模型搜索')).toBeNull();
-    expect(screen.queryByPlaceholderText('搜索模型')).toBeNull();
+    expect(screen.getByRole('searchbox', { name: '搜索模型' })).toBeTruthy();
+    expect(screen.getByPlaceholderText('搜索模型')).toBeTruthy();
     expect(screen.getByLabelText('模型作者')).toBeTruthy();
     expect(container.querySelectorAll('.maas-model-card')).toHaveLength(1);
+    expect(container.querySelector('.maas-model-grid')?.getAttribute('data-layout')).toBe('list');
+    fireEvent.change(screen.getByRole('combobox', { name: '模型目录排序' }), {
+      target: { value: 'context' }
+    });
+    expect(
+      (screen.getByRole('combobox', { name: '模型目录排序' }) as HTMLSelectElement).value
+    ).toBe('context');
+    fireEvent.click(screen.getByRole('button', { name: '网格' }));
+    expect(container.querySelector('.maas-model-grid')?.getAttribute('data-layout')).toBe('grid');
     expect(container.querySelector('.maas-page-embedded')).toBeTruthy();
     expect(
       container

@@ -13,7 +13,7 @@ import {
 
 const { Text } = Typography;
 
-export type WorkflowTemplateKind = 'blank' | 'assistant';
+export type WorkflowTemplateKind = 'blank' | 'conversation';
 
 const WORKFLOW_TEMPLATES: Array<{
   id: WorkflowTemplateKind;
@@ -26,8 +26,8 @@ const WORKFLOW_TEMPLATES: Array<{
     description: '从空画布开始，自行编排节点与连线'
   },
   {
-    id: 'assistant',
-    title: '对话助手模板',
+    id: 'conversation',
+    title: '对话流程模板',
     description: '复制 Start → ModelCall → Output → End 模板到工作台'
   }
 ];
@@ -45,7 +45,7 @@ export interface WorkflowPickerDrawerProps {
 
 function buildTemplateSpec(kind: WorkflowTemplateKind, name: string) {
   const key = buildWorkflowKey(name);
-  if (kind === 'assistant') {
+  if (kind === 'conversation') {
     return createRunnableWorkflowSpec({
       key,
       name,
@@ -107,7 +107,7 @@ export function WorkflowPickerDrawer({
 
   async function copyTemplate(kind: WorkflowTemplateKind) {
     if (disabled || createWorkflow.isPending) return;
-    const name = kind === 'blank' ? '未命名工作流' : '对话助手工作流';
+    const name = kind === 'blank' ? '未命名工作流' : '对话流程';
     setCreatingTemplate(kind);
     try {
       const workflow = await createWorkflow.mutateAsync({

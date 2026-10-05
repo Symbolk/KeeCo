@@ -28,13 +28,13 @@
     )
   );
 }
-.tm-option-switch,
+html .tm-option-switch,
 html .ant-segmented {
   padding: 0;
-  background: transparent;
+  background: transparent !important;
   border: 0;
-  border-radius: 0;
-  box-shadow: none;
+  border-radius: 0 !important;
+  box-shadow: none !important;
 }
 :where(.tm-option-switch) {
   display: inline-flex;
@@ -54,10 +54,10 @@ html .ant-segmented {
 html .ant-segmented .ant-segmented-item {
   position: relative;
   color: var(--option-control-muted);
-  background: transparent;
+  background: transparent !important;
   border: 0;
-  border-radius: 0;
-  box-shadow: none;
+  border-radius: 0 !important;
+  box-shadow: none !important;
   transition: color 140ms ease;
 }
 .tm-option-switch > button {
@@ -82,8 +82,8 @@ html .ant-segmented .ant-segmented-item {
 html .ant-segmented .ant-segmented-item:not(.ant-segmented-item-disabled):hover,
 html .ant-segmented .ant-segmented-item:has(input:checked) {
   color: var(--option-control-accent);
-  background: transparent;
-  box-shadow: none;
+  background: transparent !important;
+  box-shadow: none !important;
 }
 .tm-option-switch
   > button:is([aria-selected='true'], [aria-pressed='true'], .is-active, .active, .is-selected),
@@ -136,10 +136,10 @@ html .ant-segmented .ant-segmented-item-disabled {
   min-width: 0;
   padding: 0;
   color: inherit;
-  background: transparent;
+  background: transparent !important;
   border: 0;
-  border-radius: 0;
-  box-shadow: none;
+  border-radius: 0 !important;
+  box-shadow: none !important;
   font-size: 11px;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
@@ -151,8 +151,8 @@ html .ant-segmented .ant-segmented-item::after {
   display: none;
 }
 html .ant-segmented .ant-segmented-thumb {
-  background: transparent;
-  box-shadow: none;
+  background: transparent !important;
+  box-shadow: none !important;
 }
 .tm-option-switch--vertical > button::after,
 html .ant-segmented.ant-segmented-vertical .ant-segmented-item::before {

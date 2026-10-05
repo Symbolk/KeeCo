@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { Json } from './types.js';
 
 export type McpIntentState =
@@ -65,7 +65,7 @@ export class InMemoryMcpIntentStore implements McpIntentStore {
       };
     const record: McpIntent = {
       ...structuredClone(input),
-      id: randomUUID(),
+      id: newEntityId(),
       state: 'intended',
       sendAttempts: 0,
       wireRequestIds: [],

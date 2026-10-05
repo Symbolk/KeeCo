@@ -8,6 +8,7 @@ import {
   type OfficeDocument
 } from '../api/office';
 import { useOfficeSession } from './useOfficeSession';
+import { pptTextCommands } from './officeTextEdit';
 
 vi.mock('../api/office', () => ({
   invokeOffice: vi.fn(),
@@ -42,6 +43,46 @@ const sourceVersion = (number: number): OfficeDocument => ({
     }
   }
 });
+const sheetVersion = (number: number): OfficeDocument => ({
+  documentId: 'doc',
+  version: number,
+  digest: String(number).repeat(64),
+  format: 'xlsx',
+  result: {
+    inspect: {
+      kind: 'xlsx',
+      sheets: [
+        { sheetId: 'sheet-1', name: '明细', rowCount: 1, cells: [{ cell: 'A1', value: '旧值' }] }
+      ]
+    }
+  }
+});
+const pptVersion = (number: number, text: string): OfficeDocument => ({
+  documentId: 'doc',
+  version: number,
+  digest: String(number).repeat(64),
+  format: 'pptx',
+  result: {
+    inspect: {
+      kind: 'pptx',
+      slides: [
+        {
+          slideId: 'slide-1',
+          elements: [
+            {
+              elementId: 'body',
+              kind: 'shape',
+              name: '正文',
+              capability: 'editableVerified',
+              text,
+              paragraphs: [{ paragraphId: 'paragraph-1', text }]
+            }
+          ]
+        }
+      ]
+    }
+  }
+});
 let latest: OfficeDocument;
 beforeEach(() => {
   vi.clearAllMocks();
@@ -52,6 +93,333 @@ beforeEach(() => {
   );
 });
 afterEach(cleanup);
+
+it('keeps typing responsive during a DOCX save and commits the newer text afterward', async () => {
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '稿件.docx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  act(() =>
+    result.current.stage(
+      'block:p1',
+      [{ type: 'setTextBody', blockId: 'p1', text: '第一稿' }],
+      '第一稿'
+    )
+  );
+  let finishFirstSave!: (view: OfficeDocument) => void;
+  const firstMutation = new Promise<OfficeDocument>((resolve) => {
+    finishFirstSave = resolve;
+  });
+  let mutationCount = 0;
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact') {
+      if (++mutationCount === 1) return firstMutation;
+      latest = version(6);
+    }
+    return latest;
+  });
+  let firstSave!: Promise<boolean>;
+  act(() => {
+    firstSave = result.current.save();
+  });
+  expect(result.current.busy).toBe('transact');
+
+  act(() =>
+    result.current.stage(
+      'block:p1',
+      [{ type: 'setTextBody', blockId: 'p1', text: '第一稿，继续写' }],
+      '第一稿，继续写'
+    )
+  );
+  expect(result.current.values['block:p1']).toBe('第一稿，继续写');
+  latest = version(5);
+  await act(async () => {
+    finishFirstSave(version(5));
+    expect(await firstSave).toBe(true);
+  });
+  expect(result.current.document?.version).toBe(5);
+  expect(result.current.values['block:p1']).toBe('第一稿，继续写');
+  expect(result.current.dirty).toBe(true);
+
+  await act(async () => {
+    expect(await result.current.save()).toBe(true);
+  });
+  const writes = vi
+    .mocked(invokeOffice)
+    .mock.calls.filter(([operation]) => operation === 'transact');
+  expect(writes).toHaveLength(2);
+  expect(writes[1]?.[1]).toEqual(
+    expect.objectContaining({
+      commands: [{ type: 'setTextBody', blockId: 'p1', text: '第一稿，继续写' }]
+    })
+  );
+  expect(result.current.dirty).toBe(false);
+});
+
+it('does not discard a DOCX edit that returns to the old text while saving', async () => {
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '稿件.docx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  act(() =>
+    result.current.stage(
+      'block:p1',
+      [{ type: 'setTextBody', blockId: 'p1', text: '临时文字' }],
+      '临时文字'
+    )
+  );
+  let finishSave!: (view: OfficeDocument) => void;
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact')
+      return new Promise<OfficeDocument>((resolve) => {
+        finishSave = resolve;
+      });
+    return latest;
+  });
+  let save!: Promise<boolean>;
+  act(() => {
+    save = result.current.save();
+  });
+  act(() => result.current.stage('block:p1', [], '源内容'));
+  latest = version(5);
+  await act(async () => {
+    finishSave(version(5));
+    await save;
+  });
+  expect(result.current.values['block:p1']).toBe('源内容');
+  expect(result.current.staged['block:p1']).toEqual([
+    { type: 'setTextBody', blockId: 'p1', text: '源内容' }
+  ]);
+  expect(result.current.dirty).toBe(true);
+});
+
+it('retains text typed during an uncertain save when retrying the same receipt', async () => {
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '稿件.docx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  act(() =>
+    result.current.stage(
+      'block:p1',
+      [{ type: 'setTextBody', blockId: 'p1', text: '第一稿' }],
+      '第一稿'
+    )
+  );
+  let failFirstSave!: (reason: Error) => void;
+  const firstAttempt = new Promise<OfficeDocument>((_resolve, reject) => {
+    failFirstSave = reject;
+  });
+  let attempts = 0;
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact') {
+      if (++attempts === 1) return firstAttempt;
+      if (attempts === 2) throw new TypeError('response lost again');
+      latest = version(5);
+    }
+    return latest;
+  });
+  let firstSave!: Promise<boolean>;
+  act(() => {
+    firstSave = result.current.save();
+  });
+  act(() =>
+    result.current.stage(
+      'block:p1',
+      [{ type: 'setTextBody', blockId: 'p1', text: '第一稿，后来又写' }],
+      '第一稿，后来又写'
+    )
+  );
+  await act(async () => {
+    failFirstSave(new TypeError('response lost'));
+    expect(await firstSave).toBe(false);
+  });
+  expect(result.current.uncertain).toBe(true);
+  await act(async () => {
+    expect(await result.current.retryPending()).toBe(true);
+  });
+  expect(result.current.document?.version).toBe(5);
+  expect(result.current.values['block:p1']).toBe('第一稿，后来又写');
+  expect(result.current.dirty).toBe(true);
+});
+
+it('keeps spreadsheet cell changes queued while the previous revision saves', async () => {
+  latest = sheetVersion(4);
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '明细.xlsx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  act(() =>
+    result.current.stage(
+      'cell:sheet-1:A1',
+      [{ type: 'setTableCell', sheetId: 'sheet-1', cell: 'A1', value: '第一笔' }],
+      '第一笔'
+    )
+  );
+  let finishFirstSave!: (view: OfficeDocument) => void;
+  const firstMutation = new Promise<OfficeDocument>((resolve) => {
+    finishFirstSave = resolve;
+  });
+  let writes = 0;
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact') {
+      if (++writes === 1) return firstMutation;
+      latest = sheetVersion(6);
+    }
+    return latest;
+  });
+  let firstSave!: Promise<boolean>;
+  act(() => {
+    firstSave = result.current.save();
+  });
+  act(() =>
+    result.current.stage(
+      'cell:sheet-1:A1',
+      [{ type: 'setTableCell', sheetId: 'sheet-1', cell: 'A1', value: '第二笔' }],
+      '第二笔'
+    )
+  );
+  latest = sheetVersion(5);
+  await act(async () => {
+    finishFirstSave(sheetVersion(5));
+    await firstSave;
+  });
+  expect(result.current.document?.version).toBe(5);
+  expect(result.current.values['cell:sheet-1:A1']).toBe('第二笔');
+  expect(result.current.dirty).toBe(true);
+  await act(async () => {
+    expect(await result.current.save()).toBe(true);
+  });
+  expect(
+    vi.mocked(invokeOffice).mock.calls.filter(([operation]) => operation === 'transact')[1]?.[1]
+  ).toEqual(
+    expect.objectContaining({
+      commands: [{ type: 'setTableCell', sheetId: 'sheet-1', cell: 'A1', value: '第二笔' }]
+    })
+  );
+});
+
+it('rebases source text typed during save before allowing another patch', async () => {
+  latest = sourceVersion(4);
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '稿件.md' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  act(() =>
+    result.current.stage(
+      'source-window',
+      [
+        {
+          type: 'patchSourceRange',
+          startCharacter: 0,
+          endCharacter: 6,
+          expectedText: 'source',
+          replacement: 'first'
+        }
+      ],
+      'first'
+    )
+  );
+  let finishFirstSave!: (view: OfficeDocument) => void;
+  const firstMutation = new Promise<OfficeDocument>((resolve) => {
+    finishFirstSave = resolve;
+  });
+  let writes = 0;
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact') {
+      if (++writes === 1) return firstMutation;
+      latest = sourceVersion(6);
+    }
+    return latest;
+  });
+  let firstSave!: Promise<boolean>;
+  act(() => {
+    firstSave = result.current.save();
+  });
+  act(() =>
+    result.current.stage(
+      'source-window',
+      [
+        {
+          type: 'patchSourceRange',
+          startCharacter: 0,
+          endCharacter: 6,
+          expectedText: 'source',
+          replacement: 'later'
+        }
+      ],
+      'later'
+    )
+  );
+  latest = {
+    ...sourceVersion(5),
+    result: {
+      inspect: {
+        ...sourceVersion(5).result!.inspect!,
+        text: 'first',
+        nextCharacter: 5,
+        characterCount: 5
+      }
+    }
+  };
+  await act(async () => {
+    finishFirstSave(sourceVersion(5));
+    await firstSave;
+  });
+  expect(result.current.sourceRebasePending).toBe(true);
+  expect(result.current.dirty).toBe(true);
+  await act(async () => {
+    expect(await result.current.save()).toBe(false);
+  });
+  expect(writes).toBe(1);
+  act(() => {
+    expect(
+      result.current.rebaseSource(
+        5,
+        '5'.repeat(64),
+        [
+          {
+            type: 'patchSourceRange',
+            startCharacter: 0,
+            endCharacter: 5,
+            expectedText: 'first',
+            replacement: 'later'
+          }
+        ],
+        'later'
+      )
+    ).toBe(true);
+  });
+  expect(result.current.sourceRebasePending).toBe(false);
+  await act(async () => {
+    expect(await result.current.save()).toBe(true);
+  });
+  expect(
+    vi.mocked(invokeOffice).mock.calls.filter(([operation]) => operation === 'transact')[1]?.[1]
+  ).toEqual(
+    expect.objectContaining({
+      baseVersion: 5,
+      baseDigest: '5'.repeat(64),
+      commands: [
+        {
+          type: 'patchSourceRange',
+          startCharacter: 0,
+          endCharacter: 5,
+          expectedText: 'first',
+          replacement: 'later'
+        }
+      ]
+    })
+  );
+});
+
+it('refreshes a collaborated document immediately even when proposal listing fails', async () => {
+  vi.mocked(listOfficeProposals).mockRejectedValue(new Error('proposal service unavailable'));
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '稿件.docx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  latest = version(5);
+
+  await act(async () => {
+    window.dispatchEvent(
+      new CustomEvent('office-document-updated', {
+        detail: { documentId: 'doc', version: 5 }
+      })
+    );
+  });
+
+  await waitFor(() => expect(result.current.document?.version).toBe(5));
+  expect(result.current.dirty).toBe(false);
+  expect(result.current.error).toBe('');
+});
 
 it('pins a staged source patch to its original version after a concurrent refresh', async () => {
   latest = sourceVersion(4);
@@ -275,6 +643,43 @@ it('recovers an acknowledged save with reads only when the subsequent inspect fa
   expect(result.current.values).toEqual({});
 });
 
+it('re-inspects a PPT after a save receipt with partial metadata', async () => {
+  const complete = {
+    ...version(5),
+    format: 'pptx' as const,
+    result: {
+      inspect: {
+        slides: [{ slideId: 'slide-1', elements: [] }]
+      }
+    }
+  };
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '演示.pptx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  let saved = false;
+  let inspectedAfterSave = false;
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact') {
+      saved = true;
+      return {
+        ...complete,
+        result: { inspect: { appliedCommands: 1 } }
+      } as OfficeDocument;
+    }
+    if (operation === 'inspect' && saved) inspectedAfterSave = true;
+    return complete;
+  });
+
+  await act(async () => {
+    await result.current.apply('text:body', [
+      { type: 'setTextBody', elementId: 'body', text: '新正文' }
+    ]);
+  });
+
+  expect(result.current.document?.version).toBe(5);
+  expect(result.current.document?.result?.inspect?.slides).toHaveLength(1);
+  expect(inspectedAfterSave).toBe(true);
+});
+
 it('applies edits in real time against the current baseline without a save step', async () => {
   const { result } = renderHook(() =>
     useOfficeSession({ attachmentId: 'original', name: '原件.pptx' })
@@ -345,6 +750,57 @@ it('queues the newest gesture while a commit is in flight and never sends the st
   expect(commands.at(-1)).toEqual([
     { type: 'setElementStyle', elementId: 'e1', bold: true, italic: true }
   ]);
+});
+
+it('rebases queued PPT text onto the inspected revision, including a revert to original text', async () => {
+  latest = pptVersion(4, '原文');
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '演示.pptx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  let finishFirst!: (saved: OfficeDocument) => void;
+  let finishSecond!: (saved: OfficeDocument) => void;
+  const firstMutation = new Promise<OfficeDocument>((resolve) => {
+    finishFirst = resolve;
+  });
+  const secondMutation = new Promise<OfficeDocument>((resolve) => {
+    finishSecond = resolve;
+  });
+  let mutations = 0;
+  vi.mocked(invokeOffice).mockImplementation(async (operation) => {
+    if (operation === 'transact') return ++mutations === 1 ? firstMutation : secondMutation;
+    return latest;
+  });
+  const original = pptVersion(4, '原文').result!.inspect!.slides![0]!.elements[0]!;
+  let first!: Promise<boolean> | undefined;
+  act(() => {
+    first = result.current.apply('text:body', pptTextCommands(original, '第一次'), '第一次');
+  });
+  act(() => {
+    result.current.apply('text:body', pptTextCommands(original, '原文'), '原文');
+  });
+  expect(result.current.values['text:body']).toBe('原文');
+  latest = pptVersion(5, '第一次');
+  await act(async () => {
+    finishFirst(pptVersion(5, '第一次'));
+    await first;
+  });
+  await waitFor(() => expect(mutations).toBe(2));
+  const writes = vi
+    .mocked(invokeOffice)
+    .mock.calls.filter(([operation]) => operation === 'transact');
+  expect(writes[1]?.[1]).toEqual(
+    expect.objectContaining({
+      commands: pptTextCommands(
+        pptVersion(5, '第一次').result!.inspect!.slides![0]!.elements[0]!,
+        '原文'
+      )
+    })
+  );
+  expect(result.current.values['text:body']).toBe('原文');
+  latest = pptVersion(6, '原文');
+  await act(async () => {
+    finishSecond(pptVersion(6, '原文'));
+  });
+  await waitFor(() => expect(result.current.document?.version).toBe(6));
 });
 
 it('preserves a rejected real-time edit for resolving an actual content conflict', async () => {

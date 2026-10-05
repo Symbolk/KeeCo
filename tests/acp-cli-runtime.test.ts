@@ -97,8 +97,8 @@ describe('ACP CLI YAML contract', () => {
 });
 
 describe('ACP CLI runtime serve', () => {
-  it('refuses to assemble without acp.serve (a process is not a principal)', () => {
-    expect(() => createAcpCliRuntime(configSchema.parse({}))).toThrow(/acp\.serve/);
+  it('refuses to assemble without acp.serve (a process is not a principal)', async () => {
+    await expect(createAcpCliRuntime(configSchema.parse({}))).rejects.toThrow(/acp\.serve/);
   });
 
   it('refuses untrusted connect without OS isolation (a same-user subprocess is not a boundary)', async () => {
@@ -131,7 +131,7 @@ describe('ACP CLI runtime serve', () => {
       logging: { level: 'silent' },
       acp: { serve: { subject: { kind: 'user', id: 'operator' } } }
     });
-    const runtime = createAcpCliRuntime(config);
+    const runtime = await createAcpCliRuntime(config);
     cleanup.push(() => runtime.close());
     const grant = runtime.serve.admit({
       kind: 'user',

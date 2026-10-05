@@ -51,7 +51,7 @@ describe('workflowDebugConversation', () => {
         '  总结本周进展  ',
         [
           { role: 'user', content: '上一问' },
-          { role: 'assistant', content: '上一答' }
+          { role: 'agent', content: '上一答' }
         ]
       )
     ).toEqual({

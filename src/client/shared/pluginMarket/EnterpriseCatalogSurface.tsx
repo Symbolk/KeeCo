@@ -4,6 +4,8 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { pluginMarketApi, type PluginHubIntent } from '../api/pluginMarket';
 import { createClientIdempotencyKey } from '../api/idempotency';
 import { queryKeys } from '../hooks/queryKeys';
+import { CatalogBrowseControls } from '../ui/CatalogBrowseControls';
+import { CatalogViewControls } from '../ui/CatalogViewControls';
 import { catalogItemToDisplay, type PluginDisplayDocument } from './display';
 import { CommunityProductDetail, CommunityProductList } from './CommunityVisual';
 import { BundleImportForm } from './BundleImportForm';
@@ -12,15 +14,46 @@ type CatalogProps = {
   tenantId: string;
   canManage?: boolean;
   onOpen?: (document: PluginDisplayDocument) => void;
+  browse?: {
+    search: string;
+    source: string;
+    sort: 'default' | 'recent' | 'name';
+    layout: 'list' | 'grid';
+  };
+  onBrowseChange?: (browse: NonNullable<CatalogProps['browse']>) => void;
 };
 
 export function EnterpriseCatalogSurface(props: CatalogProps) {
   return <EnterpriseCatalog key={props.tenantId} {...props} />;
 }
 
-function EnterpriseCatalog({ tenantId, canManage = false, onOpen }: CatalogProps) {
+function EnterpriseCatalog({
+  tenantId,
+  canManage = false,
+  onOpen,
+  browse,
+  onBrowseChange
+}: CatalogProps) {
   const queryClient = useQueryClient();
   const [searchInput, setSearchInput] = useState('');
+  const [localBrowse, setLocalBrowse] = useState<NonNullable<CatalogProps['browse']>>({
+    search: '',
+    source: 'all',
+    sort: 'default',
+    layout: 'list'
+  });
+  const activeBrowse = browse ?? localBrowse;
+  const {
+    search: catalogSearch,
+    source: catalogSource,
+    sort: catalogSort,
+    layout: catalogLayout
+  } = activeBrowse;
+  const updateBrowse = (patch: Partial<typeof activeBrowse>) => {
+    const next = { ...activeBrowse, ...patch };
+    if (onBrowseChange) onBrowseChange(next);
+    else setLocalBrowse(next);
+  };
   const [communityQuery, setCommunityQuery] = useState('');
   const [sourceId, setSourceId] = useState('all');
   const [selected, setSelected] = useState<PluginDisplayDocument | null>(null);
@@ -123,6 +156,31 @@ function EnterpriseCatalog({ tenantId, canManage = false, onOpen }: CatalogProps
     catalogQuery.data?.pages.flatMap((page) => page.items) ??
     (offersQuery.data?.items ?? []).map((item) => catalogItemToDisplay(item))
   ).filter((document) => document?.product?.packageKey);
+  const visibleDocuments = documents
+    .filter((document) => {
+      if (catalogSource !== 'all' && document.product.distributionSource !== catalogSource)
+        return false;
+      const query = catalogSearch.trim().toLocaleLowerCase();
+      return (
+        !query ||
+        [
+          document.product.name,
+          document.product.summary,
+          document.product.publisher,
+          ...document.product.sceneTags
+        ]
+          .join(' ')
+          .toLocaleLowerCase()
+          .includes(query)
+      );
+    })
+    .sort((left, right) =>
+      catalogSort === 'name'
+        ? left.product.name.localeCompare(right.product.name, 'zh-CN')
+        : catalogSort === 'recent'
+          ? (right.release?.publishedAt ?? '').localeCompare(left.release?.publishedAt ?? '')
+          : 0
+    );
   const communityDocuments = communitySearch.data?.pages.flatMap((page) => page.items) ?? [];
   const sourceStatus = communitySearch.data?.pages[0]?.sourceStatus;
   const failedSources = Array.from(
@@ -179,10 +237,41 @@ function EnterpriseCatalog({ tenantId, canManage = false, onOpen }: CatalogProps
           }}
         />
       )}
+      <CatalogBrowseControls
+        searchLabel="搜索企业插件"
+        searchPlaceholder="搜索插件名称、用途或来源"
+        searchValue={catalogSearch}
+        onSearchChange={(search) => updateBrowse({ search })}
+        filterLabel="插件来源"
+        options={[
+          { value: 'all', label: '全部' },
+          { value: 'bundled', label: '随平台' },
+          { value: 'enterprise', label: '企业' },
+          { value: 'community', label: '社区' }
+        ]}
+        value={catalogSource}
+        onFilterChange={(source) => updateBrowse({ source })}
+        searchActions={
+          <CatalogViewControls
+            label="插件目录"
+            sort={catalogSort}
+            sortOptions={[
+              { value: 'default', label: '默认排序' },
+              { value: 'recent', label: '最近更新' },
+              { value: 'name', label: '名称排序' }
+            ]}
+            onSortChange={(sort) => updateBrowse({ sort })}
+            layout={catalogLayout}
+            onLayoutChange={(layout) => updateBrowse({ layout })}
+          />
+        }
+      />
       <CommunityProductList
-        documents={documents}
+        documents={visibleDocuments}
         loading={loading}
         error={error}
+        emptyDetail={catalogSearch || catalogSource !== 'all' ? '试试调整搜索或来源。' : undefined}
+        layout={catalogLayout}
         onRetry={() => {
           void catalogQuery.refetch();
           void offersQuery.refetch();

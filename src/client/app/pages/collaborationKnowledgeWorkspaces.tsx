@@ -1,5 +1,5 @@
 import { CollaborationDetailPanel as Drawer } from './CollaborationDetailPanel';
-import { Dropdown, Empty, Input, Select, Skeleton, Tabs } from 'antd';
+import { Dropdown, Empty, Select, Skeleton, Tabs } from 'antd';
 import {
   Check,
   Code2,
@@ -11,7 +11,6 @@ import {
   MoreHorizontal,
   Plus,
   Puzzle,
-  Search,
   Table2
 } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
@@ -22,7 +21,12 @@ import type {
   PluginCombinationView
 } from '@tlaic/shared/api';
 import { useCollaborationPluginCatalog } from '@tlaic/shared/hooks';
-import { useResponsiveDrawerWidth } from '@tlaic/shared/ui';
+import {
+  CatalogBrowseControls,
+  CatalogItem,
+  CatalogViewControls,
+  useResponsiveDrawerWidth
+} from '@tlaic/shared/ui';
 import type { CollaborationReferenceItem } from './collaborationSideItems';
 import {
   normalizeCombination,
@@ -30,11 +34,16 @@ import {
   type PluginCombinationAgent
 } from './PluginCombinationModal';
 import { PluginDetailDrawer } from './PluginDetailDrawer';
-import { PluginGlyph, pluginCategoryLabel } from './pluginPresentation';
+import {
+  PluginGlyph,
+  executionPluginCatalogItemData,
+  pluginCategoryLabel
+} from './pluginPresentation';
 import { pluginSupportsConfiguration } from './pluginConfigurationPresentation';
 import './collaborationMemberWorkspace.css';
 import './collaborationArtifactWorkspace.css';
 import './collaborationKnowledgeWorkspaces.css';
+import './collaborationCatalogList.css';
 
 type MaterialKind = 'all' | 'document' | 'image' | 'sheet' | 'pdf' | 'code' | 'link' | 'other';
 type MaterialSort = 'recent' | 'name';
@@ -157,6 +166,7 @@ export function CollaborationMaterialWorkspace({
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState<MaterialKind>('all');
   const [sort, setSort] = useState<MaterialSort>('recent');
+  const [layout, setLayout] = useState<'list' | 'grid'>('list');
   const [folder, setFolder] = useState<string>();
   const folders = useMemo(
     () => [
@@ -209,65 +219,48 @@ export function CollaborationMaterialWorkspace({
       aria-label="协作资料"
     >
       <div className="collaboration-workspace-content">
-        <div className="material-search-row">
-          <Input
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              onSearch?.(event.target.value);
-            }}
-            allowClear
-            placeholder="搜索资料（文件名、内容、标签...）"
-            prefix={<Search size={15} />}
-            aria-label="搜索资料"
-          />
-          {onCompose && allowExternal ? (
-            <button className="collaboration-member-btn" type="button" onClick={onCompose}>
-              <Link2 size={14} /> 添加外部资料
-            </button>
-          ) : null}
-        </div>
-        <div className="collaboration-member-toolbar">
-          <div className="collaboration-member-tabs" role="tablist" aria-label="资料类型筛选">
-            {MATERIAL_KINDS.map((tab) => {
-              const active = kind === tab.value;
-              return (
-                <button
-                  key={tab.value}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  className={active ? 'is-active' : undefined}
-                  onClick={() => setKind(tab.value)}
-                >
-                  {tab.label}
+        <CatalogBrowseControls
+          searchLabel="搜索资料"
+          searchPlaceholder="搜索资料（文件名、内容、标签...）"
+          searchValue={query}
+          onSearchChange={(value) => {
+            setQuery(value);
+            onSearch?.(value);
+          }}
+          filterLabel="资料类型筛选"
+          options={MATERIAL_KINDS}
+          value={kind}
+          onFilterChange={setKind}
+          searchActions={
+            <>
+              <CatalogViewControls
+                label="资料"
+                sort={sort}
+                sortOptions={[
+                  { value: 'recent', label: '最近更新' },
+                  { value: 'name', label: '按名称' }
+                ]}
+                onSortChange={setSort}
+                layout={layout}
+                onLayoutChange={setLayout}
+              />
+              {onCompose && allowExternal ? (
+                <button className="collaboration-member-btn" type="button" onClick={onCompose}>
+                  <Link2 size={14} /> 添加外部资料
                 </button>
-              );
-            })}
-          </div>
-          <div className="collaboration-member-toolbar-controls">
-            <Select
-              className="collaboration-member-role-select"
-              value={sort}
-              onChange={setSort}
-              options={[
-                { value: 'recent', label: '最近更新' },
-                { value: 'name', label: '按名称' }
-              ]}
-              aria-label="资料排序"
-            />
-
-            {onCompose ? (
-              <button
-                type="button"
-                className="collaboration-member-btn is-primary"
-                onClick={onCompose}
-              >
-                <Plus size={14} aria-hidden /> 添加资料
-              </button>
-            ) : null}
-          </div>
-        </div>
+              ) : null}
+              {onCompose ? (
+                <button
+                  type="button"
+                  className="collaboration-member-btn is-primary"
+                  onClick={onCompose}
+                >
+                  <Plus size={14} aria-hidden /> 添加资料
+                </button>
+              ) : null}
+            </>
+          }
+        />
 
         {folders.length ? (
           <div className="material-folder-grid" aria-label="资料文件夹">
@@ -348,102 +341,69 @@ export function CollaborationMaterialWorkspace({
                 </div>
               </header>
 
-              <div className="collaboration-member-table-scroll">
-                <table className="collaboration-member-table" aria-label="协作资料列表">
-                  <thead>
-                    <tr>
-                      <th scope="col">名称</th>
-                      <th scope="col">类型</th>
-                      <th scope="col">来源</th>
-                      <th scope="col">更新人</th>
-                      <th scope="col">更新时间</th>
-                      <th scope="col">大小</th>
-                      <th scope="col" aria-label="操作" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filtered.map((item) => {
-                      const kindValue = materialKindOf(item);
-                      return (
-                        <tr
-                          key={item.id}
-                          tabIndex={0}
-                          aria-label={`查看资料 ${item.title}`}
-                          onClick={() => openDetail(item)}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Enter' || event.key === ' ') {
-                              event.preventDefault();
-                              openDetail(item);
+              <div
+                className="collaboration-catalog-list"
+                data-layout={layout}
+                aria-label="协作资料列表"
+              >
+                {filtered.map((item) => {
+                  const kindValue = materialKindOf(item);
+                  return (
+                    <CatalogItem
+                      key={item.id}
+                      ariaLabel={`查看资料 ${item.title}`}
+                      item={{
+                        title: item.title,
+                        description: item.summary || item.detail || item.fileName || '暂无资料摘要',
+                        icon: <MaterialMark item={item} />,
+                        source: MATERIAL_SOURCE_LABELS[item.kind],
+                        status: materialKindLabel(kindValue),
+                        tags: [...(item.folderPath ? [item.folderPath] : []), ...(item.tags ?? [])],
+                        meta: `${item.updatedByName || '—'} · ${formatMaterialTime(item) || '—'} · ${formatBytes(item.sizeBytes)}`
+                      }}
+                      onOpen={() => openDetail(item)}
+                      actions={
+                        <Dropdown
+                          trigger={['click']}
+                          menu={{
+                            items: [
+                              ...(onManage ? [{ key: 'manage', label: '编辑资源信息' }] : []),
+                              {
+                                key: 'detail',
+                                icon: <Eye size={14} aria-hidden />,
+                                label: '查看详情'
+                              },
+                              ...(onOpen
+                                ? [
+                                    {
+                                      key: 'open',
+                                      icon: <FolderOpen size={14} aria-hidden />,
+                                      label: '打开'
+                                    }
+                                  ]
+                                : [])
+                            ],
+                            onClick: ({ key, domEvent }) => {
+                              domEvent.stopPropagation();
+                              if (key === 'manage') onManage?.(item);
+                              if (key === 'detail') openDetail(item);
+                              if (key === 'open') onOpen?.(item);
                             }
                           }}
                         >
-                          <td>
-                            <div className="collaboration-member-identity">
-                              <MaterialMark item={item} compact />
-                              <div className="collaboration-member-identity-copy">
-                                <strong>
-                                  <span title={item.title}>{item.title}</span>
-                                </strong>
-                              </div>
-                            </div>
-                          </td>
-                          <td>
-                            <span className="collaboration-member-role is-member">
-                              {materialKindLabel(kindValue)}
-                            </span>
-                          </td>
-                          <td>{MATERIAL_SOURCE_LABELS[item.kind]}</td>
-                          <td>{item.updatedByName || '—'}</td>
-                          <td className="collaboration-member-joined">
-                            {formatMaterialTime(item) || '—'}
-                          </td>
-                          <td className="collaboration-member-joined">
-                            {formatBytes(item.sizeBytes)}
-                          </td>
-                          <td className="collaboration-member-actions">
-                            <Dropdown
-                              trigger={['click']}
-                              menu={{
-                                items: [
-                                  ...(onManage ? [{ key: 'manage', label: '编辑资源信息' }] : []),
-                                  {
-                                    key: 'detail',
-                                    icon: <Eye size={14} aria-hidden />,
-                                    label: '查看详情'
-                                  },
-                                  ...(onOpen
-                                    ? [
-                                        {
-                                          key: 'open',
-                                          icon: <FolderOpen size={14} aria-hidden />,
-                                          label: '打开'
-                                        }
-                                      ]
-                                    : [])
-                                ],
-                                onClick: ({ key, domEvent }) => {
-                                  domEvent.stopPropagation();
-                                  if (key === 'manage') onManage?.(item);
-                                  if (key === 'detail') openDetail(item);
-                                  if (key === 'open') onOpen?.(item);
-                                }
-                              }}
-                            >
-                              <button
-                                type="button"
-                                className="collaboration-member-more"
-                                aria-label={`${item.title} 的更多操作`}
-                                onClick={(event) => event.stopPropagation()}
-                              >
-                                <MoreHorizontal size={16} aria-hidden />
-                              </button>
-                            </Dropdown>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                          <button
+                            type="button"
+                            className="collaboration-member-more"
+                            aria-label={`${item.title} 的更多操作`}
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            <MoreHorizontal size={16} aria-hidden />
+                          </button>
+                        </Dropdown>
+                      }
+                    />
+                  );
+                })}
               </div>
             </section>
           </>
@@ -486,7 +446,7 @@ export function CollaborationMaterialWorkspace({
               </div>
             </header>
             <Tabs
-              className="collaboration-member-drawer-tabs"
+              className="collaboration-member-drawer-tabs app-page-tabs"
               defaultActiveKey="overview"
               items={[
                 {
@@ -557,26 +517,31 @@ export function CollaborationMaterialWorkspace({
                   key: 'relations',
                   label: related.length ? `关联 ${related.length}` : '关联',
                   children: related.length ? (
-                    <ul className="collaboration-member-item-list">
+                    <div className="collaboration-catalog-list" data-layout="list">
                       {related.map((item) => (
-                        <li key={item.id}>
-                          <span className="collaboration-member-item-icon" aria-hidden>
-                            <FileText size={15} />
-                          </span>
-                          <div className="collaboration-member-item-copy">
-                            <strong>{item.title}</strong>
-                            <small>{MATERIAL_SOURCE_LABELS[item.kind]}</small>
-                          </div>
-                          <button
-                            type="button"
-                            className="collaboration-member-item-open"
-                            onClick={() => openDetail(item)}
-                          >
-                            查看
-                          </button>
-                        </li>
+                        <CatalogItem
+                          key={item.id}
+                          item={{
+                            title: item.title,
+                            description: item.summary || '暂无资料摘要',
+                            icon: <FileText size={20} aria-hidden />,
+                            source: MATERIAL_SOURCE_LABELS[item.kind],
+                            tags: ['关联资料']
+                          }}
+                          ariaLabel={`查看资料 ${item.title}`}
+                          onOpen={() => openDetail(item)}
+                          actions={
+                            <button
+                              type="button"
+                              className="collaboration-member-item-open"
+                              onClick={() => openDetail(item)}
+                            >
+                              查看
+                            </button>
+                          }
+                        />
                       ))}
-                    </ul>
+                    </div>
                   ) : (
                     <Empty description="还没有与这份资料同时出现的关联内容" />
                   )
@@ -608,6 +573,8 @@ export function CollaborationAbilityWorkspace({
   const [scene, setScene] = useState('全部');
   const [provider, setProvider] = useState('all');
   const [status, setStatus] = useState<'all' | 'enabled' | 'available'>('all');
+  const [sort, setSort] = useState<'default' | 'name'>('default');
+  const [layout, setLayout] = useState<'list' | 'grid'>('list');
   const [detailId, setDetailId] = useState<string>();
   const [configPlugin, setConfigPlugin] = useState<ExecutionPluginCatalogItemView | null>(null);
   const [combinationOpen, setCombinationOpen] = useState(false);
@@ -628,7 +595,7 @@ export function CollaborationAbilityWorkspace({
 
   const filtered = useMemo(() => {
     const keyword = query.trim().toLowerCase();
-    return items.filter((item) => {
+    const next = items.filter((item) => {
       const enabled = enabledIds.has(item.id);
       if (scene !== '全部' && abilityScene(item) !== scene) return false;
       if (provider !== 'all' && item.providerName !== provider) return false;
@@ -642,7 +609,10 @@ export function CollaborationAbilityWorkspace({
         pluginCategoryLabel(item).toLowerCase().includes(keyword)
       );
     });
-  }, [items, category, query, status, enabledIds, scene, provider]);
+    return sort === 'name'
+      ? [...next].sort((left, right) => left.name.localeCompare(right.name, 'zh-CN'))
+      : next;
+  }, [items, category, query, status, enabledIds, scene, provider, sort]);
 
   const readyCount = items.filter((item) => item.availability === 'ready').length;
   const recommended = useMemo(
@@ -670,15 +640,6 @@ export function CollaborationAbilityWorkspace({
             <p>按需使用智能体、技能、工具和工作流，一起完成更复杂的任务。</p>
           </div>
           <div className="ability-banner-controls">
-            <Input
-              className="collaboration-member-search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              allowClear
-              placeholder="搜索能力..."
-              prefix={<Search size={14} aria-hidden />}
-              aria-label="搜索能力"
-            />
             <button
               type="button"
               className="collaboration-member-btn is-primary"
@@ -718,41 +679,48 @@ export function CollaborationAbilityWorkspace({
           </StatCard>
         </div>
 
-        <div className="collaboration-member-toolbar">
-          <div className="collaboration-member-tabs" role="tablist" aria-label="能力分类筛选">
-            <FilterTab
-              active={category === 'all'}
-              label={`全部（${items.length}）`}
-              onClick={() => setCategory('all')}
-            />
-            {categories.map(([value, label]) => {
-              const count = items.filter(
-                (item) => (item.category || item.contract) === value
-              ).length;
-              return (
-                <FilterTab
-                  key={value}
-                  active={category === value}
-                  label={`${label}（${count}）`}
-                  onClick={() => setCategory(value)}
-                />
-              );
-            })}
-          </div>
-          <div className="collaboration-member-toolbar-controls">
-            <Select
-              className="collaboration-member-role-select"
-              value={status}
-              onChange={setStatus}
-              options={[
-                { value: 'all', label: '全部状态' },
-                { value: 'enabled', label: '已启用' },
-                { value: 'available', label: '未启用' }
-              ]}
-              aria-label="按启用状态筛选"
-            />
-          </div>
-        </div>
+        <CatalogBrowseControls
+          searchLabel="搜索能力"
+          searchPlaceholder="搜索能力名称、介绍或分类"
+          searchValue={query}
+          onSearchChange={setQuery}
+          filterLabel="能力分类筛选"
+          options={[
+            { value: 'all', label: `全部（${items.length}）` },
+            ...categories.map(([value, label]) => ({
+              value,
+              label: `${label}（${items.filter((item) => (item.category || item.contract) === value).length}）`
+            }))
+          ]}
+          value={category}
+          onFilterChange={setCategory}
+          searchActions={
+            <>
+              <CatalogViewControls
+                label="能力"
+                sort={sort}
+                sortOptions={[
+                  { value: 'default', label: '默认排序' },
+                  { value: 'name', label: '名称排序' }
+                ]}
+                onSortChange={setSort}
+                layout={layout}
+                onLayoutChange={setLayout}
+              />
+              <Select
+                className="collaboration-member-role-select"
+                value={status}
+                onChange={setStatus}
+                options={[
+                  { value: 'all', label: '全部状态' },
+                  { value: 'enabled', label: '已启用' },
+                  { value: 'available', label: '未启用' }
+                ]}
+                aria-label="按启用状态筛选"
+              />
+            </>
+          }
+        />
 
         <div className="ability-collection-body">
           <aside className="ability-filter-sidebar" aria-label="能力筛选">
@@ -852,24 +820,17 @@ export function CollaborationAbilityWorkspace({
                         <small>根据当前协作可立即启用</small>
                       </div>
                     </header>
-                    <div className="cwk-capability-recommendations">
+                    <div className="collaboration-catalog-list" data-layout={layout}>
                       {recommended.map((item) => (
-                        <article key={item.id} className="cwk-capability-recommendation">
-                          <button
-                            type="button"
-                            className="cwk-capability-overview"
-                            onClick={() => setDetailId(item.id)}
-                          >
-                            <span className="cwk-mark">
-                              <PluginGlyph plugin={item} size={24} />
-                            </span>
-                            <strong>{item.name}</strong>
-                            <span>{item.summary || pluginCategoryLabel(item)}</span>
-                          </button>
-                          <footer>
-                            <small>
-                              {pluginCategoryLabel(item)} · {item.providerName || '协作能力'}
-                            </small>
+                        <CatalogItem
+                          key={item.id}
+                          ariaLabel={`查看能力 ${item.name}`}
+                          item={executionPluginCatalogItemData(
+                            item,
+                            enabledIds.has(item.id) ? '已启用' : '推荐'
+                          )}
+                          onOpen={() => setDetailId(item.id)}
+                          actions={
                             <button
                               type="button"
                               className="collaboration-member-btn is-soft"
@@ -878,8 +839,8 @@ export function CollaborationAbilityWorkspace({
                             >
                               {enabledIds.has(item.id) ? '✓ 已启用' : '+ 启用'}
                             </button>
-                          </footer>
-                        </article>
+                          }
+                        />
                       ))}
                     </div>
                   </section>
@@ -892,79 +853,35 @@ export function CollaborationAbilityWorkspace({
                       <small>目录、启用状态与提供方</small>
                     </div>
                   </header>
-                  <div className="collaboration-member-table-scroll">
-                    <table className="collaboration-member-table" aria-label="协作能力列表">
-                      <thead>
-                        <tr>
-                          <th scope="col">能力</th>
-                          <th scope="col">分类</th>
-                          <th scope="col">提供方</th>
-                          <th scope="col">状态</th>
-                          <th scope="col" aria-label="操作" />
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filtered.map((item) => {
-                          const enabled = enabledIds.has(item.id);
-                          return (
-                            <tr
-                              key={item.id}
-                              tabIndex={0}
-                              aria-label={`查看能力 ${item.name}`}
-                              onClick={() => setDetailId(item.id)}
-                              onKeyDown={(event) => {
-                                if (event.key === 'Enter' || event.key === ' ') {
-                                  event.preventDefault();
-                                  setDetailId(item.id);
-                                }
-                              }}
+                  <div
+                    className="collaboration-catalog-list"
+                    data-layout={layout}
+                    aria-label="协作能力列表"
+                  >
+                    {filtered.map((item) => {
+                      const enabled = enabledIds.has(item.id);
+                      return (
+                        <CatalogItem
+                          key={item.id}
+                          ariaLabel={`查看能力 ${item.name}`}
+                          item={executionPluginCatalogItemData(
+                            item,
+                            enabled ? '已启用' : item.selectable ? '未启用' : '不可用'
+                          )}
+                          onOpen={() => setDetailId(item.id)}
+                          actions={
+                            <button
+                              type="button"
+                              className={`collaboration-member-btn ${enabled ? 'is-soft' : 'is-primary'} is-compact`}
+                              disabled={!enabled && !item.selectable}
+                              onClick={() => toggle(item)}
                             >
-                              <td>
-                                <div className="collaboration-member-identity">
-                                  <span className="cwk-mark" aria-hidden>
-                                    <PluginGlyph plugin={item} size={15} />
-                                  </span>
-                                  <div className="collaboration-member-identity-copy">
-                                    <strong>
-                                      <span title={item.name}>{item.name}</span>
-                                    </strong>
-                                    {item.summary ? <small>{item.summary}</small> : null}
-                                  </div>
-                                </div>
-                              </td>
-                              <td>
-                                <span className="collaboration-member-role is-member">
-                                  {pluginCategoryLabel(item)}
-                                </span>
-                              </td>
-                              <td className="collaboration-member-joined">
-                                {item.providerName || '—'}
-                              </td>
-                              <td>
-                                <span
-                                  className={`collaboration-member-presence ${enabled ? 'is-online' : 'is-invited'}`}
-                                >
-                                  {enabled ? '已启用' : item.selectable ? '未启用' : '不可用'}
-                                </span>
-                              </td>
-                              <td className="collaboration-member-actions">
-                                <button
-                                  type="button"
-                                  className={`collaboration-member-btn ${enabled ? 'is-soft' : 'is-primary'} is-compact`}
-                                  disabled={!enabled && !item.selectable}
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    toggle(item);
-                                  }}
-                                >
-                                  {enabled ? '停用' : '启用'}
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                              {enabled ? '停用' : '启用'}
+                            </button>
+                          }
+                        />
+                      );
+                    })}
                   </div>
                 </section>
               </>
@@ -1018,7 +935,7 @@ export function CollaborationAbilityWorkspace({
               </div>
             </header>
             <Tabs
-              className="collaboration-member-drawer-tabs"
+              className="collaboration-member-drawer-tabs app-page-tabs"
               items={[
                 {
                   key: 'overview',
@@ -1070,26 +987,29 @@ export function CollaborationAbilityWorkspace({
                       {detail.surfaces.length ? (
                         <section className="collaboration-member-drawer-card" aria-label="输出形式">
                           <h4>输出形式</h4>
-                          <ul className="collaboration-member-item-list">
+                          <div className="collaboration-catalog-list" data-layout="list">
                             {detail.surfaces.map((surface) => (
-                              <li key={surface}>
-                                <span className="collaboration-member-item-icon" aria-hidden>
-                                  <Puzzle size={15} />
-                                </span>
-                                <div className="collaboration-member-item-copy">
-                                  <strong>
-                                    {{
-                                      card: '内容卡片',
-                                      form: '表单',
-                                      table: '表格',
-                                      link: '参考链接',
-                                      artifact: '成果文件'
-                                    }[surface] || '内容输出'}
-                                  </strong>
-                                </div>
-                              </li>
+                              <CatalogItem
+                                key={surface}
+                                item={{
+                                  title:
+                                    (
+                                      {
+                                        card: '内容卡片',
+                                        form: '表单',
+                                        table: '表格',
+                                        link: '参考链接',
+                                        artifact: '成果文件'
+                                      } as Record<string, string>
+                                    )[surface] || '内容输出',
+                                  description: '插件支持的内容输出形式',
+                                  icon: <Puzzle size={20} aria-hidden />,
+                                  source: detail.providerName || '协作能力',
+                                  tags: ['输出形式']
+                                }}
+                              />
                             ))}
-                          </ul>
+                          </div>
                         </section>
                       ) : null}
                     </div>
@@ -1150,28 +1070,6 @@ function StatCard({
         <small>{children}</small>
       </span>
     </div>
-  );
-}
-
-function FilterTab({
-  active,
-  label,
-  onClick
-}: {
-  active: boolean;
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      className={active ? 'is-active' : undefined}
-      onClick={onClick}
-    >
-      {label}
-    </button>
   );
 }
 

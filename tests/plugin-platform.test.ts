@@ -1,11 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import {
   InMemoryPluginPlatformStore,
+  lockDependencies,
   PgPluginPlatformStore,
   PluginPlatformError,
   PluginPlatformService,
@@ -26,6 +28,9 @@ import {
 const DIGEST_A = `sha256:${'a'.repeat(64)}`;
 const DIGEST_B = `sha256:${'b'.repeat(64)}`;
 const DIGEST_C = `sha256:${'c'.repeat(64)}`;
+const testActivator: PluginActivator = {
+  activate: async () => ({ release: async () => {} })
+};
 
 function pkg(overrides: Partial<RegisterPackageInput> = {}): RegisterPackageInput {
   return {
@@ -96,8 +101,65 @@ function platformContract(name: string, make: () => Promise<PluginPlatformStore>
       expect(await service.listInstallations('t1')).toHaveLength(1);
     });
 
+    it('checks declared host peers before installation', async () => {
+      const service = new PluginPlatformService(await make(), {
+        hostVersions: { cordis: '4.0.0-rc.10' }
+      });
+      const compatible = await service.registerPackage(
+        pkg({ manifest: { peerDependencies: { cordis: '^4.0.0-rc.10' } } })
+      );
+      expect(
+        (
+          await service.install({
+            tenantId: 't1',
+            packageId: compatible.id,
+            scopeKind: 'tenant',
+            idempotencyKey: 'peer-good'
+          })
+        ).installation.observedState
+      ).toBe('installed_disabled');
+      const incompatible = await service.registerPackage(
+        pkg({
+          packageKey: 'requires-newer-cordis',
+          digest: DIGEST_B,
+          manifest: { peerDependencies: { cordis: '^5.0.0' } }
+        })
+      );
+      await expect(
+        service.install({
+          tenantId: 't1',
+          packageId: incompatible.id,
+          scopeKind: 'tenant',
+          idempotencyKey: 'peer-bad'
+        })
+      ).rejects.toMatchObject({ code: 'plugin_peer_conflict' });
+    });
+
+    it('prefers a stable release over the matching prerelease for unpinned dependencies', async () => {
+      const store = await make();
+      const service = new PluginPlatformService(store);
+      await service.registerPackage(
+        pkg({ packageKey: 'base', version: '2.0.0-rc.1', digest: DIGEST_A })
+      );
+      await service.registerPackage(
+        pkg({ packageKey: 'base', version: '2.1.0-rc.1', digest: DIGEST_C })
+      );
+      const stable = await service.registerPackage(
+        pkg({ packageKey: 'base', version: '2.0.0', digest: DIGEST_B })
+      );
+      const root = await service.registerPackage(
+        pkg({
+          packageKey: 'consumer',
+          digest: DIGEST_C,
+          dependencies: [{ sourceNamespace: 'community', packageKey: 'base' }]
+        })
+      );
+      const locked = await lockDependencies(store, 't1', root);
+      expect(locked.entries[0]?.packageId).toBe(stable.id);
+    });
+
     it('enables trusted packages with CAS; stale control versions conflict', async () => {
-      const service = new PluginPlatformService(await make());
+      const service = new PluginPlatformService(await make(), { activator: testActivator });
       const record = await service.registerPackage(pkg());
       const { installation } = await service.install({
         tenantId: 't1',
@@ -107,18 +169,18 @@ function platformContract(name: string, make: () => Promise<PluginPlatformStore>
       });
       const enabled = await service.enable('t1', installation.id, 1);
       expect(enabled.observedState).toBe('active');
-      expect(enabled.controlVersion).toBe(2);
+      expect(enabled.controlVersion).toBe(3);
       expect(enabled.activatedAt).not.toBeNull();
 
       await expect(service.disable('t1', installation.id, 1)).rejects.toSatisfy(
         (e: unknown) =>
           e instanceof PluginPlatformError && e.code === 'plugin_control_version_conflict'
       );
-      const disabled = await service.disable('t1', installation.id, 2);
+      const disabled = await service.disable('t1', installation.id, enabled.controlVersion);
       expect(disabled.observedState).toBe('installed_disabled');
       expect(disabled.activatedAt).toBeNull();
       // enable is idempotent on an already-active installation
-      const reEnabled = await service.enable('t1', installation.id, 3);
+      const reEnabled = await service.enable('t1', installation.id, disabled.controlVersion);
       expect(reEnabled.observedState).toBe('active');
     });
 
@@ -136,6 +198,44 @@ function platformContract(name: string, make: () => Promise<PluginPlatformStore>
       );
       const after = await service.listInstallations('t1');
       expect(after[0]?.observedState).toBe('installed_disabled');
+    });
+
+    it('does not report active when no runtime owns the plugin', async () => {
+      const service = new PluginPlatformService(await make());
+      const record = await service.registerPackage(pkg());
+      const { installation } = await service.install({
+        tenantId: 't1',
+        packageId: record.id,
+        scopeKind: 'tenant',
+        idempotencyKey: 'no-owner'
+      });
+      await expect(
+        service.enable('t1', installation.id, installation.controlVersion)
+      ).rejects.toMatchObject({
+        code: 'plugin_activation_failed'
+      });
+      expect((await service.listInstallations('t1'))[0]).toMatchObject({
+        desiredState: 'disabled',
+        observedState: 'installed_disabled',
+        controlVersion: 1
+      });
+    });
+
+    it('does not accept an active database row without an activator', async () => {
+      const store = await make();
+      const owner = new PluginPlatformService(store, { activator: testActivator });
+      const observer = new PluginPlatformService(store);
+      const record = await owner.registerPackage(pkg());
+      const { installation } = await owner.install({
+        tenantId: 't1',
+        packageId: record.id,
+        scopeKind: 'tenant',
+        idempotencyKey: 'active-without-owner'
+      });
+      const active = await owner.enable('t1', installation.id, installation.controlVersion);
+      await expect(
+        observer.enable('t1', installation.id, active.controlVersion)
+      ).rejects.toMatchObject({ code: 'plugin_activation_failed' });
     });
 
     it('blocks dependency cycles, missing dependencies and version conflicts', async () => {
@@ -188,8 +288,8 @@ function platformContract(name: string, make: () => Promise<PluginPlatformStore>
       expect(await service.listInstallations('t1')).toHaveLength(0);
     });
 
-    it('resolves dependency chains in install order and requires live deps to enable', async () => {
-      const service = new PluginPlatformService(await make());
+    it('resolves dependency chains and requires active deps in the same scope', async () => {
+      const service = new PluginPlatformService(await make(), { activator: testActivator });
       const dep = await service.registerPackage(pkg({ packageKey: 'base', digest: DIGEST_A }));
       const root = await service.registerPackage(
         pkg({
@@ -198,29 +298,303 @@ function platformContract(name: string, make: () => Promise<PluginPlatformStore>
           dependencies: [{ sourceNamespace: 'community', packageKey: 'base', version: '1.0.0' }]
         })
       );
-      // Install root first: resolution passes (catalog has base) but enabling
-      // requires the dependency to be installed.
+      // Install root first: resolution passes (catalog has base), but an
+      // installation without an active owner cannot satisfy an execution dependency.
       const rootInstall = await service.install({
         tenantId: 't1',
         packageId: root.id,
         scopeKind: 'tenant',
         idempotencyKey: 'chain-root'
       });
+      expect(rootInstall.installation.dependencyLock?.map((entry) => entry.packageId)).toEqual([
+        dep.id,
+        root.id
+      ]);
+      await service.registerPackage(
+        pkg({ packageKey: 'base', version: '2.0.0', digest: DIGEST_C })
+      );
       await expect(service.enable('t1', rootInstall.installation.id, 1)).rejects.toSatisfy(
         (e: unknown) => e instanceof PluginPlatformError && e.code === 'plugin_dependency_missing'
       );
-      await service.install({
+      const depInstall = await service.install({
         tenantId: 't1',
         packageId: dep.id,
         scopeKind: 'tenant',
         idempotencyKey: 'chain-dep'
       });
+      await expect(service.enable('t1', rootInstall.installation.id, 1)).rejects.toMatchObject({
+        code: 'plugin_dependency_missing'
+      });
+      await service.enable('t1', depInstall.installation.id, 1);
       const enabled = await service.enable('t1', rootInstall.installation.id, 1);
       expect(enabled.observedState).toBe('active');
+      const liveDep = (await service.listInstallations('t1')).find(
+        (candidate) => candidate.id === depInstall.installation.id
+      )!;
+      await expect(service.disable('t1', liveDep.id, liveDep.controlVersion)).rejects.toMatchObject(
+        { code: 'plugin_dependency_conflict' }
+      );
+      await expect(
+        service.uninstall('t1', liveDep.id, liveDep.controlVersion, 'remove dependency')
+      ).rejects.toMatchObject({ code: 'plugin_dependency_conflict' });
+      const stoppedRoot = await service.disable('t1', enabled.id, enabled.controlVersion);
+      expect(stoppedRoot.observedState).toBe('installed_disabled');
+      expect((await service.disable('t1', liveDep.id, liveDep.controlVersion)).observedState).toBe(
+        'installed_disabled'
+      );
+    });
+
+    it('keeps an active dependency mounted while its dependent is activating', async () => {
+      const store = await make();
+      let activationStarted!: () => void;
+      let finishActivation!: () => void;
+      const started = new Promise<void>((resolve) => {
+        activationStarted = resolve;
+      });
+      const gate = new Promise<void>((resolve) => {
+        finishActivation = resolve;
+      });
+      const service = new PluginPlatformService(store, {
+        activator: {
+          async activate(plugin) {
+            if (plugin.packageKey === 'consumer') {
+              activationStarted();
+              await gate;
+            }
+            return { release: async () => {} };
+          }
+        }
+      });
+      const base = await service.registerPackage(pkg({ packageKey: 'base', digest: DIGEST_A }));
+      const consumer = await service.registerPackage(
+        pkg({
+          packageKey: 'consumer',
+          digest: DIGEST_B,
+          dependencies: [{ sourceNamespace: 'community', packageKey: 'base', version: '1.0.0' }]
+        })
+      );
+      const baseInstall = await service.install({
+        tenantId: 't1',
+        packageId: base.id,
+        scopeKind: 'tenant',
+        idempotencyKey: 'inflight-base'
+      });
+      const consumerInstall = await service.install({
+        tenantId: 't1',
+        packageId: consumer.id,
+        scopeKind: 'tenant',
+        idempotencyKey: 'inflight-consumer'
+      });
+      const activeBase = await service.enable('t1', baseInstall.installation.id, 1);
+      const enabling = service.enable('t1', consumerInstall.installation.id, 1);
+      await started;
+      expect(
+        (await store.findInstallation('t1', consumerInstall.installation.id))?.observedState
+      ).toBe('activating');
+      await expect(
+        service.disable('t1', activeBase.id, activeBase.controlVersion)
+      ).rejects.toMatchObject({
+        code: 'plugin_dependency_conflict'
+      });
+      finishActivation();
+      const activeConsumer = await enabling;
+      await service.disable('t1', activeConsumer.id, activeConsumer.controlVersion);
+      expect(
+        (await service.disable('t1', activeBase.id, activeBase.controlVersion)).observedState
+      ).toBe('installed_disabled');
+    });
+
+    it('keeps a dependency mounted until its dependent confirms resource release', async () => {
+      const store = await make();
+      let releaseStarted!: () => void;
+      let finishRelease!: () => void;
+      const started = new Promise<void>((resolve) => {
+        releaseStarted = resolve;
+      });
+      const gate = new Promise<void>((resolve) => {
+        finishRelease = resolve;
+      });
+      const service = new PluginPlatformService(store, {
+        activator: {
+          async activate(plugin) {
+            return {
+              async release() {
+                if (plugin.packageKey === 'consumer') {
+                  releaseStarted();
+                  await gate;
+                }
+              }
+            };
+          }
+        }
+      });
+      const base = await service.registerPackage(pkg({ packageKey: 'base', digest: DIGEST_A }));
+      const consumer = await service.registerPackage(
+        pkg({
+          packageKey: 'consumer',
+          digest: DIGEST_B,
+          dependencies: [{ sourceNamespace: 'community', packageKey: 'base', version: '1.0.0' }]
+        })
+      );
+      const baseInstall = await service.install({
+        tenantId: 't1',
+        packageId: base.id,
+        scopeKind: 'tenant',
+        idempotencyKey: 'drain-base'
+      });
+      const consumerInstall = await service.install({
+        tenantId: 't1',
+        packageId: consumer.id,
+        scopeKind: 'tenant',
+        idempotencyKey: 'drain-consumer'
+      });
+      const activeBase = await service.enable('t1', baseInstall.installation.id, 1);
+      const activeConsumer = await service.enable('t1', consumerInstall.installation.id, 1);
+      const releasing = service.disable('t1', activeConsumer.id, activeConsumer.controlVersion);
+      await started;
+      expect((await store.findInstallation('t1', activeConsumer.id))?.observedState).toBe(
+        'releasing'
+      );
+      await expect(
+        service.disable('t1', activeBase.id, activeBase.controlVersion)
+      ).rejects.toMatchObject({
+        code: 'plugin_dependency_conflict'
+      });
+      finishRelease();
+      await releasing;
+      expect(
+        (await service.disable('t1', activeBase.id, activeBase.controlVersion)).observedState
+      ).toBe('installed_disabled');
+    });
+
+    it('rechecks a pinned dependency when activation reservation follows a release', async () => {
+      const store = await make();
+      const service = new PluginPlatformService(store, { activator: testActivator });
+      const base = await service.registerPackage(pkg({ packageKey: 'base', digest: DIGEST_A }));
+      const consumer = await service.registerPackage(
+        pkg({
+          packageKey: 'consumer',
+          digest: DIGEST_B,
+          dependencies: [{ sourceNamespace: 'community', packageKey: 'base', version: '1.0.0' }]
+        })
+      );
+      const baseInstall = await service.install({
+        tenantId: 't1',
+        packageId: base.id,
+        scopeKind: 'tenant',
+        idempotencyKey: 'recheck-base'
+      });
+      const consumerInstall = await service.install({
+        tenantId: 't1',
+        packageId: consumer.id,
+        scopeKind: 'tenant',
+        idempotencyKey: 'recheck-consumer'
+      });
+      const activeBase = await service.enable('t1', baseInstall.installation.id, 1);
+      const reserve = store.reserveEnable.bind(store);
+      let reservationReached!: () => void;
+      let continueReservation!: () => void;
+      const reached = new Promise<void>((resolve) => {
+        reservationReached = resolve;
+      });
+      const gate = new Promise<void>((resolve) => {
+        continueReservation = resolve;
+      });
+      store.reserveEnable = async (tenantId, id, version, updatedAt) => {
+        if (id === consumerInstall.installation.id) {
+          reservationReached();
+          await gate;
+        }
+        return reserve(tenantId, id, version, updatedAt);
+      };
+      const enabling = service.enable('t1', consumerInstall.installation.id, 1);
+      await reached;
+      await service.disable('t1', activeBase.id, activeBase.controlVersion);
+      continueReservation();
+      await expect(enabling).rejects.toMatchObject({ code: 'plugin_dependency_missing' });
+      expect(
+        (await store.findInstallation('t1', consumerInstall.installation.id))?.observedState
+      ).toBe('installed_disabled');
+    });
+
+    it('does not borrow a dependency from another workspace', async () => {
+      const service = new PluginPlatformService(await make(), { activator: testActivator });
+      const dep = await service.registerPackage(pkg({ packageKey: 'shared', digest: DIGEST_A }));
+      const root = await service.registerPackage(
+        pkg({
+          packageKey: 'consumer',
+          digest: DIGEST_B,
+          dependencies: [{ sourceNamespace: 'community', packageKey: 'shared', version: '1.0.0' }]
+        })
+      );
+      const depInstall = await service.install({
+        tenantId: 't1',
+        packageId: dep.id,
+        scopeKind: 'workspace',
+        scopeId: 'workspace-a',
+        idempotencyKey: 'workspace-dep'
+      });
+      await service.enable(
+        't1',
+        depInstall.installation.id,
+        depInstall.installation.controlVersion
+      );
+      const rootInstall = await service.install({
+        tenantId: 't1',
+        packageId: root.id,
+        scopeKind: 'workspace',
+        scopeId: 'workspace-b',
+        idempotencyKey: 'workspace-root'
+      });
+      await expect(
+        service.enable('t1', rootInstall.installation.id, rootInstall.installation.controlVersion)
+      ).rejects.toMatchObject({ code: 'plugin_dependency_missing' });
+    });
+
+    it('reassembles active installations in pinned dependency order after restart', async () => {
+      const store = await make();
+      const before = new PluginPlatformService(store, { activator: testActivator });
+      const dep = await before.registerPackage(
+        pkg({ packageKey: 'restart-base', digest: DIGEST_A })
+      );
+      const root = await before.registerPackage(
+        pkg({
+          packageKey: 'restart-root',
+          digest: DIGEST_B,
+          dependencies: [
+            { sourceNamespace: 'community', packageKey: 'restart-base', version: '1.0.0' }
+          ]
+        })
+      );
+      const depInstall = await before.install({
+        tenantId: 't1',
+        packageId: dep.id,
+        scopeKind: 'tenant',
+        idempotencyKey: 'restart-base-install'
+      });
+      const rootInstall = await before.install({
+        tenantId: 't1',
+        packageId: root.id,
+        scopeKind: 'tenant',
+        idempotencyKey: 'restart-root-install'
+      });
+      await before.enable('t1', depInstall.installation.id, depInstall.installation.controlVersion);
+      await before.enable(
+        't1',
+        rootInstall.installation.id,
+        rootInstall.installation.controlVersion
+      );
+      await before.close();
+      const after = new PluginPlatformService(store, { activator: testActivator });
+      await after.resumeActive('t1', depInstall.installation.id);
+      await after.resumeActive('t1', rootInstall.installation.id);
+      expect(after.isOwnedActive(depInstall.installation.id)).toBe(true);
+      expect(after.isOwnedActive(rootInstall.installation.id)).toBe(true);
+      await after.close();
     });
 
     it('uninstall tombstones (never deletes) and frees the key for reinstall', async () => {
-      const service = new PluginPlatformService(await make());
+      const service = new PluginPlatformService(await make(), { activator: testActivator });
       const record = await service.registerPackage(pkg());
       const { installation } = await service.install({
         tenantId: 't1',
@@ -228,17 +602,29 @@ function platformContract(name: string, make: () => Promise<PluginPlatformStore>
         scopeKind: 'tenant',
         idempotencyKey: 'rm-1'
       });
-      await service.enable('t1', installation.id, 1);
-      const tombstoned = await service.uninstall('t1', installation.id, 2, 'operator request');
+      const active = await service.enable('t1', installation.id, 1);
+      const tombstoned = await service.uninstall(
+        't1',
+        installation.id,
+        active.controlVersion,
+        'operator request'
+      );
       expect(tombstoned.observedState).toBe('tombstoned');
       expect(tombstoned.revokeReason).toBe('operator request');
       expect(tombstoned.revokedAt).not.toBeNull();
       // Idempotent: a second uninstall returns the tombstone.
-      const again = await service.uninstall('t1', installation.id, 3, 'duplicate');
+      const again = await service.uninstall(
+        't1',
+        installation.id,
+        tombstoned.controlVersion,
+        'duplicate'
+      );
       expect(again.observedState).toBe('tombstoned');
       // The row survives (audit), and the same package key can be reinstalled.
       expect(await service.listInstallations('t1')).toHaveLength(1);
-      await expect(service.enable('t1', installation.id, 3)).rejects.toSatisfy(
+      await expect(
+        service.enable('t1', installation.id, tombstoned.controlVersion)
+      ).rejects.toSatisfy(
         (e: unknown) => e instanceof PluginPlatformError && e.code === 'plugin_invalid_state'
       );
       const reinstall = await service.install({
@@ -341,9 +727,11 @@ describe('activation assembly discipline', () => {
 
   async function installedTrusted(activator: PluginActivator): Promise<{
     service: PluginPlatformService;
+    store: InMemoryPluginPlatformStore;
     installationId: string;
   }> {
-    const service = new PluginPlatformService(new InMemoryPluginPlatformStore(), { activator });
+    const store = new InMemoryPluginPlatformStore();
+    const service = new PluginPlatformService(store, { activator });
     const record = await service.registerPackage(pkg());
     const { installation } = await service.install({
       tenantId: 't1',
@@ -351,7 +739,7 @@ describe('activation assembly discipline', () => {
       scopeKind: 'tenant',
       idempotencyKey: `act-${record.id}`
     });
-    return { service, installationId: installation.id };
+    return { service, store, installationId: installation.id };
   }
 
   it('enable assembles through the activator; disable releases before disabling', async () => {
@@ -360,9 +748,94 @@ describe('activation assembly discipline', () => {
     const enabled = await service.enable('t1', installationId, 1);
     expect(enabled.observedState).toBe('active');
     expect(state).toEqual({ active: 1, released: 0 });
-    const disabled = await service.disable('t1', installationId, 2);
+    const disabled = await service.disable('t1', installationId, enabled.controlVersion);
     expect(disabled.observedState).toBe('installed_disabled');
     expect(state).toEqual({ active: 1, released: 1 });
+  });
+
+  it('drains dependents before dependencies and retains the chain after a failed release', async () => {
+    const released: string[] = [];
+    let refuseDependentRelease = true;
+    const service = new PluginPlatformService(new InMemoryPluginPlatformStore(), {
+      activator: {
+        async activate(plugin) {
+          return {
+            async release() {
+              if (plugin.packageKey === 'dependent' && refuseDependentRelease)
+                throw new Error('dependent is still in use');
+              released.push(plugin.packageKey);
+            }
+          };
+        }
+      }
+    });
+    const base = await service.registerPackage(pkg({ packageKey: 'base', digest: DIGEST_A }));
+    const dependent = await service.registerPackage(
+      pkg({
+        packageKey: 'dependent',
+        digest: DIGEST_B,
+        dependencies: [{ sourceNamespace: 'community', packageKey: 'base', version: '1.0.0' }]
+      })
+    );
+    const baseInstall = await service.install({
+      tenantId: 't1',
+      packageId: base.id,
+      scopeKind: 'tenant',
+      idempotencyKey: 'close-base'
+    });
+    const dependentInstall = await service.install({
+      tenantId: 't1',
+      packageId: dependent.id,
+      scopeKind: 'tenant',
+      idempotencyKey: 'close-dependent'
+    });
+    await service.enable('t1', baseInstall.installation.id, 1);
+    await service.enable('t1', dependentInstall.installation.id, 1);
+
+    await expect(service.close()).rejects.toThrow('Plugin scopes were not fully released');
+    expect(released).toEqual([]);
+    expect(service.isOwnedActive(baseInstall.installation.id)).toBe(true);
+    expect(service.isOwnedActive(dependentInstall.installation.id)).toBe(true);
+
+    refuseDependentRelease = false;
+    await service.close();
+    expect(released).toEqual(['dependent', 'base']);
+  });
+
+  it('stops activation admission and drains an activation already accepted before close', async () => {
+    let activationStarted!: () => void;
+    let finishActivation!: () => void;
+    const started = new Promise<void>((resolve) => {
+      activationStarted = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      finishActivation = resolve;
+    });
+    let releases = 0;
+    const { service, installationId } = await installedTrusted({
+      async activate() {
+        activationStarted();
+        await gate;
+        return {
+          async release() {
+            releases += 1;
+          }
+        };
+      }
+    });
+    const enabling = service.enable('t1', installationId, 1);
+    await started;
+    const closing = service.close();
+    expect(service.close()).toBe(closing);
+    await expect(service.enable('t1', installationId, 2)).rejects.toMatchObject({
+      code: 'plugin_invalid_state'
+    });
+    expect(releases).toBe(0);
+    finishActivation();
+    expect((await enabling).observedState).toBe('active');
+    await closing;
+    expect(releases).toBe(1);
+    expect(service.isOwnedActive(installationId)).toBe(false);
   });
 
   it('activation failure marks the row failed with a sanitized reason; retry works', async () => {
@@ -382,17 +855,83 @@ describe('activation assembly discipline', () => {
     expect(state.active).toBe(1);
   });
 
+  it('never exposes an active row while activation is still pending', async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const { service, installationId } = await installedTrusted({
+      async activate() {
+        await gate;
+        return { release: async () => {} };
+      }
+    });
+    const pending = service.enable('t1', installationId, 1);
+    while ((await service.listInstallations('t1'))[0]?.observedState !== 'activating')
+      await new Promise<void>((resolve) => setTimeout(resolve, 1));
+    const [inProgress] = await service.listInstallations('t1');
+    expect(inProgress?.desiredState).toBe('enabled');
+    expect(inProgress?.observedState).toBe('activating');
+    await expect(
+      service.disable('t1', installationId, inProgress!.controlVersion)
+    ).rejects.toMatchObject({
+      code: 'plugin_invalid_state'
+    });
+    finish();
+    expect((await pending).observedState).toBe('active');
+  });
+
+  it('keeps a release visible until its resource owner confirms cleanup', async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const { service, installationId } = await installedTrusted({
+      async activate() {
+        return { release: () => gate };
+      }
+    });
+    const enabled = await service.enable('t1', installationId, 1);
+    const pending = service.disable('t1', installationId, enabled.controlVersion);
+    while ((await service.listInstallations('t1'))[0]?.observedState !== 'releasing')
+      await new Promise<void>((resolve) => setTimeout(resolve, 1));
+    const [inProgress] = await service.listInstallations('t1');
+    expect(inProgress?.observedState).toBe('releasing');
+    await expect(
+      service.enable('t1', installationId, inProgress!.controlVersion)
+    ).rejects.toMatchObject({
+      code: 'plugin_invalid_state'
+    });
+    const closing = service.close();
+    expect(service.isOwnedActive(installationId)).toBe(true);
+    finish();
+    expect((await pending).observedState).toBe('installed_disabled');
+    await closing;
+    expect(service.isOwnedActive(installationId)).toBe(false);
+  });
+
   it('release failure keeps the installation honestly active (never a phantom disable)', async () => {
     const { activator, state } = fakeActivator({ failRelease: true });
-    const { service, installationId } = await installedTrusted(activator);
-    await service.enable('t1', installationId, 1);
-    await expect(service.disable('t1', installationId, 2)).rejects.toSatisfy(
+    const { service, store, installationId } = await installedTrusted(activator);
+    const enabled = await service.enable('t1', installationId, 1);
+    await expect(service.disable('t1', installationId, enabled.controlVersion)).rejects.toSatisfy(
       (e: unknown) => e instanceof PluginPlatformError && e.code === 'plugin_release_failed'
     );
     const [row] = await service.listInstallations('t1');
     expect(row?.observedState).toBe('failed');
     expect(row?.desiredState).toBe('enabled'); // still holding resources
     expect(state.released).toBe(0);
+    expect(row?.lastError).toBe('release_error');
+    await expect(service.enable('t1', installationId, row!.controlVersion)).rejects.toMatchObject({
+      code: 'plugin_invalid_state'
+    });
+    const otherProcess = new PluginPlatformService(store, { activator });
+    await expect(
+      otherProcess.disable('t1', installationId, row!.controlVersion)
+    ).rejects.toMatchObject({ code: 'plugin_release_failed' });
+    await expect(
+      otherProcess.uninstall('t1', installationId, row!.controlVersion, 'remove')
+    ).rejects.toMatchObject({ code: 'plugin_release_failed' });
     // Uninstall is likewise blocked while resources leak.
     await expect(
       service.uninstall('t1', installationId, row!.controlVersion, 'cleanup')
@@ -404,25 +943,318 @@ describe('activation assembly discipline', () => {
   it('uninstall releases the assembly before tombstoning', async () => {
     const { activator, state } = fakeActivator();
     const { service, installationId } = await installedTrusted(activator);
-    await service.enable('t1', installationId, 1);
-    const tombstoned = await service.uninstall('t1', installationId, 2, 'done');
+    const enabled = await service.enable('t1', installationId, 1);
+    const tombstoned = await service.uninstall(
+      't1',
+      installationId,
+      enabled.controlVersion,
+      'done'
+    );
     expect(tombstoned.observedState).toBe('tombstoned');
     expect(state).toEqual({ active: 1, released: 1 });
+  });
+
+  it('marks a previously active installation failed when its host peer drifts on restart', async () => {
+    const store = new InMemoryPluginPlatformStore();
+    const { activator } = fakeActivator();
+    const original = new PluginPlatformService(store, {
+      activator,
+      hostVersions: { cordis: '4.0.0-rc.10' }
+    });
+    const record = await original.registerPackage(
+      pkg({ manifest: { peerDependencies: { cordis: '^4.0.0-rc.10' } } })
+    );
+    const { installation } = await original.install({
+      tenantId: 't1',
+      packageId: record.id,
+      scopeKind: 'tenant',
+      idempotencyKey: 'restart-peer'
+    });
+    await original.enable('t1', installation.id, installation.controlVersion);
+    await original.close();
+    const restarted = new PluginPlatformService(store, {
+      activator,
+      hostVersions: { cordis: '5.0.0' }
+    });
+    await expect(restarted.resumeActive('t1', installation.id)).rejects.toMatchObject({
+      code: 'plugin_peer_conflict'
+    });
+    expect((await restarted.listInstallations('t1'))[0]?.observedState).toBe('failed');
+  });
+
+  it('releases a reassembled scope when its persisted state changes during activation', async () => {
+    const store = new InMemoryPluginPlatformStore();
+    const { activator } = fakeActivator();
+    const original = new PluginPlatformService(store, { activator });
+    const record = await original.registerPackage(pkg());
+    const { installation } = await original.install({
+      tenantId: 't1',
+      packageId: record.id,
+      scopeKind: 'tenant',
+      idempotencyKey: 'restart-race'
+    });
+    const active = await original.enable('t1', installation.id, installation.controlVersion);
+    await original.close();
+
+    let activationStarted!: () => void;
+    let finishActivation!: () => void;
+    const started = new Promise<void>((resolve) => {
+      activationStarted = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      finishActivation = resolve;
+    });
+    let released = 0;
+    const restarted = new PluginPlatformService(store, {
+      activator: {
+        async activate() {
+          activationStarted();
+          await gate;
+          return {
+            async release() {
+              released += 1;
+            }
+          };
+        }
+      }
+    });
+    const resuming = restarted.resumeActive('t1', installation.id);
+    await started;
+    expect(
+      await store.updateInstallation('t1', installation.id, active.controlVersion, {
+        desiredState: 'disabled',
+        observedState: 'installed_disabled',
+        updatedAt: new Date().toISOString()
+      })
+    ).toBe(true);
+    finishActivation();
+    await expect(resuming).rejects.toMatchObject({ code: 'plugin_control_version_conflict' });
+    expect(released).toBe(1);
+    expect(restarted.isOwnedActive(installation.id)).toBe(false);
+    expect((await store.findInstallation('t1', installation.id))?.observedState).toBe(
+      'installed_disabled'
+    );
+  });
+
+  it('retains a reassembled owner when releasing a stale scope fails', async () => {
+    const store = new InMemoryPluginPlatformStore();
+    const { activator } = fakeActivator();
+    const original = new PluginPlatformService(store, { activator });
+    const record = await original.registerPackage(pkg());
+    const { installation } = await original.install({
+      tenantId: 't1',
+      packageId: record.id,
+      scopeKind: 'tenant',
+      idempotencyKey: 'restart-release-failure'
+    });
+    const active = await original.enable('t1', installation.id, installation.controlVersion);
+    await original.close();
+
+    let activationStarted!: () => void;
+    let finishActivation!: () => void;
+    const started = new Promise<void>((resolve) => {
+      activationStarted = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      finishActivation = resolve;
+    });
+    let failRelease = true;
+    let releases = 0;
+    const restarted = new PluginPlatformService(store, {
+      activator: {
+        async activate() {
+          activationStarted();
+          await gate;
+          return {
+            async release() {
+              if (failRelease) throw new Error('owner still active');
+              releases += 1;
+            }
+          };
+        }
+      }
+    });
+    const resuming = restarted.resumeActive('t1', installation.id);
+    await started;
+    expect(
+      await store.updateInstallation('t1', installation.id, active.controlVersion, {
+        desiredState: 'disabled',
+        observedState: 'installed_disabled',
+        updatedAt: new Date().toISOString()
+      })
+    ).toBe(true);
+    finishActivation();
+    await expect(resuming).rejects.toMatchObject({ code: 'plugin_release_failed' });
+    expect(restarted.isOwnedActive(installation.id)).toBe(true);
+    expect((await store.findInstallation('t1', installation.id))?.observedState).toBe('failed');
+    failRelease = false;
+    await restarted.close();
+    expect(releases).toBe(1);
+    expect(restarted.isOwnedActive(installation.id)).toBe(false);
   });
 });
 
 const databaseConfig = resolve('.local/test-database.yaml');
 if (existsSync(databaseConfig)) {
   let pool: Pool | null = null;
+  const schema = `plugin_platform_${randomUUID().replaceAll('-', '')}`;
+  afterAll(async () => {
+    if (!pool) return;
+    await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+    await pool.end();
+  });
   const reset = async (): Promise<void> => {
     const config = await loadConfig(databaseConfig);
     if (!config.database) throw new Error('Integration database is not configured');
-    pool ??= createPool(config.database, () => {});
-    await migrate(pool, resolve('migrations'), config.database.schema);
+    if (!pool) {
+      pool = createPool({ ...config.database, schema }, () => {});
+      await migrate(pool, resolve('migrations'), schema);
+    }
     await pool.query('TRUNCATE plugin_installations, plugin_packages CASCADE');
   };
   platformContract('PostgreSQL', async () => {
     await reset();
     return new PgPluginPlatformStore(pool!);
+  });
+  it('serializes concurrent installs of one plugin key across service instances', async () => {
+    await reset();
+    const store = new PgPluginPlatformStore(pool!);
+    const first = new PluginPlatformService(store);
+    const second = new PluginPlatformService(store);
+    const record = await first.registerPackage(pkg());
+    const newer = await second.registerPackage(pkg({ version: '2.0.0', digest: DIGEST_B }));
+    const list = store.listInstallations.bind(store);
+    let readers = 0;
+    let releaseReaders!: () => void;
+    const bothRead = new Promise<void>((resolve) => {
+      releaseReaders = resolve;
+    });
+    store.listInstallations = async (tenantId) => {
+      const rows = await list(tenantId);
+      readers += 1;
+      if (readers === 2) releaseReaders();
+      await bothRead;
+      return rows;
+    };
+    const inputs = [
+      {
+        tenantId: 't1',
+        packageId: record.id,
+        scopeKind: 'tenant' as const,
+        idempotencyKey: 'parallel-a'
+      },
+      {
+        tenantId: 't1',
+        packageId: newer.id,
+        scopeKind: 'tenant' as const,
+        idempotencyKey: 'parallel-b'
+      }
+    ];
+    const results = await Promise.allSettled([
+      first.install(inputs[0]!),
+      second.install(inputs[1]!)
+    ]);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(results.filter((result) => result.status === 'rejected')).toHaveLength(1);
+    expect(results.find((result) => result.status === 'rejected')).toMatchObject({
+      reason: { code: 'plugin_conflict' }
+    });
+    expect((await list('t1')).filter((row) => row.observedState !== 'tombstoned')).toHaveLength(1);
+  });
+
+  it('replays a concurrent install with the same idempotency key', async () => {
+    await reset();
+    const store = new PgPluginPlatformStore(pool!);
+    const first = new PluginPlatformService(store);
+    const second = new PluginPlatformService(store);
+    const record = await first.registerPackage(pkg());
+    const list = store.listInstallations.bind(store);
+    let readers = 0;
+    let releaseReaders!: () => void;
+    const bothRead = new Promise<void>((resolve) => {
+      releaseReaders = resolve;
+    });
+    store.listInstallations = async (tenantId) => {
+      const rows = await list(tenantId);
+      readers += 1;
+      if (readers === 2) releaseReaders();
+      await bothRead;
+      return rows;
+    };
+    const input = {
+      tenantId: 't1',
+      packageId: record.id,
+      scopeKind: 'tenant' as const,
+      idempotencyKey: 'parallel-replay'
+    };
+    const [one, two] = await Promise.all([first.install(input), second.install(input)]);
+    expect(one.installation.id).toBe(two.installation.id);
+    expect([one.replayed, two.replayed].sort()).toEqual([false, true]);
+    expect(await list('t1')).toHaveLength(1);
+  });
+  it('serializes enable and release reservations through separate PostgreSQL stores', async () => {
+    await reset();
+    const ownerStore = new PgPluginPlatformStore(pool!);
+    const otherStore = new PgPluginPlatformStore(pool!);
+    const service = new PluginPlatformService(ownerStore, { activator: testActivator });
+    const base = await service.registerPackage(pkg({ packageKey: 'base', digest: DIGEST_A }));
+    const consumer = await service.registerPackage(
+      pkg({
+        packageKey: 'consumer',
+        digest: DIGEST_B,
+        dependencies: [{ sourceNamespace: 'community', packageKey: 'base', version: '1.0.0' }]
+      })
+    );
+    const baseInstall = await service.install({
+      tenantId: 't1',
+      packageId: base.id,
+      scopeKind: 'tenant',
+      idempotencyKey: 'race-base'
+    });
+    const consumerInstall = await service.install({
+      tenantId: 't1',
+      packageId: consumer.id,
+      scopeKind: 'tenant',
+      idempotencyKey: 'race-consumer'
+    });
+    const activeBase = await service.enable('t1', baseInstall.installation.id, 1);
+    const now = new Date().toISOString();
+    const outcomes = await Promise.allSettled([
+      ownerStore.reserveRelease('t1', activeBase.id, activeBase.controlVersion, now),
+      otherStore.reserveEnable('t1', consumerInstall.installation.id, 1, now)
+    ]);
+    expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1);
+    expect(outcomes.filter((outcome) => outcome.status === 'rejected')).toHaveLength(1);
+    expect(outcomes.find((outcome) => outcome.status === 'rejected')).toMatchObject({
+      reason: { code: expect.stringMatching(/^plugin_dependency_/) }
+    });
+    const currentBase = await ownerStore.findInstallation('t1', activeBase.id);
+    const currentConsumer = await ownerStore.findInstallation(
+      't1',
+      consumerInstall.installation.id
+    );
+    expect(
+      (currentBase?.observedState === 'releasing' &&
+        currentConsumer?.observedState === 'installed_disabled') ||
+        (currentBase?.observedState === 'active' && currentConsumer?.observedState === 'activating')
+    ).toBe(true);
+    await service.close();
+  });
+  it('keeps the persisted dependency lock immutable', async () => {
+    await reset();
+    const service = new PluginPlatformService(new PgPluginPlatformStore(pool!));
+    const record = await service.registerPackage(pkg());
+    const { installation } = await service.install({
+      tenantId: 't1',
+      packageId: record.id,
+      scopeKind: 'tenant',
+      idempotencyKey: 'immutable-dependency-lock'
+    });
+    await expect(
+      pool!.query('UPDATE plugin_installations SET dependency_lock = $1::jsonb WHERE id = $2', [
+        '[]',
+        installation.id
+      ])
+    ).rejects.toThrow('dependency lock is immutable');
   });
 }

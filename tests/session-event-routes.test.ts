@@ -1,0 +1,188 @@
+import Fastify from 'fastify';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  createMemorySessionCore,
+  InMemorySessionStore,
+  SessionEventReader,
+  SessionItemProjection,
+  SessionPreviewHub
+} from '@keeco/session';
+import { registerSessionEventRoutes } from '../apps/api/src/session-events.js';
+
+async function fixture() {
+  const store = new InMemorySessionStore(createMemorySessionCore());
+  const scope = { tenantId: 'tenant-stream' };
+  await store.createSession({
+    ...scope,
+    sessionId: 'stream-session',
+    workspaceId: 'ws',
+    ownerType: 'human',
+    ownerId: 'owner',
+    title: 'stream',
+    now: new Date()
+  });
+  await store.addMembership({
+    ...scope,
+    sessionId: 'stream-session',
+    principalType: 'human',
+    principalId: 'viewer',
+    role: 'viewer',
+    historyGrant: true,
+    now: new Date()
+  });
+  await store.appendEvents(scope, 'stream-session', [
+    {
+      eventId: 'hidden',
+      type: 'private.notice',
+      audience: 'owner',
+      actor: { type: 'human', id: 'owner' },
+      source: { kind: 'session', id: 'stream-session', eventId: 'hidden' },
+      payload: { secret: 'hidden' },
+      occurredAt: new Date()
+    }
+  ]);
+  const reader = new SessionEventReader({ store });
+  const app = Fastify();
+  registerSessionEventRoutes(app, {
+    store,
+    reader,
+    projection: new SessionItemProjection({ store }),
+    hub: new SessionPreviewHub(),
+    resolveActor: () => ({ ...scope, userId: 'viewer' }),
+    pollIntervalMs: 10
+  });
+  return { app, store, reader, scope };
+}
+
+describe('Session event route read boundaries', () => {
+  it('returns structured activity facts from authorized incremental item reads', async () => {
+    const { app, store, scope } = await fixture();
+    const append = async (status: string, output: unknown) =>
+      store.appendEvents(scope, 'stream-session', [
+        {
+          eventId: `call-${status}`,
+          type: 'call.updated',
+          itemId: 'call:c1',
+          actor: { type: 'service', id: 'test' },
+          source: { kind: 'run', id: 'r1', eventId: `call-${status}` },
+          payload: {
+            tool: 'text.normalize',
+            status,
+            detail: JSON.stringify({ parameters: { text: ' hello ' }, output })
+          },
+          occurredAt: new Date()
+        }
+      ]);
+    try {
+      await append('running', null);
+      const first = await app.inject('/api/v1/sessions/stream-session/items');
+      expect(first.statusCode).toBe(200);
+      expect(first.json().items[0].payload.activity).toMatchObject({
+        action: 'normalize',
+        target: 'hello'
+      });
+      expect(first.json().items[0].payload.runId).toBe('r1');
+      await append('succeeded', { text: 'hello' });
+      const next = await app.inject(
+        `/api/v1/sessions/stream-session/items?after=${first.json().through}`
+      );
+      expect(next.json().items).toHaveLength(1);
+      expect(next.json().items[0].payload.activity.result).toBe('hello');
+      expect(next.json().items[0].revision).toBeGreaterThan(first.json().items[0].revision);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('refuses a page when membership is revoked during its read', async () => {
+    const { app, store, reader, scope } = await fixture();
+    const original = reader.pageWithReason.bind(reader);
+    vi.spyOn(reader, 'pageWithReason').mockImplementation(async (...args) => {
+      const page = await original(...args);
+      await store.removeMembership(scope, 'stream-session', 'human', 'viewer', new Date());
+      return page;
+    });
+    try {
+      const response = await app.inject('/api/v1/sessions/stream-session/events');
+      expect(response.statusCode).toBe(403);
+      expect(response.body).not.toContain('hidden');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('advances the SSE cursor past filtered events even when no visible events are emitted', async () => {
+    const { app, store, reader, scope } = await fixture();
+    const original = reader.pageWithReason.bind(reader);
+    let finish!: () => void;
+    const polled = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const cursors: Array<string | undefined> = [];
+    vi.spyOn(reader, 'pageWithReason').mockImplementation(async (...args) => {
+      cursors.push(args[3]?.cursor);
+      const result = await original(...args);
+      if (cursors.length >= 2) finish();
+      return result;
+    });
+    const abort = new AbortController();
+    try {
+      const address = await app.listen({ port: 0, host: '127.0.0.1' });
+      const response = await fetch(`${address}/api/v1/sessions/stream-session/events?stream=1`, {
+        signal: abort.signal
+      });
+      expect(response.status).toBe(200);
+      await polled;
+      expect(cursors[1]).toBeDefined();
+      const decoded = JSON.parse(Buffer.from(cursors[1]!, 'base64url').toString());
+      expect(decoded.q).toBe(await store.eventHead(scope, 'stream-session'));
+    } finally {
+      abort.abort();
+      await app.close();
+    }
+  });
+
+  it('starts a fresh page stream at the event head instead of replaying the whole log', async () => {
+    const { app, store, reader, scope } = await fixture();
+    await store.appendEvents(scope, 'stream-session', [
+      {
+        eventId: 'old-visible',
+        type: 'call.updated',
+        itemId: 'call:old',
+        actor: { type: 'service', id: 'test' },
+        source: { kind: 'run', id: 'r1', eventId: 'old-visible' },
+        payload: { tool: 'web.search', status: 'succeeded' },
+        occurredAt: new Date()
+      }
+    ]);
+    const head = await store.eventHead(scope, 'stream-session');
+    const original = reader.pageWithReason.bind(reader);
+    let finish!: () => void;
+    const polled = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const cursors: Array<string | undefined> = [];
+    vi.spyOn(reader, 'pageWithReason').mockImplementation(async (...args) => {
+      cursors.push(args[3]?.cursor);
+      const result = await original(...args);
+      finish();
+      return result;
+    });
+    const abort = new AbortController();
+    try {
+      const address = await app.listen({ port: 0, host: '127.0.0.1' });
+      const response = await fetch(
+        `${address}/api/v1/sessions/stream-session/events?stream=1&from=head`,
+        { signal: abort.signal }
+      );
+      expect(response.status).toBe(200);
+      await polled;
+      expect(cursors[0]).toBeDefined();
+      const decoded = JSON.parse(Buffer.from(cursors[0]!, 'base64url').toString());
+      expect(decoded.q).toBe(head);
+    } finally {
+      abort.abort();
+      await app.close();
+    }
+  });
+});

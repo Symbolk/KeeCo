@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { Pool } from 'pg';
 import type { McpIntent, McpIntentStore, NewIntent } from './store.js';
 
@@ -8,7 +8,7 @@ export class PgMcpIntentStore implements McpIntentStore {
   async admit(input: NewIntent) {
     const record: McpIntent = {
       ...input,
-      id: randomUUID(),
+      id: newEntityId(),
       state: 'intended',
       sendAttempts: 0,
       wireRequestIds: [],

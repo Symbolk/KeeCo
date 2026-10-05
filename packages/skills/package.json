@@ -13,6 +13,11 @@
     "dist"
   ],
   "dependencies": {
-    "pg": "8.23.0"
+    "@keeco/ids": "0.1.0",
+    "@keeco/cordis": "0.1.0",
+    "@keeco/imports": "0.1.0",
+    "@keeco/office-kernel": "0.1.0",
+    "pg": "8.23.0",
+    "zod": "4.6.5"
   }
 }

@@ -47,7 +47,19 @@ export default tseslint.config(
       }
     },
     rules: {
-      '@typescript-eslint/no-explicit-any': 'warn'
+      '@typescript-eslint/no-explicit-any': 'warn',
+      // Same convention the root config documents: `_`-prefixed bindings and
+      // rest-sibling omission (destructuring expressly to drop keys before a
+      // spread) are deliberate; client code relies on them too.
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        {
+          argsIgnorePattern: '^_',
+          varsIgnorePattern: '^_',
+          caughtErrorsIgnorePattern: '^_',
+          ignoreRestSiblings: true
+        }
+      ]
     }
   }
 );

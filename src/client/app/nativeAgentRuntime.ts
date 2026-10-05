@@ -1,7 +1,8 @@
+import { toModelMessageRole } from '@tlaic/shared/agent/messageRole';
 import {
   agentExecutionsApi,
   ApiError,
-  createClientRandomId,
+  createClientCorrelationToken,
   type AgentExecutionView,
   type AgentLaunchContext
 } from '@tlaic/shared/api';
@@ -44,7 +45,7 @@ function nextPoll(signal: AbortSignal, delayMs: number) {
 }
 
 function requestNonce() {
-  return createClientRandomId();
+  return createClientCorrelationToken();
 }
 
 function executionPayload(input: AgentStudioPreviewExecutionInput) {
@@ -53,7 +54,7 @@ function executionPayload(input: AgentStudioPreviewExecutionInput) {
     .filter(Boolean)
     .join('\n\n');
   const history = (input.history ?? [])
-    .map(({ role, content }) => ({ role, content: content.trim() }))
+    .map(({ role, content }) => ({ role: toModelMessageRole(role), content: content.trim() }))
     .filter(({ content }) => content);
   return {
     question,

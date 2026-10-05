@@ -33,9 +33,15 @@ export interface SkillStore {
   getSkill(tenantId: string, key: { id?: string; key?: string }): Promise<SkillRecord | null>;
   listSkills(tenantId: string, limit: number): Promise<SkillRecord[]>;
 
+  // Private drafts are keyed by all three identities. No tenant-wide or
+  // administrator fallback may select or replace another author's draft.
   putDraft(record: SkillDraftRecord): Promise<void>;
-  getDraft(tenantId: string, skillId: string): Promise<SkillDraftRecord | null>;
-  deleteDraft(tenantId: string, skillId: string): Promise<boolean>;
+  getDraft(
+    tenantId: string,
+    skillId: string,
+    ownerUserId: string
+  ): Promise<SkillDraftRecord | null>;
+  deleteDraft(tenantId: string, skillId: string, ownerUserId: string): Promise<boolean>;
 
   appendRevision(input: {
     tenantId: string;
@@ -46,6 +52,8 @@ export interface SkillStore {
     ) => Omit<SkillRevisionRecord, 'revisionNumber' | 'tenantId' | 'skillId'>;
     /** When set and the latest ready non-revoked revision carries this digest, skip. */
     skipIfLatestDigest?: string;
+    /** Compare-and-swap publication guard, checked under the skill row lock. */
+    expectedLatestRevisionId?: string | null;
   }): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }>;
   getRevision(tenantId: string, id: string): Promise<SkillRevisionRecord | null>;
   listRevisions(tenantId: string, skillId: string): Promise<SkillRevisionRecord[]>;

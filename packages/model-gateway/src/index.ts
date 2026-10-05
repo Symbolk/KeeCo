@@ -21,6 +21,12 @@ export type {
   RouteStatus
 } from './catalog/types.js';
 export { CatalogError } from './catalog/types.js';
+export {
+  ModelPublicationRevisionService,
+  PgModelPublicationRevisionStore,
+  type ModelPublicationRevision,
+  type ModelPublicationRevisionStore
+} from './catalog/revisions.js';
 export type {
   ListPage,
   ModelCatalogStore,
@@ -79,7 +85,8 @@ export {
   TenantScopeModelAccessPolicy,
   createBoundModelClient,
   createDatabaseModelClient,
-  resolveAuthorizedModel
+  resolveAuthorizedModel,
+  resolveAuthorizedModelById
 } from './resolver.js';
 export { createMeteredModelClient } from './metering.js';
 export type { MeteredModelContext, MeteredModelOptions } from './metering.js';
@@ -96,7 +103,7 @@ export type {
 // E01 round-5: the dispatch-time model client (run principal, single verified
 // resolution, sealed-semantic re-check before the wire) lives in the core
 // package so an independent worker reuses the rule via core imports.
-export { createDispatchModelClient } from './dispatch.js';
+export { createAdHocModelCall, createDispatchModelClient } from './dispatch.js';
 export type { DispatchModelClientDeps } from './dispatch.js';
 export type {
   GatewayApiKeyRecord,
@@ -180,3 +187,9 @@ export type {
   ModelPrincipal
 } from './resolver.js';
 export * from './schemas.js';
+export {
+  GatewaySecurityPolicyService,
+  gatewaySecurityPolicySchema,
+  securityPolicyRefusal
+} from './security-policy.js';
+export type { GatewaySecurityPolicy } from './security-policy.js';

@@ -1,15 +1,17 @@
+import { WindowToolbar } from '../../shared/workspace/WindowToolbar';
+import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
 import { Button, Spin } from 'antd';
 import { Bell } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { AppNotificationView } from '@tlaic/shared/api';
-import { collaborationsApi } from '@tlaic/shared/api';
 import { useAppNotifications, useMarkAppNotificationRead } from '@tlaic/shared/hooks';
 import { SettingsSectionPanel } from '@tlaic/shared/ui';
 import { useSignedIn } from '../guestAccess';
 import './NotificationsPage.css';
 
 export default function NotificationsPage() {
+  const embedded = useDesktopWindow()?.embedded;
   const signedIn = useSignedIn();
   const notifications = useAppNotifications({ limit: 20 }, { enabled: signedIn, retry: false });
   const markRead = useMarkAppNotificationRead();
@@ -17,17 +19,12 @@ export default function NotificationsPage() {
   const items = notifications.data?.data ?? [];
   const [joiningId, setJoiningId] = useState<string>();
 
+  // Translated invites navigate to the unified session (LegacySessionRedirect
+  // resolves ?cid=): the roster there is the membership authority — the retired
+  // aggregate's join never minted anything, so nothing is lost by not calling it.
   async function handleAction(item: AppNotificationView) {
-    const collaborationId = collaborationIdFromRoute(item.actionRoute);
     setJoiningId(item.id);
     try {
-      if (collaborationId) {
-        try {
-          await collaborationsApi.joinCollaborator({ collaborationId });
-        } catch {
-          // Already a member, or the invite is no longer valid.
-        }
-      }
       if (!item.readAt) {
         await markRead.mutateAsync(item.id);
       }
@@ -39,13 +36,13 @@ export default function NotificationsPage() {
 
   return (
     <main className="app-notifications-page" aria-label="通知中心">
-      <header className="app-notifications-header">
+      <WindowToolbar as="header" className="app-notifications-header">
         <div>
           <h1>通知中心</h1>
-          <p>查看与你相关的最近站内通知。</p>
+          {!embedded && <p>查看与你相关的最近站内通知。</p>}
         </div>
         {signedIn ? <span>{`${items.length} 条最近通知`}</span> : null}
-      </header>
+      </WindowToolbar>
       <SettingsSectionPanel title="最近通知">
         <NotificationList
           signedIn={signedIn}
@@ -140,16 +137,6 @@ function NotificationList({
       ))}
     </div>
   );
-}
-
-export function collaborationIdFromRoute(route: string | undefined): string | undefined {
-  const value = route?.trim();
-  if (!value) return undefined;
-  try {
-    return new URL(value, 'https://local.invalid').searchParams.get('cid')?.trim() || undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 function formatShortDateTime(value: string | undefined): string {

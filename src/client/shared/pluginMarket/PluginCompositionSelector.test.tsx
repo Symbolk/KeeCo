@@ -104,12 +104,11 @@ describe('PluginCompositionSelector', () => {
       policy: policy.ref,
       sourceSnapshot: selection.selection.sourceSnapshot,
       compositionDigest: digest,
-      structuralRevisionId: 'runtime-1',
-      structuralRevisionDigest: digest,
-      executionPlanId: 'plan-1',
-      executionPlanRevision: 1,
-      executionPlanDigest: digest,
-      violations: []
+      runtime: {
+        state: 'not_prepared',
+        publicationId: null,
+        reason: 'No verified executable composition has been prepared for this selection.'
+      }
     });
   });
 
@@ -149,6 +148,17 @@ describe('PluginCompositionSelector', () => {
     expect((screen.getByRole('checkbox', { name: /tool-a/ }) as HTMLInputElement).checked).toBe(
       true
     );
+  });
+
+  it('shows saved selection without claiming an executable plan exists', async () => {
+    renderSelector();
+    await screen.findByText('装配插件');
+    await waitFor(() => expect(screen.getByText('组合检查通过')).toBeTruthy(), {
+      timeout: 1500
+    });
+    fireEvent.click(screen.getByRole('button', { name: '检查并保存装配' }));
+    expect(await screen.findByText('装配已保存，运行方案待生成')).toBeTruthy();
+    expect(screen.queryByText('运行方案已生成')).toBeNull();
   });
 
   it('ignores a stale preview response after a newer draft has passed', async () => {

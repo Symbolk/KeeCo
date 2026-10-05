@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'vitest';
+import { deriveSessionActivity, withSessionActivity } from '@keeco/session';
+import { sessionActivitySchema } from '@keeco/contracts';
+describe('server-owned activity facts', () => {
+  it('extracts action, target and query without relying on display strings', () => {
+    const activity = deriveSessionActivity({
+      tool: 'web.search',
+      status: 'running',
+      detail: JSON.stringify({
+        parameters: JSON.stringify({ query: 'Session 流式输出', url: 'https://example.test' })
+      })
+    });
+    expect(activity).toMatchObject({
+      version: 1,
+      action: 'search',
+      target: 'https://example.test',
+      query: 'Session 流式输出',
+      source: 'call'
+    });
+    expect(sessionActivitySchema.safeParse(activity).success).toBe(true);
+  });
+  it('updates from pending input to settled output without converting prose into success', () => {
+    const base = {
+      tool: 'plugin.native-id',
+      receipt: {
+        parameters: { operation: 'text.normalize', arguments: { text: ' hello ' } },
+        output: { text: 'hello' }
+      }
+    };
+    expect(deriveSessionActivity({ ...base, status: 'running' }).result).toBeUndefined();
+    expect(deriveSessionActivity({ ...base, status: 'succeeded' })).toMatchObject({
+      action: 'normalize',
+      result: 'hello'
+    });
+    expect(deriveSessionActivity({ ...base, status: 'failed' }).result).toBeUndefined();
+  });
+  it('retains adopted skill and plugin metadata and makes no execution claim', () => {
+    expect(
+      deriveSessionActivity({
+        lastEventType: 'skill.applied',
+        detail: JSON.stringify({
+          skillId: 'private-id',
+          revisionId: 'private-revision',
+          adoption: 'prompt_context'
+        })
+      }).name
+    ).toBeUndefined();
+    expect(
+      deriveSessionActivity({
+        lastEventType: 'skill.applied',
+        title: '载入技能 id',
+        detail: JSON.stringify({
+          skillId: 'id',
+          name: '代码审查',
+          description: '检查源码与流程',
+          adoption: 'prompt_context'
+        })
+      })
+    ).toMatchObject({
+      action: 'skillLoad',
+      name: '代码审查',
+      description: '检查源码与流程',
+      source: 'skill'
+    });
+    expect(
+      deriveSessionActivity({
+        detail: JSON.stringify({ pluginId: 'text-tools', adoption: 'execution_binding' })
+      })
+    ).toMatchObject({ action: 'pluginLoad', name: 'text-tools' });
+  });
+  it('does not guess shell semantics, expose model schemas or execute result markup', () => {
+    expect(
+      deriveSessionActivity({
+        tool: 'exec_command',
+        receipt: { parameters: { command: 'echo rm read search' }, output: 'success' }
+      })
+    ).toMatchObject({ action: 'command' });
+    expect(
+      deriveSessionActivity({
+        tool: 'model.generate',
+        status: 'succeeded',
+        receipt: { output: { text: 'internal reply' } }
+      }).result
+    ).toBeUndefined();
+    expect(
+      deriveSessionActivity({
+        tool: 'unknown',
+        status: 'succeeded',
+        receipt: { output: '<script>x</script>' }
+      }).result
+    ).toBe('<script>x</script>');
+  });
+  it('enriches historical snapshots without changing identity or lifecycle', () => {
+    const item = {
+      kind: 'call' as const,
+      itemId: 'c',
+      sessionId: 's',
+      parentItemId: null,
+      revision: 4,
+      throughCursor: 'opaque',
+      audience: 'members' as const,
+      payload: {
+        tool: 'files.read',
+        status: 'succeeded',
+        receipt: { parameters: { path: '/src/a.ts' } }
+      }
+    };
+    expect(withSessionActivity(item)).toMatchObject({
+      ...item,
+      payload: { ...item.payload, activity: { action: 'fileRead', target: '/src/a.ts' } }
+    });
+    expect(item.payload).not.toHaveProperty('activity');
+  });
+});

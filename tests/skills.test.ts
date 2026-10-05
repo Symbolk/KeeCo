@@ -252,10 +252,20 @@ function contractSuite(label: string, makeStore: () => SkillStore | Promise<Skil
       expect(draft.contentDigest).toBe(
         sha256Digest(JSON.stringify(['experience:session-42', SCHEMA_DIGEST_A, '# draft']))
       );
-      expect((await service.getDraft('t1', skill.id))?.content).toBe('# draft');
-      expect(await service.getDraft('t2', skill.id)).toBeNull();
-      expect(await service.discardDraft('t1', skill.id)).toBe(true);
-      expect(await service.getDraft('t1', skill.id)).toBeNull();
+      expect((await service.getDraft('t1', skill.id, 'u1'))?.content).toBe('# draft');
+      expect(await service.getDraft('t2', skill.id, 'u1')).toBeNull();
+      expect(await service.getDraft('t1', skill.id, 'u2')).toBeNull();
+      expect(await service.discardDraft('t1', skill.id, 'u2')).toBe(false);
+      await service.putDraft({ ...draft, ownerUserId: 'u2', content: '# another author' });
+      expect((await service.getDraft('t1', skill.id, 'u1'))?.content).toBe('# draft');
+      expect(await service.discardDraft('t1', skill.id, 'u1')).toBe(true);
+      expect(await service.getDraft('t1', skill.id, 'u1')).toBeNull();
+      expect((await service.getDraft('t1', skill.id, 'u2'))?.content).toBe('# another author');
+      await expect(service.putDraft({ ...draft, ownerUserId: ' ' })).rejects.toMatchObject({
+        code: 'invalid_draft'
+      });
+      expect(() => service.getDraft('t1', skill.id, '')).toThrow(SkillError);
+      expect(() => service.discardDraft('t1', skill.id, '')).toThrow(SkillError);
     });
 
     it('dedupes asset metadata per tenant by content digest', async () => {
@@ -418,7 +428,7 @@ describe.runIf(existsSync(databaseConfig))('skills lifecycle (pg)', () => {
       sourceDigest: SCHEMA_DIGEST_A,
       content: '# pg draft'
     });
-    expect((await service.getDraft('pg-tenant', skill.id))?.contentDigest).toBe(
+    expect((await service.getDraft('pg-tenant', skill.id, 'u1'))?.contentDigest).toBe(
       draft.contentDigest
     );
     const asset = await service.registerAssetMeta({

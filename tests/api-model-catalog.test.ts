@@ -59,6 +59,160 @@ const userA = { 'x-test-user': 'user-a' };
 const userB = { 'x-test-user': 'user-b' };
 
 describe('model catalog API', () => {
+  it('keeps personal ownership when the same person also manages shared models', async () => {
+    const app = await server();
+    try {
+      const personal = await app.inject({
+        method: 'POST',
+        url: '/api/self/v1/maas/providers',
+        headers: admin,
+        payload: {
+          providerKey: 'personal-admin',
+          name: 'Personal',
+          baseUrl: 'https://example.invalid/v1'
+        }
+      });
+      expect(personal.statusCode).toBe(201);
+      const provider = personal.json().data;
+      expect(provider.ownerUserId).toBe('admin-1');
+      const ownList = await app.inject({
+        url: '/api/v1/model-providers?scope=own',
+        headers: admin
+      });
+      expect(ownList.statusCode).toBe(200);
+      expect(ownList.json().data.map((row: { id: string }) => row.id)).toEqual([provider.id]);
+      const shared = await app.inject({ url: '/api/v1/model-providers', headers: admin });
+      expect(shared.json().data).toEqual([]);
+      const model = await app.inject({
+        method: 'POST',
+        url: '/api/v1/models?scope=own',
+        headers: admin,
+        payload: {
+          providerId: provider.id,
+          modelId: 'personal-admin',
+          upstreamModelId: 'upstream',
+          displayName: 'Personal'
+        }
+      });
+      expect(model.statusCode).toBe(201);
+      expect(model.json().data.ownerUserId).toBe('admin-1');
+      const modelId = model.json().data.id;
+      const routes = await app.inject({
+        url: `/api/v1/models/routes?scope=own&id=${modelId}`,
+        headers: admin
+      });
+      expect(routes.json().data).toMatchObject([
+        { providerId: provider.id, routeKind: 'catalog_default' }
+      ]);
+      const renamed = await app.inject({
+        method: 'POST',
+        url: `/api/self/v1/maas/models/update?id=${modelId}`,
+        headers: admin,
+        payload: { displayName: 'Renamed' }
+      });
+      expect(renamed.statusCode).toBe(200);
+      expect(renamed.json().data.ownerUserId).toBe('admin-1');
+      // The legacy path fixes its mapping even if a caller supplies a conflicting scope.
+      const legacy = await app.inject({
+        url: '/api/self/v1/maas/models?scope=platform',
+        headers: admin
+      });
+      expect(legacy.json().data).toMatchObject([{ id: modelId, displayName: 'Renamed' }]);
+      const removed = await app.inject({
+        method: 'POST',
+        url: `/api/v1/models/delete?scope=own&id=${modelId}`,
+        headers: admin
+      });
+      expect(removed.statusCode).toBe(200);
+      const removeProvider = await app.inject({
+        method: 'POST',
+        url: `/api/self/v1/maas/providers/delete?id=${provider.id}`,
+        headers: admin
+      });
+      expect(removeProvider.statusCode).toBe(200);
+      expect(
+        (await app.inject({ url: '/api/self/v1/maas/providers', headers: admin })).json().data
+      ).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('authorizes an explicit target and rejects foreign provider rebinding before mutation', async () => {
+    const app = await server();
+    try {
+      const providers: string[] = [];
+      for (const headers of [userA, userB]) {
+        const response = await app.inject({
+          method: 'POST',
+          url: '/api/v1/model-providers?scope=own',
+          headers,
+          payload: { providerKey: 'mine', name: 'Mine', baseUrl: 'https://example.invalid/v1' }
+        });
+        expect(response.statusCode).toBe(201);
+        providers.push(response.json().data.id);
+      }
+      const forbiddenShared = await app.inject({
+        method: 'POST',
+        url: '/api/v1/model-providers?scope=platform',
+        headers: userA,
+        payload: { providerKey: 'shared', name: 'Shared', baseUrl: 'https://example.invalid/v1' }
+      });
+      expect(forbiddenShared.statusCode).toBe(403);
+      const invalid = await app.inject({
+        url: '/api/v1/model-providers?scope=everyone',
+        headers: admin
+      });
+      expect(invalid.statusCode).toBe(400);
+      const model = await app.inject({
+        method: 'POST',
+        url: '/api/v1/models?scope=own',
+        headers: userA,
+        payload: {
+          providerId: providers[0],
+          modelId: 'mine',
+          upstreamModelId: 'before',
+          displayName: 'Mine'
+        }
+      });
+      expect(model.statusCode).toBe(201);
+      const modelId = model.json().data.id;
+      const hijack = await app.inject({
+        method: 'POST',
+        url: `/api/v1/models/update?scope=own&id=${modelId}`,
+        headers: userA,
+        payload: { providerId: providers[1], upstreamModelId: 'stolen', displayName: 'Changed' }
+      });
+      expect(hijack.statusCode).toBe(404);
+      const readBack = await app.inject({ url: '/api/v1/models?scope=own', headers: userA });
+      expect(readBack.json().data).toMatchObject([
+        { id: modelId, providerId: providers[0], upstreamModelId: 'before', displayName: 'Mine' }
+      ]);
+      const routes = await app.inject({
+        url: `/api/v1/models/routes?scope=own&id=${modelId}`,
+        headers: userA
+      });
+      expect(routes.json().data).toMatchObject([
+        { providerId: providers[0], upstreamModelId: 'before' }
+      ]);
+      // Shared-model management does not authorize using somebody else's private credential.
+      const stolen = await app.inject({
+        method: 'POST',
+        url: '/api/v1/models',
+        headers: admin,
+        payload: {
+          providerId: providers[1],
+          modelId: 'stolen',
+          upstreamModelId: 'upstream',
+          displayName: 'Stolen'
+        }
+      });
+      expect(stolen.statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('creates providers with write-only keys and masked views', async () => {
     const app = await server();
     const created = await app.inject({

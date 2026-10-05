@@ -6,6 +6,37 @@ import { z } from 'zod';
 const host = z.enum(['127.0.0.1', '::1', '0.0.0.0']);
 const port = z.number().int().min(1).max(65535);
 
+/** Startup-only overlays for trusted Cordis rows. Code replacement and new
+ * rows require a separately verified publication, never a YAML specifier. */
+const compositionPatchSchema = z.strictObject({
+  id: z.string().min(1).max(200),
+  disabled: z.boolean().nullable().optional(),
+  config: z.json().optional(),
+  isolate: z.record(z.string().min(1), z.union([z.literal(true), z.string().min(1)])).optional()
+});
+
+/** Validated infrastructure limits shared by API and worker context plugins. */
+export const agentContextSettingsSchema = z
+  .strictObject({
+    maxCharacters: z.number().int().min(256).max(2_000_000).default(65_536),
+    summaryCharacters: z.number().int().min(64).max(32_768).default(4_096),
+    maxInputTokens: z.number().int().min(256).max(2_000_000).optional(),
+    reservedOutputTokens: z.number().int().nonnegative().default(0),
+    contributorTimeoutMs: z.number().int().min(1).max(60_000).default(10_000)
+  })
+  .refine((value) => value.summaryCharacters < value.maxCharacters, {
+    message: 'summaryCharacters must be smaller than maxCharacters',
+    path: ['summaryCharacters']
+  })
+  .refine(
+    (value) =>
+      value.maxInputTokens === undefined || value.reservedOutputTokens < value.maxInputTokens,
+    {
+      message: 'reservedOutputTokens must be smaller than maxInputTokens',
+      path: ['reservedOutputTokens']
+    }
+  );
+
 /**
  * S3-compatible object storage connection (RustFS self-hosted path-style /
  * Alibaba Cloud OSS virtual-hosted). Credentials are operator secrets and
@@ -52,11 +83,34 @@ export const configSchema = z.strictObject({
   monitor: z
     .strictObject({ capacity: z.number().int().min(10).max(10000).default(300) })
     .prefault({}),
+  /** Ordered startup profiles. Changes require restart; live publication has
+   * its own fenced owner lifecycle and artifact verification. */
+  composition: z
+    .strictObject({
+      api: z.array(compositionPatchSchema).max(128).default([]),
+      worker: z.array(compositionPatchSchema).max(128).default([]),
+      office: z.array(compositionPatchSchema).max(128).default([])
+    })
+    .prefault({}),
   runtime: z
     .strictObject({
+      context: agentContextSettingsSchema.prefault({}),
       authority: z.string().min(1).max(200).default('keeco-local'),
       workerId: z.string().min(1).max(200).default('gateway-local'),
+      /** Trial runs use one API process for management and execution. */
+      deploymentMode: z.enum(['standard', 'single-process-trial']).default('standard'),
       leaseTtlMs: z.number().int().min(1_000).max(3_600_000).default(120_000),
+      /**
+       * O05 bounded dispatch concurrency: how many claimed attempts one
+       * process executes at once. The lease is the cross-process fence; this
+       * is the per-process capacity knob.
+       */
+      maxConcurrentAttempts: z.number().int().min(1).max(256).default(4),
+      /**
+       * O05 lease renewal cadence for in-flight attempts; null derives
+       * leaseTtlMs/3 (floor 500ms) so two renewals always land before expiry.
+       */
+      leaseRenewIntervalMs: z.number().int().min(100).max(600_000).nullable().default(null),
       /** Local-trusted scope until real authentication arrives with S2. */
       tenantId: z.string().min(1).max(128).default('local'),
       workspaceId: z.string().min(1).max(128).default('default')
@@ -169,7 +223,47 @@ export const configSchema = z.strictObject({
    *  undeclared (the binding authority refuses them, fail-closed). */
   mcp: z
     .strictObject({
-      servedPackages: z.array(z.string().trim().min(1).max(200)).max(64).default([])
+      servedPackages: z.array(z.string().trim().min(1).max(200)).max(64).default([]),
+      /** Operator-approved stdio executables (B06/V89): a stdio MCP
+       *  component's declared executableId must name one of these entries —
+       *  the composition root spawns NOTHING else. Same trust posture as
+       *  sandbox tools: an absolute entry path the operator vouches for,
+       *  loaded from disk, never from the network or the package graph. */
+      executables: z
+        .array(
+          z.strictObject({
+            id: z.string().trim().min(1).max(200),
+            entry: z.string().min(1).max(1024),
+            args: z.array(z.string().min(1).max(1024)).max(64).default([])
+          })
+        )
+        .max(64)
+        .default([])
+    })
+    .nullable()
+    .default(null),
+  /** Skill Hub source adapters (community / linkee.ac.cn): read-side
+   *  origins, timeouts and download caps only. API keys never live in YAML —
+   *  they are sealed in the credential store and resolve through the
+   *  credential port at request time. null or an empty source list = the hub
+   *  routes answer "source not configured" instead of pretending an empty
+   *  catalog is a live one. */
+  skillHub: z
+    .strictObject({
+      sources: z
+        .array(
+          z.strictObject({
+            key: z.string().trim().regex(/^[a-z][a-z0-9-]{0,23}$/),
+            origin: z.string().trim().url().max(2048),
+            timeoutMs: z.number().int().min(1_000).max(120_000).default(15_000),
+            searchRows: z.number().int().min(1).max(1_000).default(24),
+            searchCacheMs: z.number().int().min(0).max(3_600_000).default(300_000),
+            detailCacheMs: z.number().int().min(0).max(3_600_000).default(60_000),
+            maxPackageBytes: z.number().int().min(1_024).max(16_777_216).default(16_777_216)
+          })
+        )
+        .max(16)
+        .default([])
     })
     .nullable()
     .default(null),
@@ -440,7 +534,15 @@ export const configSchema = z.strictObject({
        *  pre-migration peppered-SHA256 hashes (docs/migration/data-mapping.md).
        *  Set only for the transition window; accounts upgrade to PBKDF2 on
        *  first successful login. Never logged. */
-      legacyPasswordPepper: z.string().min(1).optional()
+      legacyPasswordPepper: z.string().min(1).optional(),
+      /** L2 tenant custom roles (legacy 0279 template system) — expert mode,
+       *  DEFAULT OFF (RBAC target design §3/阶段 2). When disabled, tenant
+       *  custom-role define/assign refuse with custom_roles_disabled. */
+      customRoles: z
+        .strictObject({
+          enabled: z.boolean().default(false)
+        })
+        .prefault({})
     })
     .prefault({}),
   /** Provider-credential sealing for the database model catalog (P03).

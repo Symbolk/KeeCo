@@ -57,8 +57,8 @@ function constructionBrief(kind: TargetKind, prompt: string, jobId: string): str
         brief +
         '\n' +
         'description 只写一两句，不要把整段建设过程贴进去。\n' +
-        '只用：list_skills / get_skill / create_skill / update_skill / convert_source_to_skill_revision / get_skill_revision。\n' +
-        'MCP 工具名可能带服务器前缀，例如 skills-admin_create_skill，按无前缀名选用。\n' +
+        '只用：list_skills / get_skill / create_skill / update_skill / get_skill_draft / save_skill_draft。草稿需带来源引用、来源摘要和完整内容。\n' +
+        '工具名可能带 skills-admin 前缀，按无前缀名选用。\n' +
         '产物必须停在草稿；不要声称技能已经发布。'
       );
     }

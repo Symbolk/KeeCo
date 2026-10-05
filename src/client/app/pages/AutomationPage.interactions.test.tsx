@@ -199,7 +199,7 @@ describe('AutomationPage interactions', () => {
     tenant.tasks = [task(), task({ id: 'automation-weekly', name: '每周回顾', enabled: false })];
     renderAutomation();
 
-    fireEvent.click(screen.getByRole('option', { name: '已暂停 1' }));
+    fireEvent.click(screen.getByRole('button', { name: '已暂停' }));
     expect(screen.queryByRole('button', { name: '编辑 每日简报' })).toBeNull();
     expect(screen.getAllByRole('button', { name: '编辑 每周回顾' })).toHaveLength(2);
 
@@ -220,6 +220,27 @@ describe('AutomationPage interactions', () => {
       time: '09:00',
       timezone: expect.any(String)
     });
+  });
+
+  it('sorts scheduled tasks and switches their catalog layout', () => {
+    tenant.tasks = [
+      task({ id: 'automation-b', name: 'B任务' }),
+      task({ id: 'automation-a', name: 'A任务' })
+    ];
+    const { container } = renderAutomation();
+    const list = container.querySelector('.automation-task-list');
+
+    expect(list?.getAttribute('data-layout')).toBe('list');
+    fireEvent.change(screen.getByRole('combobox', { name: '定时任务目录排序' }), {
+      target: { value: 'name' }
+    });
+    expect(
+      Array.from(list?.querySelectorAll('.catalog-item__title') ?? []).map(
+        (item) => item.textContent
+      )
+    ).toEqual(['A任务', 'B任务']);
+    fireEvent.click(screen.getByRole('button', { name: '网格' }));
+    expect(list?.getAttribute('data-layout')).toBe('grid');
   });
 
   it('preserves an unbound paused draft when it is edited', async () => {

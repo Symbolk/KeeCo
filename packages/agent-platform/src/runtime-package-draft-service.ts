@@ -20,7 +20,7 @@
  * it is always available; only the baseline catalog can be absent.
  */
 
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { baselinePackageManifestYaml } from './baseline-packages.js';
 import {
   decodeAuthoringPackageManifest,
@@ -117,7 +117,7 @@ export class RuntimePackageDraftService {
   ) {
     this.catalog = options.catalog ?? embeddedBaselineCatalog;
     this.now = options.now ?? (() => new Date());
-    this.newId = options.newId ?? (() => randomUUID());
+    this.newId = options.newId ?? (() => newEntityId());
     this.compiler = options.compiler === undefined ? compileRuntimePackage : options.compiler;
   }
 

@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { Pool } from 'pg';
 import { z } from 'zod';
 import { parseAgentPluginPackage, toStandardPackageSupply } from '@keeco/imports';
 import {
@@ -6,10 +7,13 @@ import {
   type StandardActor,
   type StandardPluginService
 } from '@keeco/plugin-platform';
+import { reconcileStandardMarketCatalog } from './standard-market-catalog-projection.js';
 
 export interface StandardPluginRoutesOptions {
   /** Explicitly composed persistent service. No memory/default-authority fallback. */
   service: StandardPluginService;
+  /** Market projection is repaired on idempotent import replay and catalog reads. */
+  marketPool?: Pool;
   resolveActor(request: FastifyRequest): Promise<StandardActor | null> | StandardActor | null;
 }
 const bodySchema = z.strictObject({
@@ -100,6 +104,8 @@ export function registerStandardPluginRoutes(
         body.idempotencyKey,
         body.expectedHeadDigest ?? null
       );
+      if (options.marketPool)
+        await reconcileStandardMarketCatalog(options.marketPool, actor.tenantId, [revision]);
       return { revision, executable: false };
     })
   );

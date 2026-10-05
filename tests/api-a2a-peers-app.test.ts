@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { isEntityId } from '@keeco/ids';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
@@ -188,7 +189,7 @@ describePg('a2a outbound half (PostgreSQL + sealed credentials + independent pee
     });
     expect(sealed.statusCode).toBe(201);
     const sealedBody = sealed.json();
-    expect(sealedBody.credentialRef).toMatch(/^a2apeercred_/);
+    expect(isEntityId(sealedBody.credentialRef)).toBe(true);
     expect(sealedBody.origin).toBe(new URL(peer.url).origin);
     expect(JSON.stringify(sealedBody)).not.toContain(peerBearer);
 

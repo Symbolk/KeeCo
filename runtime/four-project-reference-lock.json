@@ -1,0 +1,235 @@
+{
+  "schemaVersion": 1,
+  "purpose": "Design references only; not runtime dependencies or an instruction to upgrade local Cordis",
+  "retrievedAt": "2026-09-29T07:17:40.663790+00:00",
+  "projects": {
+    "codex": {
+      "repository": "https://github.com/openai/codex",
+      "repo": "openai/codex",
+      "branch": "main",
+      "commit": "c248f6d48b97eb4a2aa56147a0b11b7d763278b9",
+      "retrievedAt": "2026-09-29T07:12:43.981044+00:00"
+    },
+    "dsh": {
+      "repository": "https://github.com/deepseek-ai/deepseek-harness",
+      "repo": "deepseek-ai/deepseek-harness",
+      "branch": "master",
+      "commit": "4878cdabd87d4041bdaff61d04c966883b9fd07a",
+      "retrievedAt": "2026-09-29T07:12:43.967079+00:00"
+    },
+    "zcode": {
+      "repository": "https://github.com/zai-org/ZCode",
+      "repo": "zai-org/ZCode",
+      "branch": "main",
+      "commit": "29628c9acdb81b703bbd4080c207a0e7ce5e276e",
+      "retrievedAt": "2026-09-29T07:12:43.750859+00:00"
+    },
+    "openclaw": {
+      "repository": "https://github.com/openclaw/openclaw",
+      "repo": "openclaw/openclaw",
+      "branch": "main",
+      "commit": "f2715ed30db3396b5f3814c1d325467ad5e72664",
+      "retrievedAt": "2026-09-29T07:12:43.972702+00:00"
+    }
+  },
+  "files": [
+    {
+      "project": "codex",
+      "path": "LICENSE",
+      "url": "https://github.com/openai/codex/blob/c248f6d48b97eb4a2aa56147a0b11b7d763278b9/LICENSE",
+      "sha256": "d17f227e4df5da1600391338865ce0f3055211760a36688f816941d58232d8dc",
+      "bytes": 10926,
+      "status": "readable"
+    },
+    {
+      "project": "codex",
+      "path": "codex-rs/app-server/README.md",
+      "url": "https://github.com/openai/codex/blob/c248f6d48b97eb4a2aa56147a0b11b7d763278b9/codex-rs/app-server/README.md",
+      "sha256": "d7fae889d9101c3bdae896204d840fc9c2a70e063bcb0108d5625f1e29f04d44",
+      "bytes": 31193,
+      "status": "readable"
+    },
+    {
+      "project": "codex",
+      "path": "codex-rs/core/src/tasks/regular.rs",
+      "url": "https://github.com/openai/codex/blob/c248f6d48b97eb4a2aa56147a0b11b7d763278b9/codex-rs/core/src/tasks/regular.rs",
+      "sha256": "8432565a74ab2a1d9e424bda61594abd32eb450f1e814f533e9d6f00988f151f",
+      "bytes": 4605,
+      "status": "readable"
+    },
+    {
+      "project": "dsh",
+      "path": "LICENSE",
+      "url": "https://github.com/deepseek-ai/deepseek-harness/blob/4878cdabd87d4041bdaff61d04c966883b9fd07a/LICENSE",
+      "sha256": "ebb4f09972aee8608be255debaf78451a68e95c290f55c240dec2ecfa16ea6be",
+      "bytes": 1065,
+      "status": "readable"
+    },
+    {
+      "project": "dsh",
+      "path": "packages/core/agent/README.md",
+      "url": "https://github.com/deepseek-ai/deepseek-harness/blob/4878cdabd87d4041bdaff61d04c966883b9fd07a/packages/core/agent/README.md",
+      "sha256": "e7a7d599ea893bccd66dfdd8081b46c1323a0456534eec5471b53999d8db5abc",
+      "bytes": 16788,
+      "status": "readable"
+    },
+    {
+      "project": "dsh",
+      "path": "packages/core/agent/src/dispatch.ts",
+      "url": "https://github.com/deepseek-ai/deepseek-harness/blob/4878cdabd87d4041bdaff61d04c966883b9fd07a/packages/core/agent/src/dispatch.ts",
+      "sha256": "6dc2702311305b9ecc8c8a932417bb7929f7313722fbb432a899e53d16efc6e0",
+      "bytes": 8579,
+      "status": "readable"
+    },
+    {
+      "project": "dsh",
+      "path": "packages/core/session/README.md",
+      "url": "https://github.com/deepseek-ai/deepseek-harness/blob/4878cdabd87d4041bdaff61d04c966883b9fd07a/packages/core/session/README.md",
+      "sha256": "d8d75f10c9378c4bc5085016c982a2c0dd46c9bd9eeb8b9ccc18a4a8449e3759",
+      "bytes": 19809,
+      "status": "readable"
+    },
+    {
+      "project": "dsh",
+      "path": "packages/goal/goal-round-driver/src/index.ts",
+      "url": "https://github.com/deepseek-ai/deepseek-harness/blob/4878cdabd87d4041bdaff61d04c966883b9fd07a/packages/goal/goal-round-driver/src/index.ts",
+      "sha256": "3aa362932c39ef300524051ce2d2998d049c765afeb548cb9a4941830fe61fac",
+      "bytes": 17338,
+      "status": "readable"
+    },
+    {
+      "project": "dsh",
+      "path": "packages/goal/goal-round-driver/README.md",
+      "url": "https://github.com/deepseek-ai/deepseek-harness/blob/4878cdabd87d4041bdaff61d04c966883b9fd07a/packages/goal/goal-round-driver/README.md",
+      "sha256": "0146cbeadfbc26088579cb99ecf910327d7a4143d999d28f655e9dd9628d953e",
+      "bytes": 8818,
+      "status": "readable"
+    },
+    {
+      "project": "zcode",
+      "path": "LICENSE",
+      "url": "https://github.com/zai-org/ZCode/blob/29628c9acdb81b703bbd4080c207a0e7ce5e276e/LICENSE",
+      "sha256": "606c36baf38b973227273df12a74930e4b4137280eea835c5cd623aa4553c13b",
+      "bytes": 11344,
+      "status": "readable"
+    },
+    {
+      "project": "zcode",
+      "path": "NOTICE.md",
+      "url": "https://github.com/zai-org/ZCode/blob/29628c9acdb81b703bbd4080c207a0e7ce5e276e/NOTICE.md",
+      "sha256": "cca8e323ad7f3b12167b58fba7d14faf18a2cdc4fa890818058872f6215912bf",
+      "bytes": 27721,
+      "status": "readable"
+    },
+    {
+      "project": "zcode",
+      "path": "apps/zcode-cli/packages/dynamic-workflow/README.md",
+      "url": "https://github.com/zai-org/ZCode/blob/29628c9acdb81b703bbd4080c207a0e7ce5e276e/apps/zcode-cli/packages/dynamic-workflow/README.md",
+      "sha256": "448786296208149d6b353d44a6fbfe71e7860f8607dc8afe3941f190712bf6fc",
+      "bytes": 8600,
+      "status": "readable"
+    },
+    {
+      "project": "zcode",
+      "path": "apps/zcode-cli/packages/dynamic-workflow-runtime/README.md",
+      "url": "https://github.com/zai-org/ZCode/blob/29628c9acdb81b703bbd4080c207a0e7ce5e276e/apps/zcode-cli/packages/dynamic-workflow-runtime/README.md",
+      "sha256": "446ca222b51317588f5a68cfffb82dc72a88b19384cb019fedf6a7e53e31bfd9",
+      "bytes": 3137,
+      "status": "readable"
+    },
+    {
+      "project": "zcode",
+      "path": "apps/zcode-cli/packages/core/src/tool/scheduler.ts",
+      "url": "https://github.com/zai-org/ZCode/blob/29628c9acdb81b703bbd4080c207a0e7ce5e276e/apps/zcode-cli/packages/core/src/tool/scheduler.ts",
+      "sha256": "7702231f79a88c35c91094cbb98abde7cf07bc4151d0a5b4b7817cb408f9edd2",
+      "bytes": 7006,
+      "status": "readable"
+    },
+    {
+      "project": "openclaw",
+      "path": "LICENSE",
+      "url": "https://github.com/openclaw/openclaw/blob/f2715ed30db3396b5f3814c1d325467ad5e72664/LICENSE",
+      "sha256": "73571b25326281d369087f469842c02444fe39faaecebda4d82ed21ff3a1c29d",
+      "bytes": 1170,
+      "status": "readable"
+    },
+    {
+      "project": "openclaw",
+      "path": "docs/concepts/queue.md",
+      "url": "https://github.com/openclaw/openclaw/blob/f2715ed30db3396b5f3814c1d325467ad5e72664/docs/concepts/queue.md",
+      "sha256": "662fdccd4f25866c1d92a4d9bc612f47f091cc23d8a067a70ad7f819762b1f7b",
+      "bytes": 16861,
+      "status": "readable"
+    },
+    {
+      "project": "openclaw",
+      "path": "docs/concepts/compaction.md",
+      "url": "https://github.com/openclaw/openclaw/blob/f2715ed30db3396b5f3814c1d325467ad5e72664/docs/concepts/compaction.md",
+      "sha256": "9d375f2daced7fc76bcdf867da0eb22e69b3073a12bd6d9d3ee951a2f4b81039",
+      "bytes": 17978,
+      "status": "readable"
+    },
+    {
+      "project": "openclaw",
+      "path": "docs/tools/skills.md",
+      "url": "https://github.com/openclaw/openclaw/blob/f2715ed30db3396b5f3814c1d325467ad5e72664/docs/tools/skills.md",
+      "sha256": "885caf108b22097db469ed3263542e8546cfeafcd8a6e41f5e5bd32e55fe92fd",
+      "bytes": 39741,
+      "status": "readable"
+    },
+    {
+      "project": "openclaw",
+      "path": "src/process/command-queue.ts",
+      "url": "https://github.com/openclaw/openclaw/blob/f2715ed30db3396b5f3814c1d325467ad5e72664/src/process/command-queue.ts",
+      "sha256": "a02381452c161794a608fe52621f7c2206f4204bf4db223273d5d2b4c359bdeb",
+      "bytes": 25422,
+      "status": "readable"
+    },
+    {
+      "project": "openclaw",
+      "path": "docs/gateway/sandboxing.md",
+      "url": "https://github.com/openclaw/openclaw/blob/f2715ed30db3396b5f3814c1d325467ad5e72664/docs/gateway/sandboxing.md",
+      "sha256": "4c48508e7f1cfa91bcf0e57d6b2ace709bcb38dfd5983eee5cbdd343a6f094fc",
+      "bytes": 8613,
+      "status": "readable"
+    },
+    {
+      "project": "codex",
+      "path": "codex-rs/app-server-protocol/src/protocol/v2/turn.rs",
+      "status": "readable",
+      "url": "https://github.com/openai/codex/blob/c248f6d48b97eb4a2aa56147a0b11b7d763278b9/codex-rs/app-server-protocol/src/protocol/v2/turn.rs",
+      "sha256": "43fc4673df433892f0426b0fb7bac9cf3f429001fe1e05efcd6e4ae52e41d086",
+      "bytes": 21995
+    },
+    {
+      "project": "codex",
+      "path": "codex-rs/app-server-protocol/src/protocol/v2/notification.rs",
+      "status": "readable",
+      "url": "https://github.com/openai/codex/blob/c248f6d48b97eb4a2aa56147a0b11b7d763278b9/codex-rs/app-server-protocol/src/protocol/v2/notification.rs",
+      "sha256": "c51b00e47732fe19e68110c42c4fe4212cc9bbbe20f252d6417e78a62b34afa7",
+      "bytes": 2473
+    },
+    {
+      "project": "codex",
+      "path": "codex-rs/app-server/tests/suite/v2/turn_steer.rs",
+      "status": "readable",
+      "url": "https://github.com/openai/codex/blob/c248f6d48b97eb4a2aa56147a0b11b7d763278b9/codex-rs/app-server/tests/suite/v2/turn_steer.rs",
+      "sha256": "7e7e11d9356410f76e4e71b46aba5fdc0cb976693642dee43842ab3ca3759572",
+      "bytes": 16170
+    }
+  ],
+  "unavailablePaths": [
+    {
+      "project": "codex",
+      "path": "codex-rs/app-server-protocol/src/protocol/v2.rs",
+      "status": "unavailable",
+      "error": "curl: (22) The requested URL returned error: 404\n"
+    },
+    {
+      "project": "codex",
+      "path": "codex-rs/app-server/src/codex_message_processor.rs",
+      "status": "unavailable",
+      "error": "curl: (22) The requested URL returned error: 404\n"
+    }
+  ]
+}

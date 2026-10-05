@@ -1,0 +1,854 @@
+import { newEntityId } from '@keeco/ids';
+import { parseZip, readPartBytes } from '@keeco/office-kernel';
+// The Node adapter rides its own subpath so the kernel barrel stays pure.
+import { createNodeHost } from '@keeco/office-kernel/node-host';
+import { parseAgentSkill, STANDARD_SKILL_NAME_PATTERN } from '@keeco/imports';
+import { SkillError, type SkillRevisionRecord } from './types.js';
+import {
+  MAX_SKILL_ASSETS,
+  MAX_SKILL_ASSET_BYTES,
+  MAX_SKILL_ENTRY_BYTES,
+  MAX_SKILL_REFERENCE_BYTES,
+  SKILL_ENTRY_PATH,
+  canonicalSkillManifest,
+  type SkillAssetEntry,
+  type SkillManifest
+} from './manifest.js';
+import {
+  HUB_COMMUNITY_FILE_MAX_BYTES,
+  HUB_COMMUNITY_MAX_ENTRIES,
+  HUB_COMMUNITY_PACKAGE_MAX_BYTES,
+  SkillHubError,
+  hubArchiveDigest,
+  hubRemoteAssetIdPattern,
+  type HubAcquisitionRecord,
+  type HubFilesystemView,
+  type HubInspectionFinding,
+  type HubPackageFile,
+  type HubPackageInspection,
+  type HubSkillUseFacts,
+  type HubSkillUseKind
+} from './hub-contracts.js';
+import type { SkillHubClient } from './hub-client.js';
+import type { HubUseFactFilter, SkillHubStore } from './hub-store.js';
+import type { SkillService } from './service.js';
+import type { SkillPublicationService } from './publication.js';
+
+export const HUB_INSPECTION_VERSION = 1;
+export const HUB_SKILL_KEY_PREFIX = 'linkee.';
+
+/**
+ * Minimal artifact write port; the real ArtifactService satisfies it
+ * structurally so the skills package never gains a hard artifacts dependency.
+ * Bytes always land in the artifacts plane first — a revision manifest may
+ * only reference digests the tenant already holds.
+ */
+export interface HubArtifactSink {
+  put(input: {
+    tenantId: string;
+    name: string;
+    mediaType: string;
+    content: AsyncIterable<Uint8Array>;
+    createdBy: string;
+    idempotencyKey?: string;
+    expectedDigest?: string;
+  }): Promise<{
+    record: {
+      id: string;
+      /** Mirrors ArtifactRecord: null only on the record type's lifecycle; a
+       *  completed put verified the bytes against `expectedDigest` (it throws
+       *  artifact_digest_mismatch otherwise), which is the guarantee callers
+       *  here rely on — the manifest digests come from hub inspection. */
+      digest: string | null;
+      sizeBytes: number;
+    };
+    replayed: boolean;
+  }>;
+}
+
+export interface HubAcquisitionPreviewInput {
+  tenantId: string;
+  actorUserId: string;
+  sourceKey: string;
+  remoteAssetId: string;
+  version: string;
+}
+
+export interface HubAcquisitionPreview {
+  record: HubAcquisitionRecord;
+  entryHead: string | null;
+  files: Array<{ path: string; kind: HubPackageFile['kind']; sizeBytes: number; digest: string }>;
+  alreadyInstalled: HubAcquisitionRecord | null;
+}
+
+export interface HubAcquisitionConfirmInput {
+  tenantId: string;
+  actorUserId: string;
+  /** Exactly one of id/token identifies the previewed acquisition. */
+  acquisitionId?: string | undefined;
+  token?: string | undefined;
+}
+
+export interface HubUseRecordInput {
+  tenantId: string;
+  principalUserId: string;
+  sessionId?: string | null;
+  inputId?: string | null;
+  runId?: string | null;
+  callId?: string | null;
+  skillId: string;
+  revisionId?: string | null;
+  publicationDigest?: string | null;
+  entryContentDigest?: string | null;
+  referenceDigests?: string[];
+  useKind: HubSkillUseKind;
+  dedupeKey: string;
+}
+
+function assetKind(path: string): Pick<SkillAssetEntry, 'kind' | 'mediaType'> | null {
+  if (path.endsWith('.md')) return { kind: 'reference', mediaType: 'text/markdown' };
+  if (path.endsWith('.json')) return { kind: 'reference', mediaType: 'application/json' };
+  if (path.endsWith('.txt') || path.endsWith('.yaml') || path.endsWith('.yml'))
+    return { kind: 'reference', mediaType: 'text/plain' };
+  if (path.endsWith('.py')) return { kind: 'code', mediaType: 'text/x-python' };
+  if (path.endsWith('.sh')) return { kind: 'code', mediaType: 'text/x-shellscript' };
+  if (path.endsWith('.js') || path.endsWith('.mjs'))
+    return { kind: 'code', mediaType: 'text/javascript' };
+  if (path.endsWith('.ts')) return { kind: 'code', mediaType: 'text/x-typescript' };
+  if (path.endsWith('.go')) return { kind: 'code', mediaType: 'text/x-go' };
+  if (path.endsWith('.sql')) return { kind: 'code', mediaType: 'text/x-sql' };
+  return null;
+}
+
+function emptyObjectDigest(): string {
+  return hubArchiveDigest(new TextEncoder().encode('{}'));
+}
+
+/**
+ * Two-phase (preview → confirm) acquisition of a hub skill package.
+ *
+ * Preview downloads the exact requested version, verifies it against the
+ * hub-declared digest/size/version, inspects the ZIP for safety, and persists
+ * the findings plus a server-minted token. Confirm re-verifies the bytes
+ * (same remote version with different bytes is a source conflict, never a
+ * silent overwrite), imports every file into the artifacts plane, publishes
+ * an immutable local revision, and seals a publication — leaving an
+ * "installed" receipt that crash recovery can re-read instead of guessing.
+ * Nothing executes during acquisition: scripts are saved as code assets, and
+ * skill text never grants itself tool, file, or network permission.
+ */
+export class SkillHubAcquisitionService {
+  constructor(
+    private readonly client: SkillHubClient,
+    private readonly skills: SkillService,
+    /** Package byte sink; null = acquisition refuses (no artifact plane),
+     *  while use-fact recording keeps working — it never stores bytes. */
+    private readonly artifacts: HubArtifactSink | null,
+    private readonly publications: SkillPublicationService,
+    private readonly store: SkillHubStore,
+    private readonly options: { now?: () => Date } = {}
+  ) {}
+
+  private now(): Date {
+    return this.options.now ? this.options.now() : new Date();
+  }
+
+  private newToken(): string {
+    const bytes = new Uint8Array(24);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('');
+  }
+
+  // -------------------------------------------------------------------------
+  // Preview
+  // -------------------------------------------------------------------------
+
+  async preview(input: HubAcquisitionPreviewInput): Promise<HubAcquisitionPreview> {
+    if (!hubRemoteAssetIdPattern.test(input.remoteAssetId))
+      throw new SkillHubError('hub_invalid_request', 'Remote asset id must be a hub UUID v7.');
+    if (input.version.trim() === '')
+      throw new SkillHubError('hub_invalid_request', 'A concrete version is required.');
+    if (!this.artifacts)
+      throw new SkillHubError(
+        'hub_artifact_unavailable',
+        'Artifact storage is not configured; skill acquisition is unavailable.'
+      );
+    const filesystem = await this.client.filesystem(
+      input.sourceKey,
+      input.remoteAssetId,
+      input.version
+    );
+    const download = await this.client.packageArchive(
+      input.sourceKey,
+      input.remoteAssetId,
+      input.version
+    );
+    // With a declared digest the download must match it exactly; a url-source
+    // package has no upstream digest and stays a snapshot of these bytes —
+    // recorded as such, never claimed as verified provenance.
+    if (filesystem.download.digest) this.client.verifyDeclared(download, filesystem);
+
+    let inspection: HubPackageInspection;
+    let entryHead: string | null = null;
+    let failure: { code: string; message: string } | null = null;
+    try {
+      inspection = inspectHubPackage(download.bytes, filesystem);
+      entryHead = decodeHead(inspection.entry.bytes);
+    } catch (error) {
+      if (!(error instanceof SkillHubError)) throw error;
+      failure = { code: error.code, message: error.message };
+      inspection = {
+        files: [],
+        entry: {
+          path: SKILL_ENTRY_PATH,
+          kind: 'instruction',
+          mediaType: 'text/markdown',
+          bytes: new Uint8Array(),
+          digest: hubArchiveDigest(new Uint8Array())
+        },
+        // No archive resolved far enough to name a real entry path; the
+        // placeholder is only ever reported (status 'failed'), never installed.
+        entryPath: SKILL_ENTRY_PATH,
+        findings: [{ code: error.code, message: error.message, severity: 'blocking' }],
+        installable: false,
+        inspectionVersion: HUB_INSPECTION_VERSION
+      };
+    }
+
+    const alreadyInstalled = inspection.installable
+      ? await this.store.findInstalledAcquisition(
+          input.tenantId,
+          input.sourceKey,
+          input.remoteAssetId,
+          filesystem.version,
+          download.digest
+        )
+      : null;
+    const findings = [...inspection.findings];
+    if (alreadyInstalled)
+      findings.push({
+        code: 'already_installed',
+        message: 'This exact remote version is already installed locally.',
+        severity: 'info'
+      });
+
+    const record: HubAcquisitionRecord = {
+      id: newEntityId(),
+      token: this.newToken(),
+      tenantId: input.tenantId,
+      actorUserId: input.actorUserId,
+      sourceKey: input.sourceKey,
+      remoteAssetId: input.remoteAssetId,
+      publishSource: filesystem.publishSource,
+      requestedVersion: input.version,
+      actualVersion: filesystem.version,
+      archiveDigest: download.digest,
+      manifestDigest: null,
+      entryContentDigest: inspection.entry.bytes.length
+        ? hubArchiveDigest(inspection.entry.bytes)
+        : null,
+      sourceKind: filesystem.download.kind,
+      sourceUrl: filesystem.download.url || null,
+      finalUrl: download.finalUrl,
+      fetchedAt: this.now().toISOString(),
+      inspectionVersion: inspection.inspectionVersion,
+      findings,
+      status: failure ? 'failed' : 'previewed',
+      failure,
+      installable: inspection.installable,
+      localSkillId: null,
+      localRevisionId: null,
+      publicationDigest: null,
+      createdAt: this.now().toISOString(),
+      updatedAt: this.now().toISOString()
+    };
+    await this.store.insertAcquisition(record);
+    return {
+      record,
+      entryHead,
+      files: inspection.files.map((file) => ({
+        path: file.path,
+        kind: file.kind,
+        sizeBytes: file.bytes.length,
+        digest: file.digest
+      })),
+      alreadyInstalled
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // Confirm
+  // -------------------------------------------------------------------------
+
+  async confirm(input: HubAcquisitionConfirmInput): Promise<HubAcquisitionRecord> {
+    if (!input.acquisitionId && !input.token)
+      throw new SkillHubError('hub_invalid_request', 'An acquisition id or token is required.');
+    const record = input.acquisitionId
+      ? await this.store.getAcquisition(input.tenantId, input.acquisitionId)
+      : await this.store.getAcquisitionByToken(input.tenantId, input.token!);
+    if (!record)
+      throw new SkillHubError('hub_not_found', 'Hub acquisition was not found for this tenant.');
+    if (record.tenantId !== input.tenantId || record.actorUserId !== input.actorUserId)
+      throw new SkillHubError('hub_not_found', 'Hub acquisition belongs to another actor.');
+    if (record.status === 'installed') return record;
+    if (record.status === 'failed' || !record.installable)
+      throw new SkillHubError(
+        'hub_import_failed',
+        record.failure?.message ?? 'This acquisition is not installable.'
+      );
+
+    return this.withFingerprintLock(record, async () => {
+      let current =
+        (await this.store.transitionAcquisition(
+          record.tenantId,
+          record.id,
+          ['previewed', 'confirming'],
+          { status: 'confirming', failure: null }
+        )) ?? record;
+      if (current.status === 'installed') return current;
+      try {
+        current = await this.importLocked(current, input);
+        return current;
+      } catch (error) {
+        const failure =
+          error instanceof SkillHubError
+            ? { code: error.code, message: error.message }
+            : {
+                code: 'hub_import_failed',
+                message: error instanceof Error ? error.message : 'Hub import failed.'
+              };
+        await this.store
+          .transitionAcquisition(record.tenantId, record.id, ['confirming'], {
+            status: 'failed',
+            failure
+          })
+          .catch(() => undefined);
+        throw error instanceof SkillHubError
+          ? error
+          : new SkillHubError('hub_import_failed', failure.message, { cause: error });
+      }
+    });
+  }
+
+  private async withFingerprintLock(
+    record: HubAcquisitionRecord,
+    operation: () => Promise<HubAcquisitionRecord>
+  ): Promise<HubAcquisitionRecord> {
+    const key = `skill-hub-acquire:${record.tenantId}:${record.sourceKey}:${record.remoteAssetId}:${record.actualVersion}:${record.archiveDigest}`;
+    const lockable = this.store as {
+      withLock?: <T>(key: string, operation: () => Promise<T>) => Promise<T>;
+    };
+    if (typeof lockable.withLock === 'function') return lockable.withLock(key, operation);
+    return InProcessLocks.run(key, operation);
+  }
+
+  private async importLocked(
+    record: HubAcquisitionRecord,
+    input: HubAcquisitionConfirmInput
+  ): Promise<HubAcquisitionRecord> {
+    if (!this.artifacts)
+      throw new SkillHubError(
+        'hub_artifact_unavailable',
+        'Artifact storage is not configured; skill installation is unavailable.'
+      );
+    // Re-download and re-verify: identical remote version with different
+    // bytes is a source conflict — refuse, never overwrite the prior install.
+    const filesystem = await this.client.filesystem(
+      record.sourceKey,
+      record.remoteAssetId,
+      record.requestedVersion ?? record.actualVersion!
+    );
+    const download = await this.client.packageArchive(
+      record.sourceKey,
+      record.remoteAssetId,
+      record.requestedVersion ?? record.actualVersion!
+    );
+    if (filesystem.download.digest) this.client.verifyDeclared(download, filesystem);
+    if (hubArchiveDigest(download.bytes) !== record.archiveDigest)
+      throw new SkillHubError(
+        'hub_source_conflict',
+        'The hub served different bytes for the same version; the existing install is untouched.'
+      );
+    const inspection = inspectHubPackage(download.bytes, filesystem);
+
+    // Same tenant/source/version/digest confirms reuse the existing local
+    // revision instead of publishing a duplicate.
+    const prior = await this.store.findInstalledAcquisition(
+      record.tenantId,
+      record.sourceKey,
+      record.remoteAssetId,
+      record.actualVersion!,
+      record.archiveDigest
+    );
+    if (prior?.localSkillId && prior.localRevisionId) {
+      const reused = await this.linkExisting(record, prior);
+      if (reused) return reused;
+    }
+
+    const entry = inspection.entry;
+    const parsed = parseAgentSkill(entry.bytes, skillDirectoryOf(inspection.entryPath));
+    const skillKey = `${HUB_SKILL_KEY_PREFIX}${record.sourceKey}.${record.remoteAssetId}`;
+    let skill;
+    try {
+      skill = await this.skills.getSkill(record.tenantId, { key: skillKey });
+    } catch (error) {
+      if (!(error instanceof SkillError) || error.code !== 'skill_not_found') throw error;
+      try {
+        skill = await this.skills.createSkill({
+          tenantId: record.tenantId,
+          key: skillKey,
+          name: parsed.name,
+          description: String(parsed.metadata['description'] ?? ''),
+          actor: input.actorUserId
+        });
+      } catch (createError) {
+        if (!(createError instanceof SkillError) || createError.code !== 'skill_key_conflict')
+          throw createError;
+        skill = await this.skills.getSkill(record.tenantId, { key: skillKey });
+      }
+    }
+
+    // Bytes land in the artifacts plane first; every manifest digest is then
+    // provably backed by a live tenant artifact record (publishRevision
+    // enforces this for v2 manifests).
+    const assets: SkillAssetEntry[] = [];
+    for (const file of inspection.files) {
+      if (file.path === SKILL_ENTRY_PATH) {
+        assets.push({
+          path: SKILL_ENTRY_PATH,
+          kind: 'instruction',
+          mediaType: 'text/markdown',
+          contentDigest: file.digest,
+          sizeBytes: file.bytes.length
+        });
+        continue;
+      }
+      const kind = assetKind(file.path);
+      if (!kind) continue; // surfaced as an inspection finding, never silently
+      assets.push({
+        path: file.path,
+        ...kind,
+        contentDigest: file.digest,
+        sizeBytes: file.bytes.length
+      });
+    }
+    const manifest: SkillManifest = {
+      entry: SKILL_ENTRY_PATH,
+      assets,
+      inputSchemaDigest: emptyObjectDigest(),
+      outputSchemaDigest: emptyObjectDigest(),
+      operations: ['execute']
+    };
+    for (const file of inspection.files) {
+      if (file.path !== SKILL_ENTRY_PATH && !assetKind(file.path)) continue;
+      await this.artifacts.put({
+        tenantId: record.tenantId,
+        name: `skill-hub/${record.sourceKey}/${record.remoteAssetId}/${file.path}`,
+        mediaType:
+          file.path === SKILL_ENTRY_PATH ? 'text/markdown' : assetKind(file.path)!.mediaType,
+        content: (async function* content() {
+          yield file.bytes;
+        })(),
+        createdBy: input.actorUserId,
+        idempotencyKey: `skill-hub:${file.digest}`,
+        expectedDigest: file.digest
+      });
+    }
+
+    const manifestDigest = canonicalSkillManifest(manifest).digest;
+    await this.store.updateAcquisition(record.tenantId, record.id, { manifestDigest });
+    const published = await this.skills.publishRevision({
+      tenantId: record.tenantId,
+      skillId: skill.id,
+      actor: input.actorUserId,
+      sourceDigest: record.archiveDigest!,
+      manifest
+    });
+    const publication = await this.publications.capture(record.tenantId, published.revision.id);
+    const installed =
+      (await this.store.transitionAcquisition(record.tenantId, record.id, ['confirming'], {
+        status: 'installed',
+        failure: null,
+        localSkillId: skill.id,
+        localRevisionId: published.revision.id,
+        publicationDigest: publication.revisionDigest,
+        manifestDigest,
+        entryContentDigest: hubArchiveDigest(entry.bytes)
+      })) ?? (await this.store.getAcquisition(record.tenantId, record.id));
+    if (!installed) throw new SkillHubError('hub_import_failed', 'Acquisition receipt was lost.');
+    return installed;
+  }
+
+  private async linkExisting(
+    record: HubAcquisitionRecord,
+    prior: HubAcquisitionRecord
+  ): Promise<HubAcquisitionRecord | null> {
+    try {
+      const revision = await this.skills.getRevision(record.tenantId, prior.localRevisionId!);
+      if (revision.revoked || revision.status !== 'ready') return null;
+      if (prior.publicationDigest)
+        await this.publications.resolve(record.tenantId, prior.publicationDigest);
+      const linked = await this.store.transitionAcquisition(
+        record.tenantId,
+        record.id,
+        ['confirming'],
+        {
+          status: 'installed',
+          failure: null,
+          localSkillId: prior.localSkillId,
+          localRevisionId: prior.localRevisionId,
+          publicationDigest: prior.publicationDigest,
+          manifestDigest: revision.manifestDigest,
+          entryContentDigest: record.entryContentDigest
+        }
+      );
+      return linked;
+    } catch {
+      return null;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Status / listing / use facts
+  // -------------------------------------------------------------------------
+
+  async status(tenantId: string, id: string): Promise<HubAcquisitionRecord | null> {
+    return this.store.getAcquisition(tenantId, id);
+  }
+
+  async listInstalled(tenantId: string): Promise<
+    Array<{
+      record: HubAcquisitionRecord;
+      skill: { id: string; key: string; name: string; status: string } | null;
+      revision: Pick<SkillRevisionRecord, 'id' | 'status' | 'revoked'> | null;
+    }>
+  > {
+    const records = await this.store.listAcquisitions(tenantId, { status: 'installed' });
+    const result = [];
+    for (const record of records) {
+      let skill = null;
+      let revision = null;
+      if (record.localSkillId) {
+        try {
+          const found = await this.skills.getSkill(tenantId, { id: record.localSkillId });
+          skill = { id: found.id, key: found.key, name: found.name, status: found.status };
+        } catch (error) {
+          if (!(error instanceof SkillError) || error.code !== 'skill_not_found') throw error;
+        }
+      }
+      if (skill && record.localRevisionId) {
+        try {
+          const found = await this.skills.getRevision(tenantId, record.localRevisionId);
+          if (found.skillId === skill.id)
+            revision = { id: found.id, status: found.status, revoked: found.revoked };
+        } catch (error) {
+          if (!(error instanceof SkillError) || error.code !== 'revision_not_found') throw error;
+        }
+      }
+      result.push({ record, skill, revision });
+    }
+    return result;
+  }
+
+  /**
+   * The installed acquisition owning a LOCAL skill id, or null when the skill
+   * is not hub-sourced (locally authored skills never produce hub use facts).
+   * Use-fact recording calls this to decide hub ownership before writing.
+   */
+  async acquisitionOfSkill(
+    tenantId: string,
+    localSkillId: string
+  ): Promise<HubAcquisitionRecord | null> {
+    return this.store.findInstalledByLocalSkill(tenantId, localSkillId);
+  }
+
+  /** Record one use fact; duplicate dedupe keys replay the original. */
+  async recordUse(input: HubUseRecordInput): Promise<'created' | 'replayed'> {
+    if (input.useKind === 'applied' && !input.revisionId)
+      throw new SkillHubError(
+        'hub_invalid_request',
+        'Applied facts must reference the pinned revision they were applied under.'
+      );
+    const fact: HubSkillUseFacts = {
+      id: newEntityId(),
+      tenantId: input.tenantId,
+      principalUserId: input.principalUserId,
+      sessionId: input.sessionId ?? null,
+      inputId: input.inputId ?? null,
+      runId: input.runId ?? null,
+      callId: input.callId ?? null,
+      skillId: input.skillId,
+      revisionId: input.revisionId ?? null,
+      publicationDigest: input.publicationDigest ?? null,
+      entryContentDigest: input.entryContentDigest ?? null,
+      referenceDigests: input.referenceDigests ?? [],
+      useKind: input.useKind,
+      dedupeKey: input.dedupeKey,
+      createdAt: this.now().toISOString()
+    };
+    return this.store.insertUseFact(fact);
+  }
+
+  listUseFacts(tenantId: string, filter: HubUseFactFilter): Promise<HubSkillUseFacts[]> {
+    return this.store.listUseFacts(tenantId, filter);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Package inspection (pure; ZIP safety + community and KeeCo bounds).
+// ---------------------------------------------------------------------------
+
+/**
+ * P1-02 community protocol: the hub declares the package ENTRY DIRECTORY —
+ * its slug grammar, e.g. 'community.event-kit' — while the real archive
+ * entry is the SKILL.md file inside it. A declaration that already names the
+ * file ('pkg/SKILL.md') resolves exactly as before; a directory form (with
+ * or without a trailing slash) resolves to `<dir>/SKILL.md`. Anything else
+ * that matches no real file entry fails honestly with both candidates named.
+ */
+function resolveEntryFilePath(entries: readonly { name: string }[], declared: string): string {
+  const normalized = declared.replaceAll('\\', '/').replace(/\/+$/, '');
+  const candidates = [normalized, `${normalized}/${SKILL_ENTRY_PATH}`];
+  const resolved = candidates.find(
+    (candidate) =>
+      candidate.endsWith(SKILL_ENTRY_PATH) &&
+      entries.some((entry) => entry.name === candidate && !entry.name.endsWith('/'))
+  );
+  if (!resolved)
+    throw new SkillHubError(
+      'hub_entry_invalid',
+      `Declared entry ${declared} matches no SKILL.md in the package (tried ${candidates.join(', ')}).`
+    );
+  return resolved;
+}
+
+/**
+ * The skill directory the entry file declares itself to live in — the
+ * standard-name form parseAgentSkill will hold the frontmatter to. A
+ * directory already in the standard grammar ('word-processor') is kept
+ * verbatim (misspellings included); a community slug with dots
+ * ('community.event-kit') adapts to the standard hyphen form
+ * ('community-event-kit'). The frontmatter must still NAME it exactly, so
+ * nothing ever imports under a name it did not declare.
+ */
+function skillDirectoryOf(entryPath: string): string {
+  const segments = entryPath.replaceAll('\\', '/').replace(/\/+$/, '').split('/').filter(Boolean);
+  segments.pop(); // the SKILL.md file itself — the skill directory contains it
+  const directory = segments.pop() ?? '';
+  if (directory === '')
+    throw new SkillHubError(
+      'hub_entry_invalid',
+      `Package entry path ${entryPath} has no skill directory.`
+    );
+  if (STANDARD_SKILL_NAME_PATTERN.test(directory)) return directory;
+  const adapted = directory.split('.').filter(Boolean).join('-');
+  if (adapted !== directory && STANDARD_SKILL_NAME_PATTERN.test(adapted)) return adapted;
+  throw new SkillHubError(
+    'hub_entry_invalid',
+    `Skill directory ${directory} cannot be mapped to the standard skill name grammar.`
+  );
+}
+
+function decodeHead(bytes: Uint8Array, limit = 2048): string | null {
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.slice(0, limit));
+    return text;
+  } catch {
+    return null;
+  }
+}
+
+/** Package names are kept exactly as published — misspellings included. */
+export function inspectHubPackage(
+  bytes: Uint8Array,
+  filesystem: HubFilesystemView
+): HubPackageInspection {
+  if (bytes.length > HUB_COMMUNITY_PACKAGE_MAX_BYTES)
+    throw new SkillHubError('hub_package_too_large', 'Package exceeds the 16 MiB community cap.');
+  let parsed;
+  try {
+    parsed = parseZip(bytes);
+  } catch (cause) {
+    throw new SkillHubError('hub_archive_unsafe', 'Package is not a readable ZIP archive.', {
+      cause
+    });
+  }
+  const findings: HubInspectionFinding[] = [];
+  const seen = new Set<string>();
+  const unixMode = (entry: { externalAttr: number }): number =>
+    (entry.externalAttr >>> 16) & 0xffff;
+  let totalUncompressed = 0;
+  const fileEntries = parsed.entries.filter((entry) => !entry.name.endsWith('/'));
+  for (const entry of fileEntries) {
+    const name = entry.name;
+    if ((entry.flagBits & 0x0001) !== 0)
+      throw new SkillHubError('hub_archive_unsafe', `Encrypted entry ${name} is not allowed.`);
+    if ((unixMode(entry) & 0o170000) === 0o120000)
+      throw new SkillHubError('hub_archive_unsafe', `Symlink entry ${name} is not allowed.`);
+    if (seen.has(name))
+      throw new SkillHubError('hub_archive_unsafe', `Duplicate entry path ${name}.`);
+    seen.add(name);
+    totalUncompressed += entry.uncompressedSize;
+    if (entry.uncompressedSize > HUB_COMMUNITY_FILE_MAX_BYTES)
+      findings.push({
+        code: 'file_too_large',
+        message: `Entry ${name} exceeds the 8 MiB community per-file cap.`,
+        severity: 'blocking'
+      });
+  }
+  if (fileEntries.length > HUB_COMMUNITY_MAX_ENTRIES)
+    findings.push({
+      code: 'too_many_entries',
+      message: `Package has ${fileEntries.length} entries; the community cap is ${HUB_COMMUNITY_MAX_ENTRIES}.`,
+      severity: 'blocking'
+    });
+  if (totalUncompressed > HUB_COMMUNITY_PACKAGE_MAX_BYTES)
+    findings.push({
+      code: 'package_too_large',
+      message: 'Uncompressed package content exceeds the 16 MiB community cap.',
+      severity: 'blocking'
+    });
+
+  // P1-02: the declared entry may be the community directory form; resolve
+  // it to the real archive file before anything else keys off the path.
+  const entryPath = resolveEntryFilePath(parsed.entries, filesystem.entryPath);
+  const prefix = entryPath.slice(0, entryPath.length - SKILL_ENTRY_PATH.length);
+
+  const host = createNodeHost();
+  const files: HubPackageFile[] = [];
+  for (const candidate of fileEntries) {
+    const relative =
+      prefix && candidate.name.startsWith(prefix)
+        ? candidate.name.slice(prefix.length)
+        : candidate.name;
+    if (relative === '') continue;
+    if (!prefix || !candidate.name.startsWith(prefix)) {
+      findings.push({
+        code: 'unrelated_file',
+        message: `Entry ${candidate.name} is outside the entry directory and is not imported.`,
+        severity: 'info'
+      });
+      continue;
+    }
+    let content: Uint8Array;
+    try {
+      content = readPartBytes(candidate, host);
+    } catch (cause) {
+      throw new SkillHubError(
+        'hub_archive_unsafe',
+        `Entry ${candidate.name} failed CRC/size verification.`,
+        { cause }
+      );
+    }
+    const digest = hubArchiveDigest(content);
+    if (relative === SKILL_ENTRY_PATH) {
+      files.push({
+        path: SKILL_ENTRY_PATH,
+        kind: 'instruction',
+        mediaType: 'text/markdown',
+        bytes: content,
+        digest
+      });
+      continue;
+    }
+    const kind = assetKind(relative);
+    if (!kind) {
+      findings.push({
+        code: 'unsupported_asset_type',
+        message: `Entry ${relative} has no supported skill media type and is not imported.`,
+        severity: 'warning'
+      });
+      continue;
+    }
+    files.push({ path: relative, ...kind, bytes: content, digest });
+  }
+
+  const entryFile = files.find((file) => file.path === SKILL_ENTRY_PATH);
+  if (!entryFile)
+    throw new SkillHubError(
+      'hub_entry_invalid',
+      'The package entry is not exactly SKILL.md within its directory.'
+    );
+
+  // KeeCo import bounds are stricter than the community's; exceeding them
+  // fails with an explicit finding instead of truncating.
+  if (entryFile.bytes.length > MAX_SKILL_ENTRY_BYTES)
+    findings.push({
+      code: 'entry_too_large',
+      message: `SKILL.md is ${entryFile.bytes.length} bytes; the local import bound is ${MAX_SKILL_ENTRY_BYTES}.`,
+      severity: 'blocking'
+    });
+  const assets = files.filter((file) => file.path !== SKILL_ENTRY_PATH);
+  if (assets.length > MAX_SKILL_ASSETS)
+    findings.push({
+      code: 'too_many_assets',
+      message: `Package carries ${assets.length} assets; the local import bound is ${MAX_SKILL_ASSETS}.`,
+      severity: 'blocking'
+    });
+  const oversized = assets.find((file) => file.bytes.length > MAX_SKILL_ASSET_BYTES);
+  if (oversized)
+    findings.push({
+      code: 'asset_too_large',
+      message: `Asset ${oversized.path} exceeds the local ${MAX_SKILL_ASSET_BYTES}-byte bound.`,
+      severity: 'blocking'
+    });
+  const referenceBytes = assets
+    .filter((file) => file.kind === 'reference')
+    .reduce((sum, file) => sum + file.bytes.length, 0);
+  if (referenceBytes > MAX_SKILL_REFERENCE_BYTES)
+    findings.push({
+      code: 'reference_budget_exceeded',
+      message: 'Reference assets exceed the local 4 MiB budget.',
+      severity: 'blocking'
+    });
+
+  // The entry must parse as a standard agent skill whose frontmatter name
+  // matches its (possibly slug-adapted) directory; misspelled package
+  // directories stay misspelled.
+  try {
+    parseAgentSkill(entryFile.bytes, skillDirectoryOf(entryPath));
+  } catch (cause) {
+    throw new SkillHubError(
+      'hub_entry_invalid',
+      cause instanceof Error ? cause.message : 'SKILL.md does not parse as a standard agent skill.',
+      { cause }
+    );
+  }
+
+  return {
+    files,
+    entry: entryFile,
+    // The RESOLVED archive path (directory-form declarations included), so
+    // installers derive the skill directory from what the archive actually
+    // carries rather than re-interpreting the hub's declaration.
+    entryPath,
+    findings,
+    installable: !findings.some((finding) => finding.severity === 'blocking'),
+    inspectionVersion: HUB_INSPECTION_VERSION
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Concurrency helpers.
+// ---------------------------------------------------------------------------
+
+const inProcessLocks = new Map<string, Promise<void>>();
+
+const InProcessLocks = {
+  async run<T>(key: string, operation: () => Promise<T>): Promise<T> {
+    const prior = inProcessLocks.get(key) ?? Promise.resolve();
+    let settle!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    const chain = prior.then(() => gate);
+    inProcessLocks.set(key, chain);
+    try {
+      await prior.catch(() => undefined);
+      return await operation();
+    } finally {
+      settle();
+      if (inProcessLocks.get(key) === chain) inProcessLocks.delete(key);
+    }
+  }
+};

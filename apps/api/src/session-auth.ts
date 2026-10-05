@@ -1,13 +1,30 @@
 import type { IncomingMessage } from 'node:http';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { IDENTITY_ERRORS, type IdentityService } from '@keeco/identity';
+import {
+  IDENTITY_ERRORS,
+  ParticipationError,
+  hashSessionToken,
+  type AccountAuthentication,
+  type AccountIdentityService,
+  type AccountPrincipal,
+  type AccountParticipationService,
+  type IdentityService
+} from '@keeco/identity';
 
-export type SessionPrincipal = NonNullable<Awaited<ReturnType<IdentityService['resolveSession']>>>;
+export type SessionPrincipal = NonNullable<
+  Awaited<ReturnType<IdentityService['resolveSession']>>
+> & {
+  accountId?: string;
+  /** Login subject is preserved while user is the selected work identity. */
+  authenticatedUserId?: string;
+  accountAuthentication?: AccountAuthentication;
+};
 
 declare module 'fastify' {
   interface FastifyRequest {
     /** Set by the auth onRequest hook on guarded routes; null elsewhere. */
     sessionPrincipal: SessionPrincipal | null;
+    accountPrincipal: AccountPrincipal | null;
   }
 }
 
@@ -36,6 +53,7 @@ export function readSessionToken(
 }
 
 export interface SessionGuard {
+  resolve(token: string, contextId?: string): Promise<SessionPrincipal | null>;
   /**
    * Resolve the session for a guarded HTTP route. On failure the 401 envelope
    * is already sent (business routes use the platform envelope, not the auth
@@ -64,12 +82,87 @@ export interface SessionGuard {
 export function createSessionGuard(options: {
   identity: IdentityService;
   cookieName: string;
+  participation?: AccountParticipationService;
+  accounts?: AccountIdentityService;
 }): SessionGuard {
-  const { identity, cookieName } = options;
+  const { identity, cookieName, participation, accounts } = options;
+  const resolve = async (token: string, contextId?: string): Promise<SessionPrincipal | null> => {
+    const account = await accounts?.resolve(token);
+    if (account) {
+      if (!participation) return null;
+      const context = contextId ?? (await accounts!.personalContext(account.authentication));
+      if (!context) throw new ParticipationError('context_selection_required');
+      const selected = await participation.resolve(account.authentication, context);
+      const user = await identity.userById(selected.userId);
+      if (!user || user.status !== 'active' || user.tenantId !== selected.tenantId) return null;
+      return {
+        user,
+        accountId: selected.accountId,
+        accountAuthentication: account.authentication,
+        session: {
+          ...account.session,
+          userId: user.id,
+          tenantId: user.tenantId,
+          tokenHash: hashSessionToken(token),
+          revokedAt: null
+        }
+      };
+    }
+    const original = await identity.resolveSession(token);
+    if (!original) return null;
+    if (!participation) return !contextId || contextId === original.user.id ? original : null;
+    const selected = await participation.resolve(original.user.id, contextId ?? original.user.id);
+    const user =
+      selected.userId === original.user.id
+        ? original.user
+        : await identity.userById(selected.userId);
+    if (!user || user.status !== 'active' || user.tenantId !== selected.tenantId) return null;
+    return {
+      user,
+      session: original.session,
+      accountId: selected.accountId,
+      authenticatedUserId: original.user.id
+    };
+  };
   return {
+    resolve,
     async require(request, reply) {
       const token = readSessionToken(request.headers.cookie, cookieName);
-      const principal = token ? await identity.resolveSession(token) : null;
+      let principal: SessionPrincipal | null;
+      try {
+        // Account lifecycle endpoints use the login identity, not a selected
+        // organization's authority. Pending membership cannot prevent listing
+        // one's own contexts or withdrawing an invitation.
+        const accountOperation = request.url.split('?')[0]!.startsWith('/api/v1/account/');
+        if (token && accounts) {
+          request.accountPrincipal = await accounts.resolve(token);
+          // No space is needed to manage an authenticated account. Account
+          // routes use this principal and independently resolve any target.
+          const path = request.url.split('?')[0]!;
+          if (
+            request.accountPrincipal &&
+            (accountOperation ||
+              path.startsWith('/api/v1/team-spaces') ||
+              path === '/api/v1/enterprise-codes/redeem')
+          )
+            return null;
+        }
+        principal = token
+          ? accountOperation
+            ? await identity.resolveSession(token)
+            : await resolve(token, requestedContext(request.headers, request.url))
+          : null;
+      } catch (error) {
+        if (!(error instanceof ParticipationError)) throw error;
+        await reply.code(error.code === 'context_selection_required' ? 409 : 403).send({
+          error: {
+            code: error.code,
+            message: 'Work context is not available.',
+            requestId: request.id
+          }
+        });
+        return null;
+      }
       if (!principal) {
         await reply.code(401).send({
           error: {
@@ -84,7 +177,15 @@ export function createSessionGuard(options: {
     },
     async verifyUpgrade(request) {
       const token = readSessionToken(request.headers.cookie, cookieName);
-      const principal = token ? await identity.resolveSession(token) : null;
+      let principal: SessionPrincipal | null;
+      try {
+        principal = token
+          ? await resolve(token, requestedContext(request.headers, request.url ?? '/'))
+          : null;
+      } catch (error) {
+        if (error instanceof ParticipationError) return { status: 403 };
+        throw error;
+      }
       if (!principal || !token) return { status: 401 };
       const origin = request.headers.origin;
       if (origin !== undefined) {
@@ -99,4 +200,23 @@ export function createSessionGuard(options: {
       return { principal, sessionToken: token };
     }
   };
+}
+
+function requestedContext(
+  headers: { [key: string]: string | string[] | undefined },
+  url: string
+): string | undefined {
+  const header = headers['x-keeco-context'];
+  const query = new URL(url, 'http://keeco.invalid').searchParams.getAll('workContextId');
+  if (
+    Array.isArray(header) ||
+    query.length > 1 ||
+    (header !== undefined && query[0] !== undefined && header !== query[0])
+  ) {
+    throw new ParticipationError('context_unavailable');
+  }
+  const selected = header ?? query[0];
+  if (selected !== undefined && (!selected.trim() || selected.length > 256))
+    throw new ParticipationError('context_unavailable');
+  return selected;
 }

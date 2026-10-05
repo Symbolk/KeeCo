@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { performance } from 'node:perf_hooks';
 import { z } from 'zod';
 import type {
@@ -135,7 +135,7 @@ export class WebSearchService {
     actor: WebSearchActor,
     action: string,
     payload: Record<string, unknown>,
-    id = randomUUID()
+    id = newEntityId()
   ): AuditEvent {
     return {
       id,
@@ -498,7 +498,7 @@ export class WebSearchService {
       const usage = this.options.usage;
       const rate = this.options.rate;
       if (!usage || !rate) throw new WebSearchError('unavailable');
-      const id = randomUUID();
+      const id = newEntityId();
       const observation: NetworkObservation = { requestCount: 0, bytes: 0, sentBytes: 0 };
       let truncated = false;
       let verifyPublication: (() => Promise<void>) | undefined;

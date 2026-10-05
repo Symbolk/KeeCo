@@ -8,14 +8,39 @@ export function versionedBase(baseUrl: string, fallback = '/v1'): string {
   return VERSION_SEGMENT.test(trimmed) ? trimmed : `${trimmed}${fallback}`;
 }
 
+/**
+ * `touch` re-arms the timeout: a streamed answer is limited by how long the
+ * provider stays silent, not by how long the answer is. Writing a whole file
+ * into tool arguments routinely takes longer than one timeout window.
+ */
 export function combineSignals(
   timeoutMs: number,
   caller?: AbortSignal
-): { signal: AbortSignal; timeout: AbortSignal } {
-  const timeout = AbortSignal.timeout(timeoutMs);
+): { signal: AbortSignal; timeout: AbortSignal; touch: () => void; clear: () => void } {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const clear = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  };
+  const arm = () => {
+    clear();
+    timer = setTimeout(() => {
+      const reason = new Error(`timed out after ${timeoutMs}ms`);
+      reason.name = 'TimeoutError';
+      controller.abort(reason);
+    }, timeoutMs);
+    timer.unref?.();
+  };
+  arm();
+  const timeout = controller.signal;
   return {
     timeout,
-    signal: caller ? AbortSignal.any([timeout, caller]) : timeout
+    signal: caller ? AbortSignal.any([timeout, caller]) : timeout,
+    touch: () => {
+      if (!timeout.aborted) arm();
+    },
+    clear
   };
 }
 
@@ -68,6 +93,35 @@ function classifyHttpStatus(status: number): ProviderHttpError {
   return new ProviderHttpError('provider_http_error', status, `model provider HTTP ${status}`);
 }
 
+async function classifyHttpFailure(response: Response): Promise<ProviderHttpError> {
+  // Inspect only bounded structured codes. Upstream messages can echo account
+  // IDs, credentials or prompts; never propagate them into public run history.
+  if (response.status === 400 || response.status === 403) {
+    try {
+      const parsed: unknown = JSON.parse((await readLimited(response, 8192)).toString('utf8'));
+      const error = parsed && typeof parsed === 'object' && 'error' in parsed ? parsed.error : null;
+      if (
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        error.code === 'InvalidSubscription'
+      ) {
+        return new ProviderHttpError(
+          'provider_subscription_invalid',
+          response.status,
+          `模型供应商拒绝调用：Coding Plan 订阅无效或已过期。请检查供应商订阅，或选择其他可用模型。（HTTP ${response.status}）`
+        );
+      }
+    } catch {
+      // Malformed, oversized, aborted and non-JSON error bodies retain the
+      // original HTTP failure, without exposing arbitrary upstream data.
+    }
+  } else {
+    await discardBody(response);
+  }
+  return classifyHttpStatus(response.status);
+}
+
 export interface ProviderJsonResult {
   kind: 'json';
   body: Record<string, unknown>;
@@ -76,17 +130,40 @@ export interface ProviderJsonResult {
 export interface ProviderStreamResult {
   kind: 'stream';
   response: Response;
+  /** Call on every received chunk; the timeout then measures silence. */
+  touch: () => void;
+  /** Call once the body is consumed or abandoned. */
+  done: () => void;
 }
 
-export async function postProvider(input: {
+interface ProviderPostInput {
   url: string;
   headers: Record<string, string>;
   body: unknown;
   timeoutMs: number;
   maxResponseBytes: number;
   request: AdapterGenerateRequest;
-}): Promise<ProviderJsonResult | ProviderStreamResult> {
-  const { signal, timeout } = combineSignals(input.timeoutMs, input.request.signal);
+}
+
+export async function postProvider(
+  input: ProviderPostInput
+): Promise<ProviderJsonResult | ProviderStreamResult> {
+  const deadline = combineSignals(input.timeoutMs, input.request.signal);
+  let streaming = false;
+  try {
+    const result = await send(input, deadline);
+    streaming = result.kind === 'stream';
+    return result;
+  } finally {
+    if (!streaming) deadline.clear();
+  }
+}
+
+async function send(
+  input: ProviderPostInput,
+  deadline: ReturnType<typeof combineSignals>
+): Promise<ProviderJsonResult | ProviderStreamResult> {
+  const { signal, timeout } = deadline;
   let response: Response;
   try {
     response = await fetch(input.url, {
@@ -112,8 +189,7 @@ export async function postProvider(input: {
     throw classifyHttpStatus(response.status || 302);
   }
   if (!response.ok) {
-    await discardBody(response);
-    throw classifyHttpStatus(response.status);
+    throw await classifyHttpFailure(response);
   }
   const stream = input.request.stream === true;
   const media = (response.headers.get('content-type') ?? '').toLowerCase();
@@ -127,7 +203,7 @@ export async function postProvider(input: {
         'model provider response exceeded size limit'
       );
     }
-    return { kind: 'stream', response };
+    return { kind: 'stream', response, touch: deadline.touch, done: deadline.clear };
   }
   try {
     const raw = await readLimited(response, input.maxResponseBytes);

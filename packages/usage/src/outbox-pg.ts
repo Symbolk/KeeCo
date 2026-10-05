@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { newEntityId } from '@keeco/ids';
 import type { UsageEventInput } from './types.js';
 import {
   deserializeOutboxEvent,
@@ -38,8 +39,8 @@ export class PgUsageOutboxStore implements UsageOutboxStore {
 
   async enqueue(event: UsageEventInput, now: string): Promise<void> {
     await this.pool.query(
-      'INSERT INTO usage_outbox (event, next_attempt_at, created_at) VALUES ($1, $2, $3)',
-      [JSON.stringify(serializeOutboxEvent(event)), now, now]
+      'INSERT INTO usage_outbox (id, event, next_attempt_at, created_at) VALUES ($1, $2, $3, $4)',
+      [newEntityId(), JSON.stringify(serializeOutboxEvent(event)), now, now]
     );
   }
 

@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
 import { AgentPlatformError } from './types.js';
 import type { AgentPlatformStore } from './store.js';
+import { validateAgentSpec } from './spec.js';
 import {
   newValidationEvidence,
   newValidationEvidenceId,
@@ -189,5 +191,114 @@ export class CandidateEvidenceService {
     candidateId: string
   ): Promise<ValidationEvidenceRecord[]> {
     return this.store.listEvidence(actor.tenantId, agentId.trim(), candidateId.trim());
+  }
+
+  /**
+   * Operator-attested validation recording behind the legacy
+   * `POST …/candidates/validations` surface (P19 batch 26; workflow-side
+   * counterpart: WorkflowLifecycleService.recordValidation). Without a body
+   * suite the platform really executes the structural canonical suite
+   * (`spec-canonical`: validateAgentSpec over the candidate's canonical
+   * spec). Operator-attested suites are recorded verbatim — the platform
+   * never fabricates suite executions. Evidence is content-addressed:
+   * identical evidence replays without a duplicate row. Returns the full
+   * evidence list for the candidate (legacy response shape).
+   */
+  async recordOperatorAttestation(
+    actor: CandidateEvidenceActor,
+    input: {
+      agentId: string;
+      candidateId: string;
+      suite?: string;
+      result?: EvidenceResult;
+      reasonCodes?: readonly string[];
+      findings?: readonly {
+        code: string;
+        path?: string;
+        expected?: string;
+        actual?: string;
+        message?: string;
+      }[];
+    }
+  ): Promise<ValidationEvidenceRecord[]> {
+    if (actor.userId.trim() === '')
+      throw new AgentPlatformError('agent_invalid', 'actor is required');
+    const candidate = await this.store.getCandidate(actor.tenantId, input.candidateId.trim());
+    if (!candidate || candidate.agentId !== input.agentId.trim())
+      throw new AgentPlatformError('agent_candidate_not_found', 'candidate not found');
+
+    let suite: string;
+    let result: EvidenceResult;
+    let reasonCodes: readonly string[];
+    let findings: readonly ValidationFinding[];
+    if (input.suite === undefined) {
+      suite = 'spec-canonical';
+      const issues = validateAgentSpec(candidate.canonicalSpec);
+      const errors = issues.filter((issue) => issue.severity === 'error');
+      result = errors.length === 0 ? 'passed' : 'failed';
+      reasonCodes = errors.map((issue) => issue.code);
+      findings = errors.map((issue) => ({
+        code: issue.code,
+        path: issue.path,
+        nodeId: '',
+        port: '',
+        expressionPath: '',
+        expected: 'valid',
+        actual: 'invalid',
+        message: issue.message
+      }));
+    } else {
+      suite = input.suite.trim();
+      if (suite === '' || suite.length > 128)
+        throw new AgentPlatformError('agent_invalid', 'suite is required (≤128 chars)');
+      if (
+        input.result === undefined ||
+        !['passed', 'failed', 'inconclusive'].includes(input.result)
+      )
+        throw new AgentPlatformError('agent_invalid', 'result must be passed/failed/inconclusive');
+      result = input.result;
+      reasonCodes = [...new Set(input.reasonCodes ?? [])].sort();
+      findings = (input.findings ?? []).map((finding) => ({
+        code: finding.code,
+        path: finding.path ?? '',
+        nodeId: '',
+        port: '',
+        expressionPath: '',
+        expected: finding.expected ?? '',
+        actual: finding.actual ?? '',
+        message: finding.message ?? ''
+      }));
+    }
+
+    const sha256 = (body: string): string =>
+      `sha256:${createHash('sha256').update(body, 'utf8').digest('hex')}`;
+    const environmentFingerprint = sha256(`operator-attestation-env:${actor.tenantId}`);
+    const payloadDigest = sha256(JSON.stringify({ suite, result, reasonCodes, findings }));
+    const evidence = newValidationEvidence({
+      id: this.newId(),
+      candidate: {
+        tenantId: candidate.tenantId,
+        agentId: candidate.agentId,
+        id: candidate.id,
+        candidateDigest: candidate.candidateDigest
+      },
+      suite,
+      executor: actor.userId.trim(),
+      environmentFingerprint,
+      policyRevision: 'operator-attestation',
+      result,
+      payloadDigest,
+      findings,
+      expiresAt: null,
+      actor: actor.userId,
+      now: this.now()
+    });
+    const { evidence: stored } = await this.store.createOrGetEvidence(evidence);
+    if (!sameEvidenceBinding(stored, evidence))
+      throw new AgentPlatformError(
+        'evidence_binding_conflict',
+        'Evidence digest is already bound to different evidence.'
+      );
+    return this.store.listEvidence(actor.tenantId, candidate.agentId, candidate.id);
   }
 }

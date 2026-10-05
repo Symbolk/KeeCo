@@ -3,8 +3,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   downloadAgentAttachment,
   getAgentAttachment,
+  getAgentAttachmentTextWindow,
   retryAgentAttachmentParsing
 } from '../api/agentAttachments';
+import { ApiError } from '../api/errors';
 import { MessageFileCard } from './MessageFileCard';
 import { attachmentDisplayName, documentFormatOf } from './attachmentPresentation';
 import {
@@ -25,12 +27,20 @@ vi.mock('../api/office', async (importOriginal) => {
 
 vi.mock('../api/agentAttachments', () => ({
   getAgentAttachment: vi.fn(),
+  getAgentAttachmentTextWindow: vi.fn(),
   downloadAgentAttachment: vi.fn(),
   retryAgentAttachmentParsing: vi.fn()
 }));
-afterEach(cleanup);
+// One pending-refresh test drives the poll with fake timers; they MUST be
+// back on real time before later tests, or every polling wait (findBy*,
+// waitFor) hangs forever.
+afterEach(() => {
+  vi.useRealTimers();
+  cleanup();
+});
 beforeEach(() => {
   vi.clearAllMocks();
+  sessionStorage.clear();
   vi.mocked(getAgentAttachment).mockResolvedValue({
     id: 'file',
     name: 'office-aabbcc.pptx',
@@ -54,7 +64,10 @@ it('shows a previewable file card with direct download and more actions', async 
   const card = screen.getByRole('button', { name: '打开 班组管理.pptx' });
   expect(card.tagName).toBe('BUTTON');
   expect(card.getAttribute('type')).toBe('button');
-  expect(within(file).getAllByRole('button')).toHaveLength(3);
+  // A ready parse also offers the pinned full-text reader alongside the
+  // download and the more-actions menu.
+  expect(within(file).getAllByRole('button')).toHaveLength(4);
+  expect(within(file).getByRole('button', { name: '读取全文 班组管理.pptx' })).toBeTruthy();
   expect(within(file).getByRole('button', { name: '下载 班组管理.pptx' })).toBeTruthy();
   expect(within(file).getByRole('button', { name: '更多文件操作 班组管理.pptx' })).toBeTruthy();
   expect(screen.queryByText('查看')).toBeNull();
@@ -353,6 +366,142 @@ it('refreshes a pending attachment after background parsing completes', async ()
   });
   expect(getAgentAttachment).toHaveBeenCalledTimes(2);
   expect(screen.queryByText('PDF · 10 B · 待解析')).toBeNull();
+});
+
+// ---- Full-text reader (G5: same content digest + same parse version) --------------------
+
+const READER_PIN_KEY = 'keeco.attachment.reader.file';
+
+function readerWindow(overrides: {
+  offset: number;
+  nextOffset: number;
+  content: string;
+  contentDigest?: string;
+  parseDigest?: string;
+  extractedCharacters?: number;
+  sourceTruncated?: boolean;
+}) {
+  return {
+    id: 'file',
+    contentDigest: overrides.contentDigest ?? 'sha256:c1',
+    parseDigest: overrides.parseDigest ?? 'sha256:p1',
+    parseStatus: 'ready' as const,
+    extractedCharacters: overrides.extractedCharacters ?? 25_000,
+    storedCharacters: overrides.extractedCharacters ?? 25_000,
+    sourceTruncated: overrides.sourceTruncated ?? false,
+    offset: overrides.offset,
+    nextOffset: overrides.nextOffset,
+    content: overrides.content
+  };
+}
+
+it('reads the full text in pinned windows and persists the position for resume', async () => {
+  vi.mocked(getAgentAttachmentTextWindow)
+    .mockResolvedValueOnce(readerWindow({ offset: 0, nextOffset: 20_000, content: 'A'.repeat(20_000) }))
+    .mockResolvedValueOnce(
+      readerWindow({ offset: 20_000, nextOffset: 0, content: 'B'.repeat(5_000) })
+    );
+  render(<MessageFileCard attachmentId="file" fallbackName="deck.pptx" />);
+  fireEvent.click(await screen.findByRole('button', { name: '读取全文 班组管理.pptx' }));
+  expect(await screen.findByRole('region', { name: '全文：班组管理.pptx' })).toBeTruthy();
+  // First read is unpinned: empty digests, position 0.
+  expect(getAgentAttachmentTextWindow).toHaveBeenCalledWith('file', '', '', 0);
+  expect(await screen.findByText('已读 20000 / 共 25000 字符')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '继续读取' }));
+  await waitFor(() =>
+    expect(getAgentAttachmentTextWindow).toHaveBeenLastCalledWith(
+      'file',
+      'sha256:c1',
+      'sha256:p1',
+      20_000
+    )
+  );
+  // The end is signalled by nextOffset 0 — no further page offered.
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: '继续读取' })).toBeNull()
+  );
+  expect(screen.getByText('已读 25000 / 共 25000 字符')).toBeTruthy();
+  // The pin carries the last window's position plus its digests: a refresh
+  // resumes the SAME content and parse version from the SAME position.
+  expect(sessionStorage.getItem(READER_PIN_KEY)).toBe(
+    JSON.stringify({ offset: 20_000, contentDigest: 'sha256:c1', parseDigest: 'sha256:p1' })
+  );
+});
+
+it('resumes a reopened reader from the stored pin, not from offset 0', async () => {
+  sessionStorage.setItem(
+    READER_PIN_KEY,
+    JSON.stringify({ offset: 20_000, contentDigest: 'sha256:c1', parseDigest: 'sha256:p1' })
+  );
+  vi.mocked(getAgentAttachmentTextWindow).mockResolvedValue(
+    readerWindow({ offset: 20_000, nextOffset: 0, content: 'tail' })
+  );
+  render(<MessageFileCard attachmentId="file" fallbackName="deck.pptx" />);
+  fireEvent.click(await screen.findByRole('button', { name: '读取全文 班组管理.pptx' }));
+  expect(await screen.findByText('tail')).toBeTruthy();
+  expect(getAgentAttachmentTextWindow).toHaveBeenCalledWith('file', 'sha256:c1', 'sha256:p1', 20_000);
+});
+
+it.each([
+  ['attachment_content_changed', '文件内容已更新'],
+  ['attachment_parse_changed', '文件解析版本已更新']
+])('reports an honest %s conflict and re-reads on demand', async (code, message) => {
+  sessionStorage.setItem(
+    READER_PIN_KEY,
+    JSON.stringify({ offset: 20_000, contentDigest: 'sha256:c1', parseDigest: 'sha256:p1' })
+  );
+  vi.mocked(getAgentAttachmentTextWindow)
+    .mockRejectedValueOnce(new ApiError(409, '版本已变更', { error: { code, message: 'x' } }))
+    .mockResolvedValueOnce(
+      readerWindow({
+        offset: 0,
+        nextOffset: 0,
+        content: 'fresh',
+        contentDigest: 'sha256:c2',
+        parseDigest: 'sha256:p2',
+        extractedCharacters: 5
+      })
+    );
+  render(<MessageFileCard attachmentId="file" fallbackName="deck.pptx" />);
+  fireEvent.click(await screen.findByRole('button', { name: '读取全文 班组管理.pptx' }));
+  expect(await screen.findByText(new RegExp(message))).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '按当前版本重新读取' }));
+  expect(await screen.findByText('fresh')).toBeTruthy();
+  // The re-pin drops the stored version and starts unpinned from 0.
+  expect(getAgentAttachmentTextWindow).toHaveBeenLastCalledWith('file', '', '', 0);
+  expect(JSON.parse(sessionStorage.getItem(READER_PIN_KEY) ?? '{}')).toEqual({
+    offset: 0,
+    contentDigest: 'sha256:c2',
+    parseDigest: 'sha256:p2'
+  });
+});
+
+it('surfaces a failed read honestly and retries the same window', async () => {
+  vi.mocked(getAgentAttachmentTextWindow)
+    .mockRejectedValueOnce(new ApiError(500, 'boom'))
+    .mockResolvedValueOnce(readerWindow({ offset: 0, nextOffset: 0, content: 'recovered' }));
+  render(<MessageFileCard attachmentId="file" fallbackName="deck.pptx" />);
+  fireEvent.click(await screen.findByRole('button', { name: '读取全文 班组管理.pptx' }));
+  expect(await screen.findByText('全文读取失败，请重试。')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  expect(await screen.findByText('recovered')).toBeTruthy();
+});
+
+it('keeps the full-text reader off attachments without a ready parse', async () => {
+  vi.mocked(getAgentAttachment).mockResolvedValueOnce({
+    id: 'file',
+    name: 'scan.pdf',
+    mediaType: 'application/pdf',
+    sizeBytes: 10,
+    contentDigest: 'sha256:a',
+    extractedCharacters: 0,
+    truncated: false,
+    status: 'pending',
+    createdAt: ''
+  });
+  render(<MessageFileCard attachmentId="file" fallbackName="scan.pdf" />);
+  expect(await screen.findByText('PDF · 10 B · 待解析')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '读取全文 scan.pdf' })).toBeNull();
 });
 
 it('does not expose opaque legacy IDs as filenames or invent unavailable metadata', () => {

@@ -1,4 +1,4 @@
-import { App, Button, Card, Form, Input, Modal } from 'antd';
+import { Alert, App, Button, Card, Form, Input, Modal } from 'antd';
 import { BadgeCheck, Download, GitBranch, Plus, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { formatFullDateTime } from '@tlaic/shared/domain';
@@ -20,6 +20,7 @@ export default function SkillsPage() {
   const { message } = App.useApp();
   const [createForm] = Form.useForm<CreateSkillForm>();
   const [createOpen, setCreateOpen] = useState(false);
+  const [createError, setCreateError] = useState('');
   const [importOpen, setImportOpen] = useState(false);
   const [drawerSkill, setDrawerSkill] = useState<TenantSkillView | null>(null);
   const skillsQuery = useTenantSkills();
@@ -39,6 +40,7 @@ export default function SkillsPage() {
   );
 
   async function submitCreateSkill() {
+    setCreateError('');
     let values: CreateSkillForm;
     try {
       values = await createForm.validateFields();
@@ -56,7 +58,7 @@ export default function SkillsPage() {
       createForm.resetFields();
       setDrawerSkill(skill);
     } catch (error) {
-      void message.error(
+      setCreateError(
         error instanceof Error && error.message ? error.message : '创建失败，请稍后重试'
       );
     }
@@ -164,6 +166,7 @@ export default function SkillsPage() {
         }}
       >
         <Form form={createForm} layout="vertical" disabled={createSkill.isPending}>
+          {createError ? <Alert type="error" title={createError} showIcon /> : null}
           <Form.Item
             name="name"
             label="名称"

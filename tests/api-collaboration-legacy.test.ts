@@ -1,24 +1,19 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import Fastify, { type FastifyInstance } from 'fastify';
 import { configSchema } from '@keeco/config';
-import {
-  EchoModelAdapter,
-  InMemoryRunStore,
-  AgentRunService,
-  LocalTrustedTarget,
-  builtinTestCapabilities
-} from '@keeco/agent-runtime';
-import { CollaborationService, InMemoryCollaborationStore } from '@keeco/collaboration';
+import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
 import { buildApp } from '../apps/api/src/app.js';
-import { registerCollaborationLegacyRoutes } from '../apps/api/src/collaboration-legacy.js';
-import { createPlatformRuntime, type PlatformRuntime } from '../apps/api/src/runtime.js';
-import type { SessionGuard, SessionPrincipal } from '../apps/api/src/session-auth.js';
 
 /**
- * Legacy /api/self/v1 collaboration REST read models (P06). Assertions mirror
- * the old client's view types (src/client/shared/api/types.ts) and the
- * runFromValue() mandatory-field rules (collaborationRuntime.ts) — a response
- * the old parser would drop is a compatibility bug here.
+ * Legacy /api/self/v1 collaboration read models, US11 slice (a) no-database
+ * profile: the surface resolves through the session-backed compat layer, and
+ * without a database there is no compat — so every route degrades honestly
+ * with the bounded 503 (never a fabricated translation, never an in-memory
+ * collaboration aggregate). With identity active the session gate still runs
+ * FIRST: anonymous stays 401, and an authenticated session gets the honest
+ * 503. The view-shape fidelity lives in the PG suite
+ * (api-collaboration-legacy.pg.test.ts) where the compat can be composed.
+ *
+ * WRITTEN, NOT RUN — executed in the unified verification phase (US14).
  */
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -26,323 +21,91 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-async function app(): Promise<FastifyInstance> {
-  const built = await buildApp(configSchema.parse({ logging: { level: 'silent' } }));
-  cleanup.push(() => built.app.close());
-  return built.app;
-}
+const SURFACE_PATHS = [
+  '/api/self/v1/collaborations',
+  '/api/self/v1/collaborators',
+  '/api/self/v1/collaboration-threads',
+  '/api/self/v1/collaboration-messages',
+  '/api/self/v1/collaboration-events',
+  '/api/self/v1/collaboration-runs',
+  '/api/self/v1/collaboration-state',
+  '/api/self/v1/collaboration-run'
+];
 
-async function seedCollaboration(server: FastifyInstance, title: string): Promise<string> {
-  const created = await server.inject({
-    method: 'POST',
-    url: '/api/v1/collaborations',
-    payload: { kind: 'group', purpose: 'general', title, ownerId: 'user-1' }
-  });
-  expect(created.statusCode).toBe(201);
-  return (created.json() as { collaboration: { collaborationId: string } }).collaboration
-    .collaborationId;
-}
+const WRITE_PATHS = [
+  { method: 'POST' as const, url: '/api/self/v1/collaborations/rename' },
+  { method: 'POST' as const, url: '/api/self/v1/collaborators' },
+  { method: 'POST' as const, url: '/api/self/v1/collaborators/join' },
+  { method: 'POST' as const, url: '/api/self/v1/collaborators/remove' }
+];
 
-async function seedRun(server: FastifyInstance, collaborationId: string): Promise<string> {
-  const submitted = await server.inject({
-    method: 'POST',
-    url: `/api/v1/collaborations/${collaborationId}/runs`,
-    payload: { requestKey: `legacy-${collaborationId}-1`, prompt: 'summarize the backlog' }
-  });
-  expect(submitted.statusCode).toBe(202);
-  return (submitted.json() as { run: { runId: string } }).run.runId;
-}
-
-describe('legacy collaboration REST read models', () => {
-  it('serves collaboration list and detail in the legacy view shape', async () => {
-    const server = await app();
-    const collaborationId = await seedCollaboration(server, 'legacy reads');
-
-    const list = await server.inject({ url: '/api/self/v1/collaborations?limit=10' });
-    expect(list.statusCode).toBe(200);
-    const { data } = list.json() as { data: Record<string, unknown>[] };
-    expect(data).toHaveLength(1);
-    expect(data[0]).toMatchObject({
-      collaborationId,
-      kind: 'group',
-      name: 'legacy reads',
-      status: 'active',
-      purpose: 'general',
-      createdBy: { type: 'human', id: 'user-1' },
-      version: 1
-    });
-    expect(data[0]?.['createdAt']).toEqual(expect.any(String));
-
-    const detail = await server.inject({
-      url: `/api/self/v1/collaboration?collaborationId=${collaborationId}`
-    });
-    expect(detail.statusCode).toBe(200);
-    expect(detail.json()).toMatchObject({ collaborationId, name: 'legacy reads' });
-
-    const missing = await server.inject({
-      url: '/api/self/v1/collaboration?collaborationId=colb_nope000'
-    });
-    expect(missing.statusCode).toBe(404);
-    expect(missing.json().error.code).toBe('collaboration_not_found');
+describe('legacy collaboration REST (no database): honest bounded degradation', () => {
+  it('serves the bounded 503 on every read path — never a fabricated view', async () => {
+    const built = await buildApp(configSchema.parse({ logging: { level: 'silent' } }));
+    cleanup.push(() => built.app.close());
+    for (const path of SURFACE_PATHS) {
+      const response = await built.app.inject({
+        url: path,
+        ...(path === '/api/self/v1/collaborations' ? {} : { query: { collaborationId: 'x' } })
+      });
+      // Paths that require collaborationId still reach the handler because
+      // the compat check precedes request-shape validation (surface first).
+      expect(response.statusCode, path).toBe(503);
+      expect(response.json().error.code, path).toBe('collaboration_surface_unavailable');
+    }
   });
 
-  it('serves collaborators and the synthesized main thread', async () => {
-    const server = await app();
-    const collaborationId = await seedCollaboration(server, 'people');
-
-    const collaborators = await server.inject({
-      url: `/api/self/v1/collaborators?collaborationId=${collaborationId}`
-    });
-    expect(collaborators.statusCode).toBe(200);
-    const { data: people } = collaborators.json() as { data: Record<string, unknown>[] };
-    expect(people).toHaveLength(1);
-    expect(people[0]).toMatchObject({
-      collaborationId,
-      principal: { type: 'human', id: 'user-1' },
-      role: 'owner',
-      scope: 'collaboration',
-      status: 'active',
-      addedBy: { type: 'human', id: 'user-1' }
-    });
-
-    const threads = await server.inject({
-      url: `/api/self/v1/collaboration-threads?collaborationId=${collaborationId}`
-    });
-    expect(threads.statusCode).toBe(200);
-    const { data: threadList } = threads.json() as { data: Record<string, unknown>[] };
-    expect(threadList).toEqual([
-      expect.objectContaining({
-        threadId: ':main',
-        collaborationId,
-        type: 'main',
-        title: 'people',
-        status: 'active'
-      })
-    ]);
+  it('refuses the membership writes with the same bounded 503', async () => {
+    const built = await buildApp(configSchema.parse({ logging: { level: 'silent' } }));
+    cleanup.push(() => built.app.close());
+    for (const write of WRITE_PATHS) {
+      const response = await built.app.inject({
+        method: write.method,
+        url: write.url,
+        payload: { collaborationId: 'x' }
+      });
+      expect(response.statusCode, write.url).toBe(503);
+      expect(response.json().error.code, write.url).toBe('collaboration_surface_unavailable');
+    }
   });
 
-  it('serves message and event history with legacy cursors', async () => {
-    const server = await app();
-    const collaborationId = await seedCollaboration(server, 'history');
-    await server.inject({
-      method: 'POST',
-      url: `/api/v1/collaborations/${collaborationId}/messages`,
-      payload: { type: 'text', authorType: 'human', authorId: 'user-1', content: 'first note' }
+  it('keeps the session gate first once identity is active', async () => {
+    const identity = new IdentityService({
+      store: new InMemoryIdentityStore(),
+      tenantId: 'local',
+      sessionTtlMs: 8 * 3_600_000,
+      rememberMeTtlMs: 30 * 86_400_000,
+      throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
     });
+    await identity.createUser({
+      email: 'legacy@example.com',
+      displayName: 'Legacy User',
+      password: 'legacy-password-1'
+    });
+    const built = await buildApp(configSchema.parse({ logging: { level: 'silent' } }), {
+      identity
+    });
+    cleanup.push(() => built.app.close());
 
-    const messages = await server.inject({
-      url: `/api/self/v1/collaboration-messages?collaborationId=${collaborationId}&threadId=:main&afterSequence=0`
-    });
-    expect(messages.statusCode).toBe(200);
-    const { data: notes } = messages.json() as { data: Record<string, unknown>[] };
-    expect(notes).toHaveLength(1);
-    expect(notes[0]).toMatchObject({
-      collaborationId,
-      threadId: ':main',
-      sequence: 1,
-      author: { type: 'human', id: 'user-1' },
-      type: 'text',
-      content: 'first note',
-      replyToMessageId: ''
-    });
-
-    const events = await server.inject({
-      url: `/api/self/v1/collaboration-events?collaborationId=${collaborationId}&afterSequence=0`
-    });
-    expect(events.statusCode).toBe(200);
-    const { data: rows } = events.json() as { data: Record<string, unknown>[] } as {
-      data: Record<string, unknown>[];
-    };
-    expect(rows.length).toBeGreaterThanOrEqual(3);
-    expect(rows[0]).toMatchObject({
-      eventId: `${collaborationId}:1`,
-      collaborationId,
-      sequence: 1,
-      type: 'collaboration.created',
-      actor: { type: 'service', id: 'keeco' }
-    });
-    // Cursor paging: everything after sequence 2 starts at 3.
-    const tail = await server.inject({
-      url: `/api/self/v1/collaboration-events?collaborationId=${collaborationId}&afterSequence=2`
-    });
-    const tailRows = (tail.json() as { data: { sequence: number }[] }).data;
-    expect(tailRows[0]?.sequence).toBe(3);
-  });
-
-  it('serves run summaries, state history and a run detail the legacy parser accepts', async () => {
-    const server = await app();
-    const collaborationId = await seedCollaboration(server, 'runs');
-    const runId = await seedRun(server, collaborationId);
-
-    const summaries = await server.inject({ url: '/api/self/v1/collaboration-runs?limit=10' });
-    expect(summaries.statusCode).toBe(200);
-    const { data: rows } = summaries.json() as { data: Record<string, unknown>[] };
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
-      collaborationId,
-      mainThreadId: ':main',
-      purpose: 'general',
-      title: 'runs',
-      latestRunId: runId,
-      triggerKind: 'interactive',
-      executionMode: 'interactive'
-    });
-
-    const state = await server.inject({
-      url: `/api/self/v1/collaboration-state?collaborationId=${collaborationId}`
-    });
-    expect(state.statusCode).toBe(200);
-    const view = state.json() as Record<string, unknown>;
-    expect(view).toMatchObject({
-      collaborationId,
-      title: 'runs',
-      mainThreadId: ':main',
-      purpose: 'general',
-      hasMoreRuns: false
-    });
-    const runs = view['runs'] as Record<string, unknown>[];
-    expect(runs).toHaveLength(1);
-    expect(runs[0]).toMatchObject({ runId, message: 'summarize the backlog' });
-    expect(view['nextRunCursor']).toMatchObject({ runId });
-
-    const detail = await server.inject({
-      url: `/api/self/v1/collaboration-run?collaborationId=${collaborationId}&runId=${runId}`
-    });
-    expect(detail.statusCode).toBe(200);
-    const run = detail.json() as Record<string, unknown>;
-    // runFromValue() mandatory fields, one by one.
-    expect(run['collaborationId']).toBe(collaborationId);
-    expect(run['runId']).toBe(runId);
-    expect([
-      'received',
-      'planning',
-      'queued',
-      'running',
-      'waiting_input',
-      'paused',
-      'interrupted',
-      'cancelling',
-      'succeeded',
-      'partial',
-      'failed',
-      'cancelled'
-    ]).toContain(run['status']);
-    expect(['adaptive', 'focused', 'parallel']).toContain(run['collaborationMode']);
-    const presentation = run['presentation'] as Record<string, unknown>;
-    expect(['active', 'waiting', 'terminal']).toContain(presentation['lifecycle']);
-    expect(presentation['stage']).toEqual(expect.any(Number));
-    expect(Array.isArray(presentation['allowedActions'])).toBe(true);
-    expect(run['goal']).toEqual(expect.any(Object));
-    expect(Array.isArray(run['steps'])).toBe(true);
-    expect(run['usage']).toEqual(expect.any(Object));
-    expect(run['createdAt']).toEqual(expect.any(String));
-    expect(run['updatedAt']).toEqual(expect.any(String));
-
-    const wrongCollab = await server.inject({
-      url: `/api/self/v1/collaboration-run?collaborationId=colb_other00&runId=${runId}`
-    });
-    expect(wrongCollab.statusCode).toBe(404);
-  });
-});
-
-describe('legacy read models with an active session guard', () => {
-  const SCOPE = { tenantId: 'tenant-a', workspaceId: 'ws-1' };
-
-  /** Resolves the session user from a test header, like the cookie guard does. */
-  function headerGuard(): SessionGuard {
-    return {
-      require: async (request, reply) => {
-        const userId = request.headers['x-test-user'];
-        if (typeof userId !== 'string' || !userId) {
-          // Mirror the real guard: the 401 envelope is sent here, not by routes.
-          await reply.code(401).send({
-            error: {
-              code: 'invalid_credentials',
-              message: 'Authentication required',
-              requestId: request.id
-            }
-          });
-          return null;
-        }
-        return { user: { id: userId, tenantId: SCOPE.tenantId } } as unknown as SessionPrincipal;
-      },
-      verifyUpgrade: async () => ({ status: 401 })
-    };
-  }
-
-  async function guardedApp(): Promise<{
-    server: FastifyInstance;
-    collab: CollaborationService;
-    runtime: PlatformRuntime;
-  }> {
-    const runtime = await createPlatformRuntime(64);
-    let idSeq = 0;
-    const makeId = (prefix: string) => `${prefix}_lg${(idSeq++).toString(36).padStart(6, '0')}`;
-    const runStore = new InMemoryRunStore();
-    const runs = new AgentRunService({
-      store: runStore,
-      targets: [new LocalTrustedTarget(new EchoModelAdapter(), builtinTestCapabilities())],
-      authority: 'legacy-test',
-      scope: SCOPE,
-      workerId: 'w1',
-      makeId
-    });
-    const collab = new CollaborationService({
-      store: new InMemoryCollaborationStore(),
-      runs,
-      runLedger: runStore,
-      scope: SCOPE,
-      makeId
-    });
-    const server = Fastify({ logger: false });
-    registerCollaborationLegacyRoutes(server, {
-      service: collab,
-      monitor: runtime.monitor,
-      guard: headerGuard()
-    });
-    cleanup.push(async () => {
-      await server.close();
-      await runtime.close();
-    });
-    return { server, collab, runtime };
-  }
-
-  it('rejects anonymous calls and non-members, serves members', async () => {
-    const { server, collab } = await guardedApp();
-    const created = await collab.createCollaboration({
-      kind: 'group',
-      purpose: 'general',
-      title: 'gated',
-      ownerId: 'user-1'
-    });
-
-    const anonymous = await server.inject({ url: '/api/self/v1/collaborations' });
+    // Anonymous: the guard's 401 precedes the surface refusal.
+    const anonymous = await built.app.inject({ url: '/api/self/v1/collaborations' });
     expect(anonymous.statusCode).toBe(401);
 
-    const member = await server.inject({
-      url: `/api/self/v1/collaboration?collaborationId=${created.id}`,
-      headers: { 'x-test-user': 'user-1' }
+    // Authenticated but no database: the honest 503 (the request passed the
+    // gate and reached the handler — the compat itself is what is missing).
+    const login = await built.app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { email: 'legacy@example.com', password: 'legacy-password-1' }
     });
-    expect(member.statusCode).toBe(200);
-    expect(member.json()).toMatchObject({ collaborationId: created.id, name: 'gated' });
-
-    const outsider = await server.inject({
-      url: `/api/self/v1/collaboration?collaborationId=${created.id}`,
-      headers: { 'x-test-user': 'user-2' }
-    });
-    expect(outsider.statusCode).toBe(403);
-    expect(outsider.json().error.code).toBe('forbidden');
-
-    // List endpoints are filtered to the caller's memberships.
-    const memberList = await server.inject({
+    expect(login.statusCode).toBe(200);
+    const header = login.headers['set-cookie'];
+    const cookie = (Array.isArray(header) ? header[0]! : (header as string)).split(';')[0]!;
+    const authenticated = await built.app.inject({
       url: '/api/self/v1/collaborations',
-      headers: { 'x-test-user': 'user-1' }
+      headers: { cookie }
     });
-    expect((memberList.json() as { data: unknown[] }).data).toHaveLength(1);
-    const outsiderList = await server.inject({
-      url: '/api/self/v1/collaborations',
-      headers: { 'x-test-user': 'user-2' }
-    });
-    expect((outsiderList.json() as { data: unknown[] }).data).toHaveLength(0);
+    expect(authenticated.statusCode).toBe(503);
+    expect(authenticated.json().error.code).toBe('collaboration_surface_unavailable');
   });
 });

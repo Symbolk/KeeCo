@@ -5,9 +5,11 @@ import {
   canonicalizeWorkflowSpec,
   WORKFLOW_API_VERSION,
   WORKFLOW_KIND,
+  type LegacyWorkflowSpec,
   type WorkflowSpec
 } from './workflow-spec.js';
 import { DEPENDENCY_KINDS } from './spec.js';
+import { isGraphWorkflowSpec } from './graph-definition/index.js';
 
 /**
  * External workflow import domain (P12c batch 5b). Ported from the legacy Go
@@ -324,7 +326,9 @@ export function validateExternalWorkflowScaffold(scaffold: ExternalWorkflowScaff
 // the platform spec model; see the registered simplifications above).
 // ---------------------------------------------------------------------------
 
-export function projectScaffoldToWorkflowSpec(scaffold: ExternalWorkflowScaffold): WorkflowSpec {
+export function projectScaffoldToWorkflowSpec(
+  scaffold: ExternalWorkflowScaffold
+): LegacyWorkflowSpec {
   return {
     apiVersion: WORKFLOW_API_VERSION,
     kind: WORKFLOW_KIND,
@@ -479,6 +483,7 @@ export function validateExternalWorkflowDerivedSpec(
   const fail = (): never => {
     throw invalid('external workflow native mapping');
   };
+  if (isGraphWorkflowSpec(spec)) return fail();
   validateExternalWorkflowScaffold(scaffold);
   const projection = projectScaffoldToWorkflowSpec(scaffold);
   if (deepEqual(spec, projection)) return;

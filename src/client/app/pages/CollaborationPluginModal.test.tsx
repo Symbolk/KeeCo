@@ -109,6 +109,40 @@ function pluginData(): CollaborationRuntimePluginsView {
 }
 
 describe('CollaborationPluginModal', () => {
+  it('shows the current Cordis assembly inside a plain session with no Agent branch', () => {
+    hookState.data = {
+      collaborationId: 'collaboration-public',
+      runId: 'run-public',
+      preparing: false,
+      selectedPluginIds: [],
+      groups: [],
+      currentPlugins: [
+        {
+          id: 'cordis:bundled:memory',
+          cordisIdentity: 'cordis:bundled:memory',
+          contract: 'cordis.service',
+          category: 'runtime',
+          name: 'KeeCoMem',
+          summary: 'Cordis 记忆插件',
+          providerName: 'KeeCo',
+          availability: 'ready',
+          configurationRequired: false,
+          configurationStatus: 'not_required',
+          selectable: false,
+          removable: false,
+          abilities: [],
+          surfaces: []
+        }
+      ]
+    };
+    render(<CollaborationPluginModal open run={run} onClose={vi.fn()} />);
+    expect(screen.getByRole('region', { name: '当前 Cordis 插件' })).toBeTruthy();
+    expect(screen.getByText('KeeCoMem')).toBeTruthy();
+    expect(screen.queryByText('暂无可调整的插件')).toBeNull();
+    expect(screen.queryByRole('button', { name: '添加' })).toBeNull();
+    expect(hookState.revise).not.toHaveBeenCalled();
+  });
+
   it('keeps a completed run catalog readable without offering changes or replacing its metadata', () => {
     hookState.data = pluginData();
     // A later catalog listing must not rewrite the completed run's capability record.
@@ -137,7 +171,7 @@ describe('CollaborationPluginModal', () => {
     expect(screen.queryByText('等待安全节点')).toBeNull();
     expect(screen.queryByRole('button', { name: '移除' })).toBeNull();
     expect(screen.queryByRole('button', { name: '添加' })).toBeNull();
-    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.queryByRole('combobox', { name: '替换基础检索' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '查看插件 基础检索' }));
     expect(screen.getByRole('region', { name: '基础检索 · 插件详情' })).toBeTruthy();
     expect(screen.getByText('本轮装载的能力')).toBeTruthy();
@@ -187,6 +221,73 @@ describe('CollaborationPluginModal', () => {
     expect(JSON.stringify(hookState.revise.mock.calls)).not.toContain('agent-execution');
   });
 
+  it('filters visible cards without changing replacement candidates or the selected run', async () => {
+    hookState.data = pluginData();
+    hookState.revise.mockResolvedValue({});
+    const count = vi.fn();
+    render(
+      <CollaborationPluginModal open run={run} onPluginCountChange={count} onClose={vi.fn()} />
+    );
+
+    const range = screen.getByRole('listbox', { name: '本轮插件范围' });
+    fireEvent.click(within(range).getByRole('option', { name: '已装载' }));
+    expect(screen.getByText('基础检索')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '查看插件 深度检索' })).toBeNull();
+    expect(
+      within(screen.getByLabelText('替换基础检索')).getByRole('option', { name: '深度检索' })
+    ).toBeTruthy();
+
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索本轮插件' }), {
+      target: { value: '查找公开' }
+    });
+    expect(screen.getByText('基础检索')).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索本轮插件' }), {
+      target: { value: '不匹配' }
+    });
+    expect(screen.queryByRole('button', { name: '查看插件 基础检索' })).toBeNull();
+    expect(screen.getByText('暂无匹配插件')).toBeTruthy();
+
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索本轮插件' }), {
+      target: { value: '' }
+    });
+    fireEvent.click(within(range).getByRole('option', { name: '可添加' }));
+    expect(screen.queryByRole('button', { name: '查看插件 基础检索' })).toBeNull();
+    expect(screen.getByRole('button', { name: '查看插件 深度检索' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '网格' }));
+    expect(
+      screen
+        .getByRole('button', { name: '查看插件 深度检索' })
+        .closest('[data-layout]')
+        ?.getAttribute('data-layout')
+    ).toBe('grid');
+    await waitFor(() => expect(count).toHaveBeenCalledWith(1));
+    expect(hookState.revise).not.toHaveBeenCalled();
+  });
+
+  it('shows the recorded selection when an active run becomes terminal', () => {
+    hookState.data = pluginData();
+    const { rerender } = render(<CollaborationPluginModal open run={run} onClose={vi.fn()} />);
+    fireEvent.click(
+      within(screen.getByRole('listbox', { name: '本轮插件范围' })).getByRole('option', {
+        name: '可添加'
+      })
+    );
+    expect(screen.queryByRole('button', { name: '查看插件 基础检索' })).toBeNull();
+
+    rerender(
+      <CollaborationPluginModal
+        open
+        run={{
+          ...run,
+          presentation: { lifecycle: 'terminal' } as CollaborationRunView['presentation']
+        }}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('button', { name: '查看插件 基础检索' })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: '可添加' })).toBeNull();
+  });
+
   it('offers direct add and remove actions while the step is revisable', async () => {
     hookState.data = pluginData();
     hookState.revise.mockResolvedValue({});
@@ -210,6 +311,42 @@ describe('CollaborationPluginModal', () => {
           detachPluginIds: []
         })
       )
+    );
+  });
+
+  it('restores the previous plugin selection using the new revision token', async () => {
+    hookState.data = pluginData();
+    hookState.revise.mockImplementation(async () => {
+      if (hookState.revise.mock.calls.length === 1) {
+        const group = {
+          ...hookState.data!.groups[0]!,
+          catalog: {
+            ...hookState.data!.groups[0]!.catalog,
+            revision: 8,
+            revisionToken: 'next-revision-token'
+          }
+        };
+        hookState.data = { ...hookState.data!, groups: [group] };
+        return { collaborationId: run.collaborationId, runId: run.runId, group };
+      }
+      return {
+        collaborationId: run.collaborationId,
+        runId: run.runId,
+        group: hookState.data!.groups[0]!
+      };
+    });
+    render(<CollaborationPluginModal open run={run} onClose={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('替换基础检索'), { target: { value: 'search-pro' } });
+    const restore = await screen.findByRole('button', { name: '恢复上一个组合' });
+    fireEvent.click(restore);
+    await waitFor(() => expect(hookState.revise).toHaveBeenCalledTimes(2));
+    expect(hookState.revise).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        expectedRevision: 8,
+        revisionToken: 'next-revision-token',
+        attachPluginIds: ['search-basic'],
+        detachPluginIds: ['search-pro']
+      })
     );
   });
 

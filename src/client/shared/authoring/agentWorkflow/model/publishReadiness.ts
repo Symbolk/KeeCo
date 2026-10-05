@@ -16,9 +16,6 @@ export type ReadinessPurpose = 'publish' | 'debug' | 'version';
 export function collectPublishBlockers(input: {
   spec: AgentSpec;
   models: AuthorizedModelAuthoringView[];
-  hasCompatibleModelRevision: boolean;
-  revisionsLoading?: boolean;
-  revisionsError?: boolean;
   purpose?: ReadinessPurpose;
 }): PublishBlocker[] {
   const blockers: PublishBlocker[] = [];
@@ -27,11 +24,6 @@ export function collectPublishBlockers(input: {
     publish: '发布前',
     debug: '试运行前',
     version: '生成版本前'
-  }[purpose];
-  const retryAction = {
-    publish: '发布',
-    debug: '试运行',
-    version: '生成版本'
   }[purpose];
   const name = input.spec.metadata.name.trim();
   if (!name) {
@@ -59,26 +51,20 @@ export function collectPublishBlockers(input: {
     if (isUnresolvedStudioModelDependency(dependencyId)) {
       blockers.push({ code: 'model_required', message: `${beforeAction}请选择模型` });
     } else {
-      const model = input.models.find(
-        ({ modelCatalogId }) =>
-          modelCatalogId === dependencyId || modelCatalogId?.toLowerCase() === dependencyId
-      );
+      const model = input.models.find(({ modelCatalogId }) => modelCatalogId === dependencyId);
       if (!model?.modelCatalogId || !model.modelId) {
         blockers.push({ code: 'model_required', message: `${beforeAction}请选择模型` });
-      } else if (input.revisionsLoading) {
-        blockers.push({
-          code: 'model_revision_loading',
-          message: `正在加载模型调用通道，请稍后再${retryAction}`
-        });
-      } else if (input.revisionsError) {
-        blockers.push({
-          code: 'model_revision_error',
-          message: '模型调用通道暂时不可用，请稍后重试'
-        });
-      } else if (!input.hasCompatibleModelRevision) {
+      } else if (
+        !input.spec.dependencyRequirements.some(
+          (requirement) =>
+            requirement.kind === 'model' &&
+            requirement.id === model.modelCatalogId.trim() &&
+            /^sha256:[0-9a-f]{64}$/.test(requirement.revisionDigest)
+        )
+      ) {
         blockers.push({
           code: 'model_revision_missing',
-          message: '所选模型暂不支持智能体对话调用，请更换模型'
+          message: '所选模型缺少可用的发布快照，请重新选择模型'
         });
       }
     }

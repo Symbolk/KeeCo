@@ -119,6 +119,8 @@ export interface StandardResourceOwner {
   acquire(
     context: StandardResourceContext
   ): Promise<{ resourceId: string; acquisitionKey: string }>;
+  /** Close admission and report pending sealed work before any component of the installation is released. */
+  prepareRelease?(context: StandardResourceContext): Promise<void>;
   /** Owner confirms actual release AND fences late acquisitions for this key; repeat-safe, rejects if unconfirmed. */
   release(context: StandardResourceContext): Promise<void>;
 }
@@ -180,6 +182,17 @@ export interface StandardPluginStore {
   readonly standardDurability: 'memory' | 'postgres';
   /** Synchronous mutation under one tenant-scoped durable transaction. No resource IO in this callback. */
   transactStandard<T>(tenantId: string, mutate: (state: StandardState) => T): Promise<T>;
+  /** Bounded scan of durable activation/release transitions left by any process. */
+  pendingStandardTransitions(
+    limit: number,
+    after?: { tenantId: string; installationId: string }
+  ): Promise<{ tenantId: string; installationId: string }[]>;
+  /** Serialize owner IO for one installation across API processes. */
+  withStandardTransitionLock<T>(
+    tenantId: string,
+    installationId: string,
+    run: () => Promise<T>
+  ): Promise<T>;
 }
 export class StandardPluginError extends Error {
   constructor(
@@ -198,6 +211,14 @@ export class StandardPluginError extends Error {
   ) {
     super(message);
     this.name = 'StandardPluginError';
+  }
+}
+
+/** The owner still serves sealed work; the installation remains in its release transition. */
+export class StandardResourceDrainPending extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StandardResourceDrainPending';
   }
 }
 export function emptyStandardState(): StandardState {

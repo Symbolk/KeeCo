@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { StandardPluginError, type StandardPluginService } from '@keeco/plugin-platform';
 import {
   SkillError,
   type SkillAssetMetaRecord,
@@ -8,18 +9,23 @@ import {
   type SkillRevocationRecord,
   type SkillService
 } from '@keeco/skills';
+import type { SkillPublicationService } from '@keeco/skills';
 
 /**
  * Skill REST surface — the unified /api/v1 API convention: one path per
  * capability, data scope from the authenticated actor (never a self/center
- * path prefix). Reads need workspace.access; writes need
- * workspace.content.manage; the private draft is any authenticated user's
+ * path prefix). The authorization policy permits personal ownership or the
+ * directory's workspace.access / workspace.content.manage permissions.
+ * The private draft is any authenticated user's
  * own (owner-scoped inside the service). Legacy /api/self/v1/skill paths
  * are thin aliases onto these same handlers.
  */
 
 export interface SkillRouteOptions {
   service: SkillService | null;
+  publications?: SkillPublicationService | null;
+  standard?: StandardPluginService | null;
+  standardSkillPublication?: (tenantId: string, acquisitionKey: string) => Promise<string | null>;
   authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
 }
@@ -27,12 +33,15 @@ export interface SkillRouteOptions {
 const ERROR_STATUS: Record<string, number> = {
   invalid_skill: 400,
   invalid_revision: 400,
+  invalid_manifest: 400,
   invalid_draft: 400,
   invalid_asset: 400,
   skill_not_found: 404,
   skill_bytes_missing: 422,
+  skill_revoked: 409,
   revision_not_found: 404,
   skill_conflict: 409,
+  skill_key_conflict: 409,
   skill_unavailable: 503
 };
 
@@ -50,7 +59,7 @@ function sendError(error: unknown, reply: FastifyReply): FastifyReply {
   return fail(reply, 'skill_unavailable', 'Skill service is unavailable.', 503);
 }
 
-function skillWire(skill: SkillRecord): Record<string, unknown> {
+function skillWire(skill: SkillRecord, latestPublicationDigest?: string): Record<string, unknown> {
   return {
     id: skill.id,
     tenantId: skill.tenantId,
@@ -61,6 +70,7 @@ function skillWire(skill: SkillRecord): Record<string, unknown> {
     ...(skill.latestRevisionId ? { latestRevisionId: skill.latestRevisionId } : {}),
     latestRevisionNumber: skill.latestRevisionNumber,
     ...(skill.latestRevisionDigest ? { latestRevisionDigest: skill.latestRevisionDigest } : {}),
+    ...(latestPublicationDigest ? { latestPublicationDigest } : {}),
     ...(skill.latestRevisionStatus ? { latestRevisionStatus: skill.latestRevisionStatus } : {}),
     latestRevisionRevoked: skill.latestRevisionRevoked,
     ...(skill.latestOperations.length > 0 ? { operations: skill.latestOperations } : {}),
@@ -144,8 +154,159 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       const actor = await requireActor(request, READ);
       if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
       const skills = await requireService().listSkills(actor.tenantId);
-      return reply.send({ data: skills.map(skillWire) });
+      const data = await Promise.all(
+        skills.map(async (skill) => {
+          if (
+            !options.publications ||
+            skill.status !== 'active' ||
+            skill.latestRevisionStatus !== 'ready' ||
+            skill.latestRevisionRevoked ||
+            !skill.latestRevisionId
+          )
+            return skillWire(skill);
+          try {
+            // Materialize the immutable publication that candidate resolution consumes.
+            // A broken revision remains visible in the catalog but cannot be selected.
+            const publication = await options.publications.capture(
+              actor.tenantId,
+              skill.latestRevisionId
+            );
+            return skillWire(skill, publication.revisionDigest);
+          } catch (error) {
+            if (error instanceof SkillError) return skillWire(skill);
+            throw error;
+          }
+        })
+      );
+      return reply.send({ data });
     } catch (error) {
+      return sendError(error, reply);
+    }
+  };
+
+  const onStandardPackageCatalog = async (request: FastifyRequest, reply: FastifyReply) => {
+    const actor = await requireActor(request, READ);
+    if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+    if (!options.standard || !(await authorize(actor, 'plugin.read')))
+      return reply.send({ data: [] });
+    try {
+      const revisions = await options.standard.listRevisions({
+        tenantId: actor.tenantId,
+        subjectId: actor.userId,
+        subjectKind: 'user'
+      });
+      const heads = new Map<string, (typeof revisions)[number]>();
+      for (const revision of revisions) {
+        const current = heads.get(revision.packageKey);
+        if (!current || revision.sequence > current.sequence)
+          heads.set(revision.packageKey, revision);
+      }
+      const installations = await options.standard.listInstallations({
+        tenantId: actor.tenantId,
+        subjectId: actor.userId,
+        subjectKind: 'user'
+      });
+      const activePackageIds = new Set<string>();
+      for (const { installation, control, revision } of installations) {
+        if (
+          installation.desiredState === 'enabled' &&
+          installation.observedState === 'active' &&
+          control.phase === 'idle' &&
+          control.acquisitions.some(
+            (item) =>
+              !item.released &&
+              item.resourceId !== null &&
+              revision.components.some(
+                (component) => component.kind === 'agent-skill' && component.id === item.componentId
+              )
+          )
+        ) {
+          activePackageIds.add(revision.packageId);
+        }
+      }
+      // An import may be newer than the installed revision. Keep the active
+      // exact version visible beside the latest imported catalog head.
+      const visible = new Map(
+        [...heads.values()].map((revision) => [revision.packageId, revision])
+      );
+      for (const revision of revisions) {
+        if (activePackageIds.has(revision.packageId)) visible.set(revision.packageId, revision);
+      }
+      const catalogRevisions = [...visible.values()].sort(
+        (left, right) =>
+          left.packageKey.localeCompare(right.packageKey) ||
+          Number(activePackageIds.has(right.packageId)) -
+            Number(activePackageIds.has(left.packageId)) ||
+          right.sequence - left.sequence
+      );
+      return reply.send({
+        data: await Promise.all(
+          catalogRevisions.flatMap((revision) =>
+            revision.components
+              .filter((component) => component.kind === 'agent-skill')
+              .map(async (component) => {
+                const metadata = component.descriptor['metadata'];
+                const description =
+                  metadata &&
+                  typeof metadata === 'object' &&
+                  !Array.isArray(metadata) &&
+                  typeof (metadata as Record<string, unknown>)['description'] === 'string'
+                    ? String((metadata as Record<string, unknown>)['description'])
+                    : '';
+                const bindings = installations
+                  .filter(({ installation }) => installation.packageId === revision.packageId)
+                  .flatMap(({ installation, control }) =>
+                    control.acquisitions
+                      .filter(
+                        (item) => item.componentId === component.id && item.resourceId !== null
+                      )
+                      .map((item) => ({ installation, control, item }))
+                  );
+                const current = bindings.find(
+                  ({ installation, control, item }) =>
+                    installation.desiredState === 'enabled' &&
+                    installation.observedState === 'active' &&
+                    control.phase === 'idle' &&
+                    !item.released
+                );
+                const binding = current ?? bindings[0];
+                const skillRevision =
+                  binding?.item.resourceId && service
+                    ? await service.getRevision(actor.tenantId, binding.item.resourceId)
+                    : null;
+                const published =
+                  current !== undefined &&
+                  skillRevision?.status === 'ready' &&
+                  skillRevision.revoked === false;
+                const publicationDigest =
+                  published && options.standardSkillPublication
+                    ? await options.standardSkillPublication(actor.tenantId, current.item.key)
+                    : null;
+                return {
+                  packageId: revision.packageId,
+                  packageKey: revision.packageKey,
+                  packageDigest: revision.digest,
+                  componentId: component.id,
+                  name: component.name,
+                  description,
+                  version: revision.originalVersion,
+                  importedAt: revision.createdAt,
+                  availability:
+                    published && publicationDigest
+                      ? ('published' as const)
+                      : ('package-only' as const),
+                  ...(publicationDigest ? { publicationDigest } : {}),
+                  ...(skillRevision
+                    ? { skillId: skillRevision.skillId, revisionId: skillRevision.id }
+                    : {})
+                };
+              })
+          )
+        )
+      });
+    } catch (error) {
+      if (error instanceof StandardPluginError && error.code === 'unauthorized')
+        return reply.send({ data: [] });
       return sendError(error, reply);
     }
   };
@@ -203,7 +364,21 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
         key?: string;
         name?: string;
         description?: string;
+        instruction?: unknown;
       };
+      if (body.instruction !== undefined) {
+        if (typeof body.instruction !== 'string')
+          throw new SkillError('invalid_skill', 'Skill instruction must be text.');
+        const skill = await requireService().createFromInstruction({
+          tenantId: actor.tenantId,
+          actor: actor.userId,
+          ...(typeof body.key === 'string' ? { key: body.key } : {}),
+          name: typeof body.name === 'string' ? body.name : '',
+          description: typeof body.description === 'string' ? body.description : '',
+          instruction: body.instruction
+        });
+        return reply.code(201).send(skillWire(skill));
+      }
       const skill = await requireService().createSkill({
         tenantId: actor.tenantId,
         key: typeof body.key === 'string' ? body.key : '',
@@ -310,7 +485,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
       const skillId = ((request.query as { skillId?: string }).skillId ?? '').trim();
       if (skillId === '') return fail(reply, 'invalid_draft', 'Skill id is required.', 400);
-      const draft = await requireService().getDraft(actor.tenantId, skillId);
+      const draft = await requireService().getDraft(actor.tenantId, skillId, actor.userId);
       if (!draft) return fail(reply, 'skill_not_found', 'Draft not found.', 404);
       return reply.send(draftWire(draft));
     } catch (error) {
@@ -342,18 +517,66 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
     }
   };
 
+  const onDraftDelete = async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const actor = await requireActor(request, '');
+      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      const skillId = ((request.query as { skillId?: string }).skillId ?? '').trim();
+      if (skillId === '') return fail(reply, 'invalid_draft', 'Skill id is required.', 400);
+      if (!(await requireService().discardDraft(actor.tenantId, skillId, actor.userId)))
+        return fail(reply, 'skill_not_found', 'Draft not found.', 404);
+      return reply.code(204).send();
+    } catch (error) {
+      return sendError(error, reply);
+    }
+  };
+
   // ---- unified /api/v1 surface ----
   app.get('/api/v1/skill', onList);
+  app.get('/api/v1/skill/standard-packages', onStandardPackageCatalog);
   app.get('/api/v1/skill/detail', onDetail);
   app.post('/api/v1/skill', onCreate);
   app.post('/api/v1/skill/delete', onDelete);
   app.post('/api/v1/skill/revisions', onRevisionCreate);
   app.get('/api/v1/skill/revisions/detail', onRevisionDetail);
   app.post('/api/v1/skill/revisions/revocations', onRevisionRevoke);
+  app.post(
+    '/api/v1/skill/revisions/:id/publication-revisions',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id'],
+          properties: { id: { type: 'string', minLength: 1 } }
+        },
+        body: { type: 'object', additionalProperties: false, properties: {} }
+      }
+    },
+    async (request, reply) => {
+      try {
+        const actor = resolveActor(request);
+        if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+        if (!(await authorize(actor, READ)))
+          return fail(reply, 'skill_forbidden', 'Workspace access is required.', 403);
+        if (!options.publications)
+          return fail(reply, 'skill_unavailable', 'Skill publication service is unavailable.', 503);
+        const id = (request.params as { id: string }).id;
+        const revision = await options.publications.capture(actor.tenantId, id);
+        return reply.code(201).send({
+          skillId: revision.skillId,
+          revisionId: revision.revisionId,
+          revisionDigest: revision.revisionDigest
+        });
+      } catch (error) {
+        return sendError(error, reply);
+      }
+    }
+  );
   app.post('/api/v1/skill/assets', onAssetUpload);
   app.get('/api/v1/skill/assets/detail', onAssetDetail);
   app.get('/api/v1/skill/draft', onDraftGet);
   app.post('/api/v1/skill/draft', onDraftPut);
+  app.delete('/api/v1/skill/draft', onDraftDelete);
 
   // ---- legacy self-surface aliases (pure path mapping, same handlers) ----
   app.get('/api/self/v1/skill', onList);

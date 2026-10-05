@@ -1,0 +1,578 @@
+import { sessionSseParser } from './sessionSse';
+/**
+ * 统一 Session — typed client for the unified session API (US10).
+ *
+ * One neutral surface: /api/v1/session-drafts → /api/v1/session-inputs →
+ * /api/v1/sessions/:id (+ items, events, controls, surfaces). Authenticated by
+ * the HttpOnly session cookie (credentials:'include' via the shared client).
+ * Submission credentials are always server-issued; the browser never
+ * generates a business id. Cursors are opaque strings passed back verbatim.
+ */
+
+import type { SessionDocumentReference, SessionExecutionOptions } from '@keeco/contracts';
+import {
+  apiCommand,
+  apiErrorFromResponse,
+  apiGet,
+  apiRequest,
+  apiResponse
+} from '@tlaic/shared/api';
+import type {
+  CreateSessionDraftResponse,
+  SessionAnswerResult,
+  SessionControlResult,
+  SessionDetail,
+  SessionEventsPageView,
+  SessionItemView,
+  SessionMembersView,
+  SessionPluginSelection,
+  SessionStreamEnvelope,
+  SessionSubmissionAccepted,
+  SessionSubmissionStatus,
+  SessionSummary,
+  SessionGoalView,
+  SessionSurfaceView,
+  SurfaceActionRequestView,
+  SurfaceActionResult
+} from './types';
+
+const BASE = '/api/v1';
+
+export interface SessionSkillUpgradeView {
+  id: string;
+  sessionId: string | null;
+  reportId: string;
+  candidateId: string;
+  baseRevisionId: string;
+  status: 'pending' | 'approved' | 'publishing' | 'rejected' | 'published' | 'failed';
+  revisionId: string | null;
+  createdAt: string;
+}
+export function getSessionSkillUpgrade(
+  sessionId: string,
+  requestId: string
+): Promise<{ upgrade: SessionSkillUpgradeView; canApprove: boolean }> {
+  return apiGet(
+    `${BASE}/sessions/${encodeURIComponent(sessionId)}/skill-upgrades/${encodeURIComponent(requestId)}`
+  );
+}
+export function decideSessionSkillUpgrade(
+  sessionId: string,
+  requestId: string,
+  approved: boolean
+): Promise<{ upgrade: SessionSkillUpgradeView | null }> {
+  return apiCommand(
+    `${BASE}/sessions/${encodeURIComponent(sessionId)}/skill-upgrades/${encodeURIComponent(requestId)}/decision`,
+    { approved }
+  );
+}
+
+export function forkSession(
+  sessionId: string,
+  input: { creationToken: string; throughSeq: number; title?: string; contextRef?: string }
+): Promise<{ forkSessionId: string }> {
+  return apiCommand(`${BASE}/sessions/${encodeURIComponent(sessionId)}/fork`, input);
+}
+export function listSessionSnapshots(
+  sessionId: string
+): Promise<{ snapshots: { reference: string; throughSeq: number; sectionCount: number }[] }> {
+  return apiGet(`${BASE}/sessions/${encodeURIComponent(sessionId)}/context-snapshots`);
+}
+
+export interface SessionBranchView {
+  sessionId: string;
+  title: string;
+  lifecycle: string;
+  throughSeq: number;
+  updatedAt: string;
+}
+/** Branch lineage of this session — the adoption surface's offer list (G3). */
+export function listSessionBranches(sessionId: string): Promise<{ branches: SessionBranchView[] }> {
+  return apiGet<{ branches: SessionBranchView[] }>(
+    `${BASE}/sessions/${encodeURIComponent(sessionId)}/branches`
+  );
+}
+/**
+ * Record the adoption decision on the SOURCE session (G3). Idempotent
+ * server-side by event id; `note` is the only caller content, and no branch
+ * rows are copied — the decision is one timeline fact.
+ */
+export function adoptSessionBranch(
+  sessionId: string,
+  forkSessionId: string,
+  note?: string
+): Promise<{ outcome: 'adopted'; forkSessionId: string }> {
+  return apiCommand(`${BASE}/sessions/${encodeURIComponent(sessionId)}/branch-adoption`, {
+    forkSessionId,
+    ...(note !== undefined ? { note } : {})
+  });
+}
+
+export interface SessionResourceDescription {
+  digest: string;
+  contentLength: number;
+  name?: string;
+  mediaType?: string;
+  documentId?: string;
+}
+
+export function describeSessionResource(
+  sessionId: string,
+  resourceId: string,
+  versionRef: string
+): Promise<SessionResourceDescription> {
+  return apiGet(`${BASE}/sessions/${encodeURIComponent(sessionId)}/resource-description`, {
+    query: { resourceId, versionRef }
+  });
+}
+
+export async function downloadSessionResource(
+  sessionId: string,
+  resourceId: string,
+  versionRef: string
+): Promise<void> {
+  const response = await apiResponse(
+    `${BASE}/sessions/${encodeURIComponent(sessionId)}/resource-content`,
+    {
+      method: 'GET',
+      query: { resourceId, versionRef }
+    }
+  );
+  if (!response.ok) throw await apiErrorFromResponse(response);
+  await saveBlob(response, '下载文件');
+}
+
+async function readSessionResourceBytes(
+  sessionId: string,
+  resourceId: string,
+  versionRef: string,
+  maxMegabytes: number,
+  signal?: AbortSignal
+): Promise<Uint8Array<ArrayBuffer>> {
+  const response = await apiResponse(
+    `${BASE}/sessions/${encodeURIComponent(sessionId)}/resource-content`,
+    {
+      method: 'GET',
+      query: { resourceId, versionRef },
+      signal
+    }
+  );
+  if (!response.ok) throw await apiErrorFromResponse(response);
+  const maxBytes = maxMegabytes * 1024 * 1024;
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error('文件内容不可用。');
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes)
+        throw new Error(`文件超过 ${maxMegabytes} MB，请下载后查看。`);
+      chunks.push(value);
+    }
+  } finally {
+    await reader.cancel();
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+/** Image bytes for in-page display; the media type is the caller's verified label. */
+export async function readSessionResourceBlob(
+  sessionId: string,
+  resourceId: string,
+  versionRef: string,
+  mediaType: string,
+  signal?: AbortSignal
+): Promise<Blob> {
+  const bytes = await readSessionResourceBytes(sessionId, resourceId, versionRef, 10, signal);
+  return new Blob([bytes], { type: mediaType });
+}
+
+/** Bounded, authenticated reads of the same digest-checked bytes as download. */
+export async function readSessionResourceText(
+  sessionId: string,
+  resourceId: string,
+  versionRef: string,
+  signal?: AbortSignal
+): Promise<string> {
+  const bytes = await readSessionResourceBytes(sessionId, resourceId, versionRef, 2, signal);
+  const encoding =
+    bytes[0] === 0xff && bytes[1] === 0xfe
+      ? 'utf-16le'
+      : bytes[0] === 0xfe && bytes[1] === 0xff
+        ? 'utf-16be'
+        : 'utf-8';
+  return new TextDecoder(encoding, { fatal: true }).decode(bytes);
+}
+
+async function saveBlob(response: Response, name: string): Promise<void> {
+  const encodedName = /filename\*=UTF-8''([^;]+)/i.exec(
+    response.headers.get('Content-Disposition') ?? ''
+  )?.[1];
+  if (encodedName) {
+    try {
+      name = Array.from(decodeURIComponent(encodedName), (char) =>
+        char === '/' || char === '\\' || char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127
+          ? '_'
+          : char
+      ).join('');
+    } catch {
+      /* Keep the resource fallback for malformed headers. */
+    }
+  }
+  const url = URL.createObjectURL(await response.blob());
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = name;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+export function listSessionGoals(sessionId: string): Promise<{ goals: SessionGoalView[] }> {
+  return apiGet(`${BASE}/sessions/${encodeURIComponent(sessionId)}/goals`);
+}
+export interface CreateSessionGoalRequest {
+  creationToken: string;
+  objective: string;
+  nextWake?: string;
+  quota: { maxWakes: number };
+  continuationPolicy?: { intervalMs: number; maxWakes?: number };
+}
+export function createSessionGoal(
+  sessionId: string,
+  body: CreateSessionGoalRequest
+): Promise<{ goal: SessionGoalView }> {
+  return apiCommand(`${BASE}/sessions/${encodeURIComponent(sessionId)}/goals`, body);
+}
+export function controlSessionGoal(
+  sessionId: string,
+  goalId: string,
+  body: { expectedRevision: number; status: 'active' | 'paused' | 'complete' | 'stopped' }
+): Promise<{ goal: SessionGoalView }> {
+  return apiCommand(
+    `${BASE}/sessions/${encodeURIComponent(sessionId)}/goals/${encodeURIComponent(goalId)}/control`,
+    body
+  );
+}
+
+/** Issue a one-shot submission credential. Opening the page never calls this. */
+export function createSessionDraft(): Promise<CreateSessionDraftResponse> {
+  return apiCommand<CreateSessionDraftResponse>(`${BASE}/session-drafts`);
+}
+
+/** Recover the outcome of a submission whose response was lost offline. */
+export function getSessionSubmissionStatus(token: string): Promise<SessionSubmissionStatus> {
+  return apiGet<SessionSubmissionStatus>(
+    `${BASE}/session-submissions/${encodeURIComponent(token)}`
+  );
+}
+
+export interface SessionSubmitInputRequest {
+  submissionToken: string;
+  sessionId?: string;
+  kind: 'advance' | 'steer' | 'queue' | 'context';
+  targetRunId?: string;
+  expectedControlRevision?: number;
+  text: string;
+  plugins?: SessionPluginSelection[];
+  modelId?: string;
+  agentId?: string;
+  /** G1 multi-agent selection: each entry becomes one delegation child of
+   *  this input's mainline run; per-agent execution options ride the child.
+   *  Mutually exclusive with agentId (a single selection is the mainline). */
+  agents?: { agentId: string; executionOptions?: SessionExecutionOptions }[];
+  knowledgeBaseIds?: string[];
+  /** Server-verified skill pins for this turn; continuation inputs may only subset them. */
+  skills?: { skillId: string; revisionId: string }[];
+  documentReferences?: SessionDocumentReference[];
+  resourceReferences?: { resourceId: string; versionRef: string }[];
+  runtimeMode?: { id: string; revision: string };
+  executionOptions?: SessionExecutionOptions;
+  attachmentVersionIds?: string[];
+}
+
+/** One send: 202 scheduled / 200 attached; conflicts throw ApiError. */
+export function submitSessionInput(
+  body: SessionSubmitInputRequest
+): Promise<SessionSubmissionAccepted> {
+  return apiCommand<SessionSubmissionAccepted>(`${BASE}/session-inputs`, body);
+}
+
+export function listSessions(options: { cursor?: string; limit?: number } = {}): Promise<{
+  sessions: SessionSummary[];
+  nextCursor?: string;
+}> {
+  return apiGet<{ sessions: SessionSummary[]; nextCursor?: string }>(`${BASE}/sessions`, {
+    query: {
+      ...(options.cursor ? { cursor: options.cursor } : {}),
+      ...(options.limit ? { limit: String(options.limit) } : {})
+    }
+  });
+}
+
+/** Fresh authoritative page: session facts, inputs, live run, event head. */
+export function getSessionDetail(
+  sessionId: string,
+  signal?: AbortSignal,
+  afterInputSeq?: number
+): Promise<SessionDetail> {
+  return apiGet<SessionDetail>(`${BASE}/sessions/${encodeURIComponent(sessionId)}`, {
+    ...(signal ? { signal } : {}),
+    query: {
+      limit: '1000',
+      pendingOnly: 'true',
+      ...(afterInputSeq === undefined ? {} : { afterInputSeq: String(afterInputSeq) })
+    }
+  });
+}
+
+/**
+ * Session roster — the ONE membership authority (US11). Invites/revokes go
+ * through the same route family server-side; the collaboration roster is not
+ * consulted (it retires with its package).
+ */
+export function listSessionMembers(sessionId: string): Promise<SessionMembersView> {
+  return apiGet<SessionMembersView>(`${BASE}/sessions/${encodeURIComponent(sessionId)}/members`);
+}
+
+/**
+ * Answer a durable question (DC03). The server binds the answer to the
+ * question row and mints the follow-up input through the SAME admission —
+ * the client never submits a second, unbound input for an answer.
+ */
+export function answerSessionQuestion(
+  sessionId: string,
+  questionId: string,
+  input: { answer: unknown; followUp?: boolean }
+): Promise<SessionAnswerResult> {
+  return apiCommand<SessionAnswerResult>(
+    `${BASE}/sessions/${encodeURIComponent(sessionId)}/questions/${encodeURIComponent(
+      questionId
+    )}/answers`,
+    input
+  );
+}
+
+/**
+ * Decide a pending tool approval surfaced by a call item. The
+ * requestDigest comes verbatim from the item's approval payload — the
+ * server refuses a stale digest, so a raced or repeated decision can
+ * never apply blindly. Approving resumes the parked run through the
+ * same durable approvals port the run ledger owns.
+ */
+export function decideRunApproval(
+  runId: string,
+  callId: string,
+  input: { requestDigest: string; decision: 'approved' | 'rejected' }
+): Promise<{ outcome: string }> {
+  return apiCommand(
+    `${BASE}/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(callId)}`,
+    input
+  );
+}
+
+/** Semantic timeline rows (rebuildable projection; server folds first). */
+export function compactSessionContext(
+  sessionId: string,
+  input: { throughSeq: number; summaryText: string }
+): Promise<{ eventId: string }> {
+  return apiCommand(`${BASE}/sessions/${encodeURIComponent(sessionId)}/context/compact`, input);
+}
+
+export function getSessionItems(
+  sessionId: string,
+  options: { after?: number; before?: number; limit?: number; signal?: AbortSignal } = {}
+): Promise<{
+  items: SessionItemView[];
+  through: number;
+  hasMore?: boolean;
+  before?: number;
+  policyRevision?: number;
+  cursor?: string;
+}> {
+  return apiGet<{
+    items: SessionItemView[];
+    through: number;
+    hasMore?: boolean;
+    before?: number;
+    policyRevision?: number;
+    cursor?: string;
+  }>(`${BASE}/sessions/${encodeURIComponent(sessionId)}/items`, {
+    ...(options.signal ? { signal: options.signal } : {}),
+    query: {
+      ...(options.after !== undefined ? { after: String(options.after) } : {}),
+      ...(options.before !== undefined ? { before: String(options.before) } : {}),
+      ...(options.limit ? { limit: String(options.limit) } : {})
+    }
+  });
+}
+
+/** Durable tail as JSON pages; the cursor is opaque — pass it back verbatim. */
+export function getSessionEventsPage(
+  sessionId: string,
+  cursor: string | undefined,
+  signal?: AbortSignal
+): Promise<SessionEventsPageView> {
+  return apiGet<SessionEventsPageView>(`${BASE}/sessions/${encodeURIComponent(sessionId)}/events`, {
+    query: cursor !== undefined ? { cursor } : {},
+    ...(signal ? { signal } : {})
+  });
+}
+
+export function renameSession(
+  sessionId: string,
+  body: { expectedRevision: number; title: string }
+): Promise<{ title: string; revision: number }> {
+  return apiRequest(`${BASE}/sessions/${encodeURIComponent(sessionId)}`, {
+    method: 'PATCH',
+    body
+  });
+}
+
+export function archiveSession(
+  sessionId: string,
+  expectedRevision: number
+): Promise<{ lifecycle: string; revision: number }> {
+  return apiRequest(`${BASE}/sessions/${encodeURIComponent(sessionId)}`, {
+    method: 'PATCH',
+    body: { expectedRevision, archive: true }
+  });
+}
+
+export function restoreSession(
+  sessionId: string,
+  expectedRevision: number
+): Promise<{ lifecycle: string; revision: number }> {
+  return apiRequest(`${BASE}/sessions/${encodeURIComponent(sessionId)}`, {
+    method: 'PATCH',
+    body: { expectedRevision, archive: false }
+  });
+}
+
+export function sessionControl(
+  sessionId: string,
+  body: {
+    controlToken: string;
+    action: 'stop' | 'continue' | 'cancel_queued';
+    expectedControlRevision?: number;
+    inputId?: string;
+    scope?: 'session' | 'run';
+  }
+): Promise<SessionControlResult> {
+  return apiCommand<SessionControlResult>(
+    `${BASE}/sessions/${encodeURIComponent(sessionId)}/controls`,
+    body
+  );
+}
+
+// ---- Surfaces ---------------------------------------------------------------------
+
+export function getSurface(surfaceId: string): Promise<{ surface: SessionSurfaceView }> {
+  return apiGet<{ surface: SessionSurfaceView }>(
+    `${BASE}/surfaces/${encodeURIComponent(surfaceId)}`
+  );
+}
+
+export async function actOnSurface(
+  surfaceId: string,
+  body: SurfaceActionRequestView
+): Promise<SurfaceActionResult> {
+  const response = await apiResponse(`${BASE}/surfaces/${encodeURIComponent(surfaceId)}/actions`, {
+    method: 'POST',
+    body
+  });
+  if (response.status === 409) {
+    const conflict = (await response.json()) as { dataRevision: number };
+    return { outcome: 'conflict', dataRevision: conflict.dataRevision };
+  }
+  if (!response.ok) throw await apiErrorFromResponse(response);
+  const accepted = (await response.json()) as { result: SurfaceActionResult };
+  return accepted.result;
+}
+
+// ---- SSE --------------------------------------------------------------------------
+
+export interface SessionStreamHandlers {
+  onEnvelope: (envelope: SessionStreamEnvelope) => void;
+  onServerError?: (code: string) => void;
+}
+
+/**
+ * Tail the unified session envelope stream until the server closes it, the
+ * signal aborts, or auth fails. Frames carry `event: session` with the
+ * SessionStreamEnvelope JSON; reconnection policy belongs to the caller.
+ */
+export async function streamSessionEvents(
+  sessionId: string,
+  cursor: string | undefined,
+  handlers: SessionStreamHandlers,
+  signal: AbortSignal
+): Promise<void> {
+  const response = await apiResponse(`${BASE}/sessions/${encodeURIComponent(sessionId)}/events`, {
+    method: 'GET',
+    // Without a cursor the item snapshot (read after subscribing) covers the
+    // history; the stream only needs facts from now on.
+    query: { stream: '1', ...(cursor ? { cursor } : { from: 'head' }) },
+    signal
+  });
+  if (!response.ok || !response.body) {
+    if (response.status === 401 || response.status === 403) {
+      handlers.onServerError?.('SESSION_REVOKED');
+      return;
+    }
+    handlers.onServerError?.('STREAM_UNAVAILABLE');
+    return;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const feed = sessionSseParser((data) => {
+    try {
+      handlers.onEnvelope(JSON.parse(data) as SessionStreamEnvelope);
+    } catch {
+      handlers.onServerError?.('STREAM_INVALID_FRAME');
+    }
+  });
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      feed(decoder.decode(value, { stream: true }));
+    }
+  } catch {
+    if (signal.aborted) return;
+    handlers.onServerError?.('STREAM_DISCONNECTED');
+  }
+}
+
+/** Download delivery content through an authenticated blob fetch. */
+export async function downloadDeliveryContent(
+  manifestId: string,
+  resourceId: string,
+  fallbackName: string
+): Promise<void> {
+  const response = await apiResponse(
+    `${BASE}/delivery-manifests/${encodeURIComponent(manifestId)}/content`,
+    { method: 'GET', query: { resourceId } }
+  );
+  if (!response.ok) throw await apiErrorFromResponse(response);
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fallbackName;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}

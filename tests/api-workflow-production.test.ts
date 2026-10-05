@@ -61,7 +61,7 @@ describePg('workflow production wiring (PostgreSQL)', () => {
     try {
       await migrate(setup, resolve('migrations'), fileConfig.database.schema);
       await setup.query(
-        `TRUNCATE agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions, plugin_resolutions, plugin_provider_revisions, plugin_definitions,
+        `TRUNCATE workflow_plugin_resolutions, agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions, plugin_resolutions, plugin_provider_revisions, plugin_definitions,
        agent_candidate_artifacts, agent_construction_artifacts,
        agent_artifact_revisions, agent_candidate_sources,
        agent_construction_step_evidence, agent_construction_resolution_items,
@@ -204,6 +204,28 @@ describePg('workflow production wiring (PostgreSQL)', () => {
     expect(publication.deploymentRevision.revisionDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(publication.runtimeRevision.revisionDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(publication.runtimeCompositionRevisionDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
+
+    const runnableReleases = await server.inject({
+      url: `/api/v1/workflows/releases?workflowId=${workflowId}`,
+      headers: { cookie: session }
+    });
+    expect(runnableReleases.statusCode).toBe(200);
+    expect(
+      (runnableReleases.json() as { id: string; runtimeRevisionId: string }[]).find(
+        (entry) => entry.id === publication.release.id
+      )?.runtimeRevisionId
+    ).toBe(publication.runtimeRevision.id);
+
+    const immutableRevision = await server.inject({
+      url: `/api/v1/workflows/revisions/detail?workflowId=${workflowId}&revisionId=${revisionId}`,
+      headers: { cookie: session }
+    });
+    expect(immutableRevision.statusCode).toBe(200);
+    expect(immutableRevision.json()).toMatchObject({
+      id: revisionId,
+      workflowId,
+      canonicalSpec: SPEC
+    });
 
     const republish = await server.inject({
       method: 'POST',

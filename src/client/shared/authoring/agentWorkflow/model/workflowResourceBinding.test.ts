@@ -4,6 +4,7 @@ import {
   bindWorkflowAgentDependency,
   bindWorkflowPluginDependency,
   reconcileWorkflowResourceReferences,
+  setWorkflowExtensionInputSchema,
   bindWorkflowStructuredJoin,
   buildWorkflowPluginResources,
   bindWorkflowModelDependency,
@@ -15,6 +16,70 @@ import {
 
 const firstDigest = `sha256:${'1'.repeat(64)}`;
 const secondDigest = `sha256:${'2'.repeat(64)}`;
+
+describe('extension request contracts', () => {
+  it('saves an explicit nested request schema without changing presets, grants or other nodes', () => {
+    const spec = createInitialWorkflowSpec({
+      key: 'extension-request',
+      name: 'extension',
+      goal: 'test',
+      sandbox: false
+    });
+    const node = createCatalogNode('DocumentOperation', 'office');
+    node.config.enterpriseAction = {
+      setupMode: 'extension',
+      pluginBindingId: 'plugin-unresolved',
+      operation: 'create'
+    };
+    spec.graph.nodes.push(node);
+    const text = { type: 'string' as const, enum: [], properties: [], required: [] };
+    const schema = {
+      type: 'object' as const,
+      enum: [],
+      properties: [
+        {
+          name: 'arguments',
+          schema: {
+            type: 'object' as const,
+            enum: [],
+            properties: [
+              { name: 'title', schema: text },
+              { name: 'format', schema: text }
+            ],
+            required: ['title', 'format']
+          }
+        }
+      ],
+      required: ['arguments']
+    };
+    const before = structuredClone(spec);
+    const next = setWorkflowExtensionInputSchema(spec, node.id, schema);
+    expect(spec).toEqual(before);
+    expect(next.pluginBindings).toEqual(spec.pluginBindings);
+    expect(next.dependencyRequirements).toEqual(spec.dependencyRequirements);
+    expect(next.graph.nodes.find(({ id }) => id === node.id)?.inputs[0]?.schemaRef).toBe(
+      '#/schemas/PluginRequest1'
+    );
+    expect(next.graph.schemas.find(({ name }) => name === 'PluginRequest1')?.schema).toEqual(
+      schema
+    );
+    const edited = setWorkflowExtensionInputSchema(next, node.id, { ...schema, required: [] });
+    expect(edited.graph.schemas.length).toBe(next.graph.schemas.length);
+    // A copied node referencing the same schema must retain its own contract.
+    const copy = structuredClone(edited.graph.nodes.find(({ id }) => id === node.id)!);
+    copy.id = 'office-copy';
+    edited.graph.nodes.push(copy);
+    const isolated = setWorkflowExtensionInputSchema(edited, node.id, schema);
+    expect(isolated.graph.nodes.find(({ id }) => id === 'office-copy')?.inputs[0]?.schemaRef).toBe(
+      '#/schemas/PluginRequest1'
+    );
+    expect(isolated.graph.nodes.find(({ id }) => id === node.id)?.inputs[0]?.schemaRef).toBe(
+      '#/schemas/PluginRequest2'
+    );
+    expect(() => setWorkflowExtensionInputSchema(spec, node.id, text)).toThrow('必须是对象');
+    expect(() => setWorkflowExtensionInputSchema(spec, 'start', schema)).toThrow('扩展节点');
+  });
+});
 
 describe('reconcileWorkflowResourceReferences', () => {
   it('removes orphaned node dependencies and plugin bindings while preserving referenced resources', () => {
@@ -242,34 +307,6 @@ describe('bindWorkflowAgentDependency', () => {
   });
 });
 
-function pluginProject(
-  id: string,
-  overrides: Partial<{
-    name: string;
-    status: 'active' | 'archived';
-    latestRevisionStatus: 'ready' | 'needs_resolution';
-    latestRevisionRevoked: boolean;
-    latestRevisionDigest: string;
-    operations: string[];
-  }> = {}
-) {
-  return {
-    id,
-    tenantId: 'tenant-1',
-    name: overrides.name ?? id,
-    description: `${id} description`,
-    status: overrides.status ?? ('active' as const),
-    latestRevisionId: `${id}-revision`,
-    latestRevisionNumber: 3,
-    latestRevisionDigest: overrides.latestRevisionDigest ?? secondDigest,
-    latestRevisionStatus: overrides.latestRevisionStatus ?? ('ready' as const),
-    latestRevisionRevoked: overrides.latestRevisionRevoked ?? false,
-    operations: overrides.operations,
-    createdAt: '2026-07-30T00:00:00Z',
-    updatedAt: '2026-07-30T00:00:00Z'
-  };
-}
-
 function packagePlugin(
   pluginKey: string,
   overrides: Partial<{
@@ -298,23 +335,12 @@ function packagePlugin(
 }
 
 describe('buildWorkflowPluginResources', () => {
-  it('only exposes exact Plugin components and active immutable Skill revisions', () => {
-    const resources = buildWorkflowPluginResources(
-      [
-        packagePlugin('search-connector', { displayName: '搜索插件' }),
-        packagePlugin('invalid-definition', { definitionRevisionDigest: 'latest' }),
-        packagePlugin('invalid-projection', { projectionDigest: 'active' })
-      ],
-      [
-        pluginProject('knowledge-skill', {
-          name: '知识检索技能',
-          operations: ['summarize', 'retrieve', 'retrieve', 'not portable']
-        }),
-        pluginProject('pending-skill', {
-          latestRevisionStatus: 'needs_resolution'
-        })
-      ]
-    );
+  it('only exposes exact callable Plugin components', () => {
+    const resources = buildWorkflowPluginResources([
+      packagePlugin('search-connector', { displayName: '搜索插件' }),
+      packagePlugin('invalid-definition', { definitionRevisionDigest: 'latest' }),
+      packagePlugin('invalid-projection', { projectionDigest: 'active' })
+    ]);
 
     expect(resources).toEqual([
       expect.objectContaining({
@@ -323,21 +349,12 @@ describe('buildWorkflowPluginResources', () => {
         kind: 'plugin',
         name: '搜索插件 · search',
         operations: ['invoke']
-      }),
-      expect.objectContaining({
-        bindingId: 'skill-knowledge-skill',
-        dependencyId: 'knowledge-skill',
-        kind: 'skill',
-        name: '知识检索技能',
-        operations: ['retrieve', 'summarize']
       })
     ]);
     expect(
       workflowPluginResourcesForOperation(resources, 'invoke').map(({ bindingId }) => bindingId)
     ).toEqual(['plugin-search-connector']);
-    expect(
-      workflowPluginResourcesForOperation(resources, 'retrieve').map(({ bindingId }) => bindingId)
-    ).toEqual(['skill-knowledge-skill']);
+    expect(workflowPluginResourcesForOperation(resources, 'retrieve')).toEqual([]);
   });
 });
 
@@ -511,12 +528,12 @@ describe('bindWorkflowPluginDependency', () => {
       bindWorkflowPluginDependency(spec, {
         nodeId: 'plugin-call',
         projectId: 'knowledge-only',
-        kind: 'skill',
+        kind: 'skill' as never,
         operation: 'invoke',
         operations: ['retrieve'],
         revisionDigest: secondDigest
       })
-    ).toThrow('所选插件不支持操作 “invoke”');
+    ).toThrow('工作流节点只能绑定可调用插件');
 
     spec.graph.nodes.push(createCatalogNode('KnowledgeRetrieve', 'knowledge-retrieve'));
     expect(() =>
@@ -533,14 +550,11 @@ describe('bindWorkflowPluginDependency', () => {
 
 describe('workflowPluginOperationForResource', () => {
   it('keeps a supported current operation and otherwise selects a real declared operation', () => {
-    const [resource] = buildWorkflowPluginResources(
-      [
-        packagePlugin('search-connector', {
-          operations: ['summarize', 'search']
-        })
-      ],
-      []
-    );
+    const [resource] = buildWorkflowPluginResources([
+      packagePlugin('search-connector', {
+        operations: ['summarize', 'search']
+      })
+    ]);
     if (!resource) throw new Error('plugin fixture is required');
 
     expect(workflowPluginOperationForResource(resource, 'summarize')).toBe('summarize');

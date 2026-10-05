@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
+import { newEntityId } from '@keeco/ids';
 import { SecretsBox } from '@keeco/secrets';
 
 /**
@@ -108,11 +109,9 @@ export function registerLoginHostRoutes(
   ): Promise<{ tenantId: string; userId: string } | null> => {
     const actor = resolveActor(request);
     if (!actor) {
-      reply
-        .code(401)
-        .send({
-          error: { code: 'authentication_required', message: 'Authentication is required.' }
-        });
+      reply.code(401).send({
+        error: { code: 'authentication_required', message: 'Authentication is required.' }
+      });
       return null;
     }
     if (!(await authorize(actor, permission))) {
@@ -167,18 +166,16 @@ export function registerLoginHostRoutes(
     }
     const isDefault = body['isDefault'] === true;
     const smtpPassword = typeof body['smtpPassword'] === 'string' ? body['smtpPassword'] : '';
-    const id = `host_${hostname.replace(/[^a-z0-9]/g, '_').slice(0, 40)}`;
+    const id = newEntityId();
     const existing = (
       await pool.query<QueryResultRow>(`SELECT id FROM platform_login_hosts WHERE hostname = $1`, [
         hostname
       ])
     ).rows[0];
     if (existing) {
-      return reply
-        .code(409)
-        .send({
-          error: { code: 'conflict', message: 'A host with this hostname already exists.' }
-        });
+      return reply.code(409).send({
+        error: { code: 'conflict', message: 'A host with this hostname already exists.' }
+      });
     }
     // Clear other defaults if this one is default
     if (isDefault) {

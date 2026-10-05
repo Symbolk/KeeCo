@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,6 +8,40 @@ import { loadConfig } from '@keeco/config';
 import { createPool, migrate, databaseStatus } from '@keeco/storage';
 
 const filename = resolve('.local/test-database.yaml');
+it.skipIf(!existsSync(filename))(
+  'real PostgreSQL: readiness requires the first-turn migration without requiring the UUID rewrite',
+  async () => {
+    const config = await loadConfig(filename);
+    if (!config.database) throw new Error('Integration database is not configured');
+    const schema = `status_${randomBytes(5).toString('hex')}`;
+    const admin = createPool(config.database, () => {});
+    const scoped = createPool({ ...config.database, schema }, () => {});
+    let created = false;
+    try {
+      await admin.query(`CREATE SCHEMA "${schema}"`);
+      created = true;
+      expect(await databaseStatus(scoped, schema)).toBe('migration-required');
+      await scoped.query('CREATE TABLE keeco_metadata (id integer)');
+      expect(await databaseStatus(scoped, schema)).toBe('migration-required');
+      await scoped.query('CREATE TABLE keeco_schema_migrations (name text PRIMARY KEY)');
+      expect(await databaseStatus(scoped, schema)).toBe('migration-required');
+      await scoped.query('INSERT INTO keeco_schema_migrations (name) VALUES ($1)', [
+        '0111_collaboration_initial_request_ids.sql'
+      ]);
+      expect(await databaseStatus(scoped, schema)).toBe('migration-required');
+      await scoped.query('CREATE TABLE collaboration_initial_requests (id integer)');
+      expect(await databaseStatus(scoped, schema)).toBe('ready');
+    } finally {
+      await scoped.end();
+      try {
+        if (created) await admin.query(`DROP SCHEMA "${schema}" CASCADE`);
+      } finally {
+        await admin.end();
+      }
+    }
+  }
+);
+
 it.skipIf(!existsSync(filename))(
   'real PostgreSQL: concurrent migrations, checksum integrity and transactional rollback',
   async () => {

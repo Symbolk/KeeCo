@@ -34,6 +34,20 @@ export function retryAgentAttachmentParsing(attachmentId: string): Promise<Agent
   });
 }
 
+/** Stored bytes for an in-page preview; callers bound the size by metadata first. */
+export async function readAgentAttachmentBlob(
+  attachmentId: string,
+  signal?: AbortSignal
+): Promise<Blob> {
+  const response = await apiResponse('/api/self/v1/agent-attachments/download', {
+    method: 'GET',
+    query: { attachmentId },
+    signal
+  });
+  if (!response.ok) throw await apiErrorFromResponse(response);
+  return response.blob();
+}
+
 // Downloads use the same authenticated, client-scoped transport as metadata.
 // Navigating to the API URL loses those headers and replaces the collaboration.
 export async function downloadAgentAttachment(attachmentId: string, name?: string): Promise<void> {

@@ -5,6 +5,15 @@ services:
     command: ['node', 'apps/api/dist/index.js', '--config', '/app/config/test.yaml']
     restart: unless-stopped
     init: true
+    # Docker client proxy defaults may point at the host's loopback proxy.
+    # Runtime containers reach the platform network and providers directly.
+    environment: &direct-network
+      HTTP_PROXY: ''
+      HTTPS_PROXY: ''
+      ALL_PROXY: ''
+      http_proxy: ''
+      https_proxy: ''
+      all_proxy: ''
     ports:
       - '127.0.0.1:4310:4310'
     volumes:
@@ -34,6 +43,7 @@ services:
   edge:
     image: ${KEECO_EDGE_IMAGE:-caddy:2.10.2}
     restart: unless-stopped
+    environment: *direct-network
     ports:
       - '80:80'
       - '443:443'
